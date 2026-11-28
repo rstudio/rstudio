@@ -36,6 +36,8 @@ public class ToolbarMenuButton extends ToolbarButton
    {
       super(text, title, (ImageResource) null, (ImageResource) null, (ClickHandler) null);
 
+      // The chevron replaces the (empty) left image, so setLeftImage has
+      // nothing to show on this button.
       leftImageCell_.setInnerSafeHtml(SafeHtmlUtils.fromSafeConstant(CHEVRON_DOWN));
 
       addMenuHandlers(menu, rightAlignMenu);
