@@ -147,7 +147,6 @@ public class ToolbarMenuButton extends ToolbarButton
 
    private void menuClick()
    {
-      addStyleName(styles_.toolbarButtonPushed());
       // Some menus are rebuilt on every invocation. Ask the menu for
       // the most up-to-date version before proceeding.
       menu_.getDynamicPopupMenu(menu ->
@@ -161,6 +160,9 @@ public class ToolbarMenuButton extends ToolbarButton
          }
          else
          {
+            // Pressed once its menu shows: a menu whose items fail to load
+            // never calls back, and only closing the menu unpresses it.
+            addStyleName(styles_.toolbarButtonPushed());
             if (rightAlignMenu_)
             {
                menu.setPopupPositionAndShow(new PositionCallback()
