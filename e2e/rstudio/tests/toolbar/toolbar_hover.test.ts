@@ -1,10 +1,7 @@
-// Toolbar buttons highlight on hover (#19786), so a mouse user can tell the
-// two halves of a split button apart: hovering Open must not light up its
-// recent-files menu, nor the other way round. A disabled button, which takes
-// no clicks, shows no highlight.
-//
-// The highlight can show a frame or more after the pointer moves, so each
-// check first waits for a change that the same move causes.
+// Toolbar buttons highlight on hover (#19786), each half of a split button
+// on its own; disabled buttons don't. A highlight can be painted a frame or
+// more after the pointer moves, so each check first waits for a change the
+// same move causes.
 
 import { test, expect } from '@fixtures/rstudio.fixture';
 import type { Locator, Page } from '@playwright/test';

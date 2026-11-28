@@ -1,10 +1,9 @@
 // Toolbars: buttons meet WCAG 2.5.8 Target Size (Minimum) (#19786).
 //
-// Toolbar buttons were 21px tall and as narrow as 14px, in a 22px row, the
-// Files breadcrumb's project and "..." buttons were 20px wide, and split
-// buttons' dropdown arrows were 5x21. axe-core's target-size rule reports
-// most of these as Needs Review rather than violations, since the targets
-// have tabindex=-1, so the scans fail on either result.
+// Toolbar buttons were 21px tall and as narrow as 14px (split buttons'
+// arrows 5x21), and the Files breadcrumb's buttons 20px wide. axe reports
+// most as Needs Review rather than violations, since they have
+// tabindex=-1, so the scans fail on either result.
 
 import AxeBuilder from '@axe-core/playwright';
 import type { AxeResults, NodeResult } from 'axe-core';

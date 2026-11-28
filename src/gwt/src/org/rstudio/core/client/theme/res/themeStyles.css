@@ -1799,10 +1799,9 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
 }
 
 /* A button with no icon is only as tall as its label, so centering would
-   set the label 3px lower than those of the buttons with icons beside it.
-   Giving every button's icon cell the height of an 18px icon's levels them.
-   Latching buttons place their content themselves, and a split button's
-   menu half has only its chevron to center. */
+   set its label 3px below its neighbors'; an 18px icon's cell height levels
+   them. Latching buttons place their content themselves, and a split
+   button's menu half has only its chevron to center. */
 .toolbar .toolbarButton > table td:first-child {
    height: 23px;
 }

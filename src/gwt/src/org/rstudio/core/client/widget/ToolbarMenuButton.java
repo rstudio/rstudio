@@ -206,7 +206,9 @@ public class ToolbarMenuButton extends ToolbarButton
 
    // Drawn in the text colour, so that it follows the theme
    private static final String CHEVRON_DOWN =
-         "<svg width=\"10\" height=\"10\" viewBox=\"0 0 10 10\" aria-hidden=\"true\" focusable=\"false\">" +
-         "<path d=\"M1.5 3.5L5 7L8.5 3.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.25\"/>" +
+         "<svg width=\"10\" height=\"10\" viewBox=\"0 0 10 10\"" +
+         " aria-hidden=\"true\" focusable=\"false\">" +
+         "<path d=\"M1.5 3.5L5 7L8.5 3.5\" fill=\"none\"" +
+         " stroke=\"currentColor\" stroke-width=\"1.25\"/>" +
          "</svg>";
 }
