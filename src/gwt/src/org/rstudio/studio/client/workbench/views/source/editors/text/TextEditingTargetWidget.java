@@ -926,11 +926,11 @@ public class TextEditingTargetWidget
 
       toolbar.addLeftWidget(compilePdfButton_ =
          mgr.getSourceCommand(commands_.compilePDF(), column_).createToolbarButton());
-      rmdFormatButton_ = new ToolbarPopupMenuButton(constants_.knitOptions(), false, true);
+      rmdFormatButton_ = new ToolbarPopupMenuButton(constants_.knitOptions(), true);
       rmdFormatButton_.getMenu().setAutoOpen(true);
       toolbar.addLeftWidget(rmdFormatButton_);
 
-      runDocumentMenuButton_ = new ToolbarPopupMenuButton(constants_.runDocumentOptions(), false, true);
+      runDocumentMenuButton_ = new ToolbarPopupMenuButton(constants_.runDocumentOptions(), true);
       addClearKnitrCacheMenu(runDocumentMenuButton_);
       runDocumentMenuButton_.addSeparator();
       runDocumentMenuButton_.addMenuItem(mgr.getSourceCommand(commands_.clearPrerenderedOutput(),

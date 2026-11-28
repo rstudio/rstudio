@@ -1761,7 +1761,8 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
 /* A button with no icon is only as tall as its label, so centering would
    set the label 3px lower than those of the buttons with icons beside it.
    Giving every button's icon cell the height of an 18px icon's levels them.
-   Latching buttons and split-button arrows place their content themselves. */
+   Latching buttons place their content themselves, and a split button's
+   menu half has only its chevron to center. */
 .toolbar .toolbarButton > table td:first-child {
    height: 23px;
 }
@@ -1784,13 +1785,33 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    margin-right: 2px;
 }
 
-/* A split button's narrow arrow keeps its earlier size; its design and
-   target size are to be addressed separately. */
+/* The menu half of a split button is a 24px target (WCAG 2.5.8) of its own:
+   a chevron, set off from the button it belongs to by a hairline. The
+   hairline stops short of the toolbar's edges, unlike a separator. */
 .toolbar .toolbarButton.toolbarButtonMenuOnly {
-   height: 21px;
-   min-width: 0;
-   margin-right: 2px;
+   position: relative;
    padding: 0;
+}
+
+.toolbar .toolbarButtonMenuOnly:before {
+   content: '';
+   position: absolute;
+   top: 6px;
+   bottom: 6px;
+   left: 0;
+   width: 1px;
+   background-color: rgba(0, 0, 0, 0.2);
+}
+
+.rstudio-themes-dark .toolbar .toolbarButtonMenuOnly:before {
+   background-color: rgba(255, 255, 255, 0.25);
+}
+
+/* ToolbarMenuButton draws the chevron in the text colour; a block, it is
+   as tall as its 10px box, which the button centers. */
+.toolbar .toolbarButtonMenuOnly svg {
+   display: block;
+   opacity: 0.75;
 }
 
 /* The separator image is a line with a 1px highlight to its right, mirrored
@@ -1812,14 +1833,6 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
 .toolbarButtonMenu .toolbarButtonRightImage {
    display: inline;
    margin: 4px 0 0 5px;
-}
-.toolbarButtonMenuOnly {
-   position: relative;
-   top: -2px;
-}
-.toolbarButtonMenuOnly.toolbarButtonPushed {
-   position: relative;
-   top: -1px;
 }
 .toolbarButtonLeftImage {
    margin-top: 2px;
@@ -1916,10 +1929,6 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    shows only at the right-hand group's end, by the toolbar's edge. */
 .globalToolbar td:last-child > .toolbarButton {
    margin-right: 6px;
-}
-
-.globalToolbar .toolbarButton.toolbarButtonMenuOnly {
-   margin-top: -1px;
 }
 
 .globalToolbar .toolbarButton > table td:first-child {
