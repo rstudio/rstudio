@@ -1704,26 +1704,29 @@ public class TextEditingTargetWidget
       }
       
       
+      // The breakpoints leave room for split buttons' 24px menu halves
+      // (Source, Knit, Publish, Run App). LaTeX and Sweave toolbars have no
+      // split buttons, so Format and Compile PDF keep lower breakpoints.
       texToolbarButton_.setText(width >= 520, constants_.format());
-      runButton_.setText(((width >= 480) && !(isShinyFile() || isPyShinyFile())), constants_.run());
+      runButton_.setText(((width >= 500) && !(isShinyFile() || isPyShinyFile())), constants_.run());
       compilePdfButton_.setText(width >= 560, constants_.compilePdf());
-      previewHTMLButton_.setText(width >= 560, previewCommandText_);
-      knitDocumentButton_.setText(width >= 560, knitCommandText_);
-      quartoRenderButton_.setText(width >= 560, quartoCommandText_);
+      previewHTMLButton_.setText(width >= 580, previewCommandText_);
+      knitDocumentButton_.setText(width >= 580, knitCommandText_);
+      quartoRenderButton_.setText(width >= 580, quartoCommandText_);
       if (publishButton_ != null)
-         publishButton_.setShowCaption(width >= 530);
+         publishButton_.setShowCaption(width >= 550);
 
       String action = getSourceOnSaveAction();
-      srcOnSaveLabel_.setText(width < 490 ? action : constants_.actionOnSave(action));
-      sourceButton_.setText(width >= 400, sourceCommandText_);
-      
-      goToNextButton_.setVisible(commands_.goToNextChunk().isVisible() && width >= 640);
-      goToPrevButton_.setVisible(commands_.goToPrevChunk().isVisible() && width >= 640);
+      srcOnSaveLabel_.setText(width < 510 ? action : constants_.actionOnSave(action));
+      sourceButton_.setText(width >= 420, sourceCommandText_);
+
+      goToNextButton_.setVisible(commands_.goToNextChunk().isVisible() && width >= 660);
+      goToPrevButton_.setVisible(commands_.goToPrevChunk().isVisible() && width >= 660);
 
       // editor splits are a source-mode feature; in visual mode the button
       // would open a menu of uniformly disabled commands
-      splitEditorButton_.setVisible(width >= 590 && !isVisualMode());
-      toolbarFitsSplitButtons_ = width >= 590;
+      splitEditorButton_.setVisible(width >= 610 && !isVisualMode());
+      toolbarFitsSplitButtons_ = width >= 610;
       syncDiffSplitButton();
    }
 
