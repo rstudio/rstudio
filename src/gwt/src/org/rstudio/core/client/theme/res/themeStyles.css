@@ -1634,8 +1634,11 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    margin-left: 3px;
 }
 
+/* The radius rounds a toolbar button's hover highlight. It is set here, not
+   with the toolbar rules below, so that latching buttons keep their own. */
 .toolbarButton {
    border: none;
+   border-radius: 4px;
    background-color: transparent;
    margin: 0 8px 0 0;
    padding: 0;
@@ -1756,6 +1759,43 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
 .toolbar .toolbarButton > table,
 .primaryWindowFrameHeader .toolbarButton > table {
    margin: 0 auto;
+}
+
+/* Hovering a button highlights the target a click goes to, so the two
+   halves of a split button light up separately. Pressing a button, or
+   opening its menu, darkens it. The highlight is a background image so that
+   it darkens a latched button's fill too. */
+.toolbar .toolbarButton:hover,
+.primaryWindowFrameHeader .toolbarButton:hover {
+   background-image: linear-gradient(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.08));
+}
+
+.toolbar .toolbarButton.toolbarButtonPushed,
+.primaryWindowFrameHeader .toolbarButton.toolbarButtonPushed {
+   background-image: linear-gradient(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.14));
+}
+
+.rstudio-themes-dark .toolbar .toolbarButton:hover,
+.rstudio-themes-dark .primaryWindowFrameHeader .toolbarButton:hover {
+   background-image: linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12));
+}
+
+.rstudio-themes-dark .toolbar .toolbarButton.toolbarButtonPushed,
+.rstudio-themes-dark .primaryWindowFrameHeader .toolbarButton.toolbarButtonPushed {
+   background-image: linear-gradient(rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.2));
+}
+
+.toolbar .toolbarButton[disabled]:hover,
+.primaryWindowFrameHeader .toolbarButton[disabled]:hover {
+   background-image: none;
+}
+
+/* A pressed button shows the darker highlight in place of the 1px drop it
+   takes elsewhere, which would run the highlight into the toolbar's bottom
+   border. */
+.toolbar .toolbarButtonPushed,
+.primaryWindowFrameHeader .toolbarButtonPushed {
+   top: 0;
 }
 
 /* A button with no icon is only as tall as its label, so centering would
