@@ -67,7 +67,7 @@ test.describe('Source toolbar breakpoints (#19786)', () => {
       // both breakpoints are 10px away.
       await dragSplitterTo(page, home, home.x + (TARGET_WIDTH - startWidth));
       await expect.poll(async () => Math.abs((await toolbarWidth(page)) - TARGET_WIDTH))
-        .toBeLessThanOrEqual(8);
+        .toBeLessThanOrEqual(4);
 
       await expect(splitEditor).toBeVisible();
 
