@@ -54,11 +54,12 @@ test.describe('Environment pane narrow toolbar (#19786)', () => {
       await expect(importButton.getByText('Import Dataset')).toBeHidden();
       await expect(importButton).toHaveAccessibleName('Import Dataset');
     } finally {
-      // A custom layout outlives the test, so put the splitter back.
+      // A custom layout outlives the test, so put the splitter back. Checking
+      // that here would replace a failure from the try block with its own.
       await page.mouse.up();
       await dragSplitterTo(page, await splitterCenter(page), home.x);
-      await expect.poll(async () => Math.abs((await splitterCenter(page)).left - home.left))
-        .toBeLessThanOrEqual(2);
     }
+    await expect.poll(async () => Math.abs((await splitterCenter(page)).left - home.left))
+      .toBeLessThanOrEqual(2);
   });
 });
