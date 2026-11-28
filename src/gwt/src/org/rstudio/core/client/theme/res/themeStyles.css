@@ -1888,12 +1888,15 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    color: #636363;
 }
 
+/* The radius matches the latched frame's, so the hover highlight keeps its
+   shape when the button latches. */
 .toolbarButtonLatchable {
    padding-right: 6px;
    padding-left: 4px;
    height: 17px;
    background: none;
    border: 1px solid transparent;
+   border-radius: 2px;
 }
 
 .rstudio-themes-dark .toolbarButtonLatchable {
