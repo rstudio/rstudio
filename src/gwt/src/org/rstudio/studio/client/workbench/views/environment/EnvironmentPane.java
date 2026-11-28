@@ -894,9 +894,10 @@ public class EnvironmentPane extends WorkbenchPane
          // Full width: show full label for data import
          dataImportButton_.setText(constants_.importDataset());
       }
-      else if (width > 350)
+      else if (width > 370)
       {
-         // Reduced width: shorten label
+         // Reduced width: shorten label (370 leaves room for the refresh
+         // button's 24px menu half)
          dataImportButton_.setText(constants_.importCapitalized());
       }
       else if (width > 325)
