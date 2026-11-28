@@ -889,26 +889,27 @@ public class EnvironmentPane extends WorkbenchPane
       // The View button has text by default
       viewButton_.setText(true, viewButton_.getText());
 
+      // A hidden label still names the import button for screen readers
       if (width > 400)
       {
          // Full width: show full label for data import
-         dataImportButton_.setText(constants_.importDataset());
+         dataImportButton_.setText(true, constants_.importDataset());
       }
       else if (width > 370)
       {
          // Reduced width: shorten label (370 leaves room for the refresh
          // button's 24px menu half)
-         dataImportButton_.setText(constants_.importCapitalized());
+         dataImportButton_.setText(true, constants_.importCapitalized());
       }
       else if (width > 325)
       {
          // Even more reduced width: shorten label more
-         dataImportButton_.setText("");
+         dataImportButton_.setText(false, constants_.importDataset());
       }
       else
       {
          // Extremely narrow: no labels at all, just buttons
-         dataImportButton_.setText("");
+         dataImportButton_.setText(false, constants_.importDataset());
          viewButton_.setText(false, viewButton_.getText());
       }
    }
