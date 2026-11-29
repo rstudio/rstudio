@@ -1634,8 +1634,11 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    margin-left: 3px;
 }
 
+/* The radius rounds a toolbar button's hover highlight. It is set here, not
+   with the toolbar rules below, so that latching buttons keep their own. */
 .toolbarButton {
    border: none;
+   border-radius: 4px;
    background-color: transparent;
    margin: 0 8px 0 0;
    padding: 0;
@@ -1758,10 +1761,47 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    margin: 0 auto;
 }
 
+/* Hovering a button highlights the target a click goes to, so the two
+   halves of a split button light up separately. Pressing a button, or
+   opening its menu, darkens it. The highlight is a background image so that
+   it darkens a latched button's fill too. */
+.toolbar .toolbarButton:hover,
+.primaryWindowFrameHeader .toolbarButton:hover {
+   background-image: linear-gradient(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.08));
+}
+
+.toolbar .toolbarButton.toolbarButtonPushed,
+.primaryWindowFrameHeader .toolbarButton.toolbarButtonPushed {
+   background-image: linear-gradient(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.14));
+}
+
+.rstudio-themes-dark .toolbar .toolbarButton:hover,
+.rstudio-themes-dark .primaryWindowFrameHeader .toolbarButton:hover {
+   background-image: linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12));
+}
+
+.rstudio-themes-dark .toolbar .toolbarButton.toolbarButtonPushed,
+.rstudio-themes-dark .primaryWindowFrameHeader .toolbarButton.toolbarButtonPushed {
+   background-image: linear-gradient(rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.2));
+}
+
+.toolbar .toolbarButton[disabled]:hover,
+.primaryWindowFrameHeader .toolbarButton[disabled]:hover {
+   background-image: none;
+}
+
+/* A pressed button shows the darker highlight in place of the 1px drop it
+   takes elsewhere, which would run the highlight into the toolbar's bottom
+   border. */
+.toolbar .toolbarButtonPushed,
+.primaryWindowFrameHeader .toolbarButtonPushed {
+   top: 0;
+}
+
 /* A button with no icon is only as tall as its label, so centering would
-   set the label 3px lower than those of the buttons with icons beside it.
-   Giving every button's icon cell the height of an 18px icon's levels them.
-   Latching buttons and split-button arrows place their content themselves. */
+   set its label 3px below its neighbors'; an 18px icon's cell height levels
+   them. Latching buttons place their content themselves, and a split
+   button's menu half has only its chevron to center. */
 .toolbar .toolbarButton > table td:first-child {
    height: 23px;
 }
@@ -1784,13 +1824,33 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    margin-right: 2px;
 }
 
-/* A split button's narrow arrow keeps its earlier size; its design and
-   target size are to be addressed separately. */
+/* The menu half of a split button is a 24px target (WCAG 2.5.8) of its own:
+   a chevron, set off from the button it belongs to by a hairline. The
+   hairline stops short of the toolbar's edges, unlike a separator. */
 .toolbar .toolbarButton.toolbarButtonMenuOnly {
-   height: 21px;
-   min-width: 0;
-   margin-right: 2px;
+   position: relative;
    padding: 0;
+}
+
+.toolbar .toolbarButtonMenuOnly:before {
+   content: '';
+   position: absolute;
+   top: 6px;
+   bottom: 6px;
+   left: 0;
+   width: 1px;
+   background-color: rgba(0, 0, 0, 0.2);
+}
+
+.rstudio-themes-dark .toolbar .toolbarButtonMenuOnly:before {
+   background-color: rgba(255, 255, 255, 0.25);
+}
+
+/* ToolbarMenuButton draws the chevron in the text colour; a block, it is
+   as tall as its 10px box, which the button centers. */
+.toolbar .toolbarButtonMenuOnly svg {
+   display: block;
+   opacity: 0.75;
 }
 
 /* The separator image is a line with a 1px highlight to its right, mirrored
@@ -1813,14 +1873,6 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    display: inline;
    margin: 4px 0 0 5px;
 }
-.toolbarButtonMenuOnly {
-   position: relative;
-   top: -2px;
-}
-.toolbarButtonMenuOnly.toolbarButtonPushed {
-   position: relative;
-   top: -1px;
-}
 .toolbarButtonLeftImage {
    margin-top: 2px;
 }
@@ -1835,12 +1887,15 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    color: #636363;
 }
 
+/* The radius matches the latched frame's, so the hover highlight keeps its
+   shape when the button latches. */
 .toolbarButtonLatchable {
    padding-right: 6px;
    padding-left: 4px;
    height: 17px;
    background: none;
    border: 1px solid transparent;
+   border-radius: 2px;
 }
 
 .rstudio-themes-dark .toolbarButtonLatchable {
@@ -1916,10 +1971,6 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    shows only at the right-hand group's end, by the toolbar's edge. */
 .globalToolbar td:last-child > .toolbarButton {
    margin-right: 6px;
-}
-
-.globalToolbar .toolbarButton.toolbarButtonMenuOnly {
-   margin-top: -1px;
 }
 
 .globalToolbar .toolbarButton > table td:first-child {
