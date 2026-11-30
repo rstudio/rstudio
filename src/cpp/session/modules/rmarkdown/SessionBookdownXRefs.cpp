@@ -481,6 +481,10 @@ void fileChangeHandler(const core::system::FileChangeEvent& event)
    {
       if (rmdFile.exists())
       {
+         // taken before reading, so that a write racing with the read is
+         // seen as a change below
+         std::time_t indexedWriteTime = rmdFile.getLastWriteTime();
+
          std::string contents;
          Error error = core::readStringFromFile(rmdFile, &contents);
          if (error)
@@ -492,7 +496,14 @@ void fileChangeHandler(const core::system::FileChangeEvent& event)
          indexer().enqueue(
             key,
             contents,
-            [idxFile](const std::vector<std::string>& entries) {
+            [rmdFile, idxFile, indexedWriteTime](const std::vector<std::string>& entries) {
+               // the file was saved again while it was being indexed: these
+               // entries are out of date, and writing them would make the
+               // index file look current. That save's own event re-indexes
+               // the file.
+               if (rmdFile.getLastWriteTime() != indexedWriteTime)
+                  return;
+
                Error error = writeStringVectorToFile(idxFile, entries);
                if (error)
                   LOG_ERROR(error);
@@ -543,6 +554,13 @@ void onSourceDocRemoved(const std::string&, const std::string& path)
 void onAllSourceDocsRemoved()
 {
    s_unsavedIndex.removeAllUnsaved();
+}
+
+void onShutdown(bool)
+{
+   // reaping a pandoc run starts the next one; without this, one started
+   // while the session's children are being terminated would outlive it
+   indexer().cancel([](const std::string&) { return true; });
 }
 
 void onDeferredInit(bool)
@@ -839,13 +857,27 @@ Error runXRefIndexPandoc(const std::string& markdown,
 {
    // pandoc reads the document from a file: handing it over on stdin would
    // block the main thread until pandoc had read it all
-   FilePath inputFile = module_context::tempFile("xref-index-", "md");
-   Error error = core::writeStringToFile(inputFile, markdown);
+   FilePath inputFile;
+   Error error = FilePath::uniqueFilePath(
+      module_context::tempDir().getAbsolutePath(),
+      ".md",
+      inputFile);
    if (error)
       return error;
 
+   error = core::writeStringToFile(inputFile, markdown);
+   if (error)
+   {
+      Error removeError = inputFile.removeIfExists();
+      if (removeError)
+         LOG_ERROR(removeError);
+
+      return error;
+   }
+
+   // not utf8ToSystem(): the process launcher takes its arguments as UTF-8
    std::vector<std::string> args = xrefIndexPandocArgs();
-   args.push_back(string_utils::utf8ToSystem(inputFile.getAbsolutePath()));
+   args.push_back(inputFile.getAbsolutePath());
 
    error = module_context::runPandocAsync(
       module_context::pandocPath(),
@@ -868,6 +900,7 @@ Error initialize()
 {
    // deferred init (build xref file index)
    module_context::events().onDeferredInit.connect(onDeferredInit);
+   module_context::events().onShutdown.connect(onShutdown);
 
    // register rpc functions
    ExecBlock initBlock;

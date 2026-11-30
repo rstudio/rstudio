@@ -147,6 +147,12 @@ Error runPandocAsync(const std::string& pandocPath,
    core::system::ProcessCallbacks callbacks =
       core::system::createProcessCallbacks(input, onCompleted);
 
+   // createProcessCallbacks() installs an error callback that forwards to
+   // the one it was given, and we gave it none. Without one, the supervisor
+   // logs a failure to read pandoc's output and terminates pandoc, which
+   // completes the run.
+   callbacks.onError.clear();
+
    // the supervisor terminates the process once onContinue returns false
    std::chrono::steady_clock::time_point deadline =
       std::chrono::steady_clock::now() +
