@@ -94,6 +94,7 @@ import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
 import com.google.gwt.dom.client.Element;
+import com.google.gwt.dom.client.NodeList;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.dom.client.Style.Visibility;
 import com.google.gwt.event.logical.shared.ResizeEvent;
@@ -909,7 +910,6 @@ public class TextEditingTargetWidget
          mgr.getSourceCommand(commands_.quartoRenderDocument(), column_).createUnsyncedToolbarButton());
       knitDocumentButton_ =
          mgr.getSourceCommand(commands_.knitDocument(), column_).createUnsyncedToolbarButton();
-      knitDocumentButton_.getElement().getStyle().setMarginRight(0, Unit.PX);
       toolbar.addLeftWidget(knitDocumentButton_);
       
       toolbar.addLeftWidget(
@@ -927,11 +927,11 @@ public class TextEditingTargetWidget
 
       toolbar.addLeftWidget(compilePdfButton_ =
          mgr.getSourceCommand(commands_.compilePDF(), column_).createToolbarButton());
-      rmdFormatButton_ = new ToolbarPopupMenuButton(constants_.knitOptions(), false, true);
+      rmdFormatButton_ = new ToolbarPopupMenuButton(constants_.knitOptions(), true);
       rmdFormatButton_.getMenu().setAutoOpen(true);
       toolbar.addLeftWidget(rmdFormatButton_);
 
-      runDocumentMenuButton_ = new ToolbarPopupMenuButton(constants_.runDocumentOptions(), false, true);
+      runDocumentMenuButton_ = new ToolbarPopupMenuButton(constants_.runDocumentOptions(), true);
       addClearKnitrCacheMenu(runDocumentMenuButton_);
       runDocumentMenuButton_.addSeparator();
       runDocumentMenuButton_.addMenuItem(mgr.getSourceCommand(commands_.clearPrerenderedOutput(),
@@ -1597,6 +1597,11 @@ public class TextEditingTargetWidget
       syncDetectMissingPackagesMode();
 
       toolbar_.invalidateSeparators();
+
+      // A new type can show or hide a split button's menu half, which moves
+      // the toolbar's breakpoints. Deferred, as this can run before the
+      // toolbar is laid out.
+      scheduleManageToolbarSizes();
    }
 
    private boolean isShinyFile()
@@ -1705,27 +1710,43 @@ public class TextEditingTargetWidget
       }
       
       
-      texToolbarButton_.setText(width >= 520, constants_.format());
-      runButton_.setText(((width >= 480) && !(isShinyFile() || isPyShinyFile())), constants_.run());
-      compilePdfButton_.setText(width >= 560, constants_.compilePdf());
-      previewHTMLButton_.setText(width >= 560, previewCommandText_);
-      knitDocumentButton_.setText(width >= 560, knitCommandText_);
-      quartoRenderButton_.setText(width >= 560, quartoCommandText_);
+      // A split button's 24px menu half widens the toolbar by about 20px
+      // more than the arrow it replaced, so a toolbar that shows one hides
+      // its labels sooner.
+      int room = width - (showsMenuHalf() ? 20 : 0);
+      texToolbarButton_.setText(room >= 520, constants_.format());
+      runButton_.setText(((room >= 480) && !(isShinyFile() || isPyShinyFile())), constants_.run());
+      compilePdfButton_.setText(room >= 560, constants_.compilePdf());
+      previewHTMLButton_.setText(room >= 560, previewCommandText_);
+      knitDocumentButton_.setText(room >= 560, knitCommandText_);
+      quartoRenderButton_.setText(room >= 560, quartoCommandText_);
       if (publishButton_ != null)
-         publishButton_.setShowCaption(width >= 530);
+         publishButton_.setShowCaption(room >= 530);
 
       String action = getSourceOnSaveAction();
-      srcOnSaveLabel_.setText(width < 490 ? action : constants_.actionOnSave(action));
-      sourceButton_.setText(width >= 400, sourceCommandText_);
+      srcOnSaveLabel_.setText(room < 490 ? action : constants_.actionOnSave(action));
+      sourceButton_.setText(room >= 400, sourceCommandText_);
       
-      goToNextButton_.setVisible(commands_.goToNextChunk().isVisible() && width >= 640);
-      goToPrevButton_.setVisible(commands_.goToPrevChunk().isVisible() && width >= 640);
+      goToNextButton_.setVisible(commands_.goToNextChunk().isVisible() && room >= 640);
+      goToPrevButton_.setVisible(commands_.goToPrevChunk().isVisible() && room >= 640);
 
       // editor splits are a source-mode feature; in visual mode the button
       // would open a menu of uniformly disabled commands
-      splitEditorButton_.setVisible(width >= 590 && !isVisualMode());
-      toolbarFitsSplitButtons_ = width >= 590;
+      splitEditorButton_.setVisible(room >= 590 && !isVisualMode());
+      toolbarFitsSplitButtons_ = room >= 590;
       syncDiffSplitButton();
+   }
+
+   private boolean showsMenuHalf()
+   {
+      NodeList<Element> halves = DomUtils.querySelectorAll(toolbar_.getElement(),
+            "." + ThemeResources.INSTANCE.themeStyles().toolbarButtonMenuOnly());
+      for (int i = 0; i < halves.getLength(); i++)
+      {
+         if (halves.getItem(i).getOffsetWidth() > 0)
+            return true;
+      }
+      return false;
    }
 
    // The toggle's icon has a variant for dark themes, whose toolbars only dim
@@ -1930,6 +1951,11 @@ public class TextEditingTargetWidget
       syncRainbowFencedDivs();
       syncDetectMissingPackagesMode();
 
+      scheduleManageToolbarSizes();
+   }
+
+   private void scheduleManageToolbarSizes()
+   {
       // avoid lambda here (makes gwt devmode sad)
       Scheduler.get().scheduleDeferred(new ScheduledCommand()
       {
@@ -2178,7 +2204,6 @@ public class TextEditingTargetWidget
       quartoRenderButton_.setLeftImage(new ImageResource2x(StandardIcons.INSTANCE.run2x()));
 
       runDocumentMenuButton_.setVisible(isShinyPrerendered);
-      setKnitDocumentMenuVisible(isShinyPrerendered);
 
       if (publishButton_ != null)
          publishButton_.setIsStatic(false);
@@ -2220,13 +2245,6 @@ public class TextEditingTargetWidget
    private void setRmdFormatButtonVisible(boolean visible)
    {
       rmdFormatButton_.setVisible(visible);
-      setKnitDocumentMenuVisible(visible);
-   }
-
-   private void setKnitDocumentMenuVisible(boolean visible)
-   {
-      knitDocumentButton_.getElement().getStyle().setMarginRight(
-            visible ? 0 : 8, Unit.PX);
    }
 
    @Override

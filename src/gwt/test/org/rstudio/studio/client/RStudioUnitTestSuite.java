@@ -45,6 +45,7 @@ import org.rstudio.core.client.widget.RowTableTests;
 import org.rstudio.core.client.widget.SearchWidgetTests;
 import org.rstudio.core.client.widget.SlideLabelTests;
 import org.rstudio.core.client.widget.ToolbarKeyboardNavigationTests;
+import org.rstudio.core.client.widget.ToolbarMenuButtonTests;
 import org.rstudio.core.client.widget.WidgetListBoxTests;
 import org.rstudio.core.client.widget.WizardTests;
 import org.rstudio.studio.client.application.ApplicationUtilsTests;
@@ -60,6 +61,7 @@ import org.rstudio.studio.client.application.model.SessionScopeTests;
 import org.rstudio.studio.client.common.debugging.ErrorManagerTests;
 import org.rstudio.studio.client.common.filetypes.FileIconRendererTests;
 import org.rstudio.studio.client.common.filetypes.FileIconTests;
+import org.rstudio.studio.client.common.filetypes.FileTypeRegistryTests;
 import org.rstudio.studio.client.common.r.RTokenizerTests;
 import org.rstudio.studio.client.common.rstudioapi.model.ChoiceListDialogTests;
 import org.rstudio.studio.client.common.shell.ConsoleErrorTrackerTests;
@@ -86,6 +88,7 @@ import org.rstudio.studio.client.workbench.views.output.lint.model.LintItemTests
 import org.rstudio.studio.client.workbench.views.packages.ui.PackageLinkColumnTests;
 import org.rstudio.studio.client.workbench.views.plots.ui.manipulator.ManipulatorControlTests;
 import org.rstudio.studio.client.workbench.views.source.editors.text.VimrcLoaderTests;
+import org.rstudio.studio.client.workbench.views.source.editors.text.ace.AceCommandManagerTests;
 import org.rstudio.studio.client.workbench.views.console.shell.assist.CompletionPopupPanelTests;
 import org.rstudio.studio.client.workbench.views.console.shell.assist.PopupPositionerTests;
 import org.rstudio.studio.client.workbench.views.console.shell.assist.QualifiedNameTests;
@@ -126,6 +129,7 @@ public class RStudioUnitTestSuite extends GWTTestSuite
       suite.addTestSuite(ModalDialogTrackerTests.class);
       suite.addTestSuite(SearchWidgetTests.class);
       suite.addTestSuite(ToolbarKeyboardNavigationTests.class);
+      suite.addTestSuite(ToolbarMenuButtonTests.class);
       suite.addTestSuite(LayoutGridTests.class);
       suite.addTestSuite(WidgetListBoxTests.class);
       suite.addTestSuite(FastSelectTableTests.class);
@@ -166,6 +170,7 @@ public class RStudioUnitTestSuite extends GWTTestSuite
       suite.addTestSuite(ConfigFileBackedTests.class);
       suite.addTestSuite(FileIconTests.class);
       suite.addTestSuite(FileIconRendererTests.class);
+      suite.addTestSuite(FileTypeRegistryTests.class);
       suite.addTestSuite(ChunkContextUiTests.class);
       suite.addTestSuite(SafeHtmlUtilTests.class);
       suite.addTestSuite(CodeSearchItemKindTests.class);
@@ -197,6 +202,7 @@ public class RStudioUnitTestSuite extends GWTTestSuite
       suite.addTestSuite(ServerErrorCauseTests.class);
       suite.addTestSuite(RVersionChooserTests.class);
       suite.addTestSuite(ChooseRVersionDialogTests.class);
+      suite.addTestSuite(AceCommandManagerTests.class);
 
       return suite;
    }
