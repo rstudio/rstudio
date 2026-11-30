@@ -48371,6 +48371,8 @@ var GutterKeyboardHandler = /** @class */ (function () {
                 this.editor.renderer.updateFull(true);
                 var foldLine = this.editor.session.getFoldLine(row);
                 var index = this.$rowToRowIndex(foldLine ? foldLine.start.row : row);
+                if (index === null)
+                    return;
                 var nearestFoldLaneWidgetIndex = this.$findNearestFoldLaneWidget(index);
                 var nearestAnnotationIndex = this.$findNearestAnnotation(index);
                 if (nearestFoldLaneWidgetIndex === null && nearestAnnotationIndex === null)
@@ -48472,10 +48474,10 @@ var GutterKeyboardHandler = /** @class */ (function () {
                         break;
                     }
                     else if (this.gutterLayer.session.foldWidgets[row] === 'end') {
+                        var range = this.editor.session.getFoldWidgetRange(row, true);
                         this.$blurFoldWidget(this.activeRowIndex);
                         this.editor.session.onFoldWidgetClick(row, e);
-                        var foldLine = this.editor.session.getFoldLine(row);
-                        var widgetRow = foldLine ? foldLine.start.row : row;
+                        var widgetRow = range ? range.start.row : row;
                         this.editor.renderer.updateFull(true);
                         if (!this.editor.isRowFullyVisible(widgetRow)) {
                             this.editor.scrollToLine(widgetRow, true, false);

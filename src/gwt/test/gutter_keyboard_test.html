@@ -177,6 +177,27 @@
       check("a second Escape returns focus to the gutter", document.activeElement === gutter, true);
       session.clearAnnotations();
 
+      // "} else {" closes one region and opens the next. Once the first is
+      // folded that row is hidden, and with it the widget that would unfold
+      // the second, so the gutter takes focus back.
+      session.setFoldStyle("markbeginend");
+      editor.setValue(["if (x) {", "  1", "} else {", "  2", "}"].join("\n"), -1);
+      editor.moveCursorTo(0, 0);
+      editor.renderer.updateFull(true);
+      await press(ENTER);
+      await press(ENTER);
+      check("the first branch folds from its opening widget", session.getAllFolds().length, 1);
+      await press(ESCAPE);
+
+      editor.moveCursorTo(4, 0);
+      await press(ENTER);
+      check("Enter focuses the second branch's closing widget", focused(editor), "fold 4");
+
+      await press(ENTER);
+      check("the second branch folds from its closing widget", session.getAllFolds().length, 2);
+      check("the gutter takes focus when the opening widget is hidden", document.activeElement === gutter, true);
+      session.setFoldStyle("markbegin");
+
       // With the cursor's row scrolled out of view, Enter scrolls it back
       // before looking for the nearest widget.
       var lines = [];

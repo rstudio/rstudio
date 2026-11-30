@@ -1,7 +1,7 @@
 // Keyboard access to the source editor's gutter while screen reader support
 // is on (#13787): Escape leaves the text input, Shift+Tab reaches the gutter,
 // and Enter moves focus to the fold widget nearest the cursor, where the arrow
-// keys move between widgets and Enter toggles the fold.
+// keys move between widgets and Enter or Space toggles the fold.
 
 import type { Page } from 'playwright';
 import { test, expect } from '@fixtures/rstudio.fixture';
@@ -20,6 +20,10 @@ second <- function() {
 
 last <- 3
 `;
+
+interface GutterKeyWindow {
+  gutterKeyHandled?: Promise<void>;
+}
 
 /**
  * What holds keyboard focus: 'text input', 'editor content', 'gutter',
@@ -50,6 +54,25 @@ async function foldedLines(page: Page): Promise<number[]> {
     const editor = window.rstudio?.documents.activeEditor();
     return (editor?.session.getAllFolds() ?? []).map((fold) => fold.start.row + 1);
   });
+}
+
+/**
+ * Press a key while a gutter control holds focus, and wait until the gutter
+ * has finished acting on it. After some keys the gutter moves focus on a
+ * timer, which would undo a key pressed before that timer ran.
+ */
+async function pressOnGutterControl(page: Page, key: string): Promise<void> {
+  await page.evaluate(() => {
+    const editor = window.rstudio?.documents.activeEditor();
+    if (!editor)
+      throw new Error('no active editor');
+    (window as GutterKeyWindow).gutterKeyHandled = new Promise<void>((resolve) => {
+      editor.once('gutterkeydown', () => resolve());
+    });
+  });
+
+  await page.keyboard.press(key);
+  await page.evaluate(() => (window as GutterKeyWindow).gutterKeyHandled);
 }
 
 test.describe('Editor gutter keyboard access', () => {
@@ -88,29 +111,29 @@ test.describe('Editor gutter keyboard access', () => {
     await page.keyboard.press('Enter');
     await expect.poll(() => focusedItem(page)).toBe('fold widget 5');
 
-    await page.keyboard.press('Enter');
-    await expect.poll(() => foldedLines(page)).toEqual([5]);
+    await pressOnGutterControl(page, 'Enter');
+    expect(await foldedLines(page)).toEqual([5]);
 
-    await page.keyboard.press('Enter');
-    await expect.poll(() => foldedLines(page)).toEqual([]);
+    await pressOnGutterControl(page, 'Enter');
+    expect(await foldedLines(page)).toEqual([]);
 
-    await page.keyboard.press('ArrowUp');
-    await expect.poll(() => focusedItem(page)).toBe('fold widget 3');
+    await pressOnGutterControl(page, 'ArrowUp');
+    expect(await focusedItem(page)).toBe('fold widget 3');
 
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
-    await expect.poll(() => focusedItem(page)).toBe('fold widget 7');
+    await pressOnGutterControl(page, 'ArrowDown');
+    await pressOnGutterControl(page, 'ArrowDown');
+    expect(await focusedItem(page)).toBe('fold widget 7');
 
     // Folding from the widget on a closing brace hides its line, so focus
     // moves to the widget on the line that opens the fold.
-    await page.keyboard.press('Space');
-    await expect.poll(() => foldedLines(page)).toEqual([5]);
-    await expect.poll(() => focusedItem(page)).toBe('fold widget 5');
+    await pressOnGutterControl(page, 'Space');
+    expect(await foldedLines(page)).toEqual([5]);
+    expect(await focusedItem(page)).toBe('fold widget 5');
 
-    await page.keyboard.press('Space');
-    await expect.poll(() => foldedLines(page)).toEqual([]);
+    await pressOnGutterControl(page, 'Space');
+    expect(await foldedLines(page)).toEqual([]);
 
-    await page.keyboard.press('Escape');
-    await expect.poll(() => focusedItem(page)).toBe('gutter');
+    await pressOnGutterControl(page, 'Escape');
+    expect(await focusedItem(page)).toBe('gutter');
   });
 });
