@@ -88,16 +88,26 @@ test.describe('Editor gutter keyboard access', () => {
     await page.keyboard.press('Enter');
     await expect.poll(() => focusedItem(page)).toBe('fold widget 5');
 
-    await page.keyboard.press('ArrowDown');
-    await expect.poll(() => focusedItem(page)).toBe('fold widget 7');
-
-    await page.keyboard.press('ArrowUp');
-    await expect.poll(() => focusedItem(page)).toBe('fold widget 5');
-
     await page.keyboard.press('Enter');
     await expect.poll(() => foldedLines(page)).toEqual([5]);
 
     await page.keyboard.press('Enter');
+    await expect.poll(() => foldedLines(page)).toEqual([]);
+
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => focusedItem(page)).toBe('fold widget 3');
+
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => focusedItem(page)).toBe('fold widget 7');
+
+    // Folding from the widget on a closing brace hides its line, so focus
+    // moves to the widget on the line that opens the fold.
+    await page.keyboard.press('Space');
+    await expect.poll(() => foldedLines(page)).toEqual([5]);
+    await expect.poll(() => focusedItem(page)).toBe('fold widget 5');
+
+    await page.keyboard.press('Space');
     await expect.poll(() => foldedLines(page)).toEqual([]);
 
     await page.keyboard.press('Escape');

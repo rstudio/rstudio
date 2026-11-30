@@ -48470,7 +48470,18 @@ var GutterKeyboardHandler = /** @class */ (function () {
                         }.bind(this), 10);
                         break;
                     }
-                    else if (this.gutterLayer.session.foldWidgets[this.$rowIndexToRow(this.activeRowIndex)] === 'end') {
+                    else if (this.gutterLayer.session.foldWidgets[row] === 'end') {
+                        this.$blurFoldWidget(this.activeRowIndex);
+                        this.editor.session.onFoldWidgetClick(row, e);
+                        var foldLine = this.editor.session.getFoldLine(row);
+                        var widgetRow = foldLine ? foldLine.start.row : row;
+                        this.editor.renderer.updateFull(true);
+                        if (!this.editor.isRowFullyVisible(widgetRow)) {
+                            this.editor.scrollToLine(widgetRow, true, false);
+                            this.editor.renderer.updateFull(true);
+                        }
+                        this.activeRowIndex = this.$rowToRowIndex(widgetRow);
+                        this.$focusFoldWidget(this.activeRowIndex);
                         break;
                     }
                     return;
@@ -48483,7 +48494,7 @@ var GutterKeyboardHandler = /** @class */ (function () {
         }
     };
     GutterKeyboardHandler.prototype.$blurGutter = function () {
-        if (this.activeRowIndex !== null) {
+        if (this.activeRowIndex !== null && this.lines.get(this.activeRowIndex)) {
             switch (this.activeLane) {
                 case "fold":
                     this.$blurFoldWidget(this.activeRowIndex);
