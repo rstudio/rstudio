@@ -677,15 +677,41 @@
 .rs.setVar("rig.installState", new.env(parent = emptyenv()))
 
 #' An R install directory in the form rig takes it in RIG_R_INSTALL_DIR. On
-#' Windows that is with backslashes: rig 0.11.0 compares the targets of its
-#' R links (e.g. R-release.exe) against the value as given, and stops with
-#' "invalid R link file" when it has forward slashes (#19468).
-.rs.addFunction("rig.installDirForRig", function(directory, windows = .rs.platform.isWindows)
+#' Windows that is its real path with backslashes: rig 0.11 compares the
+#' targets of its R links (e.g. R-release.exe) with the value as text, and
+#' stops with "invalid R link file" when it has forward slashes or goes
+#' through a junction (#19468).
+.rs.addFunction("rig.installDirForRig", function(directory,
+                                                 windows = .rs.platform.isWindows,
+                                                 resolve = .rs.rig.realPath)
 {
    if (windows)
-      chartr("/", "\\", directory)
+      chartr("/", "\\", resolve(directory))
    else
       directory
+})
+
+#' 'path' with junctions and links resolved, with forward slashes. Folders at
+#' its end that don't exist yet are kept as given, after the real path of the
+#' deepest part that exists.
+.rs.addFunction("rig.realPath", function(path)
+{
+   missing <- character()
+   existing <- path
+   while (!file.exists(existing))
+   {
+      parent <- dirname(existing)
+      if (identical(parent, existing))
+         return(path)
+      missing <- c(basename(existing), missing)
+      existing <- parent
+   }
+
+   real <- normalizePath(existing, winslash = "/", mustWork = FALSE)
+   if (length(missing) == 0L)
+      return(real)
+
+   paste(c(sub("/+$", "", real), missing), collapse = "/")
 })
 
 #' rig's user-mode directories as 'rig add' will see them when installing

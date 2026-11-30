@@ -159,13 +159,15 @@ test_that("the default R install directory is rig's user-mode root", {
 
 test_that("rig is given the R install directory with backslashes on Windows only", {
 
-   # the form validateInstallDir() produces on Windows
-   expect_identical(.rs.rig.installDirForRig("C:/Users/me/AppData/Roaming/rig/data/r", windows = TRUE),
+   # the form validateInstallDir() produces on Windows (paths that may not
+   # exist here, so they aren't resolved; that is tested below)
+   keep <- function(path) path
+   expect_identical(.rs.rig.installDirForRig("C:/Users/me/AppData/Roaming/rig/data/r", windows = TRUE, resolve = keep),
                     "C:\\Users\\me\\AppData\\Roaming\\rig\\data\\r")
-   expect_identical(.rs.rig.installDirForRig("D:/", windows = TRUE), "D:\\")
-   expect_identical(.rs.rig.installDirForRig("//server/share/R versions", windows = TRUE),
+   expect_identical(.rs.rig.installDirForRig("D:/", windows = TRUE, resolve = keep), "D:\\")
+   expect_identical(.rs.rig.installDirForRig("//server/share/R versions", windows = TRUE, resolve = keep),
                     "\\\\server\\share\\R versions")
-   expect_identical(.rs.rig.installDirForRig("C:\\R", windows = TRUE), "C:\\R")
+   expect_identical(.rs.rig.installDirForRig("C:\\R", windows = TRUE, resolve = keep), "C:\\R")
 
    # elsewhere a backslash is an ordinary character in a file name
    expect_identical(.rs.rig.installDirForRig("/home/me/R", windows = FALSE), "/home/me/R")
@@ -175,6 +177,38 @@ test_that("rig is given the R install directory with backslashes on Windows only
    directory <- "C:/Users/me/R"
    expect_identical(.rs.rig.installDirForRig(directory),
                     .rs.rig.installDirForRig(directory, windows = .rs.platform.isWindows))
+
+})
+
+test_that("folders not created yet keep their names after the real path of what exists", {
+
+   root <- tempfile("rig-real-path-")
+   dir.create(root)
+   on.exit(unlink(root, recursive = TRUE), add = TRUE)
+   real <- normalizePath(root, winslash = "/")
+
+   expect_identical(.rs.rig.realPath(root), real)
+   expect_identical(.rs.rig.realPath(file.path(root, "new", "R")), paste0(real, "/new/R"))
+
+})
+
+test_that("rig is given the real R install directory when it's reached through a junction", {
+
+   skip_if_not(.rs.platform.isWindows, "junctions are Windows only")
+
+   # rig 0.11 fails on its R links when the folder goes through a junction (#19468)
+   root <- tempfile("rig-junction-")
+   target <- file.path(root, "real")
+   junction <- file.path(root, "junction")
+   dir.create(target, recursive = TRUE)
+   on.exit(unlink(root, recursive = TRUE), add = TRUE)
+   expect_true(Sys.junction(target, junction))
+
+   expected <- chartr("/", "\\", normalizePath(target, winslash = "/"))
+   expect_identical(.rs.rig.installDirForRig(junction, windows = TRUE), expected)
+   expect_identical(.rs.rig.installDirForRig(file.path(junction, "new"), windows = TRUE),
+                    paste0(expected, "\\new"))
+   expect_identical(.rs.rig.installDirForRig(target, windows = TRUE), expected)
 
 })
 
