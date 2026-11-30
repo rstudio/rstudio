@@ -79,6 +79,61 @@ bool expiredInQueue(Clock::time_point queuedTime, int timeoutMs, Clock::time_poi
    return timeoutMs > 0 && now - queuedTime >= std::chrono::milliseconds(timeoutMs);
 }
 
+bool busyAnswerDue(Clock::time_point queuedTime, int timeoutMs, Clock::time_point now)
+{
+   if (timeoutMs <= 0)
+      return false;
+
+   int marginMs = std::min(5000, timeoutMs / 5);
+   return now - queuedTime >= std::chrono::milliseconds(timeoutMs - marginMs);
+}
+
+BlockedRequestAction blockedRequestAction(const BlockedRequest& request,
+                                          bool busyAnswerSent,
+                                          Clock::time_point now)
+{
+   if (request.backendGone)
+      return BlockedRequestAction::Drop;
+   if (request.answered)
+      return BlockedRequestAction::Wait;
+   if (request.canceled)
+      return BlockedRequestAction::AnswerCanceled;
+
+   bool due = request.responseTimeout > 0 &&
+      (busyAnswerSent || busyAnswerDue(request.queuedTime, request.responseTimeout, now));
+   if (!due)
+      return BlockedRequestAction::Wait;
+
+   return request.silent ? BlockedRequestAction::AnswerBusyKeep : BlockedRequestAction::AnswerBusy;
+}
+
+int queueTimeout(const DrainedRequest& request)
+{
+   if (request.waitedOnUserCode && !request.silent)
+      return request.responseTimeout;
+   return request.timeout;
+}
+
+DrainAction drainAction(const DrainedRequest& request, int maxWaitMs, Clock::time_point now)
+{
+   if (request.answered)
+      return DrainAction::RunUnanswered;
+   if (request.canceled)
+      return DrainAction::AnswerCanceled;
+   if (expiredInQueue(request.queuedTime, queueTimeout(request), now))
+      return DrainAction::AnswerTimedOut;
+
+   bool pastCap = now - request.queuedTime > std::chrono::milliseconds(maxWaitMs);
+   if (!request.waitedOnUserCode && pastCap)
+      return DrainAction::RejectQueueCap;
+   return DrainAction::Run;
+}
+
+bool waitNoticeDue(Clock::time_point queuedTime, Clock::time_point now)
+{
+   return now - queuedTime >= std::chrono::milliseconds(3000);
+}
+
 void BusyHandoff::started()
 {
    held_ = false;
