@@ -48364,7 +48364,7 @@ var GutterKeyboardHandler = /** @class */ (function () {
             }
             e.preventDefault();
             var row = this.editor.getCursorPosition().row;
-            if (!this.editor.isRowVisible(row))
+            if (!this.editor.isRowFullyVisible(row))
                 this.editor.scrollToLine(row, true, false);
             setTimeout(
             function () {
@@ -48476,24 +48476,7 @@ var GutterKeyboardHandler = /** @class */ (function () {
                         break;
                     }
                     else if (this.gutterLayer.session.foldWidgets[row] === 'end') {
-                        var range = this.editor.session.getFoldWidgetRange(row, true);
-                        this.$blurFoldWidget(this.activeRowIndex);
-                        this.editor.session.onFoldWidgetClick(row, e);
-                        var folded = range && this.editor.session.isRowFolded(row);
-                        var widgetRow = folded ? range.start.row : row;
-                        this.editor.renderer.updateFull(true);
-                        if (!this.editor.isRowFullyVisible(widgetRow)) {
-                            this.editor.scrollToLine(widgetRow, true, false);
-                            this.editor.renderer.updateFull(true);
-                        }
-                        var widgetIndex = this.$rowToRowIndex(widgetRow);
-                        if (widgetIndex !== null && this.$isFoldWidgetVisible(widgetIndex)) {
-                            this.activeRowIndex = widgetIndex;
-                            this.$focusFoldWidget(widgetIndex);
-                        }
-                        else {
-                            this.element.focus();
-                        }
+                        this.$activateEndFoldWidget(row, e);
                         break;
                     }
                     return;
@@ -48503,6 +48486,34 @@ var GutterKeyboardHandler = /** @class */ (function () {
                     break;
             }
             return;
+        }
+    };
+    GutterKeyboardHandler.prototype.$activateEndFoldWidget = function (row, e) {
+        var session = this.editor.session;
+        var range = session.getFoldWidgetRange(row, true);
+        this.$blurFoldWidget(this.activeRowIndex);
+        session.onFoldWidgetClick(row, e);
+        var fold = range && session.getFoldAt(range.start.row, range.start.column, 1);
+        var folded = !!fold && fold.range.isEqual(range);
+        var widgetRow = folded ? range.start.row : row;
+        this.editor.renderer.updateFull(true);
+        if (!this.editor.isRowFullyVisible(widgetRow)) {
+            this.editor.scrollToLine(widgetRow, true, false);
+            this.editor.renderer.updateFull(true);
+        }
+        var widgetIndex = this.$rowToRowIndex(widgetRow);
+        var takesFocus = widgetIndex !== null && this.$isFoldWidgetVisible(widgetIndex);
+        if (takesFocus && folded) {
+            var lineEnd = session.getLine(widgetRow).length;
+            takesFocus = session.foldWidgets[widgetRow] === "start"
+                && session.getFoldAt(widgetRow, lineEnd, 1) === fold;
+        }
+        if (takesFocus) {
+            this.activeRowIndex = widgetIndex;
+            this.$focusFoldWidget(widgetIndex);
+        }
+        else {
+            this.element.focus();
         }
     };
     GutterKeyboardHandler.prototype.$blurGutter = function () {
