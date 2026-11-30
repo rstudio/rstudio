@@ -37,6 +37,7 @@ import com.google.gwt.aria.client.Roles;
 import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JavaScriptObject;
 import com.google.gwt.core.client.Scheduler;
+import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.user.client.Window;
 import com.google.gwt.user.client.ui.Button;
@@ -220,8 +221,12 @@ public class ChatSatelliteWindow extends SatelliteWindow
       if (!shown)
       {
          // Below the toolbar from the start, and before the frame in focus
-         // order as in the pane; layoutFrame() sizes it
+         // order as in the pane; layoutFrame() sizes it. LayoutPanel.insert
+         // appends the DOM layer, so move it (not the frame, which would reload).
          panel.insert(consoleWaitNotice_, panel.getWidgetIndex(frame_));
+         Element noticeEl = panel.getWidgetContainerElement(consoleWaitNotice_);
+         noticeEl.getParentElement().insertBefore(
+            noticeEl, panel.getWidgetContainerElement(frame_));
          panel.setWidgetLeftRight(consoleWaitNotice_, 0, Unit.PX, 0, Unit.PX);
          panel.setWidgetTopHeight(consoleWaitNotice_, TOOLBAR_HEIGHT, Unit.PX, 1, Unit.PX);
       }
