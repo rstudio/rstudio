@@ -20,6 +20,7 @@
 #include <boost/lambda/bind.hpp>
 
 #include <shared_core/FilePath.hpp>
+#include <shared_core/Memory.hpp>
 
 #include <core/FileSerializer.hpp>
 #include <core/Exec.hpp>
@@ -565,8 +566,11 @@ struct SourceDocEvent
    bool dirty;
 };
 
-boost::mutex s_sourceDocEventsMutex;
-std::deque<SourceDocEvent> s_sourceDocEvents;
+// leaked: the offline thread can still be posting an event while the session
+// exits. 's_sourceDocEventsStopped' is guarded by the mutex as well.
+boost::mutex& s_sourceDocEventsMutex = core::make_leaked<boost::mutex>();
+std::deque<SourceDocEvent>& s_sourceDocEvents = core::make_leaked<std::deque<SourceDocEvent>>();
+bool s_sourceDocEventsStopped = false;
 
 void applySourceDocEvents()
 {
@@ -598,23 +602,45 @@ void applySourceDocEvents()
 
 void postSourceDocEvent(const SourceDocEvent& event)
 {
+   // a replay is already on its way to the main thread if events are waiting
+   bool replayScheduled = false;
+
    LOCK_MUTEX(s_sourceDocEventsMutex)
    {
-      // only the latest of a run of updates to one document matters
-      bool supersedes = event.kind == SourceDocEvent::Updated &&
-                        !s_sourceDocEvents.empty() &&
-                        s_sourceDocEvents.back().kind == SourceDocEvent::Updated &&
-                        s_sourceDocEvents.back().path == event.path;
-      if (supersedes)
-         s_sourceDocEvents.back() = event;
+      if (s_sourceDocEventsStopped)
+         return;
+
+      replayScheduled = !s_sourceDocEvents.empty();
+
+      // only the latest event for a document matters, and none of the
+      // earlier ones once every document is removed
+      if (event.kind == SourceDocEvent::AllRemoved)
+      {
+         s_sourceDocEvents.clear();
+      }
       else
-         s_sourceDocEvents.push_back(event);
+      {
+         s_sourceDocEvents.erase(
+            std::remove_if(
+               s_sourceDocEvents.begin(),
+               s_sourceDocEvents.end(),
+               [&event](const SourceDocEvent& pending) {
+                  return pending.kind != SourceDocEvent::AllRemoved &&
+                         pending.path == event.path;
+               }),
+            s_sourceDocEvents.end());
+      }
+
+      s_sourceDocEvents.push_back(event);
    }
    END_LOCK_MUTEX
 
-   // runs at once when already on the main thread, which also applies any
-   // earlier events still waiting to be replayed there
-   module_context::executeOnMainThread(applySourceDocEvents);
+   // on the main thread, apply this event now, along with any that are
+   // still waiting to be replayed there
+   if (core::thread::isMainThread())
+      applySourceDocEvents();
+   else if (!replayScheduled)
+      module_context::executeOnMainThread(applySourceDocEvents);
 }
 
 // cheap enough for any thread; isBookdownRmd() has the last word when the
@@ -661,6 +687,13 @@ void onAllSourceDocsRemoved()
 
 void onShutdown(bool)
 {
+   LOCK_MUTEX(s_sourceDocEventsMutex)
+   {
+      s_sourceDocEventsStopped = true;
+      s_sourceDocEvents.clear();
+   }
+   END_LOCK_MUTEX
+
    // reaping a pandoc run starts the next one; without this, one started
    // while the session's children are being terminated would outlive it
    indexer().stop();
