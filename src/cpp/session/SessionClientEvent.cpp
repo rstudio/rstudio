@@ -229,7 +229,8 @@ const int kRInstallCompleted = 212;
 const int kRenvRestorePrompt = 213;
 const int kQuitAborted = 214;
 const int kAssistantNesMissingChanged = 215;
-const int kJuliaEvent = 216;
+const int kChatConsoleWait = 216;
+const int kJuliaEvent = 217;
 
 }
 
@@ -644,6 +645,8 @@ std::string ClientEvent::typeName() const
          return "quit_aborted";
       case client_events::kAssistantNesMissingChanged:
          return "assistant_nes_missing_changed";
+      case client_events::kChatConsoleWait:
+         return "chat_console_wait";
       case client_events::kJuliaEvent:
          return "julia_event";
       default:
