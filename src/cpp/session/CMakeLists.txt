@@ -140,10 +140,21 @@ endforeach()
 
 # verify libclang is installed (Windows only)
 if(WIN32)
-   set(LIBCLANG_VERSION "13.0.1")
+   # not x64's 13.0.1: LLVM 13 can't read the ARM64 Rtools headers, and its
+   # ARM64 build aborts on failed asserts; keep in step with install-dependencies.cmd
+   set(LIBCLANG_ARM64_VERSION "23.1.6")
+   set(LIBCLANG_ARM64_DIR "${RSTUDIO_DEPENDENCIES_DIR}/common/libclang/${LIBCLANG_ARM64_VERSION}/arm64")
+   if(RSTUDIO_WINDOWS_ARM64)
+      set(LIBCLANG_VERSION "${LIBCLANG_ARM64_VERSION}")
+   else()
+      set(LIBCLANG_VERSION "13.0.1")
+   endif()
    set(LIBCLANG_DIR "${RSTUDIO_DEPENDENCIES_DIR}/common/libclang/${LIBCLANG_VERSION}")
    if(NOT EXISTS "${LIBCLANG_DIR}")
       message(FATAL_ERROR "libclang ${LIBCLANG_VERSION} not found  (re-run install-dependencies script to install)")
+   endif()
+   if(RSTUDIO_PACKAGE_ARM64_SESSION AND NOT EXISTS "${LIBCLANG_ARM64_DIR}")
+      message(FATAL_ERROR "ARM64 libclang ${LIBCLANG_ARM64_VERSION} not found in ${LIBCLANG_ARM64_DIR}")
    endif()
 endif()
 
@@ -589,7 +600,7 @@ if(WIN32)
 
    endif()
 
-   if(NOT RSTUDIO_SESSION_WIN32)
+   if(NOT RSTUDIO_SESSION_SUBBUILD)
       add_subdirectory(consoleio)
    endif()
 
@@ -647,6 +658,9 @@ if(WIN32)
 
    # mark rsessionMain() for export from the DLL (vs import in the stubs)
    target_compile_definitions(rsession-shared PRIVATE RSESSION_BUILDING_SHARED)
+
+   # libclang folder version for development builds (see SessionOptions.cpp)
+   target_compile_definitions(rsession-shared PRIVATE RSTUDIO_LIBCLANG_VERSION="${LIBCLANG_VERSION}")
 
    target_link_libraries(rsession-shared ${SESSION_LIBRARIES} "${LIBR_LIBRARIES}")
 
@@ -743,12 +757,12 @@ endif()
 # resources and R scripts below stay gated to the primary build; postback's own
 # install rules are harmless in the alternate build, which only runs the build
 # (never the install) target.
-if(NOT RSTUDIO_SESSION_WIN32)
+if(NOT RSTUDIO_SESSION_SUBBUILD)
    add_subdirectory(postback)
 endif()
 
-# include resources, R scripts and binaries if this isn't a session 32-bit build
-if(NOT RSTUDIO_SESSION_WIN32 AND NOT RSESSION_ALTERNATE_BUILD)
+# include resources, R scripts and binaries if this isn't a session-only build (32-bit or ARM64)
+if(NOT RSTUDIO_SESSION_SUBBUILD AND NOT RSESSION_ALTERNATE_BUILD)
 
    # HTML resources
    file(GLOB HTML_RESOURCE_FILES "resources/*.html")
@@ -1011,8 +1025,21 @@ if(NOT RSTUDIO_SESSION_WIN32 AND NOT RSESSION_ALTERNATE_BUILD)
               DESTINATION "${RSTUDIO_INSTALL_BIN}")
    endif()
 
+   # the ARM64 session, from the SessionWinARM64 session-only build; no empty
+   # folder fallback, so a missing ARM64 build stops the package build
+   if(WIN32 AND RSTUDIO_PACKAGE_ARM64_SESSION)
+      install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/arm64"
+              USE_SOURCE_PERMISSIONS
+              DESTINATION "${RSTUDIO_INSTALL_BIN}")
+   endif()
+
    # install libclang
-   if(WIN32)
+   if(WIN32 AND (RSTUDIO_WINDOWS_ARM64 OR RSTUDIO_PACKAGE_ARM64_SESSION))
+      file(GLOB LIBCLANG_ARM64_FILES "${LIBCLANG_ARM64_DIR}/*")
+      install(PROGRAMS ${LIBCLANG_ARM64_FILES}
+              DESTINATION  ${RSTUDIO_INSTALL_BIN}/rsclang/arm64)
+   endif()
+   if(WIN32 AND NOT RSTUDIO_WINDOWS_ARM64)
       file(GLOB LIBCLANG_32_FILES "${LIBCLANG_DIR}/x86/*")
       install(PROGRAMS ${LIBCLANG_32_FILES}
               DESTINATION  ${RSTUDIO_INSTALL_BIN}/rsclang/x86)

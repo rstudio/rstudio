@@ -3,10 +3,15 @@ args <- commandArgs(TRUE)
 # Put the path containing the C compiler on the PATH.
 Sys.setenv(PATH = paste(dirname(args[1]), Sys.getenv("PATH"), sep = ";"))
 
-# Find R DLLs.
-dlls <- list.files(R.home("bin"), pattern = "dll$", full.names = TRUE)
+# The folder whose DLLs get .lib files, and the machine they're for: this R's
+# own, unless given (a cross-compiled build's R can't run here).
+binDir <- if (length(args) >= 2L) args[2] else R.home("bin")
+machine <- if (length(args) >= 3L) args[3] else if (nzchar(.Platform$r_arch)) .Platform$r_arch else toupper(sub("^aarch64$", "arm64", R.version$arch))
 
-message("Generating .lib files for DLLs in ", R.home("bin"))
+# Find R DLLs.
+dlls <- list.files(binDir, pattern = "dll$", full.names = TRUE)
+
+message("Generating .lib files for DLLs in ", binDir)
 
 # Generate corresponding 'lib' file for each DLL.
 for (dll in dlls) {
@@ -48,7 +53,7 @@ for (dll in dlls) {
    # Call 'lib.exe' to generate the library file.
    outfile <- sub("dll$", "lib", dll)
    fmt <- "lib.exe /def:%s /out:%s /machine:%s"
-   cmd <- sprintf(fmt, def, outfile, .Platform$r_arch)
+   cmd <- sprintf(fmt, def, outfile, machine)
    system(cmd)
    
 }

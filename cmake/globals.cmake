@@ -281,19 +281,43 @@ if(RSTUDIO_NO_ELECTRON)
    set(RSTUDIO_ELECTRON FALSE)
 endif()
 
-# set session32 if specified
+# x64 Windows package: include the ARM64 session, built into
+# <build>/src/cpp/session/arm64 by the SessionWinARM64 session-only build
+option(RSTUDIO_PACKAGE_ARM64_SESSION "Include the ARM64 session in the x64 Windows package" OFF)
+
+# session-only builds (packaged inside the main build's bin folder)
 if(WIN32)
    if(RSTUDIO_TARGET STREQUAL "SessionWin32")
       set(RSTUDIO_SESSION_WIN32 TRUE)
+      set(RSTUDIO_SESSION_SUBBUILD TRUE)
       add_definitions(-D_X86_)
+   elseif(CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
+      # an ARM64 compiler builds a native ARM64 RStudio
+      set(RSTUDIO_WINDOWS_ARM64 TRUE)
+      add_definitions(-D_ARM64_)
+      if(RSTUDIO_TARGET STREQUAL "SessionWinARM64")
+         set(RSTUDIO_SESSION_WINARM64 TRUE)
+         set(RSTUDIO_SESSION_SUBBUILD TRUE)
+      endif()
    else()
       add_definitions(-D_AMD64_)
+   endif()
+
+   # an ARM64 build on a non-ARM64 machine can't run the ARM64 R or what it builds:
+   # FindLibR.cmake reads R's folders from LIBR_HOME, and tests are discovered at test time
+   if(RSTUDIO_WINDOWS_ARM64 AND NOT DEFINED RSTUDIO_CROSS_COMPILE AND
+      NOT CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "ARM64")
+      set(RSTUDIO_CROSS_COMPILE TRUE)
+   endif()
+   if(RSTUDIO_CROSS_COMPILE)
+      set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
+      set(RSTUDIO_VERIFY_R_VERSION FALSE)
    endif()
 endif()
 
 # record git revision hash (cache it since we don't use this in development
 # mode and we don't want it to force rebuilds there)
-if(NOT RSTUDIO_SESSION_WIN32 AND NOT RSTUDIO_GIT_REVISION_HASH)
+if(NOT RSTUDIO_SESSION_SUBBUILD AND NOT RSTUDIO_GIT_REVISION_HASH)
    find_program(GIT_EXECUTABLE git)
    if(GIT_EXECUTABLE)
       execute_process(
@@ -539,6 +563,8 @@ else()
    if (RSTUDIO_ELECTRON)
       if (RSTUDIO_SESSION_WIN32)
          set(RSTUDIO_INSTALL_BIN resources/app/bin/x86)
+      elseif (RSTUDIO_SESSION_WINARM64)
+         set(RSTUDIO_INSTALL_BIN resources/app/bin/arm64)
       else()
          set(RSTUDIO_INSTALL_BIN resources/app/bin)
       endif()
@@ -547,6 +573,8 @@ else()
    else()
       if (RSTUDIO_SESSION_WIN32)
          set(RSTUDIO_INSTALL_BIN x86)
+      elseif (RSTUDIO_SESSION_WINARM64)
+         set(RSTUDIO_INSTALL_BIN arm64)
       else()
          set(RSTUDIO_INSTALL_BIN bin)
       endif()

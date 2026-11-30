@@ -68,10 +68,19 @@ if(RSTUDIO_SESSION_WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
       "Use the 'x86 Native Tools Command Prompt for VS'.")
 elseif(NOT RSTUDIO_SESSION_WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
    message(FATAL_ERROR
-      "The Windows build needs a 64-bit (x64) MSVC compiler, but a "
+      "The Windows build needs a 64-bit (x64 or ARM64) MSVC compiler, but a "
       "${CMAKE_SIZEOF_VOID_P}-pointer-byte compiler was detected.\n"
       "Use the 'x64 Native Tools Command Prompt for VS 2026', or run "
-      "src/cpp/tools/windows-dev.cmd (which sets -arch=amd64).")
+      "src/cpp/tools/windows-dev.cmd (which sets -arch=amd64). For ARM64, "
+      "use VsDevCmd.bat -arch=arm64 -host_arch=arm64.")
+endif()
+
+# The SessionWinARM64 target needs an ARM64 compiler; the 64-bit check above
+# also accepts x64, which would put x64 files in the arm64 folder.
+if(RSTUDIO_TARGET STREQUAL "SessionWinARM64" AND NOT RSTUDIO_WINDOWS_ARM64)
+   message(FATAL_ERROR
+      "The SessionWinARM64 target needs an ARM64 MSVC compiler.\n"
+      "Use VsDevCmd.bat -arch=arm64 -host_arch=arm64.")
 endif()
 
 # 4. Ninja is the supported, CI-tested generator. The Visual Studio multi-config

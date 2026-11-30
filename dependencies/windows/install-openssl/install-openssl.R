@@ -37,58 +37,48 @@ xcopy <- function(src, dst) {
 # an explicit config-load call in code would still read one.
 OPTS <- "no-asm no-shared no-autoload-config -DUNICODE -D_UNICODE"
 
-section("Building OpenSSL 32bit (Debug)")
-TARGET <- sprintf("build-%s-debug-32", NAME)
-unlink(TARGET, recursive = TRUE)
-xcopy(NAME, TARGET)
-setwd(TARGET)
-destdir <- normalizePath(file.path(getwd(), "build"), winslash = "\\", mustWork = FALSE)
-exec("vcvarsall.bat", "x86 && perl Configure debug-VC-WIN32 -d", OPTS)
-exec("vcvarsall.bat", "x86 && nmake")
-exec("vcvarsall.bat", "x86 && nmake test")
-exec("vcvarsall.bat", paste0("x86 && nmake install_sw DESTDIR=", destdir))
-setwd("..")
+build <- function(variant, arch, vcvars, target, test = TRUE) {
+   section("Building OpenSSL %s (%s)", arch, variant)
+   TARGET <- sprintf("build-%s-%s-%s", NAME, variant, arch)
+   unlink(TARGET, recursive = TRUE)
+   xcopy(NAME, TARGET)
+   setwd(TARGET)
+   destdir <- normalizePath(file.path(getwd(), "build"), winslash = "\\", mustWork = FALSE)
+   exec("vcvarsall.bat", sprintf("%s && perl Configure %s", vcvars, target), OPTS)
+   exec("vcvarsall.bat", sprintf("%s && nmake", vcvars))
+   if (test)
+      exec("vcvarsall.bat", sprintf("%s && nmake test", vcvars))
+   exec("vcvarsall.bat", sprintf("%s && nmake install_sw DESTDIR=%s", vcvars, destdir))
+   setwd("..")
+}
 
-section("Building OpenSSL 64bit (Debug)")
-TARGET <- sprintf("build-%s-debug-64", NAME)
-unlink(TARGET, recursive = TRUE)
-xcopy(NAME, TARGET)
-setwd(TARGET)
-destdir <- normalizePath(file.path(getwd(), "build"), winslash = "\\", mustWork = FALSE)
-exec("vcvarsall.bat", "amd64 && perl Configure debug-VC-WIN64A -d", OPTS)
-exec("vcvarsall.bat", "amd64 && nmake")
-exec("vcvarsall.bat", "amd64 && nmake test")
-exec("vcvarsall.bat", paste0("amd64 && nmake install_sw DESTDIR=", destdir))
-setwd("..")
+ARM64 <- identical(Sys.getenv("OPENSSL_ARCH"), "arm64")
 
-section("Building OpenSSL 32bit (Release)")
-TARGET <- sprintf("build-%s-release-32", NAME)
-unlink(TARGET, recursive = TRUE)
-xcopy(NAME, TARGET)
-setwd(TARGET)
-destdir <- normalizePath(file.path(getwd(), "build"), winslash = "\\", mustWork = FALSE)
-exec("vcvarsall.bat", "x86 && perl Configure VC-WIN32", OPTS)
-exec("vcvarsall.bat", "x86 && nmake")
-exec("vcvarsall.bat", "x86 && nmake test")
-exec("vcvarsall.bat", paste0("x86 && nmake install_sw DESTDIR=", destdir))
-setwd("..")
+# native compiler on an ARM64 machine; elsewhere (or with RSTUDIO_ARM64_CROSS=1)
+# the x64-hosted cross compiler, as in make-install-winarm64.bat
+arm64_native <- function() {
+   arch <- toupper(c(Sys.getenv("PROCESSOR_ARCHITECTURE"), Sys.getenv("PROCESSOR_ARCHITEW6432")))
+   "ARM64" %in% arch && !identical(Sys.getenv("RSTUDIO_ARM64_CROSS"), "1")
+}
 
-section("Building OpenSSL 64bit (Release)")
-TARGET <- sprintf("build-%s-release-64", NAME)
-unlink(TARGET, recursive = TRUE)
-xcopy(NAME, TARGET)
-setwd(TARGET)
-destdir <- normalizePath(file.path(getwd(), "build"), winslash = "\\", mustWork = FALSE)
-exec("vcvarsall.bat", "amd64 && perl Configure VC-WIN64A", OPTS)
-exec("vcvarsall.bat", "amd64 && nmake")
-exec("vcvarsall.bat", "amd64 && nmake test")
-exec("vcvarsall.bat", paste0("amd64 && nmake install_sw DESTDIR=", destdir))
-setwd("..")
+if (ARM64) {
+   # cross-compiled tests can't run on the build machine; the debug test suite
+   # takes hours without assembly, so only a native release build runs them
+   native <- arm64_native()
+   vcvars <- if (native) "arm64" else "x64_arm64"
+   build("debug",   "arm64", vcvars, "debug-VC-WIN64-ARM -d", test = FALSE)
+   build("release", "arm64", vcvars, "VC-WIN64-ARM", test = native)
+} else {
+   build("debug",   "32", "x86",   "debug-VC-WIN32 -d")
+   build("debug",   "64", "amd64", "debug-VC-WIN64A -d")
+   build("release", "32", "x86",   "VC-WIN32")
+   build("release", "64", "amd64", "VC-WIN64A")
+}
 
 section("Building redistributible")
 unlink("dist", recursive = TRUE)
 dir.create(file.path("dist", NAME), recursive = TRUE)
-dirs <- list.files(pattern = sprintf("^build-%s-", NAME))
+dirs <- list.files(pattern = sprintf("^build-%s-.*%s$", NAME, if (ARM64) "-arm64" else ""))
 lapply(dirs, function(dir) {
    # DESTDIR staging mirrors the default install path, whose folder name comes
    # from the build machine's ProgramW6432 / ProgramFiles(x86), so find it
@@ -104,7 +94,7 @@ lapply(dirs, function(dir) {
 })
 
 setwd("dist")
-zipfile <- sprintf("%s.zip", NAME)
+zipfile <- sprintf("%s%s.zip", NAME, if (ARM64) "-arm64" else "")
 zip(zipfile = zipfile, files = NAME, extras = "-q")
 
 install <- function(name) {
@@ -116,7 +106,14 @@ install <- function(name) {
       fatal("failed to move %s to %s", shQuote(name), shQuote(target))
 }
 
-install(NAME)
+if (ARM64) {
+   # replace only the ARM64 folders, keeping the x64 and 32-bit ones beside them
+   dir.create(file.path(OWD, "..", NAME), showWarnings = FALSE)
+   for (sub in list.files(NAME))
+      install(file.path(NAME, sub))
+} else {
+   install(NAME)
+}
 install(zipfile)
 
 setwd("..")

@@ -30,6 +30,11 @@ if(DEFINED ENV{LIBR_HOME} AND NOT LIBR_HOME)
    set(LIBR_HOME "$ENV{LIBR_HOME}")
 endif()
 
+# a cross-compiled build (see globals.cmake) can't run the target R
+if(RSTUDIO_CROSS_COMPILE AND NOT LIBR_HOME)
+   message(FATAL_ERROR "Cross-compiling: set LIBR_HOME to an R for the target architecture")
+endif()
+
 unset(_R_EXECUTABLE CACHE)
 
 if(LIBR_HOME)
@@ -111,49 +116,67 @@ endif()
 # 2. Query R for all paths (shared across all platforms)
 # ===========================================================================
 
-execute_process(
-   COMMAND "${_R_EXECUTABLE}" "--vanilla" "-s" "-e" "cat(R.home())"
-   OUTPUT_VARIABLE LIBR_HOME
-   RESULT_VARIABLE _R_RESULT
-)
-if(NOT _R_RESULT EQUAL 0 OR NOT LIBR_HOME)
-   message(FATAL_ERROR "Failed to query R.home() from '${_R_EXECUTABLE}'")
-endif()
-set(LIBR_HOME "${LIBR_HOME}" CACHE PATH "R home directory" FORCE)
+if(RSTUDIO_CROSS_COMPILE)
 
-set(LIBR_EXECUTABLE "${_R_EXECUTABLE}" CACHE PATH "R executable" FORCE)
-get_filename_component(LIBR_BIN_DIR "${LIBR_EXECUTABLE}" PATH)
-set(LIBR_BIN_DIR "${LIBR_BIN_DIR}" CACHE FILEPATH "R bin directory" FORCE)
+   # the target R can't run here: its folders are the ones R.home() reports
+   file(TO_CMAKE_PATH "${LIBR_HOME}" LIBR_HOME)
+   set(LIBR_HOME "${LIBR_HOME}" CACHE PATH "R home directory" FORCE)
 
-execute_process(
-   COMMAND "${LIBR_EXECUTABLE}" "--vanilla" "-s" "-e" "cat(R.home('include'))"
-   OUTPUT_VARIABLE LIBR_INCLUDE_DIRS
-   RESULT_VARIABLE _R_RESULT
-)
-if(NOT _R_RESULT EQUAL 0 OR NOT LIBR_INCLUDE_DIRS)
-   message(FATAL_ERROR "Failed to query R.home('include') from '${LIBR_EXECUTABLE}'")
-endif()
-set(LIBR_INCLUDE_DIRS "${LIBR_INCLUDE_DIRS}" CACHE PATH "R include directory" FORCE)
+   set(LIBR_EXECUTABLE "${_R_EXECUTABLE}" CACHE PATH "R executable" FORCE)
+   get_filename_component(LIBR_BIN_DIR "${LIBR_EXECUTABLE}" PATH)
+   set(LIBR_BIN_DIR "${LIBR_BIN_DIR}" CACHE FILEPATH "R bin directory" FORCE)
 
-execute_process(
-   COMMAND "${LIBR_EXECUTABLE}" "--vanilla" "-s" "-e" "cat(R.home('doc'))"
-   OUTPUT_VARIABLE LIBR_DOC_DIR
-   RESULT_VARIABLE _R_RESULT
-)
-if(NOT _R_RESULT EQUAL 0 OR NOT LIBR_DOC_DIR)
-   message(FATAL_ERROR "Failed to query R.home('doc') from '${LIBR_EXECUTABLE}'")
-endif()
-set(LIBR_DOC_DIR "${LIBR_DOC_DIR}" CACHE PATH "R doc directory" FORCE)
+   set(LIBR_INCLUDE_DIRS "${LIBR_HOME}/include" CACHE PATH "R include directory" FORCE)
+   set(LIBR_DOC_DIR "${LIBR_HOME}/doc" CACHE PATH "R doc directory" FORCE)
+   set(LIBR_LIB_DIR "${LIBR_HOME}/lib" CACHE PATH "R lib directory" FORCE)
 
-execute_process(
-   COMMAND "${LIBR_EXECUTABLE}" "--vanilla" "-s" "-e" "cat(R.home('lib'))"
-   OUTPUT_VARIABLE LIBR_LIB_DIR
-   RESULT_VARIABLE _R_RESULT
-)
-if(NOT _R_RESULT EQUAL 0 OR NOT LIBR_LIB_DIR)
-   message(FATAL_ERROR "Failed to query R.home('lib') from '${LIBR_EXECUTABLE}'")
+else()
+
+   execute_process(
+      COMMAND "${_R_EXECUTABLE}" "--vanilla" "-s" "-e" "cat(R.home())"
+      OUTPUT_VARIABLE LIBR_HOME
+      RESULT_VARIABLE _R_RESULT
+   )
+   if(NOT _R_RESULT EQUAL 0 OR NOT LIBR_HOME)
+      message(FATAL_ERROR "Failed to query R.home() from '${_R_EXECUTABLE}'")
+   endif()
+   set(LIBR_HOME "${LIBR_HOME}" CACHE PATH "R home directory" FORCE)
+
+   set(LIBR_EXECUTABLE "${_R_EXECUTABLE}" CACHE PATH "R executable" FORCE)
+   get_filename_component(LIBR_BIN_DIR "${LIBR_EXECUTABLE}" PATH)
+   set(LIBR_BIN_DIR "${LIBR_BIN_DIR}" CACHE FILEPATH "R bin directory" FORCE)
+
+   execute_process(
+      COMMAND "${LIBR_EXECUTABLE}" "--vanilla" "-s" "-e" "cat(R.home('include'))"
+      OUTPUT_VARIABLE LIBR_INCLUDE_DIRS
+      RESULT_VARIABLE _R_RESULT
+   )
+   if(NOT _R_RESULT EQUAL 0 OR NOT LIBR_INCLUDE_DIRS)
+      message(FATAL_ERROR "Failed to query R.home('include') from '${LIBR_EXECUTABLE}'")
+   endif()
+   set(LIBR_INCLUDE_DIRS "${LIBR_INCLUDE_DIRS}" CACHE PATH "R include directory" FORCE)
+
+   execute_process(
+      COMMAND "${LIBR_EXECUTABLE}" "--vanilla" "-s" "-e" "cat(R.home('doc'))"
+      OUTPUT_VARIABLE LIBR_DOC_DIR
+      RESULT_VARIABLE _R_RESULT
+   )
+   if(NOT _R_RESULT EQUAL 0 OR NOT LIBR_DOC_DIR)
+      message(FATAL_ERROR "Failed to query R.home('doc') from '${LIBR_EXECUTABLE}'")
+   endif()
+   set(LIBR_DOC_DIR "${LIBR_DOC_DIR}" CACHE PATH "R doc directory" FORCE)
+
+   execute_process(
+      COMMAND "${LIBR_EXECUTABLE}" "--vanilla" "-s" "-e" "cat(R.home('lib'))"
+      OUTPUT_VARIABLE LIBR_LIB_DIR
+      RESULT_VARIABLE _R_RESULT
+   )
+   if(NOT _R_RESULT EQUAL 0 OR NOT LIBR_LIB_DIR)
+      message(FATAL_ERROR "Failed to query R.home('lib') from '${LIBR_EXECUTABLE}'")
+   endif()
+   set(LIBR_LIB_DIR "${LIBR_LIB_DIR}" CACHE PATH "R lib directory" FORCE)
+
 endif()
-set(LIBR_LIB_DIR "${LIBR_LIB_DIR}" CACHE PATH "R lib directory" FORCE)
 
 # ===========================================================================
 # 3. Find libraries
@@ -163,19 +186,32 @@ set(_LIBR_LIBRARY_HINTS "${LIBR_LIB_DIR}")
 
 if(WIN32)
    # Windows: determine architecture and add bin paths
+   # An ARM64 R has no architecture subfolder; its programs live directly in bin.
    if(LIBR_FIND_WINDOWS_32BIT)
-      set(LIBR_ARCH "i386")
+      set(_LIBR_ARCH_BIN "${LIBR_HOME}/bin/i386")
+   elseif(EXISTS "${LIBR_HOME}/bin/x64")
+      set(_LIBR_ARCH_BIN "${LIBR_HOME}/bin/x64")
    else()
-      set(LIBR_ARCH "x64")
+      set(_LIBR_ARCH_BIN "${LIBR_HOME}/bin")
    endif()
    list(APPEND _LIBR_LIBRARY_HINTS
-      "${LIBR_HOME}/bin/${LIBR_ARCH}"
+      "${_LIBR_ARCH_BIN}"
       "${LIBR_HOME}/bin"
    )
 
-   # Generate .lib files from DLLs
+   # Generate .lib files from DLLs. When cross-compiling, the target R can't
+   # run here, so an x64 R runs dll2lib.R on the target R's DLLs.
+   if(RSTUDIO_CROSS_COMPILE)
+      if(NOT LIBR_HOME_X64)
+         message(FATAL_ERROR "Cross-compiling: set LIBR_HOME_X64 to an x64 R, which runs dll2lib.R")
+      endif()
+      set(_DLL2LIB_COMMAND "${LIBR_HOME_X64}/bin/x64/Rscript.exe" "dll2lib.R" "${CMAKE_C_COMPILER}"
+         "${_LIBR_ARCH_BIN}" "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")
+   else()
+      set(_DLL2LIB_COMMAND "${_LIBR_ARCH_BIN}/Rscript.exe" "dll2lib.R" "${CMAKE_C_COMPILER}")
+   endif()
    execute_process(
-      COMMAND "${LIBR_HOME}/bin/${LIBR_ARCH}/Rscript.exe" "dll2lib.R" "${CMAKE_C_COMPILER}"
+      COMMAND ${_DLL2LIB_COMMAND}
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tools"
       OUTPUT_VARIABLE _DLL2LIB_STDOUT
       ERROR_VARIABLE _DLL2LIB_STDERR
