@@ -88,11 +88,15 @@ test.describe('Editor gutter keyboard access', () => {
 
   test.afterEach(async ({ rstudioPage: page }) => {
     await clearPref(page, 'enable_screen_reader');
+    await clearPref(page, 'fold_style');
     await consoleActions.resetSourcePane();
   });
 
   test('fold widgets are reachable from the focused gutter', async ({ rstudioPage: page }) => {
     await setPref(page, 'enable_screen_reader', true);
+
+    // (the test also folds from the widgets on closing braces)
+    await setPref(page, 'fold_style', 'begin-and-end');
 
     const fileName = `gutter_keyboard_${Date.now()}.R`;
     await sourceActions.createAndOpenFile(fileName, FILE_CONTENT);

@@ -48368,6 +48368,8 @@ var GutterKeyboardHandler = /** @class */ (function () {
                 this.editor.scrollToLine(row, true, false);
             setTimeout(
             function () {
+                if (document.activeElement !== this.element)
+                    return;
                 this.editor.renderer.updateFull(true);
                 var foldLine = this.editor.session.getFoldLine(row);
                 var index = this.$rowToRowIndex(foldLine ? foldLine.start.row : row);
@@ -48477,7 +48479,8 @@ var GutterKeyboardHandler = /** @class */ (function () {
                         var range = this.editor.session.getFoldWidgetRange(row, true);
                         this.$blurFoldWidget(this.activeRowIndex);
                         this.editor.session.onFoldWidgetClick(row, e);
-                        var widgetRow = range ? range.start.row : row;
+                        var folded = range && this.editor.session.isRowFolded(row);
+                        var widgetRow = folded ? range.start.row : row;
                         this.editor.renderer.updateFull(true);
                         if (!this.editor.isRowFullyVisible(widgetRow)) {
                             this.editor.scrollToLine(widgetRow, true, false);
