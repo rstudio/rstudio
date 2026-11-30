@@ -1,12 +1,7 @@
 // Git pane: the changelist's sort headers, staging checkboxes, and
-// go-to-change buttons meet WCAG 2.5.8 Target Size (Minimum) (#19786).
-//
-// The header row was 16px, with 13px-tall sort buttons (Staged 41x13, Status
-// 51x13), and rows were 18px, so neighboring rows' 15x15 checkboxes and 12x10
-// go-to-change buttons were closer than 24px. axe-core's target-size rule
-// reports these as Needs Review rather than violations, since the targets have
-// tabindex=-1, so the scan fails on either. axe doesn't count the checkboxes
-// (images with role=checkbox) as targets, so their spacing is measured here.
+// go-to-change buttons meet WCAG 2.5.8 Target Size (Minimum) (#19786). axe
+// reports tabindex=-1 targets as Needs Review, so the scan fails on that too,
+// and it skips the role=checkbox images, so their spacing is measured here.
 
 import AxeBuilder from '@axe-core/playwright';
 import type { NodeResult } from 'axe-core';
@@ -70,8 +65,11 @@ test.describe('Git changelist target size (#19786)', () => {
     await openProject(page, rprojPath);
     await executeCommand(page, 'activateVcs');
     const table = page.locator(GIT_PANEL).getByRole('table', { name: 'Changed files', exact: true });
-    await expect(table.getByRole('checkbox', { name: 'Stage c.R', exact: true }))
+    // Opening the project writes .gitignore, whose row arrives with a later
+    // refresh; scanning before it could measure a table mid-redraw.
+    await expect(table.getByRole('checkbox', { name: 'Stage .gitignore', exact: true }))
       .toBeVisible({ timeout: 30000 });
+    await expect(table.getByRole('checkbox', { name: 'Stage c.R', exact: true })).toBeVisible();
 
     const results = await new AxeBuilder({ page })
       .include(`${GIT_PANEL} table[aria-label="Changed files"]`)
