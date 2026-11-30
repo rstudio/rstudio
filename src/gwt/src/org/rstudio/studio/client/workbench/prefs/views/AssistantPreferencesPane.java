@@ -90,9 +90,18 @@ public class AssistantPreferencesPane extends PreferencesPane
    @Override
    public RestartRequirement onApply(UserPrefs prefs)
    {
-      // Update preferences
-      String selectedAssistant = selAssistant_.getValue();
-      prefs.assistant().setGlobalValue(selectedAssistant);
+      // While a project overrides the code assistant, the locked selector shows
+      // the project's value, not the global one; saving it would replace the
+      // global preference that other projects use (#19742).
+      if (projectAssistantOverride_ == null)
+         prefs.assistant().setGlobalValue(selAssistant_.getValue());
+
+      // Also sync the (deprecated) Copilot setting with the global value saved
+      // here, which initialize() may have reset even under an override.
+      // disableCopilot() relies on this mirror being accurate.
+      prefs.copilotEnabled().setGlobalValue(
+            prefs.assistant().getGlobalValue().equals(UserPrefsAccessor.ASSISTANT_COPILOT));
+
       prefs.chatProvider().setGlobalValue(selChatProvider_.getValue());
       prefs.assistantTabKeyBehavior().setGlobalValue(selAssistantTabKeyBehavior_.getValue());
       prefs.assistantCompletionsTrigger().setGlobalValue(selAssistantCompletionsTrigger_.getValue());
@@ -103,8 +112,6 @@ public class AssistantPreferencesPane extends PreferencesPane
       prefs.editSuggestionDiffGranularity().setGlobalValue(selEditSuggestionDiffGranularity_.getValue());
 
       // Also sync (deprecated) Copilot settings for now
-      prefs.copilotEnabled().setGlobalValue(
-            selectedAssistant.equals(UserPrefsAccessor.ASSISTANT_COPILOT));
       prefs.copilotTabKeyBehavior().setGlobalValue(selAssistantTabKeyBehavior_.getValue());
       prefs.copilotCompletionsTrigger().setGlobalValue(selAssistantCompletionsTrigger_.getValue());
 
@@ -1078,11 +1085,19 @@ public class AssistantPreferencesPane extends PreferencesPane
                   lblAssistantStatus_.setText(AssistantResponseTypes.AssistantAgentNotRunningReason.reasonToString(reason, Assistant.getDisplayName(type)));
 
                   // Show Install button for Posit Assistant when not installed,
-                  // unless the administrator manages the installation -- the
-                  // backend refuses the install the button would start.
+                  // unless the administrator manages the installation (the
+                  // backend refuses the install) or the project sets another
+                  // assistant: installing would not make Posit AI this
+                  // project's assistant, and the backend refuses it unless the
+                  // chat provider is Posit Assistant. The locked selector can
+                  // still show Posit AI then, when the project's assistant
+                  // isn't offered in this session.
+                  boolean projectSelectsOther = projectAssistantOverride_ != null &&
+                      !projectAssistantOverride_.equals(UserPrefsAccessor.ASSISTANT_POSIT);
                   if (reason == AssistantResponseTypes.AssistantAgentNotRunningReason.NotInstalled &&
                       type.equals(UserPrefsAccessor.ASSISTANT_POSIT) &&
-                      paiUtil_.isPositAssistantInstallationEnabled())
+                      paiUtil_.isPositAssistantInstallationEnabled() &&
+                      !projectSelectsOther)
                   {
                      showButtons(btnInstall_, btnRefresh_);
                   }
@@ -1149,8 +1164,10 @@ public class AssistantPreferencesPane extends PreferencesPane
       // takes the assistant preference with it -- the backend picks the agent
       // to run from that preference, not from copilot_enabled -- so this write
       // lands before OK/Cancel, and anything undoing the switch has to undo it
-      // too (#18356).
-      if (prefs_.copilotEnabled().getValue())
+      // too (#18356). Under a project override the selector moves only to show
+      // the project's assistant, not a global choice, so leave the global
+      // preferences alone (#19742).
+      if (projectAssistantOverride_ == null && prefs_.copilotEnabled().getValue())
       {
          prefs_.copilotEnabled().setGlobalValue(false);
          prefs_.assistant().setGlobalValue(newAssistant);
@@ -1431,6 +1448,15 @@ public class AssistantPreferencesPane extends PreferencesPane
     */
    private void performPositAssistantInstall(boolean forAssistant, RevertTarget revert)
    {
+      // A project that sets the code assistant to Posit AI already selects it
+      // for the server's install check. The global preference is what other
+      // projects use, so it is left alone (#19803).
+      if (forAssistant && UserPrefsAccessor.ASSISTANT_POSIT.equals(projectAssistantOverride_))
+      {
+         doInstall(forAssistant, revert);
+         return;
+      }
+
       // Save the appropriate preference first - the server requires either
       // chatProvider or assistant to be set to "posit" before it will allow installation
       if (forAssistant)

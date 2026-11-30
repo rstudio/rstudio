@@ -20,6 +20,7 @@ import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.event.dom.client.ClickHandler;
 import com.google.gwt.event.dom.client.KeyCodes;
 import com.google.gwt.resources.client.ImageResource;
+import com.google.gwt.safehtml.shared.SafeHtmlUtils;
 import com.google.gwt.user.client.ui.PopupPanel.PositionCallback;
 import org.rstudio.core.client.a11y.A11y;
 import org.rstudio.core.client.command.ImageResourceProvider;
@@ -29,15 +30,15 @@ import org.rstudio.core.client.theme.res.ThemeResources;
 
 public class ToolbarMenuButton extends ToolbarButton
 {
+   // The menu half of a split button, placed right after the button it
+   // belongs to: a chevron, where a menu button of its own shows a caret.
    public ToolbarMenuButton(String text, String title, ToolbarPopupMenu menu, boolean rightAlignMenu)
    {
-      super(text,
-            title,
-            new ImageResource2x(ThemeResources.INSTANCE.menuDownArrow2x()),
-            (ImageResource) null,
-            (ClickHandler) null);
+      super(text, title, (ImageResource) null, (ImageResource) null, (ClickHandler) null);
 
-      leftImageWidget_.addStyleName("rstudio-themes-inverts");
+      // The chevron replaces the (empty) left image, so setLeftImage has
+      // nothing to show on this button.
+      leftImageCell_.setInnerSafeHtml(SafeHtmlUtils.fromSafeConstant(CHEVRON_DOWN));
 
       addMenuHandlers(menu, rightAlignMenu);
 
@@ -146,7 +147,6 @@ public class ToolbarMenuButton extends ToolbarButton
 
    private void menuClick()
    {
-      addStyleName(styles_.toolbarButtonPushed());
       // Some menus are rebuilt on every invocation. Ask the menu for
       // the most up-to-date version before proceeding.
       menu_.getDynamicPopupMenu(menu ->
@@ -160,6 +160,9 @@ public class ToolbarMenuButton extends ToolbarButton
          }
          else
          {
+            // Pressed once its menu shows: a menu whose items fail to load
+            // never calls back, and only closing the menu unpresses it.
+            addStyleName(styles_.toolbarButtonPushed());
             if (rightAlignMenu_)
             {
                menu.setPopupPositionAndShow(new PositionCallback()
@@ -168,11 +171,14 @@ public class ToolbarMenuButton extends ToolbarButton
                   public void setPosition(int offsetWidth,
                                           int offsetHeight)
                   {
+                     // A split button's menu half has no caret image; its
+                     // menu lines up with its right edge.
+                     int right = rightImageWidget_ != null ?
+                           rightImageWidget_.getAbsoluteLeft() + 20 :
+                           ToolbarMenuButton.this.getAbsoluteLeft() +
+                                 ToolbarMenuButton.this.getOffsetWidth();
                      menu.setPopupPosition(
-                           (rightImageWidget_ != null ?
-                                 rightImageWidget_.getAbsoluteLeft() :
-                                 leftImageWidget_.getAbsoluteLeft())
-                                 + 20 - offsetWidth,
+                           right - offsetWidth,
                            ToolbarMenuButton.this.getAbsoluteTop() +
                                  ToolbarMenuButton.this.getOffsetHeight());
                   }
@@ -201,4 +207,12 @@ public class ToolbarMenuButton extends ToolbarButton
    private ToolbarPopupMenu menu_;
    private boolean rightAlignMenu_;
    private boolean menuShowing_;
+
+   // Drawn in the text colour, so that it follows the theme
+   private static final String CHEVRON_DOWN =
+         "<svg width=\"10\" height=\"10\" viewBox=\"0 0 10 10\"" +
+         " aria-hidden=\"true\" focusable=\"false\">" +
+         "<path d=\"M1.5 3.5L5 7L8.5 3.5\" fill=\"none\"" +
+         " stroke=\"currentColor\" stroke-width=\"1.25\"/>" +
+         "</svg>";
 }

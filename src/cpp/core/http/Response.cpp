@@ -32,6 +32,7 @@
 #include <shared_core/Hash.hpp>
 #include <core/RegexUtils.hpp>
 #include <core/FileSerializer.hpp>
+#include <core/ZlibUtil.hpp>
 
 #ifndef _WIN32
 #include "zlib.h"
@@ -179,7 +180,7 @@ public:
                              kDefaultMemoryUsage,
                              Z_DEFAULT_STRATEGY);
       if (res != Z_OK)
-          return systemError(res, "ZLib initialization error", ERROR_LOCATION);
+         return zlib::zlibError(res, "ZLib initialization error", ERROR_LOCATION);
 
       return Success();
    }
@@ -682,6 +683,7 @@ namespace Message {
    const char * const Forbidden = "Forbidden";
    const char * const NotFound = "Not Found";
    const char * const MethodNotAllowed = "Method Not Allowed";
+   const char * const ContentTooLarge = "Content Too Large";
    const char * const RangeNotSatisfiable = "Range Not Satisfyable";
    const char * const InternalServerError = "Internal Server Error";
    const char * const NotImplemented = "Not Implemented";
@@ -754,6 +756,10 @@ void Response::ensureStatusMessage() const
 
          case MethodNotAllowed:
             statusMessage_ = status::Message::MethodNotAllowed;
+            break;
+
+         case ContentTooLarge:
+            statusMessage_ = status::Message::ContentTooLarge;
             break;
 
          case RangeNotSatisfiable:

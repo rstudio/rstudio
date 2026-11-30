@@ -26,11 +26,12 @@ public interface FileDialogStyles extends CssResource
    String filename();
 
    String breadcrumbFrame();
+   String filePane();
    String breadcrumb();
    String path();
    String home();
    String cloudHome();
-   String project();
+   String projectButton();
    String last();
    String fade();
    String goUp();
