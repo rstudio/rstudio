@@ -774,8 +774,13 @@
    # the target, the marker and (RIGSHIM2) the environment block come before
    # their lengths, in that order
    seek(con, size - trailer)
+   # the lengths are unsigned: one past R's integers reads as NA or negative,
+   # and they're added as doubles so their sum can't overflow
    sizes <- readBin(con, "integer", n = lengths, size = 4L, endian = "little")
-   if (any(sizes < 0L) || size < trailer + sum(sizes))
+   if (length(sizes) < lengths || anyNA(sizes) || any(sizes < 0L))
+      return(NA_character_)
+   sizes <- as.numeric(sizes)
+   if (size < trailer + sum(sizes))
       return(NA_character_)
 
    seek(con, size - trailer - sum(sizes))

@@ -1721,6 +1721,12 @@ test_that("the R a rig quick link runs is read from its footer", {
    expect_identical(.rs.rig.shimTarget(shim("plain.exe")), NA_character_)
    writeBin(c(charToRaw("MZ"), writeBin(c(1000L, 0L), raw(), size = 4L, endian = "little"), charToRaw("RIGSHIM1")), shim("cut.exe"))
    expect_identical(.rs.rig.shimTarget(shim("cut.exe")), NA_character_)
+   # damaged lengths: one past R's integers (0x80000000), and two whose sum
+   # overflows them (0x7FFFFFF0 each)
+   writeBin(c(charToRaw("MZ"), as.raw(c(0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00)), charToRaw("RIGSHIM1")), shim("na.exe"))
+   expect_identical(.rs.rig.shimTarget(shim("na.exe")), NA_character_)
+   writeBin(c(charToRaw("MZ"), writeBin(c(2147483632L, 2147483632L), raw(), size = 4L, endian = "little"), charToRaw("RIGSHIM1")), shim("overflow.exe"))
+   expect_identical(.rs.rig.shimTarget(shim("overflow.exe")), NA_character_)
    writeBin(charToRaw("SHIM1"), shim("short.exe"))
    expect_identical(.rs.rig.shimTarget(shim("short.exe")), NA_character_)
    expect_identical(.rs.rig.shimTarget(shim("missing.exe")), NA_character_)
