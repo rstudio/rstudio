@@ -45,13 +45,16 @@ test.describe('Git changelist target size (#19786)', () => {
     const projectDir = `${sandbox.dir}/${PROJECT_NAME}`.replace(/\\/g, '/');
     const rprojPath = `${projectDir}/${PROJECT_NAME}.Rproj`;
 
-    // Untracked files give the changelist several adjacent rows.
+    // Untracked files give the changelist several adjacent rows. A .gitignore
+    // that already ignores .Rproj.user leaves RStudio nothing to add to it on
+    // project open, so the first status lists every file.
     await executeInConsole(
       page,
       heredoc`
         {
           stopifnot(dir.create(${rPathLiteral(projectDir)}, recursive = TRUE))
           writeLines("Version: 1.0", ${rPathLiteral(rprojPath)})
+          writeLines(".Rproj.user", file.path(${rPathLiteral(projectDir)}, ".gitignore"))
           for (f in c("a.R", "b.R", "c.R"))
             writeLines("x <- 1", file.path(${rPathLiteral(projectDir)}, f))
           s <- system2("git", c("-C", shQuote(${rPathLiteral(projectDir)}), "init", "--quiet"))
@@ -65,11 +68,8 @@ test.describe('Git changelist target size (#19786)', () => {
     await openProject(page, rprojPath);
     await executeCommand(page, 'activateVcs');
     const table = page.locator(GIT_PANEL).getByRole('table', { name: 'Changed files', exact: true });
-    // Opening the project writes .gitignore, whose row arrives with a later
-    // refresh; scanning before it could measure a table mid-redraw.
-    await expect(table.getByRole('checkbox', { name: 'Stage .gitignore', exact: true }))
+    await expect(table.getByRole('checkbox', { name: 'Stage c.R', exact: true }))
       .toBeVisible({ timeout: 30000 });
-    await expect(table.getByRole('checkbox', { name: 'Stage c.R', exact: true })).toBeVisible();
 
     const results = await new AxeBuilder({ page })
       .include(`${GIT_PANEL} table[aria-label="Changed files"]`)
