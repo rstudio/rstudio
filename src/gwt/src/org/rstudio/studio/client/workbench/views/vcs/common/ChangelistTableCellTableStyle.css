@@ -53,6 +53,16 @@ span.status img:first-child {
 .cellTableHeader {
    border-top: none;
    border-left: none;
+   padding: 0;
+}
+
+/* The header's role=button div is its sort target. It fills the cell, with
+   the cell's padding moved inside it, and 3px around an 18px line makes it
+   24px tall for WCAG 2.5.8. */
+.cellTableSortableHeader > [role="button"] {
+   height: 18px;
+   line-height: 18px;
+   padding: 3px 2px;
 }
 
 .cellTableHeader:last-child {
