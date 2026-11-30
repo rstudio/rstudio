@@ -550,83 +550,113 @@ bool isBookdownContext()
    return module_context::isBookdownProject() && module_context::isPackageInstalled("bookdown");
 }
 
-// The source document events below can arrive on the offline thread, which
-// handles document saves while R occupies the main thread. The unsaved index
-// and the indexer belong to the main thread, so those events are replayed
-// there with syncUnsavedIndex().
-void syncUnsavedIndex(const std::string& path);
+// Source document events can arrive on the offline thread, which handles
+// document saves while R occupies the main thread; the unsaved index and the
+// indexer belong to the main thread. Every event is therefore recorded here
+// as a snapshot of what it reported, and applied on the main thread in the
+// order the events arrived.
+struct SourceDocEvent
+{
+   enum Kind { Updated, Removed, AllRemoved };
+
+   Kind kind;
+   std::string path;
+   std::string contents;
+   bool dirty;
+};
+
+boost::mutex s_sourceDocEventsMutex;
+std::deque<SourceDocEvent> s_sourceDocEvents;
+
+void applySourceDocEvents()
+{
+   std::deque<SourceDocEvent> events;
+   LOCK_MUTEX(s_sourceDocEventsMutex)
+   {
+      events.swap(s_sourceDocEvents);
+   }
+   END_LOCK_MUTEX
+
+   for (const SourceDocEvent& event : events)
+   {
+      if (event.kind == SourceDocEvent::AllRemoved)
+      {
+         s_unsavedIndex.removeAllUnsaved();
+         continue;
+      }
+
+      FileInfo fileInfo(module_context::resolveAliasedPath(event.path));
+      if (!isBookdownRmd(fileInfo))
+         continue;
+
+      if (event.kind == SourceDocEvent::Updated)
+         s_unsavedIndex.updateUnsaved(fileInfo, event.contents, event.dirty);
+      else
+         s_unsavedIndex.removeUnsaved(fileInfo);
+   }
+}
+
+void postSourceDocEvent(const SourceDocEvent& event)
+{
+   LOCK_MUTEX(s_sourceDocEventsMutex)
+   {
+      // only the latest of a run of updates to one document matters
+      bool supersedes = event.kind == SourceDocEvent::Updated &&
+                        !s_sourceDocEvents.empty() &&
+                        s_sourceDocEvents.back().kind == SourceDocEvent::Updated &&
+                        s_sourceDocEvents.back().path == event.path;
+      if (supersedes)
+         s_sourceDocEvents.back() = event;
+      else
+         s_sourceDocEvents.push_back(event);
+   }
+   END_LOCK_MUTEX
+
+   // runs at once when already on the main thread, which also applies any
+   // earlier events still waiting to be replayed there
+   module_context::executeOnMainThread(applySourceDocEvents);
+}
+
+// cheap enough for any thread; isBookdownRmd() has the last word when the
+// event is applied
+bool mayBeBookdownRmd(const std::string& path)
+{
+   return boost::algorithm::iends_with(path, ".rmd");
+}
 
 void onSourceDocUpdated(boost::shared_ptr<source_database::SourceDocument> pDoc)
 {
-   // ignore if the file doesn't have a path
-   if (pDoc->path().empty())
+   // ignore documents that cannot be chapters, including those with no path
+   if (!mayBeBookdownRmd(pDoc->path()))
       return;
 
-   if (!core::thread::isMainThread())
-   {
-      module_context::executeOnMainThread(boost::bind(syncUnsavedIndex, pDoc->path()));
-      return;
-   }
-
-   // update unsaved if it's a bookdown rmd
-   FileInfo fileInfo(module_context::resolveAliasedPath(pDoc->path()));
-   if (isBookdownRmd(fileInfo))
-      s_unsavedIndex.updateUnsaved(fileInfo, pDoc->contents(), pDoc->dirty());
-
+   SourceDocEvent event;
+   event.kind = SourceDocEvent::Updated;
+   event.path = pDoc->path();
+   event.contents = pDoc->contents();
+   event.dirty = pDoc->dirty();
+   postSourceDocEvent(event);
 }
 
 void onSourceDocRemoved(const std::string&, const std::string& path)
 {
-   // ignore if the file has no path
-   if (path.empty())
+   // ignore documents that cannot be chapters, including those with no path
+   if (!mayBeBookdownRmd(path))
       return;
 
-   if (!core::thread::isMainThread())
-   {
-      module_context::executeOnMainThread(boost::bind(syncUnsavedIndex, path));
-      return;
-   }
-
-   // remove from unsaved if it's a bookdown rmd
-   FileInfo fileInfo(module_context::resolveAliasedPath(path));
-   if (isBookdownRmd(fileInfo))
-      s_unsavedIndex.removeUnsaved(fileInfo);
+   SourceDocEvent event;
+   event.kind = SourceDocEvent::Removed;
+   event.path = path;
+   event.dirty = false;
+   postSourceDocEvent(event);
 }
 
 void onAllSourceDocsRemoved()
 {
-   if (!core::thread::isMainThread())
-   {
-      module_context::executeOnMainThread(onAllSourceDocsRemoved);
-      return;
-   }
-
-   s_unsavedIndex.removeAllUnsaved();
-}
-
-// Applies the state the document has in the source database when this runs,
-// which can be newer than the event it is replaying: events handled directly
-// on the main thread are not held back behind a replayed one.
-void syncUnsavedIndex(const std::string& path)
-{
-   std::string id;
-   Error error = source_database::getId(module_context::resolveAliasedPath(path), &id);
-   if (error || id.empty())
-   {
-      onSourceDocRemoved(std::string(), path);
-      return;
-   }
-
-   boost::shared_ptr<source_database::SourceDocument> pDoc(
-      new source_database::SourceDocument());
-   error = source_database::get(id, pDoc);
-   if (error)
-   {
-      LOG_ERROR(error);
-      return;
-   }
-
-   onSourceDocUpdated(pDoc);
+   SourceDocEvent event;
+   event.kind = SourceDocEvent::AllRemoved;
+   event.dirty = false;
+   postSourceDocEvent(event);
 }
 
 void onShutdown(bool)
