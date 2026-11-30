@@ -219,8 +219,9 @@ public class ChatSatelliteWindow extends SatelliteWindow
       consoleWaitButton_.setText(shinyApp ? constants_.chatStopApp() : constants_.chatInterruptR());
       if (!shown)
       {
-         // Below the toolbar from the start; layoutFrame() sizes it
-         panel.add(consoleWaitNotice_);
+         // Below the toolbar from the start, and before the frame in focus
+         // order as in the pane; layoutFrame() sizes it
+         panel.insert(consoleWaitNotice_, panel.getWidgetIndex(frame_));
          panel.setWidgetLeftRight(consoleWaitNotice_, 0, Unit.PX, 0, Unit.PX);
          panel.setWidgetTopHeight(consoleWaitNotice_, TOOLBAR_HEIGHT, Unit.PX, 1, Unit.PX);
       }
