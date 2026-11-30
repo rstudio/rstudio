@@ -415,6 +415,52 @@ public class YamlTreeTests extends GWTTestCase
             tree.getChildKeys("format"));
       assertEquals(Arrays.asList("include-in-header", "include-before-body"),
             tree.getChildKeys("pdf"));
+
+      // The round trip is deliberately not asserted: "% Example:" is read as
+      // a key, so toString() writes "% Final comment" ahead of it.
+   }
+
+   // https://github.com/rstudio/rstudio/issues/19820
+   public void testCommentAfterBlockScalarDedentKeepsParent()
+   {
+      String yaml = """
+            format:
+              pdf:
+                include-in-header:
+                  text: |
+                    {%
+                      Example%
+                    }
+
+              # Word output
+              docx: default
+              html: default
+            """;
+      YamlTree tree = new YamlTree(yaml);
+
+      assertEquals(Arrays.asList("pdf", "docx", "html"),
+            tree.getChildKeys("format"));
+      assertEquals("Round-trip should preserve input", yaml, tree.toString());
+
+      // the blank line and comment are children of 'format', so they move
+      // with 'docx'; the output order alone would not show their parent
+      tree.reorder(Arrays.asList("docx"));
+
+      String expected = """
+            format:
+
+              # Word output
+              docx: default
+              pdf:
+                include-in-header:
+                  text: |
+                    {%
+                      Example%
+                    }
+              html: default
+            """;
+      assertEquals("Comment should move with the key it precedes",
+            expected, tree.toString());
    }
 
    public void testPlainScalarDedentKeepsNestingLevel()
