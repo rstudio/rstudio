@@ -54,8 +54,11 @@ struct FakePandoc
    {
       return [this](const std::string& markdown,
                     const XRefAsyncIndexer::RunCompleted& onCompleted) -> Error {
-         if (failToStart)
+         if (startsToFail > 0)
+         {
+            startsToFail--;
             return systemError(boost::system::errc::no_such_file_or_directory, ERROR_LOCATION);
+         }
 
          Run run;
          run.markdown = markdown;
@@ -74,7 +77,9 @@ struct FakePandoc
    }
 
    std::vector<Run> runs;
-   bool failToStart = false;
+
+   // how many of the next runs fail to start
+   int startsToFail = 0;
 };
 
 // Collects what a request was indexed with
@@ -237,21 +242,48 @@ TEST(XRefAsyncIndexerTest, PandocThatCannotStartDoesNotStallTheQueue)
 {
    FakePandoc pandoc;
    XRefAsyncIndexer indexer(pandoc.runner());
-   Indexed failed, next;
+   Indexed first, failed, next;
 
-   pandoc.failToStart = true;
-   indexer.enqueue("saved:01.Rmd", "# One {#one}", failed.callback());
+   indexer.enqueue("saved:01.Rmd", "# One {#one}", first.callback());
+   indexer.enqueue("saved:02.Rmd", "# Two {#two}", failed.callback());
+   indexer.enqueue("saved:03.Rmd", "# Three {#three}", next.callback());
 
+   // the run for 02 fails to start; 03 must start without a further enqueue
+   pandoc.startsToFail = 1;
+   pandoc.complete(0, "h1:one One");
+
+   ASSERT_EQ(2u, pandoc.runs.size());
+   EXPECT_EQ("# Three {#three}", pandoc.runs[1].markdown);
    EXPECT_EQ(0, failed.calls);
-   EXPECT_EQ(0u, indexer.pending());
+   EXPECT_EQ(1u, indexer.pending());
 
-   pandoc.failToStart = false;
-   indexer.enqueue("saved:02.Rmd", "# Two {#two}", next.callback());
-
-   ASSERT_EQ(1u, pandoc.runs.size());
-   pandoc.complete(0, "h1:two Two");
+   pandoc.complete(1, "h1:three Three");
 
    EXPECT_EQ(1, next.calls);
+   EXPECT_EQ(0u, indexer.pending());
+}
+
+TEST(XRefAsyncIndexerTest, StopDropsRequestsAndAcceptsNoMore)
+{
+   FakePandoc pandoc;
+   XRefAsyncIndexer indexer(pandoc.runner());
+   Indexed running, queued, late;
+
+   indexer.enqueue("saved:01.Rmd", "# One {#one}", running.callback());
+   indexer.enqueue("saved:02.Rmd", "# Two {#two}", queued.callback());
+
+   indexer.stop();
+   indexer.enqueue("unsaved:03.Rmd", "# Three {#three}", late.callback());
+
+   EXPECT_EQ(0u, indexer.pending());
+
+   // reaping the run that was in flight starts nothing
+   pandoc.complete(0, "h1:one One");
+
+   EXPECT_EQ(1u, pandoc.runs.size());
+   EXPECT_EQ(0, running.calls);
+   EXPECT_EQ(0, queued.calls);
+   EXPECT_EQ(0, late.calls);
 }
 
 TEST(XRefAsyncIndexerTest, EmptyDocumentIsIndexedWithoutPandoc)

@@ -80,6 +80,10 @@ public:
    // Drop the requests whose key matches; their 'onIndexed' is never called
    void cancel(const boost::function<bool(const std::string& key)>& matches);
 
+   // Drop every request and accept no more, for good. Used at shutdown, so
+   // that a pandoc run being reaped does not start another.
+   void stop();
+
    // Requests that have not completed, including one pandoc is running for
    std::size_t pending() const;
 
@@ -98,6 +102,7 @@ private:
 
    Runner runner_;
    std::deque<Request> queue_;
+   bool stopped_;
 
    // the run in flight, if any; 'runAbandoned_' when its request was
    // replaced or cancelled after pandoc had started

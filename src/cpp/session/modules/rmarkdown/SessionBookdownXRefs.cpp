@@ -462,6 +462,58 @@ json::Array indexEntriesToXRefs(const std::vector<XRefIndexEntry>& entries, bool
 
 
 
+// Queue a chapter on disk for indexing; its index file is written once pandoc
+// is done. A chapter that fails to index keeps its old index file, which
+// stays older than the chapter and so is retried the next time the project
+// is opened.
+void indexSavedFile(const FilePath& rmdFile)
+{
+   FilePath idxFile = xrefIndexFilePath(rmdFile);
+   std::string key = kSavedIndexKeyPrefix + bookRelativePath(rmdFile);
+
+   std::string contents;
+   Error error = core::readStringFromFile(rmdFile, &contents);
+   if (error)
+   {
+      // not indexed as empty: that would record a chapter we could not read
+      // as having no cross references
+      LOG_ERROR(error);
+      indexer().cancel([key](const std::string& candidate) { return candidate == key; });
+      return;
+   }
+
+   indexer().enqueue(
+      key,
+      contents,
+      [rmdFile, idxFile, contents](const std::vector<std::string>& entries) {
+         if (!rmdFile.exists())
+            return;
+
+         std::string current;
+         Error error = core::readStringFromFile(rmdFile, &current);
+         if (error)
+         {
+            LOG_ERROR(error);
+            return;
+         }
+
+         // the chapter was saved again while it was being indexed. Writing
+         // these entries would make an out of date index file look current,
+         // and the file monitor does not report every such save (one within
+         // the same second that keeps the size, for example), so index what
+         // the chapter holds now.
+         if (current != contents)
+         {
+            indexSavedFile(rmdFile);
+            return;
+         }
+
+         error = writeStringVectorToFile(idxFile, entries);
+         if (error)
+            LOG_ERROR(error);
+      });
+}
+
 void fileChangeHandler(const core::system::FileChangeEvent& event)
 {
    // paths for the rmd file and it's corresponding index file
@@ -480,35 +532,7 @@ void fileChangeHandler(const core::system::FileChangeEvent& event)
        event.type() == core::system::FileChangeEvent::FileModified)
    {
       if (rmdFile.exists())
-      {
-         // taken before reading, so that a write racing with the read is
-         // seen as a change below
-         std::time_t indexedWriteTime = rmdFile.getLastWriteTime();
-
-         std::string contents;
-         Error error = core::readStringFromFile(rmdFile, &contents);
-         if (error)
-            LOG_ERROR(error);
-
-         // the index file is written once pandoc is done; a file that fails
-         // to index keeps its old index file, which stays older than the
-         // file and so is retried the next time the project is opened
-         indexer().enqueue(
-            key,
-            contents,
-            [rmdFile, idxFile, indexedWriteTime](const std::vector<std::string>& entries) {
-               // the file was saved again while it was being indexed: these
-               // entries are out of date, and writing them would make the
-               // index file look current. That save's own event re-indexes
-               // the file.
-               if (rmdFile.getLastWriteTime() != indexedWriteTime)
-                  return;
-
-               Error error = writeStringVectorToFile(idxFile, entries);
-               if (error)
-                  LOG_ERROR(error);
-            });
-      }
+         indexSavedFile(rmdFile);
    }
    // if this is a delete then remove the index
    else if (event.type() == core::system::FileChangeEvent::FileRemoved)
@@ -526,11 +550,23 @@ bool isBookdownContext()
    return module_context::isBookdownProject() && module_context::isPackageInstalled("bookdown");
 }
 
+// The source document events below can arrive on the offline thread, which
+// handles document saves while R occupies the main thread. The unsaved index
+// and the indexer belong to the main thread, so those events are replayed
+// there with syncUnsavedIndex().
+void syncUnsavedIndex(const std::string& path);
+
 void onSourceDocUpdated(boost::shared_ptr<source_database::SourceDocument> pDoc)
 {
    // ignore if the file doesn't have a path
    if (pDoc->path().empty())
       return;
+
+   if (!core::thread::isMainThread())
+   {
+      module_context::executeOnMainThread(boost::bind(syncUnsavedIndex, pDoc->path()));
+      return;
+   }
 
    // update unsaved if it's a bookdown rmd
    FileInfo fileInfo(module_context::resolveAliasedPath(pDoc->path()));
@@ -545,6 +581,12 @@ void onSourceDocRemoved(const std::string&, const std::string& path)
    if (path.empty())
       return;
 
+   if (!core::thread::isMainThread())
+   {
+      module_context::executeOnMainThread(boost::bind(syncUnsavedIndex, path));
+      return;
+   }
+
    // remove from unsaved if it's a bookdown rmd
    FileInfo fileInfo(module_context::resolveAliasedPath(path));
    if (isBookdownRmd(fileInfo))
@@ -553,14 +595,45 @@ void onSourceDocRemoved(const std::string&, const std::string& path)
 
 void onAllSourceDocsRemoved()
 {
+   if (!core::thread::isMainThread())
+   {
+      module_context::executeOnMainThread(onAllSourceDocsRemoved);
+      return;
+   }
+
    s_unsavedIndex.removeAllUnsaved();
+}
+
+// Applies the state the document has in the source database when this runs,
+// which can be newer than the event it is replaying: events handled directly
+// on the main thread are not held back behind a replayed one.
+void syncUnsavedIndex(const std::string& path)
+{
+   std::string id;
+   Error error = source_database::getId(module_context::resolveAliasedPath(path), &id);
+   if (error || id.empty())
+   {
+      onSourceDocRemoved(std::string(), path);
+      return;
+   }
+
+   boost::shared_ptr<source_database::SourceDocument> pDoc(
+      new source_database::SourceDocument());
+   error = source_database::get(id, pDoc);
+   if (error)
+   {
+      LOG_ERROR(error);
+      return;
+   }
+
+   onSourceDocUpdated(pDoc);
 }
 
 void onShutdown(bool)
 {
    // reaping a pandoc run starts the next one; without this, one started
    // while the session's children are being terminated would outlive it
-   indexer().cancel([](const std::string&) { return true; });
+   indexer().stop();
 }
 
 void onDeferredInit(bool)
@@ -757,16 +830,26 @@ void onIndexPandocCompleted(const FilePath& inputFile,
 
 XRefAsyncIndexer::XRefAsyncIndexer(const Runner& runner)
    : runner_(runner),
+     stopped_(false),
      running_(false),
      runId_(0),
      runAbandoned_(false)
 {
 }
 
+void XRefAsyncIndexer::stop()
+{
+   stopped_ = true;
+   cancel([](const std::string&) { return true; });
+}
+
 void XRefAsyncIndexer::enqueue(const std::string& key,
                                const std::string& contents,
                                const Indexed& onIndexed)
 {
+   if (stopped_)
+      return;
+
    cancel([&key](const std::string& candidate) { return candidate == key; });
 
    Request request;

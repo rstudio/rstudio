@@ -1403,10 +1403,27 @@ TEST_F(IsTextFileStandInTest, EmptyFileCommandAnswerInspectsContents)
 
 // A pandoc that never returns must not leave its caller waiting forever
 // (#19837): the stand-in below would run for a minute if left alone.
-TEST(RunPandocAsyncTest, PandocStillRunningAtTimeoutIsTerminated)
+class RunPandocAsyncTest : public ::testing::Test
 {
-   core::FilePath standIn = module_context::tempFile("stuck-pandoc-", "sh");
-   core::Error error = core::writeStringToFile(
+protected:
+   void TearDown() override
+   {
+      if (!standIn.isEmpty())
+         standIn.removeIfExists();
+   }
+
+   core::FilePath standIn;
+};
+
+TEST_F(RunPandocAsyncTest, PandocStillRunningAtTimeoutIsTerminated)
+{
+   core::Error error = core::FilePath::uniqueFilePath(
+      module_context::tempDir().getAbsolutePath(),
+      ".sh",
+      standIn);
+   ASSERT_FALSE(error) << error.asString();
+
+   error = core::writeStringToFile(
       standIn,
       "#!/bin/sh\n"
       "if [ \"$1\" = \"probe\" ]; then exit 0; fi\n"
@@ -1449,9 +1466,6 @@ TEST(RunPandocAsyncTest, PandocStillRunningAtTimeoutIsTerminated)
 
    EXPECT_TRUE(*pCompleted) << "pandoc stand-in was not terminated within 10s";
    EXPECT_EQ(128 + SIGTERM, *pExitStatus);
-
-   error = standIn.removeIfExists();
-   EXPECT_FALSE(error) << error.asString();
 }
 
 #endif
