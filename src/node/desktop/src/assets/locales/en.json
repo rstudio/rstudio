@@ -141,6 +141,7 @@
   "sessionLauncherTs": {
     "rSessionFatalError": "The R session had a fatal error.",
     "errorWasCausedByRAttemptingToLoadPackagesFromADifferentIncompatibleRVersion": "This error was very likely caused by R attempting to load packages from a different incompatible version of R on your system. Please remove other versions of R and/or remove environment variables that reference libraries from other versions of R before proceeding.",
+    "noArm64Session": "This version of R is built for ARM64, but this copy of RStudio has no ARM64 R session. Choose a 64-bit (x64) version of R, or install a version of RStudio that supports ARM64 R.",
     "chosenRUnusableTitle": "Chosen R Not Available",
     "chosenRUnusableMessage": "The version of R chosen in RStudio could not be used, so RStudio started with the default version of R instead.",
     "chosenRUnusableDetail": "{{reason}}\n\nRStudio is now using {{rPath}}. Keep the chosen version of R to try it again the next time RStudio starts, or use the default version of R from now on.",
