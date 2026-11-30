@@ -519,8 +519,9 @@ static bool s_executionScheduled = false;
 static chat_execution::BusyHandoff s_busyHandoff;
 
 // Agent executions (those capturing output) now running, nested ones
-// included. While none is, R busy is taken to be running the user's code,
-// though it may also be RStudio's own work. Main thread only.
+// included. While none is, R running console input or an idle-loop handler
+// is running the user's code (see checkRequestsBlockedByUserCode). Main
+// thread only.
 static int s_agentExecutionsRunning = 0;
 
 // Counts an agent execution as running for its lifetime
@@ -1506,16 +1507,6 @@ void sendNotRunResult(core::system::ProcessOperations& ops,
    sendJsonRpcResponse(ops, requestId, result);
 }
 
-// How long a request may wait in the queue. Behind the user's code it is the
-// timeout it sent, except for a silent setup or teardown, which must run in
-// pairs; behind the agent's code only the agent's code is limited.
-int queueTimeout(const PendingExecutionRequest& request)
-{
-   if (request.waitedOnUserCode && !request.silentExecution)
-      return request.responseTimeout;
-   return request.timeout;
-}
-
 // Process pending execution requests from the queue
 void processPendingExecution()
 {
@@ -1532,25 +1523,28 @@ void processPendingExecution()
       s_pendingExecutionQueue.pop_front();
    }
 
-   // Unless already answered, a request never runs if it was canceled while it
-   // waited, if its timeout ran out (see queueTimeout), or if it waited past
-   // the queue cap. It is answered here, before the console is marked busy,
-   // and its cancellation (if any) retired.
-   int timeout = queueTimeout(request);
-   auto now = std::chrono::steady_clock::now();
-   auto waitTimeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-      now - request.queuedTime).count();
-   bool canceled = false;
+   // A request that doesn't run (see drainAction) is answered here, before the
+   // console is marked busy, and its cancellation (if any) retired
+   chat_execution::DrainedRequest drained;
+   drained.answered = request.answered;
    {
       boost::mutex::scoped_lock lock(s_executionTrackingMutex);
-      canceled = s_canceledTrackingIds.erase(request.trackingId) > 0;
+      drained.canceled = s_canceledTrackingIds.erase(request.trackingId) > 0;
    }
-   bool deadlinePassed =
-      chat_execution::expiredInQueue(request.queuedTime, timeout, now);
+   drained.silent = request.silentExecution;
+   drained.waitedOnUserCode = request.waitedOnUserCode;
+   drained.timeout = request.timeout;
+   drained.responseTimeout = request.responseTimeout;
+   drained.queuedTime = request.queuedTime;
 
-   if (!request.answered && (canceled || deadlinePassed || waitTimeMs > kMaxQueueWaitMs))
+   auto now = std::chrono::steady_clock::now();
+   chat_execution::DrainAction action = chat_execution::drainAction(drained, kMaxQueueWaitMs, now);
+   if (action != chat_execution::DrainAction::Run &&
+       action != chat_execution::DrainAction::RunUnanswered)
    {
-      if (!canceled)
+      auto waitTimeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+         now - request.queuedTime).count();
+      if (action != chat_execution::DrainAction::AnswerCanceled)
       {
          WLOG("Execution request timed out after {}ms in queue for trackingId: {}",
               waitTimeMs, request.trackingId);
@@ -1558,13 +1552,14 @@ void processPendingExecution()
 
       // Send the response if backend is still alive
       boost::shared_ptr<core::system::ProcessOperations> pOps = request.weakOps.lock();
-      if (pOps && canceled)
+      if (pOps && action == chat_execution::DrainAction::AnswerCanceled)
       {
          sendNotRunResult(*pOps, request.requestId, kExecutionCanceledError, true, false);
       }
-      else if (pOps && deadlinePassed)
+      else if (pOps && action == chat_execution::DrainAction::AnswerTimedOut)
       {
-         std::string message = timedOutMessage(timeout) + " while waiting to run";
+         std::string message =
+            timedOutMessage(chat_execution::queueTimeout(drained)) + " while waiting to run";
          sendNotRunResult(*pOps, request.requestId, message, false, true);
       }
       else if (pOps)
@@ -1727,14 +1722,14 @@ bool answerRequestsBlockedByUserCode(bool shinyApp)
 }
 
 // Keeps the chat pane's notice that a request waits on the user's code
-// current, and answers requests that can't wait (see above). Nothing waits on
-// the user's code at idle, where the queue drains, or while the agent's own
-// code runs; requests queued behind that wait as before.
+// current, and answers requests that can't wait (see above). The user's code
+// is console input or an idle-loop handler, with no agent code running; R
+// at idle drains the queue, and RStudio's own R work isn't the user's code.
 void checkRequestsBlockedByUserCode(bool isIdle)
 {
    bool waiting = false;
    bool shinyApp = false;
-   if (!isIdle && s_agentExecutionsRunning == 0)
+   if (!isIdle && s_agentExecutionsRunning == 0 && console_input::isRunningCode())
    {
       shinyApp = shiny_viewer::foregroundAppRunning();
       waiting = answerRequestsBlockedByUserCode(shinyApp);
@@ -1894,7 +1889,8 @@ void executeCodeImpl(boost::shared_ptr<core::system::ProcessOperations> pOps,
    chat_execution::ExecutionDeadline enclosingDeadline;
 
    // Register tracking ID for cancellation support. A request canceled while
-   // it was queued never gets here: processPendingExecution() answers it.
+   // it was queued is answered before it gets here, unless it was already
+   // answered and kept to run (see BlockedRequestAction::AnswerBusyKeep).
    {
       boost::mutex::scoped_lock lock(s_executionTrackingMutex);
       s_currentTrackingId = trackingId;
@@ -1902,8 +1898,10 @@ void executeCodeImpl(boost::shared_ptr<core::system::ProcessOperations> pOps,
       s_currentDeadline.arm(queuedTime, timeout);
    }
 
-   // Register this execution as active to enable notification filtering
-   registerActiveExecution(trackingId);
+   // Register this execution as active to enable notification filtering. One
+   // already answered streams nothing: the backend has closed it.
+   if (respond)
+      registerActiveExecution(trackingId);
 
    // Record start time
    auto startTime = std::chrono::steady_clock::now();
@@ -2394,7 +2392,10 @@ void executeCodeImpl(boost::shared_ptr<core::system::ProcessOperations> pOps,
    // Synchronously drain THIS execution's notifications before final response
    // This guarantees correct ordering without sleeping or waiting for background processing
    // Handles concurrent executions correctly by only draining matching trackingId
-   drainNotificationQueueForExecution(ops, trackingId);
+   if (respond)
+      drainNotificationQueueForExecution(ops, trackingId);
+   else
+      clearNotificationsForExecution(trackingId);
 
    // Disconnect context
    execContext.disconnect();

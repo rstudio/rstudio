@@ -371,6 +371,93 @@ TEST(ChatBlockedRequest, DropsARequestWhoseBackendIsGone)
    EXPECT_EQ(BlockedRequestAction::Drop, blockedRequestAction(request, true, kQueued));
 }
 
+namespace {
+
+const int kMaxWaitMs = 60000;
+
+DrainedRequest drainedRequest(int timeout, int responseTimeout)
+{
+   DrainedRequest request;
+   request.timeout = timeout;
+   request.responseTimeout = responseTimeout;
+   request.queuedTime = kQueued;
+   return request;
+}
+
+} // anonymous namespace
+
+TEST(ChatDrainedRequest, RunsWithinItsLimits)
+{
+   EXPECT_EQ(DrainAction::Run,
+             drainAction(drainedRequest(30000, 30000), kMaxWaitMs, kQueued + milliseconds(29999)));
+}
+
+TEST(ChatDrainedRequest, BehindAgentCodeOnlyTheRunLimitExpiresIt)
+{
+   // A silent teardown has no run limit, though it sent a timeout
+   DrainedRequest request = drainedRequest(0, 30000);
+   request.silent = true;
+   EXPECT_EQ(0, queueTimeout(request));
+   EXPECT_EQ(DrainAction::Run,
+             drainAction(request, kMaxWaitMs, kQueued + milliseconds(59999)));
+}
+
+TEST(ChatDrainedRequest, BehindUserCodeTheSentTimeoutExpiresIt)
+{
+   // Run in Console has no run limit but sends a timeout
+   DrainedRequest request = drainedRequest(0, 30000);
+   request.waitedOnUserCode = true;
+   EXPECT_EQ(30000, queueTimeout(request));
+   EXPECT_EQ(DrainAction::AnswerTimedOut,
+             drainAction(request, kMaxWaitMs, kQueued + milliseconds(30000)));
+}
+
+TEST(ChatDrainedRequest, BehindUserCodeASilentRequestKeepsItsRunLimit)
+{
+   DrainedRequest request = drainedRequest(0, 30000);
+   request.waitedOnUserCode = true;
+   request.silent = true;
+   EXPECT_EQ(0, queueTimeout(request));
+   EXPECT_EQ(DrainAction::Run,
+             drainAction(request, kMaxWaitMs, kQueued + milliseconds(45000)));
+}
+
+TEST(ChatDrainedRequest, TheQueueCapRejectsAWaitBehindAgentCode)
+{
+   DrainedRequest request = drainedRequest(0, 0);
+   EXPECT_EQ(DrainAction::Run,
+             drainAction(request, kMaxWaitMs, kQueued + milliseconds(kMaxWaitMs)));
+   EXPECT_EQ(DrainAction::RejectQueueCap,
+             drainAction(request, kMaxWaitMs, kQueued + milliseconds(kMaxWaitMs + 1)));
+}
+
+TEST(ChatDrainedRequest, TheQueueCapSparesAWaitBehindUserCode)
+{
+   // Without a timeout, nothing on the backend gives up on it
+   DrainedRequest request = drainedRequest(0, 0);
+   request.waitedOnUserCode = true;
+   EXPECT_EQ(DrainAction::Run,
+             drainAction(request, kMaxWaitMs, kQueued + std::chrono::hours(1)));
+}
+
+TEST(ChatDrainedRequest, CancelingTakesPrecedenceOverExpiry)
+{
+   DrainedRequest request = drainedRequest(1000, 1000);
+   request.canceled = true;
+   EXPECT_EQ(DrainAction::AnswerCanceled,
+             drainAction(request, kMaxWaitMs, kQueued + std::chrono::hours(1)));
+}
+
+TEST(ChatDrainedRequest, AnAnsweredRequestAlwaysRunsUnanswered)
+{
+   DrainedRequest request = drainedRequest(1000, 1000);
+   request.answered = true;
+   request.canceled = true;
+   request.waitedOnUserCode = true;
+   EXPECT_EQ(DrainAction::RunUnanswered,
+             drainAction(request, kMaxWaitMs, kQueued + std::chrono::hours(1)));
+}
+
 TEST(ChatExecutionDeadline, WaitNoticeDueAfterThreeSeconds)
 {
    EXPECT_FALSE(waitNoticeDue(kQueued, kQueued + milliseconds(2999)));

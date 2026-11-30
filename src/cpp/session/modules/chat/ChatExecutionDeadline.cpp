@@ -107,6 +107,28 @@ BlockedRequestAction blockedRequestAction(const BlockedRequest& request,
    return request.silent ? BlockedRequestAction::AnswerBusyKeep : BlockedRequestAction::AnswerBusy;
 }
 
+int queueTimeout(const DrainedRequest& request)
+{
+   if (request.waitedOnUserCode && !request.silent)
+      return request.responseTimeout;
+   return request.timeout;
+}
+
+DrainAction drainAction(const DrainedRequest& request, int maxWaitMs, Clock::time_point now)
+{
+   if (request.answered)
+      return DrainAction::RunUnanswered;
+   if (request.canceled)
+      return DrainAction::AnswerCanceled;
+   if (expiredInQueue(request.queuedTime, queueTimeout(request), now))
+      return DrainAction::AnswerTimedOut;
+
+   bool pastCap = now - request.queuedTime > std::chrono::milliseconds(maxWaitMs);
+   if (!request.waitedOnUserCode && pastCap)
+      return DrainAction::RejectQueueCap;
+   return DrainAction::Run;
+}
+
 bool waitNoticeDue(Clock::time_point queuedTime, Clock::time_point now)
 {
    return now - queuedTime >= std::chrono::milliseconds(3000);
