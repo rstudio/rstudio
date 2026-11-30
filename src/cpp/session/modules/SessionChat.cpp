@@ -500,25 +500,51 @@ struct PendingExecutionRequest
    // Unlike timeout, which limits only the agent's code, it is set for every
    // request that sends one: the backend's timer runs either way.
    int responseTimeout = 0;
-   // Whether it has waited on the user's code, which it may not outwait (see
-   // processPendingExecution)
+   // Whether it has waited on the user's code, which it may not outwait
+   // unless it is silent (see queueTimeout)
    bool waitedOnUserCode = false;
+   // Answered not run while it waited, but kept to run (see
+   // blockedRequestAction), so it runs without a response
+   bool answered = false;
    std::chrono::steady_clock::time_point queuedTime = std::chrono::steady_clock::now();
 };
 
 // intentionally leaked (see above)
 static boost::mutex& s_pendingExecutionMutex = make_leaked<boost::mutex>();
-static std::deque<PendingExecutionRequest>& s_pendingExecutionQueue = make_leaked<std::deque<PendingExecutionRequest>>();
+static std::deque<PendingExecutionRequest>& s_pendingExecutionQueue =
+   make_leaked<std::deque<PendingExecutionRequest>>();
 static bool s_executionScheduled = false;
 
 // When queued chat executions release the console's busy state
 static chat_execution::BusyHandoff s_busyHandoff;
 
 // Agent executions (those capturing output) now running, nested ones
-// included. While none is, a busy console is running the user's code:
-// something they ran themselves, or sent with the chat pane's Run in Console.
-// Main thread only.
+// included. While none is, R busy is taken to be running the user's code,
+// though it may also be RStudio's own work. Main thread only.
 static int s_agentExecutionsRunning = 0;
+
+// Counts an agent execution as running for its lifetime
+class AgentExecutionCount
+{
+public:
+   explicit AgentExecutionCount(bool counted) : counted_(counted)
+   {
+      if (counted_)
+         ++s_agentExecutionsRunning;
+   }
+
+   ~AgentExecutionCount()
+   {
+      if (counted_)
+         --s_agentExecutionsRunning;
+   }
+
+   AgentExecutionCount(const AgentExecutionCount&) = delete;
+   AgentExecutionCount& operator=(const AgentExecutionCount&) = delete;
+
+private:
+   bool counted_;
+};
 
 // The chat pane's notice that a queued request waits on the user's code, as
 // last sent to the client. Main thread only.
@@ -1479,6 +1505,16 @@ void sendNotRunResult(core::system::ProcessOperations& ops,
    sendJsonRpcResponse(ops, requestId, result);
 }
 
+// How long a request may wait in the queue. Behind the user's code it is the
+// timeout it sent, except for a silent setup or teardown, which must run in
+// pairs; behind the agent's code only the agent's code is limited.
+int queueTimeout(const PendingExecutionRequest& request)
+{
+   if (request.waitedOnUserCode && !request.silentExecution)
+      return request.responseTimeout;
+   return request.timeout;
+}
+
 // Process pending execution requests from the queue
 void processPendingExecution()
 {
@@ -1495,13 +1531,11 @@ void processPendingExecution()
       s_pendingExecutionQueue.pop_front();
    }
 
-   // A request never runs if it was canceled while it waited, if its own
-   // timeout ran out (the backend has already given up on it), or if it waited
-   // past the queue cap. It is answered here, before the console is marked
-   // busy, and its cancellation (if any) retired. Behind the user's code, the
-   // timeout is the one it sent; behind the agent's code, only the agent's
-   // code is limited, so a teardown after code that outran its limit runs.
-   int queueTimeout = request.waitedOnUserCode ? request.responseTimeout : request.timeout;
+   // Unless already answered, a request never runs if it was canceled while it
+   // waited, if its timeout ran out (see queueTimeout), or if it waited past
+   // the queue cap. It is answered here, before the console is marked busy,
+   // and its cancellation (if any) retired.
+   int timeout = queueTimeout(request);
    auto now = std::chrono::steady_clock::now();
    auto waitTimeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
       now - request.queuedTime).count();
@@ -1511,9 +1545,9 @@ void processPendingExecution()
       canceled = s_canceledTrackingIds.erase(request.trackingId) > 0;
    }
    bool deadlinePassed =
-      chat_execution::expiredInQueue(request.queuedTime, queueTimeout, now);
+      chat_execution::expiredInQueue(request.queuedTime, timeout, now);
 
-   if (canceled || deadlinePassed || waitTimeMs > kMaxQueueWaitMs)
+   if (!request.answered && (canceled || deadlinePassed || waitTimeMs > kMaxQueueWaitMs))
    {
       if (!canceled)
       {
@@ -1529,7 +1563,7 @@ void processPendingExecution()
       }
       else if (pOps && deadlinePassed)
       {
-         std::string message = timedOutMessage(queueTimeout) + " while waiting to run";
+         std::string message = timedOutMessage(timeout) + " while waiting to run";
          sendNotRunResult(*pOps, request.requestId, message, false, true);
       }
       else if (pOps)
@@ -1549,14 +1583,14 @@ void processPendingExecution()
    module_context::enqueClientEvent(busyEvent);
 
    // Execute the code (may take a long time - but we're outside poll callback!)
-   if (request.captureOutput)
-      ++s_agentExecutionsRunning;
-   executeCodeImpl(request.weakOps.lock(), request.requestId, request.code,
-                   request.trackingId, request.captureOutput, request.capturePlot,
-                   request.silentExecution, request.expressionBoundaryHook,
-                   request.timeout, request.queuedTime);
-   if (request.captureOutput)
-      --s_agentExecutionsRunning;
+   {
+      AgentExecutionCount count(request.captureOutput);
+      json::Value requestId = request.answered ? json::Value() : request.requestId;
+      executeCodeImpl(request.weakOps.lock(), requestId, request.code,
+                      request.trackingId, request.captureOutput, request.capturePlot,
+                      request.silentExecution, request.expressionBoundaryHook,
+                      request.timeout, request.queuedTime);
+   }
 
    continuePendingExecutions(true);
 }
@@ -1613,12 +1647,12 @@ std::string consoleBusyError(bool shinyApp)
 }
 
 // While R runs the user's code, answers the queued requests that shouldn't
-// wait for it to finish: canceled ones, and ones about to time out (see
-// busyAnswerDue) or that follow one answered so (see s_busyAnswerSent). Drops
-// ones whose backend is gone. Returns whether a request left waiting has
-// waited long enough to tell the user.
+// wait for it to finish (see blockedRequestAction). Returns whether a request
+// still waiting unanswered has waited long enough to tell the user.
 bool answerRequestsBlockedByUserCode(bool shinyApp)
 {
+   using chat_execution::BlockedRequestAction;
+
    struct Answer
    {
       PendingExecutionRequest request;
@@ -1635,22 +1669,35 @@ bool answerRequestsBlockedByUserCode(bool shinyApp)
       auto it = s_pendingExecutionQueue.begin();
       while (it != s_pendingExecutionQueue.end())
       {
-         bool canceled = s_canceledTrackingIds.erase(it->trackingId) > 0;
-         bool gone = it->weakOps.expired();
-         bool busyAnswer = it->responseTimeout > 0 &&
-            (s_busyAnswerSent ||
-             chat_execution::busyAnswerDue(it->queuedTime, it->responseTimeout, now));
-         if (canceled || gone || busyAnswer)
+         chat_execution::BlockedRequest blocked;
+         blocked.backendGone = it->weakOps.expired();
+         blocked.canceled = s_canceledTrackingIds.erase(it->trackingId) > 0;
+         blocked.answered = it->answered;
+         blocked.silent = it->silentExecution;
+         blocked.responseTimeout = it->responseTimeout;
+         blocked.queuedTime = it->queuedTime;
+
+         it->waitedOnUserCode = true;
+         switch (chat_execution::blockedRequestAction(blocked, s_busyAnswerSent, now))
          {
-            if (!gone)
-               answers.push_back(Answer{*it, canceled});
-            it = s_pendingExecutionQueue.erase(it);
-         }
-         else
-         {
-            it->waitedOnUserCode = true;
-            noticeDue = noticeDue || chat_execution::waitNoticeDue(it->queuedTime, now);
+         case BlockedRequestAction::Wait:
+            if (!it->answered)
+               noticeDue = noticeDue || chat_execution::waitNoticeDue(it->queuedTime, now);
             ++it;
+            break;
+         case BlockedRequestAction::Drop:
+            it = s_pendingExecutionQueue.erase(it);
+            break;
+         case BlockedRequestAction::AnswerCanceled:
+         case BlockedRequestAction::AnswerBusy:
+            answers.push_back(Answer{*it, blocked.canceled});
+            it = s_pendingExecutionQueue.erase(it);
+            break;
+         case BlockedRequestAction::AnswerBusyKeep:
+            answers.push_back(Answer{*it, false});
+            it->answered = true;
+            ++it;
+            break;
          }
       }
    }
@@ -2386,8 +2433,10 @@ void executeCodeImpl(boost::shared_ptr<core::system::ProcessOperations> pOps,
    // Unregister this execution - notifications after this point are stale
    unregisterActiveExecution(trackingId);
 
-   // Send successful response
-   sendJsonRpcResponse(ops, requestId, result);
+   // A null requestId: the request was already answered (see
+   // PendingExecutionRequest::answered)
+   if (!requestId.isNull())
+      sendJsonRpcResponse(ops, requestId, result);
 
    // Fire change detection event to trigger environment refresh. Interactive
    // executions mimic the REPL, which always reports ChangeSourceREPL after a

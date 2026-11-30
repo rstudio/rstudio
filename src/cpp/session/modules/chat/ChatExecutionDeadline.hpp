@@ -74,12 +74,39 @@ private:
 // could start, so it should not start at all
 bool expiredInQueue(Clock::time_point queuedTime, int timeoutMs, Clock::time_point now);
 
-// Whether a request queued at queuedTime, waiting on the user's code, should
-// be answered now so the backend hears why it didn't run before its own
-// timer, which started earlier (see ExecutionDeadline), gives up on it. That
-// is a margin before the timeout the request sent: a fifth of it, at most 5
-// seconds. Never for a request without a timeout.
+// Whether a request waiting on the user's code should be answered now, before
+// the backend's timer (which started earlier) gives up on it: a fifth of the
+// timeout it sent, at most 5 s, before that timeout. Never without a timeout.
 bool busyAnswerDue(Clock::time_point queuedTime, int timeoutMs, Clock::time_point now);
+
+// A request queued behind the user's code, as blockedRequestAction() sees it
+struct BlockedRequest
+{
+   bool backendGone = false;
+   bool canceled = false;
+   // Answered not run by an earlier AnswerBusyKeep
+   bool answered = false;
+   bool silent = false;
+   int responseTimeout = 0;
+   Clock::time_point queuedTime;
+};
+
+enum class BlockedRequestAction
+{
+   Wait,           // leave it queued
+   Drop,           // remove it unanswered: no backend is left to answer
+   AnswerCanceled, // answer it as canceled, and remove it
+   AnswerBusy,     // answer it as not run, and remove it
+   AnswerBusyKeep  // answer it as not run, but keep it to run, unanswered, later
+};
+
+// What to do with a request queued behind the user's code. Once one request
+// has been answered not run during that code (busyAnswerSent), later ones are
+// answered at once. Silent requests (the setup and teardown around the
+// agent's code) are kept, so a teardown never misses the setup it undoes.
+BlockedRequestAction blockedRequestAction(const BlockedRequest& request,
+                                          bool busyAnswerSent,
+                                          Clock::time_point now);
 
 // Whether a request queued at queuedTime has waited on the user's code long
 // enough to tell the user, so a short wait doesn't flash a notice

@@ -302,6 +302,75 @@ TEST(ChatExecutionDeadline, BusyAnswerHasNoMarginForATinyTimeout)
    EXPECT_TRUE(busyAnswerDue(kQueued, 1, kQueued + milliseconds(1)));
 }
 
+namespace {
+
+BlockedRequest blockedRequest(int responseTimeout)
+{
+   BlockedRequest request;
+   request.responseTimeout = responseTimeout;
+   request.queuedTime = kQueued;
+   return request;
+}
+
+} // anonymous namespace
+
+TEST(ChatBlockedRequest, WaitsUntilTheBusyAnswerIsDue)
+{
+   BlockedRequest request = blockedRequest(30000);
+   EXPECT_EQ(BlockedRequestAction::Wait,
+             blockedRequestAction(request, false, kQueued + milliseconds(24999)));
+   EXPECT_EQ(BlockedRequestAction::AnswerBusy,
+             blockedRequestAction(request, false, kQueued + milliseconds(25000)));
+}
+
+TEST(ChatBlockedRequest, AnswersAtOnceAfterAnEarlierBusyAnswer)
+{
+   EXPECT_EQ(BlockedRequestAction::AnswerBusy,
+             blockedRequestAction(blockedRequest(30000), true, kQueued));
+}
+
+TEST(ChatBlockedRequest, WaitsWithoutATimeoutEvenAfterABusyAnswer)
+{
+   // Nothing on the backend gives up on it, so it may wait for the console
+   EXPECT_EQ(BlockedRequestAction::Wait,
+             blockedRequestAction(blockedRequest(0), true, kQueued + std::chrono::hours(1)));
+}
+
+TEST(ChatBlockedRequest, KeepsASilentRequestItAnswers)
+{
+   BlockedRequest request = blockedRequest(30000);
+   request.silent = true;
+   EXPECT_EQ(BlockedRequestAction::AnswerBusyKeep,
+             blockedRequestAction(request, true, kQueued));
+}
+
+TEST(ChatBlockedRequest, LeavesAnAnsweredRequestQueued)
+{
+   BlockedRequest request = blockedRequest(30000);
+   request.silent = true;
+   request.answered = true;
+   request.canceled = true;
+   EXPECT_EQ(BlockedRequestAction::Wait,
+             blockedRequestAction(request, true, kQueued + std::chrono::hours(1)));
+}
+
+TEST(ChatBlockedRequest, AnswersACanceledRequestAtOnce)
+{
+   BlockedRequest request = blockedRequest(0);
+   request.canceled = true;
+   EXPECT_EQ(BlockedRequestAction::AnswerCanceled,
+             blockedRequestAction(request, false, kQueued));
+}
+
+TEST(ChatBlockedRequest, DropsARequestWhoseBackendIsGone)
+{
+   BlockedRequest request = blockedRequest(30000);
+   request.backendGone = true;
+   request.canceled = true;
+   request.answered = true;
+   EXPECT_EQ(BlockedRequestAction::Drop, blockedRequestAction(request, true, kQueued));
+}
+
 TEST(ChatExecutionDeadline, WaitNoticeDueAfterThreeSeconds)
 {
    EXPECT_FALSE(waitNoticeDue(kQueued, kQueued + milliseconds(2999)));

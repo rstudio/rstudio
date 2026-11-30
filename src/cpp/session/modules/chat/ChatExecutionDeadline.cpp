@@ -88,6 +88,25 @@ bool busyAnswerDue(Clock::time_point queuedTime, int timeoutMs, Clock::time_poin
    return now - queuedTime >= std::chrono::milliseconds(timeoutMs - marginMs);
 }
 
+BlockedRequestAction blockedRequestAction(const BlockedRequest& request,
+                                          bool busyAnswerSent,
+                                          Clock::time_point now)
+{
+   if (request.backendGone)
+      return BlockedRequestAction::Drop;
+   if (request.answered)
+      return BlockedRequestAction::Wait;
+   if (request.canceled)
+      return BlockedRequestAction::AnswerCanceled;
+
+   bool due = request.responseTimeout > 0 &&
+      (busyAnswerSent || busyAnswerDue(request.queuedTime, request.responseTimeout, now));
+   if (!due)
+      return BlockedRequestAction::Wait;
+
+   return request.silent ? BlockedRequestAction::AnswerBusyKeep : BlockedRequestAction::AnswerBusy;
+}
+
 bool waitNoticeDue(Clock::time_point queuedTime, Clock::time_point now)
 {
    return now - queuedTime >= std::chrono::milliseconds(3000);
