@@ -346,6 +346,7 @@ public class ChatPresenter extends BasePresenter
             {
                backendPollGeneration_++; // invalidate existing poll callbacks
                display_.hideReadlineNotification();
+               showConsoleWait(false, false);
 
                // Keep the bounds in case the window is closed while suspended,
                // without dirtying client state: pushing it would resume the session
