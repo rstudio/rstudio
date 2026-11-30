@@ -1485,7 +1485,8 @@ void executeCodeImpl(boost::shared_ptr<core::system::ProcessOperations> pOps,
                      bool silentExecution,
                      const std::string& expressionBoundaryHook,
                      int timeout,
-                     std::chrono::steady_clock::time_point queuedTime);
+                     std::chrono::steady_clock::time_point queuedTime,
+                     bool respond);
 
 // Answers a runtime/executeCode request that never ran, in the shape of an
 // execution result
@@ -1585,11 +1586,10 @@ void processPendingExecution()
    // Execute the code (may take a long time - but we're outside poll callback!)
    {
       AgentExecutionCount count(request.captureOutput);
-      json::Value requestId = request.answered ? json::Value() : request.requestId;
-      executeCodeImpl(request.weakOps.lock(), requestId, request.code,
+      executeCodeImpl(request.weakOps.lock(), request.requestId, request.code,
                       request.trackingId, request.captureOutput, request.capturePlot,
                       request.silentExecution, request.expressionBoundaryHook,
-                      request.timeout, request.queuedTime);
+                      request.timeout, request.queuedTime, !request.answered);
    }
 
    continuePendingExecutions(true);
@@ -1820,11 +1820,16 @@ void handleExecuteCode(core::system::ProcessOperations& ops,
    {
       boost::mutex::scoped_lock lock(s_pendingExecutionMutex);
 
-      // Check queue limit to prevent unbounded growth when R is busy
-      if (s_pendingExecutionQueue.size() >= kMaxQueuedExecutions)
+      // Check queue limit to prevent unbounded growth when R is busy. Requests
+      // already answered don't count: a setup kept that way must not crowd
+      // out the teardown that follows it.
+      auto waiting = std::count_if(
+         s_pendingExecutionQueue.begin(), s_pendingExecutionQueue.end(),
+         [](const PendingExecutionRequest& queued) { return !queued.answered; });
+      if (static_cast<size_t>(waiting) >= kMaxQueuedExecutions)
       {
          WLOG("Execution queue full ({} pending), rejecting request for trackingId: {}",
-              s_pendingExecutionQueue.size(), trackingId);
+              waiting, trackingId);
 
          // Release mutex before I/O operation
          lock.unlock();
@@ -1867,7 +1872,8 @@ void executeCodeImpl(boost::shared_ptr<core::system::ProcessOperations> pOps,
                      bool silentExecution,
                      const std::string& expressionBoundaryHook,
                      int timeout,
-                     std::chrono::steady_clock::time_point queuedTime)
+                     std::chrono::steady_clock::time_point queuedTime,
+                     bool respond)
 {
    if (!pOps)
    {
@@ -2433,9 +2439,8 @@ void executeCodeImpl(boost::shared_ptr<core::system::ProcessOperations> pOps,
    // Unregister this execution - notifications after this point are stale
    unregisterActiveExecution(trackingId);
 
-   // A null requestId: the request was already answered (see
-   // PendingExecutionRequest::answered)
-   if (!requestId.isNull())
+   // Not for a request already answered (see PendingExecutionRequest::answered)
+   if (respond)
       sendJsonRpcResponse(ops, requestId, result);
 
    // Fire change detection event to trigger environment refresh. Interactive
