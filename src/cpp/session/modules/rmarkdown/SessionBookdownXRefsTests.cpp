@@ -110,7 +110,7 @@ TEST(XRefAsyncIndexerTest, EnqueueReturnsBeforePandocCompletes)
    XRefAsyncIndexer indexer(pandoc.runner());
    Indexed indexed;
 
-   indexer.enqueue("saved:intro.Rmd", "# Introduction {#intro}", indexed.callback());
+   indexer.enqueue("saved:intro.Rmd", "# Introduction {#intro}", XRefAsyncIndexer::Background, indexed.callback());
 
    ASSERT_EQ(1u, pandoc.runs.size());
    EXPECT_EQ(0, indexed.calls);
@@ -129,8 +129,8 @@ TEST(XRefAsyncIndexerTest, RunsPandocForOneDocumentAtATime)
    XRefAsyncIndexer indexer(pandoc.runner());
    Indexed first, second;
 
-   indexer.enqueue("saved:01.Rmd", "# One {#one}", first.callback());
-   indexer.enqueue("saved:02.Rmd", "# Two {#two}", second.callback());
+   indexer.enqueue("saved:01.Rmd", "# One {#one}", XRefAsyncIndexer::Background, first.callback());
+   indexer.enqueue("saved:02.Rmd", "# Two {#two}", XRefAsyncIndexer::Background, second.callback());
 
    ASSERT_EQ(1u, pandoc.runs.size());
    EXPECT_EQ("# One {#one}", pandoc.runs[0].markdown);
@@ -155,9 +155,9 @@ TEST(XRefAsyncIndexerTest, NewerRequestReplacesQueuedOne)
    XRefAsyncIndexer indexer(pandoc.runner());
    Indexed first, stale, fresh;
 
-   indexer.enqueue("saved:01.Rmd", "# One {#one}", first.callback());
-   indexer.enqueue("unsaved:02.Rmd", "# Old {#old}", stale.callback());
-   indexer.enqueue("unsaved:02.Rmd", "# New {#new}", fresh.callback());
+   indexer.enqueue("saved:01.Rmd", "# One {#one}", XRefAsyncIndexer::Background, first.callback());
+   indexer.enqueue("unsaved:02.Rmd", "# Old {#old}", XRefAsyncIndexer::Background, stale.callback());
+   indexer.enqueue("unsaved:02.Rmd", "# New {#new}", XRefAsyncIndexer::Background, fresh.callback());
 
    EXPECT_EQ(2u, indexer.pending());
 
@@ -172,27 +172,82 @@ TEST(XRefAsyncIndexerTest, NewerRequestReplacesQueuedOne)
    EXPECT_EQ(Entries({"h1:new New"}), fresh.entries);
 }
 
-TEST(XRefAsyncIndexerTest, NewerRequestSupersedesRunInFlight)
+// A run in flight is not thrown away for a newer request: a document that
+// keeps changing faster than pandoc runs would otherwise never be indexed.
+TEST(XRefAsyncIndexerTest, RunInFlightPublishesBeforeNewerRequestRuns)
 {
    FakePandoc pandoc;
    XRefAsyncIndexer indexer(pandoc.runner());
-   Indexed stale, fresh;
+   Indexed older, newer;
 
-   indexer.enqueue("unsaved:01.Rmd", "# Old {#old}", stale.callback());
-   indexer.enqueue("unsaved:01.Rmd", "# New {#new}", fresh.callback());
+   indexer.enqueue("unsaved:01.Rmd", "# Old {#old}", XRefAsyncIndexer::Interactive, older.callback());
+   indexer.enqueue("unsaved:01.Rmd", "# New {#new}", XRefAsyncIndexer::Interactive, newer.callback());
 
    // pandoc is still running for the old contents, so the new ones wait
    ASSERT_EQ(1u, pandoc.runs.size());
-   EXPECT_EQ(1u, indexer.pending());
+   EXPECT_EQ(2u, indexer.pending());
 
    pandoc.complete(0, "h1:old Old");
 
-   EXPECT_EQ(0, stale.calls);
+   EXPECT_EQ(Entries({"h1:old Old"}), older.entries);
    ASSERT_EQ(2u, pandoc.runs.size());
+   EXPECT_EQ("# New {#new}", pandoc.runs[1].markdown);
 
    pandoc.complete(1, "h1:new New");
 
-   EXPECT_EQ(Entries({"h1:new New"}), fresh.entries);
+   EXPECT_EQ(Entries({"h1:new New"}), newer.entries);
+}
+
+TEST(XRefAsyncIndexerTest, RequestMatchingRunInFlightDropsNewerQueuedOne)
+{
+   FakePandoc pandoc;
+   XRefAsyncIndexer indexer(pandoc.runner());
+   Indexed original, edited, reverted;
+
+   // an edit that is undone while the original contents are being indexed
+   indexer.enqueue("unsaved:01.Rmd", "# One {#one}", XRefAsyncIndexer::Interactive, original.callback());
+   indexer.enqueue("unsaved:01.Rmd", "# Edited {#edited}", XRefAsyncIndexer::Interactive, edited.callback());
+   indexer.enqueue("unsaved:01.Rmd", "# One {#one}", XRefAsyncIndexer::Interactive, reverted.callback());
+
+   EXPECT_EQ(1u, indexer.pending());
+
+   pandoc.complete(0, "h1:one One");
+
+   EXPECT_EQ(1u, pandoc.runs.size());
+   EXPECT_EQ(1, original.calls);
+   EXPECT_EQ(0, edited.calls);
+   EXPECT_EQ(0, reverted.calls);
+}
+
+// An edit must not wait behind the chapters queued when a book is opened.
+TEST(XRefAsyncIndexerTest, InteractiveRequestsRunBeforeBackgroundOnes)
+{
+   FakePandoc pandoc;
+   XRefAsyncIndexer indexer(pandoc.runner());
+   Indexed ignored;
+
+   indexer.enqueue("saved:01.Rmd", "# One {#one}", XRefAsyncIndexer::Background, ignored.callback());
+   indexer.enqueue("saved:02.Rmd", "# Two {#two}", XRefAsyncIndexer::Background, ignored.callback());
+   indexer.enqueue("saved:03.Rmd", "# Three {#three}", XRefAsyncIndexer::Background, ignored.callback());
+   indexer.enqueue("unsaved:07.Rmd", "# Seven {#seven}", XRefAsyncIndexer::Interactive, ignored.callback());
+   indexer.enqueue("unsaved:08.Rmd", "# Eight {#eight}", XRefAsyncIndexer::Interactive, ignored.callback());
+
+   // the run in flight finishes; then the edits, in the order they were
+   // made; then the rest of the backlog
+   std::vector<std::string> expected = {
+      "# One {#one}",
+      "# Seven {#seven}",
+      "# Eight {#eight}",
+      "# Two {#two}",
+      "# Three {#three}"};
+   for (std::size_t i = 0; i < expected.size(); i++)
+   {
+      ASSERT_EQ(i + 1, pandoc.runs.size());
+      EXPECT_EQ(expected[i], pandoc.runs[i].markdown);
+      pandoc.complete(i, "");
+   }
+
+   EXPECT_EQ(0u, indexer.pending());
 }
 
 TEST(XRefAsyncIndexerTest, RequestWithUnchangedContentsDoesNotStartOver)
@@ -201,12 +256,12 @@ TEST(XRefAsyncIndexerTest, RequestWithUnchangedContentsDoesNotStartOver)
    XRefAsyncIndexer indexer(pandoc.runner());
    Indexed running, repeated, queued, repeatedQueued;
 
-   indexer.enqueue("unsaved:01.Rmd", "# One {#one}", running.callback());
-   indexer.enqueue("unsaved:02.Rmd", "# Two {#two}", queued.callback());
+   indexer.enqueue("unsaved:01.Rmd", "# One {#one}", XRefAsyncIndexer::Background, running.callback());
+   indexer.enqueue("unsaved:02.Rmd", "# Two {#two}", XRefAsyncIndexer::Background, queued.callback());
 
    // e.g. autosaves that changed nothing
-   indexer.enqueue("unsaved:01.Rmd", "# One {#one}", repeated.callback());
-   indexer.enqueue("unsaved:02.Rmd", "# Two {#two}", repeatedQueued.callback());
+   indexer.enqueue("unsaved:01.Rmd", "# One {#one}", XRefAsyncIndexer::Background, repeated.callback());
+   indexer.enqueue("unsaved:02.Rmd", "# Two {#two}", XRefAsyncIndexer::Background, repeatedQueued.callback());
 
    EXPECT_EQ(2u, indexer.pending());
 
@@ -229,9 +284,9 @@ TEST(XRefAsyncIndexerTest, CancelDropsQueuedAndRunningRequests)
    XRefAsyncIndexer indexer(pandoc.runner());
    Indexed running, queued, kept;
 
-   indexer.enqueue("unsaved:01.Rmd", "# One {#one}", running.callback());
-   indexer.enqueue("unsaved:02.Rmd", "# Two {#two}", queued.callback());
-   indexer.enqueue("saved:03.Rmd", "# Three {#three}", kept.callback());
+   indexer.enqueue("unsaved:01.Rmd", "# One {#one}", XRefAsyncIndexer::Background, running.callback());
+   indexer.enqueue("unsaved:02.Rmd", "# Two {#two}", XRefAsyncIndexer::Background, queued.callback());
+   indexer.enqueue("saved:03.Rmd", "# Three {#three}", XRefAsyncIndexer::Background, kept.callback());
 
    indexer.cancel([](const std::string& key) { return key.rfind("unsaved:", 0) == 0; });
 
@@ -255,8 +310,8 @@ TEST(XRefAsyncIndexerTest, FailedRunLeavesIndexAloneAndQueueMoving)
    XRefAsyncIndexer indexer(pandoc.runner());
    Indexed failed, next;
 
-   indexer.enqueue("saved:01.Rmd", "# One {#one}", failed.callback());
-   indexer.enqueue("saved:02.Rmd", "# Two {#two}", next.callback());
+   indexer.enqueue("saved:01.Rmd", "# One {#one}", XRefAsyncIndexer::Background, failed.callback());
+   indexer.enqueue("saved:02.Rmd", "# Two {#two}", XRefAsyncIndexer::Background, next.callback());
 
    // e.g. a pandoc that was terminated for running too long
    pandoc.complete(0, "", 143);
@@ -275,9 +330,9 @@ TEST(XRefAsyncIndexerTest, PandocThatCannotStartDoesNotStallTheQueue)
    XRefAsyncIndexer indexer(pandoc.runner());
    Indexed first, failed, next;
 
-   indexer.enqueue("saved:01.Rmd", "# One {#one}", first.callback());
-   indexer.enqueue("saved:02.Rmd", "# Two {#two}", failed.callback());
-   indexer.enqueue("saved:03.Rmd", "# Three {#three}", next.callback());
+   indexer.enqueue("saved:01.Rmd", "# One {#one}", XRefAsyncIndexer::Background, first.callback());
+   indexer.enqueue("saved:02.Rmd", "# Two {#two}", XRefAsyncIndexer::Background, failed.callback());
+   indexer.enqueue("saved:03.Rmd", "# Three {#three}", XRefAsyncIndexer::Background, next.callback());
 
    // the run for 02 fails to start; 03 must start without a further enqueue
    pandoc.startsToFail = 1;
@@ -300,11 +355,11 @@ TEST(XRefAsyncIndexerTest, StopDropsRequestsAndAcceptsNoMore)
    XRefAsyncIndexer indexer(pandoc.runner());
    Indexed running, queued, late;
 
-   indexer.enqueue("saved:01.Rmd", "# One {#one}", running.callback());
-   indexer.enqueue("saved:02.Rmd", "# Two {#two}", queued.callback());
+   indexer.enqueue("saved:01.Rmd", "# One {#one}", XRefAsyncIndexer::Background, running.callback());
+   indexer.enqueue("saved:02.Rmd", "# Two {#two}", XRefAsyncIndexer::Background, queued.callback());
 
    indexer.stop();
-   indexer.enqueue("unsaved:03.Rmd", "# Three {#three}", late.callback());
+   indexer.enqueue("unsaved:03.Rmd", "# Three {#three}", XRefAsyncIndexer::Background, late.callback());
 
    EXPECT_EQ(0u, indexer.pending());
 
@@ -323,7 +378,7 @@ TEST(XRefAsyncIndexerTest, EmptyDocumentIsIndexedWithoutPandoc)
    XRefAsyncIndexer indexer(pandoc.runner());
    Indexed indexed;
 
-   indexer.enqueue("saved:empty.Rmd", "", indexed.callback());
+   indexer.enqueue("saved:empty.Rmd", "", XRefAsyncIndexer::Background, indexed.callback());
 
    EXPECT_EQ(0u, pandoc.runs.size());
    EXPECT_EQ(1, indexed.calls);
@@ -339,6 +394,7 @@ TEST(XRefAsyncIndexerTest, ChunkHeaderIsMovedIntoItsChunk)
    indexer.enqueue(
       "saved:plot.Rmd",
       "```{r cars, fig.cap='Cars'}\nplot(cars)\n```",
+      XRefAsyncIndexer::Background,
       indexed.callback());
 
    ASSERT_EQ(1u, pandoc.runs.size());
@@ -360,6 +416,7 @@ TEST(XRefAsyncIndexerTest, IndexesDocumentWithPandoc)
    pIndexer->enqueue(
       "saved:intro.Rmd",
       "# Introduction {#intro}\n\n```{r cars, fig.cap='Cars'}\nplot(cars)\n```\n",
+      XRefAsyncIndexer::Background,
       [pIndexer, pIndexed, onIndexed](const Entries& entries) { onIndexed(entries); });
 
    // enqueue() returned with pandoc still to run; the session's poll of its

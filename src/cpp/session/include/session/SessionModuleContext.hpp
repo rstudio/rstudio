@@ -1162,8 +1162,10 @@ core::Error runPandocAsync(const std::vector<std::string>& args,
                            const boost::function<void(const core::system::ProcessResult&)>& onCompleted);
 
 // As runPandocAsync, but pandoc is terminated if it is still running once
-// 'timeout' has elapsed; 'onCompleted' is then called with the exit status of
-// the terminated process.
+// 'timeout' has elapsed, not counting time the session spent away from its
+// child processes. 'onCompleted' is then called with the exit status of the
+// terminated process -- or, if pandoc does not exit even then, with an exit
+// status of -1 a few seconds later.
 core::Error runPandocAsync(const std::string& pandocPath,
                            const std::vector<std::string>& args,
                            const std::string& input,

@@ -68,14 +68,24 @@ public:
 
    explicit XRefAsyncIndexer(const Runner& runner);
 
+   // Interactive requests, for what the user is editing, run before
+   // Background ones, which catch the index up with files on disk.
+   enum Priority
+   {
+      Background,
+      Interactive
+   };
+
    // Queue a document for indexing. 'key' identifies the index being
-   // updated: a newer request for a key replaces an older one, whose
-   // 'onIndexed' is then never called, even if pandoc was already running
-   // for it. A request with the same contents as the one it would replace is
-   // ignored instead. 'onIndexed' is also not called if indexing fails,
-   // which leaves whatever the caller indexed before in place.
+   // updated: a newer request for a key replaces one still waiting, whose
+   // 'onIndexed' is then never called. A run already in flight for the key
+   // finishes and calls its 'onIndexed' first. A request with the same
+   // contents as one waiting or in flight is ignored. 'onIndexed' is not
+   // called if indexing fails, which leaves whatever the caller indexed
+   // before in place.
    void enqueue(const std::string& key,
                 const std::string& contents,
+                Priority priority,
                 const Indexed& onIndexed);
 
    // Drop the requests whose key matches; their 'onIndexed' is never called
@@ -93,6 +103,7 @@ private:
    {
       std::string key;
       std::string contents;
+      Priority priority;
       Indexed onIndexed;
    };
 
@@ -106,7 +117,7 @@ private:
    bool stopped_;
 
    // the run in flight, if any; 'runAbandoned_' when its request was
-   // replaced or cancelled after pandoc had started
+   // cancelled after pandoc had started
    bool running_;
    int runId_;
    std::string runKey_;
