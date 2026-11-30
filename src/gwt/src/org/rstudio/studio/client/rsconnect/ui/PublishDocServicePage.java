@@ -79,7 +79,7 @@ public class PublishDocServicePage
             connectCloudPage = new PublishFilesPage(
                   constants_.positConnectCloud(),
                   constants_.positConnectCloudSubTitle(),
-                  new ImageResource2x(RSConnectResources.INSTANCE.cloudAccountIcon2x()),
+                  new ImageResource2x(RSConnectResources.INSTANCE.connectCloudAccountIcon2x()),
                   input, false, true, ServerType.CONNECT_CLOUD);
          }
          else
@@ -88,7 +88,7 @@ public class PublishDocServicePage
                   constants_.positConnectCloud(),
                   constants_.positConnectCloudSubTitle(),
                   constants_.positConnectCloudCaption(),
-                  new ImageResource2x(RSConnectResources.INSTANCE.cloudAccountIcon2x()),
+                  new ImageResource2x(RSConnectResources.INSTANCE.connectCloudAccountIcon2x()),
                   input, false, true, ServerType.CONNECT_CLOUD);
          }
          pages.add(connectCloudPage);

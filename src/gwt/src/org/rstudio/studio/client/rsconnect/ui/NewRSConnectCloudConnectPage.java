@@ -33,8 +33,8 @@ public class NewRSConnectCloudConnectPage
       super(constants_.positConnectCloud(),
             constants_.positConnectCloudSubTitle(),
             constants_.positConnectCloudCaption(),
-            new ImageResource2x(RSConnectResources.INSTANCE.cloudAccountIcon2x()),
-            new ImageResource2x(RSConnectResources.INSTANCE.cloudAccountIconLarge2x()));
+            new ImageResource2x(RSConnectResources.INSTANCE.connectCloudAccountIcon2x()),
+            new ImageResource2x(RSConnectResources.INSTANCE.connectCloudAccountIconLarge2x()));
    }
 
    @Override

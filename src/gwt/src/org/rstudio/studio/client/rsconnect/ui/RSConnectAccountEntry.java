@@ -23,6 +23,7 @@ import com.google.gwt.core.client.GWT;
 import com.google.gwt.dom.client.Style.Cursor;
 import com.google.gwt.dom.client.Style.FontWeight;
 import com.google.gwt.dom.client.Style.Unit;
+import com.google.gwt.resources.client.ImageResource;
 import com.google.gwt.user.client.ui.Composite;
 import com.google.gwt.user.client.ui.HorizontalPanel;
 import com.google.gwt.user.client.ui.Label;
@@ -55,10 +56,14 @@ public class RSConnectAccountEntry extends Composite
       if (account == null)
          return;
       
-      DecorativeImage icon = new DecorativeImage(
-            (account.isShinyAppsAccount() || account.isConnectCloudAccount()) ?
-            new ImageResource2x(RSConnectResources.INSTANCE.cloudAccountIconSmall2x()) :
-            new ImageResource2x(RSConnectResources.INSTANCE.localAccountIconSmall2x()));
+      ImageResource iconResource;
+      if (account.isConnectCloudAccount())
+         iconResource = RSConnectResources.INSTANCE.connectCloudAccountIconSmall2x();
+      else if (account.isShinyAppsAccount())
+         iconResource = RSConnectResources.INSTANCE.cloudAccountIconSmall2x();
+      else
+         iconResource = RSConnectResources.INSTANCE.localAccountIconSmall2x();
+      DecorativeImage icon = new DecorativeImage(new ImageResource2x(iconResource));
       icon.getElement().getStyle().setMarginRight(2, Unit.PX);
       panel_.add(icon);
 
