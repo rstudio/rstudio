@@ -183,6 +183,7 @@ import org.rstudio.studio.client.workbench.prefs.views.PythonInterpreters;
 import org.rstudio.studio.client.workbench.projects.RenvAction;
 import org.rstudio.studio.client.workbench.snippets.model.SnippetData;
 import org.rstudio.studio.client.workbench.views.buildtools.model.BookdownFormats;
+import org.rstudio.studio.client.workbench.views.chat.events.ChatConsoleWaitEvent;
 import org.rstudio.studio.client.workbench.views.chat.server.ChatServerOperations;
 import org.rstudio.studio.client.workbench.views.connections.model.ConnectionId;
 import org.rstudio.studio.client.workbench.views.connections.model.ConnectionObjectSpecifier;
@@ -7250,6 +7251,12 @@ public class RemoteServer implements Server
             .add(reinstall)
             .get();
       sendRequest(RPC_SCOPE, "chat_install_update", params, requestCallback);
+   }
+
+   @Override
+   public void chatGetConsoleWait(ServerRequestCallback<ChatConsoleWaitEvent.Data> requestCallback)
+   {
+      sendRequest(RPC_SCOPE, "chat_get_console_wait", requestCallback);
    }
 
    @Override

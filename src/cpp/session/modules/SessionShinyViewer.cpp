@@ -60,6 +60,16 @@ namespace {
 // track a pending Shiny path launch
 FilePath s_pendingShinyPath;
 
+// Whether a foreground app has launched since the console last prompted or
+// took input; input starts new code, and some prompts (after idle-loop code)
+// aren't reported. An app run without launching a viewer is not seen.
+bool s_foregroundAppRunning = false;
+
+void onConsolePrompt(const std::string&)
+{
+   s_foregroundAppRunning = false;
+}
+
 void enqueueStartEvent(const std::string& url,
                        const std::string& path,
                        const std::string& viewerType,
@@ -76,6 +86,7 @@ void enqueueStartEvent(const std::string& url,
       shinyPath = s_pendingShinyPath;
    }
    s_pendingShinyPath = FilePath();
+   s_foregroundAppRunning = true;
 
    // enque the event
    json::Object dataJson;
@@ -342,6 +353,8 @@ Error initShinyViewerPref(boost::shared_ptr<std::string> pShinyViewerType)
  
 void onConsoleInput(const std::string& input)
 {
+   s_foregroundAppRunning = false;
+
    boost::smatch match;
 
    // capture source commands -- note that this doesn't handle quotes in file
@@ -367,6 +380,11 @@ void onConsoleInput(const std::string& input)
 
 } // anonymous namespace
 
+bool foregroundAppRunning()
+{
+   return s_foregroundAppRunning;
+}
+
 Error initialize()
 {
    using boost::bind;
@@ -384,6 +402,7 @@ Error initialize()
    RS_REGISTER_CALL_METHOD(rs_shinyviewer);
 
    events().onConsoleInput.connect(onConsoleInput);
+   events().onConsolePrompt.connect(onConsolePrompt);
    prefs::userPrefs().onChanged.connect(bind(onUserSettingsChanged, _2,
                                          pShinyViewerType));
 

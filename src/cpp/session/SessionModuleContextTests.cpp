@@ -15,6 +15,7 @@
 
 #include <session/SessionModuleContext.hpp>
 
+#include <csignal>
 #include <string>
 #include <vector>
 
@@ -1394,6 +1395,121 @@ TEST_F(IsTextFileStandInTest, EmptyFileCommandAnswerInspectsContents)
 
    core::FilePath binary = makeTempFile(".unmapped19435", binaryContents());
    EXPECT_FALSE(isTextFile(binary, makeFileCommand("")));
+}
+
+#endif
+
+#ifndef _WIN32
+
+// A pandoc that never returns must not leave its caller waiting forever
+// (#19837): the stand-ins below would run for a minute if left alone.
+class RunPandocAsyncTest : public ::testing::Test
+{
+protected:
+   void TearDown() override
+   {
+      if (!standIn.isEmpty())
+         standIn.removeIfExists();
+   }
+
+   // Writes a script to stand in for pandoc; false (having skipped the
+   // test) where scripts cannot be run.
+   bool makeStandIn(const std::string& body)
+   {
+      core::Error error = core::FilePath::uniqueFilePath(
+         module_context::tempDir().getAbsolutePath(),
+         ".sh",
+         standIn);
+      EXPECT_FALSE(error) << error.asString();
+
+      error = core::writeStringToFile(
+         standIn,
+         "#!/bin/sh\n"
+         "if [ \"$1\" = \"probe\" ]; then exit 0; fi\n" +
+            body);
+      EXPECT_FALSE(error) << error.asString();
+      error = standIn.changeFileMode(core::FileMode::USER_READ_WRITE_EXECUTE);
+      EXPECT_FALSE(error) << error.asString();
+
+      // scripts cannot run from a temp directory mounted noexec
+      core::system::ProcessResult probe;
+      error = core::system::runCommand(
+         core::shell_utils::escape(standIn) + " probe",
+         core::system::ProcessOptions(),
+         &probe);
+      return !error && probe.exitStatus == 0;
+   }
+
+   // Runs the stand-in with a 200ms timeout, polling the supervisor until
+   // the run completes or 'seconds' have passed.
+   void runStandIn(int seconds)
+   {
+      // shared: a completion arriving after a failed test has returned must
+      // not write through dangling references
+      boost::shared_ptr<int> pCalls = pCompletions;
+      boost::shared_ptr<int> pStatus = pExitStatus;
+
+      core::Error error = module_context::runPandocAsync(
+         standIn.getAbsolutePath(),
+         {},
+         std::string(),
+         core::system::ProcessOptions(),
+         boost::posix_time::milliseconds(200),
+         [pCalls, pStatus](const core::system::ProcessResult& result) {
+            (*pCalls)++;
+            *pStatus = result.exitStatus;
+         });
+      ASSERT_FALSE(error) << error.asString();
+
+      pollUntilCompleted(seconds * 1000);
+   }
+
+   void pollUntilCompleted(int milliseconds)
+   {
+      for (int waited = 0; waited < milliseconds && *pCompletions == 0; waited += 50)
+      {
+         module_context::processSupervisor().poll();
+         boost::this_thread::sleep(boost::posix_time::milliseconds(50));
+      }
+   }
+
+   core::FilePath standIn;
+   boost::shared_ptr<int> pCompletions = boost::make_shared<int>(0);
+   boost::shared_ptr<int> pExitStatus = boost::make_shared<int>(0);
+};
+
+TEST_F(RunPandocAsyncTest, PandocStillRunningAtTimeoutIsTerminated)
+{
+   if (!makeStandIn("sleep 60\n"))
+      GTEST_SKIP() << "cannot run scripts in " << standIn.getParent().getAbsolutePath();
+
+   runStandIn(10);
+
+   EXPECT_EQ(1, *pCompletions) << "pandoc stand-in was not terminated within 10s";
+   EXPECT_EQ(128 + SIGTERM, *pExitStatus);
+}
+
+// The case behind the review of #19839: a pandoc that does not exit when
+// terminated (here it ignores SIGTERM; a stopped process behaves the same)
+// must still complete its run, or whatever is queued behind it never starts.
+TEST_F(RunPandocAsyncTest, PandocThatSurvivesTerminationIsGivenUpOn)
+{
+   if (!makeStandIn("trap '' TERM\nsleep 60\n"))
+      GTEST_SKIP() << "cannot run scripts in " << standIn.getParent().getAbsolutePath();
+
+   runStandIn(15);
+
+   EXPECT_EQ(1, *pCompletions) << "the run did not complete within 15s";
+   EXPECT_EQ(-1, *pExitStatus);
+
+   // the stand-in is then killed, and its exit must not complete the run a
+   // second time
+   for (int i = 0; i < 20; i++)
+   {
+      module_context::processSupervisor().poll();
+      boost::this_thread::sleep(boost::posix_time::milliseconds(50));
+   }
+   EXPECT_EQ(1, *pCompletions);
 }
 
 #endif
