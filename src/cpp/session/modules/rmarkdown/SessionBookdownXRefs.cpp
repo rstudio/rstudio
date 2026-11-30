@@ -469,7 +469,6 @@ json::Array indexEntriesToXRefs(const std::vector<XRefIndexEntry>& entries, bool
 }
 
 
-
 // Queue a chapter on disk for indexing; its index file is written once pandoc
 // is done. A chapter that fails to index keeps its old index file, which
 // stays older than the chapter and so is retried the next time the project
@@ -565,7 +564,12 @@ bool isBookdownContext()
 // order the events arrived.
 struct SourceDocEvent
 {
-   enum Kind { Updated, Removed, AllRemoved };
+   enum Kind
+   {
+      Updated,
+      Removed,
+      AllRemoved
+   };
 
    Kind kind;
    std::string path;
