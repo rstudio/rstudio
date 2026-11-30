@@ -1,9 +1,12 @@
-// Git pane: the changelist's sort headers meet WCAG 2.5.8 Target Size
-// (Minimum) (#19786).
+// Git pane: the changelist's sort headers, staging checkboxes, and
+// go-to-change buttons meet WCAG 2.5.8 Target Size (Minimum) (#19786).
 //
 // The header row was 16px, with 13px-tall sort buttons (Staged 41x13, Status
-// 51x13). axe-core's target-size rule reports these as Needs Review rather than
-// violations, since the buttons have tabindex=-1, so the scan fails on either.
+// 51x13), and rows were 18px, so neighboring rows' 15x15 checkboxes and 12x10
+// go-to-change buttons were closer than 24px. axe-core's target-size rule
+// reports these as Needs Review rather than violations, since the targets have
+// tabindex=-1, so the scan fails on either. axe doesn't count the checkboxes
+// (images with role=checkbox) as targets, so their spacing is measured here.
 
 import AxeBuilder from '@axe-core/playwright';
 import type { NodeResult } from 'axe-core';
@@ -39,7 +42,7 @@ test.describe('Git changelist target size (#19786)', () => {
 
   // axe opens a page of its own to merge its results, which Desktop's CDP
   // connection to Electron refuses (Target.createTarget: Not supported).
-  test('sort headers are 24px targets', { tag: '@server_only' }, async ({
+  test('sort headers, checkboxes, and go-to-change buttons are 24px targets', { tag: '@server_only' }, async ({
     rstudioPage: page,
   }) => {
     test.setTimeout(180_000);
@@ -47,9 +50,7 @@ test.describe('Git changelist target size (#19786)', () => {
     const projectDir = `${sandbox.dir}/${PROJECT_NAME}`.replace(/\\/g, '/');
     const rprojPath = `${projectDir}/${PROJECT_NAME}.Rproj`;
 
-    // Untracked files give the changelist rows under the headers, so the scan
-    // measures the headers against their real neighbors. Only the header row
-    // is scanned: the rows' own targets are outside this test.
+    // Untracked files give the changelist several adjacent rows.
     await executeInConsole(
       page,
       heredoc`
@@ -73,20 +74,34 @@ test.describe('Git changelist target size (#19786)', () => {
       .toBeVisible({ timeout: 30000 });
 
     const results = await new AxeBuilder({ page })
-      .include(`${GIT_PANEL} table[aria-label="Changed files"] thead`)
+      .include(`${GIT_PANEL} table[aria-label="Changed files"]`)
       .withRules(['target-size'])
       .analyze();
 
-    // The scan has to have measured the Staged, Status, and Path headers.
+    // The scan has to have measured the Staged, Status, and Path headers, and
+    // at least the three .R files' go-to-change buttons.
     const scanned = [...results.passes, ...results.violations, ...results.incomplete]
       .flatMap((rule) => rule.nodes)
       .map((node) => node.html);
     expect(scanned.filter((html) => html.includes('role="button"')), 'sort headers scanned')
       .toHaveLength(3);
+    expect(scanned.filter((html) => html.includes('rstudio-vcs-go-to-change')).length,
+      'go-to-change buttons scanned').toBeGreaterThanOrEqual(3);
 
     const failing = [...results.violations, ...results.incomplete]
       .flatMap((rule) => rule.nodes)
       .map(describeNode);
     expect(failing, 'targets axe reports as violations or Needs Review').toEqual([]);
+
+    // Neighboring checkboxes' centers must be at least 24px apart, so their
+    // 24px circles don't overlap.
+    const centers = await table.getByRole('checkbox').evaluateAll((boxes) =>
+      boxes.map((box) => {
+        const rect = box.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      }).sort((a, b) => a - b));
+    expect(centers.length, 'staging checkboxes').toBeGreaterThanOrEqual(3);
+    const gaps = centers.slice(1).map((center, i) => center - centers[i]);
+    expect(Math.min(...gaps), 'closest checkbox centers (px)').toBeGreaterThanOrEqual(24);
   });
 });

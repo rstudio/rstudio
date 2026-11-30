@@ -29,6 +29,13 @@ span.status img:first-child {
    top: 1px;
 }
 
+/* 24px rows put adjacent rows' staging checkboxes and go-to-change buttons
+   24px apart, so they meet WCAG 2.5.8 by spacing. */
+.cellTableEvenRow,
+.cellTableOddRow {
+   height: 24px;
+}
+
 .cellTableCell input[type=checkbox] {
    margin-top: 0;
    margin-bottom: 0;
