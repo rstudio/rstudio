@@ -28,12 +28,20 @@ public interface RenvServerOperations extends BuildServerOperations
    void renvInit(String projDir, ServerRequestCallback<VoidResponse> requestCallback);
    void renvActions(String action, ServerRequestCallback<JsArray<RenvAction>> requestCallback);
 
-   // installs the requested version of R (via rig) in a background job;
+   // installs the requested version of R (via rig) in a background job, into
+   // 'directory', the build for 'architecture' when it's not empty;
    // completion is reported through RInstallCompletedEvent
-   void rigInstallRVersion(String version, String directory, ServerRequestCallback<String> requestCallback);
+   void rigInstallRVersion(String version,
+                           String directory,
+                           String architecture,
+                           ServerRequestCallback<String> requestCallback);
 
    void rigGetInstallDir(ServerRequestCallback<String> requestCallback);
 
+   // asks rig, for each build of R this machine runs, whether it has an
+   // installer for the requested version
+   void rigCheckRVersion(String version,
+                         ServerRequestCallback<JsArray<RBuildAvailability>> requestCallback);
    // the installed versions of R RStudio can use, newest first (desktop only)
    void rigListRInstallations(ServerRequestCallback<JsArrayLike<RVersionInstall>> requestCallback);
 

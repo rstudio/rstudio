@@ -18,7 +18,7 @@
 # versions of R installed on this machine.
 
 # The rig release RStudio bundles. Keep dependencies/common/rig.cmake in sync.
-.rs.setVar("rig.pinnedVersion", "0.11.0")
+.rs.setVar("rig.pinnedVersion", "0.11.1")
 
 .rs.addFunction("rig.exeName", function()
 {
@@ -98,13 +98,18 @@
 })
 
 #' Find R in the confirmed destination, rather than switching to a nearby
-#' version from some other installation root when the job finishes.
-.rs.addFunction("rig.installedRVersion", function(version, directory)
+#' version from some other installation root when the job finishes. The build
+#' that was installed ('architecture', when one was chosen) is preferred.
+.rs.addFunction("rig.installedRVersion", function(version, directory, architecture = "")
 {
    installed <- .rs.rInstallations.scanRoots(directory)
    if (length(strsplit(version, ".", fixed = TRUE)[[1L]]) == 3L)
       installed <- installed[installed$version == version, , drop = FALSE]
-   .rs.findInstalledRVersion(version, installed = installed)
+
+   if (nzchar(architecture))
+      .rs.findInstalledRVersion(version, installed = installed, architecture = architecture)
+   else
+      .rs.findInstalledRVersion(version, installed = installed)
 })
 
 #' The locations searched for a rig binary, in order of preference: an
@@ -672,15 +677,41 @@
 .rs.setVar("rig.installState", new.env(parent = emptyenv()))
 
 #' An R install directory in the form rig takes it in RIG_R_INSTALL_DIR. On
-#' Windows that is with backslashes: rig 0.11.0 compares the targets of its
-#' R links (e.g. R-release.exe) against the value as given, and stops with
-#' "invalid R link file" when it has forward slashes (#19468).
-.rs.addFunction("rig.installDirForRig", function(directory, windows = .rs.platform.isWindows)
+#' Windows that is its real path with backslashes: rig 0.11 compares the
+#' targets of its R links (e.g. R-release.exe) with the value as text, and
+#' stops with "invalid R link file" when it has forward slashes or goes
+#' through a junction (#19468).
+.rs.addFunction("rig.installDirForRig", function(directory,
+                                                 windows = .rs.platform.isWindows,
+                                                 resolve = .rs.rig.realPath)
 {
    if (windows)
-      chartr("/", "\\", directory)
+      chartr("/", "\\", resolve(directory))
    else
       directory
+})
+
+#' 'path' with junctions and links resolved, with forward slashes. Folders at
+#' its end that don't exist yet are kept as given, after the real path of the
+#' deepest part that exists.
+.rs.addFunction("rig.realPath", function(path)
+{
+   missing <- character()
+   existing <- path
+   while (!file.exists(existing))
+   {
+      parent <- dirname(existing)
+      if (identical(parent, existing))
+         return(path)
+      missing <- c(basename(existing), missing)
+      existing <- parent
+   }
+
+   real <- normalizePath(existing, winslash = "/", mustWork = FALSE)
+   if (length(missing) == 0L)
+      return(real)
+
+   paste(c(sub("/+$", "", real), missing), collapse = "/")
 })
 
 #' rig's user-mode directories as 'rig add' will see them when installing
@@ -717,6 +748,138 @@
       dir.create(dir, recursive = TRUE, showWarnings = FALSE)
 
    invisible(dir.exists(dir))
+})
+
+#' The R executable a rig quick link on Windows (a copy of rig-shim.exe)
+#' runs, read from the footer rig appends to it ("RIGSHIM1", or "RIGSHIM2"
+#' with an environment block); NA when it has no footer that can be read.
+.rs.addFunction("rig.shimTarget", function(path)
+{
+   size <- file.size(path)
+   if (is.na(size) || size < 8)
+      return(NA_character_)
+
+   con <- .rs.tryCatch(file(path, open = "rb"))
+   if (inherits(con, "error"))
+      return(NA_character_)
+   on.exit(close(con), add = TRUE)
+
+   seek(con, size - 8)
+   magic <- readBin(con, "raw", n = 8L)
+   lengths <- if (identical(magic, charToRaw("RIGSHIM1"))) 2L else if (identical(magic, charToRaw("RIGSHIM2"))) 3L else 0L
+   trailer <- 4 * lengths + 8
+   if (lengths == 0L || size < trailer)
+      return(NA_character_)
+
+   # the target, the marker and (RIGSHIM2) the environment block come before
+   # their lengths, in that order
+   seek(con, size - trailer)
+   # the lengths are unsigned: one past R's integers reads as NA or negative,
+   # and they're added as doubles so their sum can't overflow
+   sizes <- readBin(con, "integer", n = lengths, size = 4L, endian = "little")
+   if (length(sizes) < lengths || anyNA(sizes) || any(sizes < 0L))
+      return(NA_character_)
+   sizes <- as.numeric(sizes)
+   if (size < trailer + sum(sizes))
+      return(NA_character_)
+
+   seek(con, size - trailer - sum(sizes))
+   bytes <- readBin(con, "raw", n = sizes[[1L]] + sizes[[2L]])
+   text <- .rs.tryCatch(c(
+      rawToChar(bytes[seq_len(sizes[[1L]])]),
+      rawToChar(bytes[sizes[[1L]] + seq_len(sizes[[2L]])])
+   ))
+   if (inherits(text, "error") || !all(validUTF8(text)))
+      return(NA_character_)
+
+   target <- text[[1L]]
+   Encoding(target) <- "UTF-8"
+   target
+})
+
+#' rig's links to R versions by name (R-release.exe, R-oldrel-x86_64.exe and
+#' so on) in 'binaryDir' that don't run an R in 'root', with the name each
+#' is moved aside to while rig installs into 'root'. rig 0.11 reads them
+#' whenever it lists R versions, which it does when installing, and stops at
+#' one whose R isn't in the folder it installs into, or that it can't read
+#' (#19468). A link whose new name is already taken is left where it is.
+.rs.addFunction("rig.linksToMoveAside", function(binaryDir, root)
+{
+   if (is.null(binaryDir) || !nzchar(binaryDir))
+      return(character())
+
+   links <- list.files(binaryDir, pattern = "^R-(oldrel|release|next)(-x86_64)?[.]exe$", full.names = TRUE)
+
+   # rig's test: the R is <root>\<version>\..., compared ignoring case
+   prefix <- tolower(paste0(root, "\\"))
+   elsewhere <- vapply(links, function(link) {
+      target <- .rs.rig.shimTarget(link)
+      is.na(target) || !startsWith(tolower(target), prefix) ||
+         !grepl("\\", substring(target, nchar(prefix) + 1L), fixed = TRUE)
+   }, logical(1), USE.NAMES = FALSE)
+
+   links <- links[elsewhere]
+   aside <- sprintf("%s.rstudio-moved", links)
+   free <- !file.exists(aside)
+   setNames(aside[free], links[free])
+})
+
+#' Move rig's links aside (see rig.linksToMoveAside). Returns messages for
+#' the job's log.
+.rs.addFunction("rig.moveLinksAside", function(links)
+{
+   moved <- character()
+   failed <- character()
+   for (link in names(links))
+   {
+      if (suppressWarnings(file.rename(link, links[[link]])))
+         moved <- c(moved, link)
+      else
+         failed <- c(failed, link)
+   }
+
+   c(
+      character(),
+      if (length(moved))
+         paste("Moved aside until R is installed, as they run R in another folder:", paste(moved, collapse = ", ")),
+      if (length(failed))
+         paste("Could not move aside a link to R in another folder:", failed)
+   )
+})
+
+#' Put back the links moved aside for an install. A link stays aside when a
+#' file has taken its name since. Returns messages for the log, and whether
+#' anything is left to try again ('retry').
+.rs.addFunction("rig.moveLinksBack", function(links)
+{
+   restored <- character()
+   kept <- character()
+   failed <- character()
+   for (link in names(links))
+   {
+      aside <- links[[link]]
+      if (!file.exists(aside))
+         next
+
+      if (file.exists(link))
+         kept <- c(kept, sprintf("%s (as %s; another file has its name now)", link, aside))
+      else if (suppressWarnings(file.rename(aside, link)))
+         restored <- c(restored, link)
+      else
+         failed <- c(failed, sprintf("%s (still %s)", link, aside))
+   }
+
+   messages <- c(
+      character(),
+      if (length(restored))
+         paste("Put back the links to R in another folder:", paste(restored, collapse = ", ")),
+      if (length(kept))
+         paste("Left a link to R in another folder moved aside:", kept),
+      if (length(failed))
+         paste("Could not put back a link to R in another folder:", failed)
+   )
+
+   list(messages = messages, retry = length(failed) > 0L)
 })
 
 #' Write the snapshot to 'file', replacing any earlier one whole (so that a
@@ -763,7 +926,8 @@
                                                  file = NULL,
                                                  launchctl = .rs.rig.launchctl,
                                                  running = .rs.isProcessRunning,
-                                                 directory = "")
+                                                 directory = "",
+                                                 windows = .rs.platform.isWindows)
 {
    state <- .rs.rig.installState
    state$snapshot <- NULL
@@ -803,12 +967,23 @@
          snapshot$registryError
       ))
 
+   # rig's links to R in other folders are listed in the snapshot before
+   # they are moved aside, so that a session that exits mid-install has them
+   # put back by the next one
+   if (windows)
+   {
+      root <- if (nzchar(directory)) directory else dirs$r_root
+      snapshot$movedLinks <- .rs.rig.linksToMoveAside(dirs$binary_dir, root)
+   }
+
    if (!is.null(file))
    {
       failure <- .rs.rig.saveSnapshot(snapshot, file)
       if (length(failure))
          stop(failure)
    }
+
+   notes <- c(notes, .rs.rig.moveLinksAside(snapshot$movedLinks))
 
    state$snapshot <- snapshot
    state$file <- file
@@ -847,10 +1022,11 @@
    # the snapshot stays on disk while something is left to undo, for the
    # next session to try again
    result <- .rs.rig.userDefaultRestore(snapshot, launchctl)
-   if (!is.null(file) && length(result$failed) == 0L)
+   links <- .rs.rig.moveLinksBack(snapshot$movedLinks)
+   if (!is.null(file) && length(result$failed) == 0L && !links$retry)
       unlink(file)
 
-   .rs.rig.restoreMessages(result)
+   c(.rs.rig.restoreMessages(result), links$messages)
 })
 
 #' Undo an install a previous session did not get to undo, from the snapshot
@@ -875,10 +1051,11 @@
       return(character())
 
    result <- .rs.rig.userDefaultRestore(snapshot, launchctl)
-   if (length(result$failed) == 0L)
+   links <- .rs.rig.moveLinksBack(snapshot$movedLinks)
+   if (length(result$failed) == 0L && !links$retry)
       unlink(file)
 
-   .rs.rig.restoreMessages(result)
+   c(.rs.rig.restoreMessages(result), links$messages)
 })
 
 #' An empty table of R installations.
@@ -1224,6 +1401,115 @@
 .rs.addFunction("rInstallations.preferredArchitecture", function(machine = .rs.rig.machine())
 {
    if ((.rs.platform.isMacos || .rs.platform.isWindows) && identical(machine, "arm64")) "arm64"
+})
+
+#' The builds of R to choose between when installing R, the native one first:
+#' only where an x86_64 build also runs (ARM64 Windows, Apple silicon Macs).
+.rs.addFunction("rig.installArchitectures", function(machine = .rs.rig.machine())
+{
+   preferred <- .rs.rInstallations.preferredArchitecture(machine)
+   if (is.null(preferred)) character() else c(preferred, "x86_64")
+})
+
+#' Run rig, returning its output (stdout and stderr together) with any exit
+#' status as the "status" attribute, as system2() does. A rig that hasn't
+#' finished after 'timeout' seconds is stopped (status 124).
+.rs.addFunction("rig.run", function(rig, args, timeout = 30)
+{
+   suppressWarnings(system2(rig, args, stdout = TRUE, stderr = TRUE, timeout = timeout))
+})
+
+#' Ask rig whether it has an installer for a version of R, for one build of R
+#' ("" for rig's default build): "available", "unavailable", or "unknown"
+#' when rig couldn't be asked (e.g. offline), which is logged.
+.rs.addFunction("rig.resolve", function(version,
+                                        architecture,
+                                        rig = .rs.rig.find(),
+                                        run = .rs.rig.run)
+{
+   reason <- if (!nzchar(rig))
+   {
+      "rig was not found"
+   }
+   else
+   {
+      args <- c("resolve", version, "--json")
+      if (nzchar(architecture))
+         args <- c(args, "--arch", architecture)
+
+      output <- .rs.tryCatch(run(rig, args))
+      if (inherits(output, "error"))
+      {
+         conditionMessage(output)
+      }
+      else
+      {
+         exit <- attr(output, "status", exact = TRUE)
+         if (is.null(exit) || identical(as.integer(exit), 0L))
+            return(if (any(grepl("\"url\":\\s*\"http", output))) "available" else "unavailable")
+
+         # rig's lookup answers 404 for a version or build it has no installer for
+         if (any(grepl("404 Not Found", output, fixed = TRUE)))
+            return("unavailable")
+
+         lines <- output[nzchar(trimws(output))]
+         sprintf("exit status %s: %s", exit, if (length(lines)) lines[[length(lines)]] else "no output")
+      }
+   }
+
+   build <- if (nzchar(architecture)) architecture else "the default build"
+   .rs.logWarningMessage("could not ask rig whether it has R %s for %s: %s", version, build, reason)
+   "unknown"
+})
+
+#' The oldest version of R that installs as a usable build of R here, or NULL
+#' when only RStudio's own minimum applies. On ARM64 Windows (the only Windows
+#' with a choice of build), R has no ARM64 builds before 4.4, and R's x86_64
+#' installers before 4.2 install only 32-bit R there.
+.rs.addFunction("rig.minimumRVersion", function(architecture, windows = .rs.platform.isWindows)
+{
+   if (windows)
+      switch(architecture, arm64 = "4.4.0", x86_64 = "4.2.0", NULL)
+})
+
+#' Whether 'version' is older than 'minimum' (an x.y.0 release), comparing
+#' major.minor only, so "4.2" isn't taken as older than "4.2.0". A version
+#' that isn't a number (e.g. "release") is left for rig to judge.
+.rs.addFunction("rig.olderThan", function(version, minimum)
+{
+   parsed <- .rs.tryCatch(package_version(version))
+   if (is.null(minimum) || inherits(parsed, "error"))
+      return(FALSE)
+
+   have <- c(unlist(parsed), 0L)[1:2]
+   need <- unlist(package_version(minimum))[1:2]
+   have[[1L]] < need[[1L]] || (have[[1L]] == need[[1L]] && have[[2L]] < need[[2L]])
+})
+
+#' Ask rig, for each build of R this machine runs (native first; "" where
+#' there's no choice), whether it has an installer for the given version.
+#' A version older than the build's minimum here is "unavailable" without
+#' asking. Returns a list of each build and its status from .rs.rig.resolve().
+.rs.addFunction("rig.checkRVersion", function(version,
+                                              architectures = .rs.rig.installArchitectures(),
+                                              rig = .rs.rig.find(),
+                                              resolve = .rs.rig.resolve,
+                                              minimum = .rs.rig.minimumRVersion)
+{
+   if (length(architectures) == 0L)
+      architectures <- ""
+
+   lapply(architectures, function(architecture) {
+      status <- if (.rs.rig.olderThan(version, minimum(architecture)))
+         "unavailable"
+      else
+         resolve(version, architecture, rig)
+
+      list(
+         architecture = .rs.scalar(architecture),
+         status       = .rs.scalar(status)
+      )
+   })
 })
 
 #' Whether an installation of R runs as itself when it isn't the default.

@@ -52,6 +52,12 @@ public interface RenvConstants extends Messages {
     String renvPackagesNotInstalled();
     String renvRestoreAction();
     String renvDismissNotice();
+    String rInstallBuild();
+    String arm64BuildLabel();
+    String x64BuildLabel();
+    String rVersionX64OnlyNote(String version);
+    String rVersionUnavailable(String version);
+    String rVersionCheckFailed(String version);
     String chooseRVersionCaption();
     String chooseRVersionLabel();
     String findingRInstallations();

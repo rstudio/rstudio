@@ -159,13 +159,15 @@ test_that("the default R install directory is rig's user-mode root", {
 
 test_that("rig is given the R install directory with backslashes on Windows only", {
 
-   # the form validateInstallDir() produces on Windows
-   expect_identical(.rs.rig.installDirForRig("C:/Users/me/AppData/Roaming/rig/data/r", windows = TRUE),
+   # the form validateInstallDir() produces on Windows (paths that may not
+   # exist here, so they aren't resolved; that is tested below)
+   keep <- function(path) path
+   expect_identical(.rs.rig.installDirForRig("C:/Users/me/AppData/Roaming/rig/data/r", windows = TRUE, resolve = keep),
                     "C:\\Users\\me\\AppData\\Roaming\\rig\\data\\r")
-   expect_identical(.rs.rig.installDirForRig("D:/", windows = TRUE), "D:\\")
-   expect_identical(.rs.rig.installDirForRig("//server/share/R versions", windows = TRUE),
+   expect_identical(.rs.rig.installDirForRig("D:/", windows = TRUE, resolve = keep), "D:\\")
+   expect_identical(.rs.rig.installDirForRig("//server/share/R versions", windows = TRUE, resolve = keep),
                     "\\\\server\\share\\R versions")
-   expect_identical(.rs.rig.installDirForRig("C:\\R", windows = TRUE), "C:\\R")
+   expect_identical(.rs.rig.installDirForRig("C:\\R", windows = TRUE, resolve = keep), "C:\\R")
 
    # elsewhere a backslash is an ordinary character in a file name
    expect_identical(.rs.rig.installDirForRig("/home/me/R", windows = FALSE), "/home/me/R")
@@ -175,6 +177,38 @@ test_that("rig is given the R install directory with backslashes on Windows only
    directory <- "C:/Users/me/R"
    expect_identical(.rs.rig.installDirForRig(directory),
                     .rs.rig.installDirForRig(directory, windows = .rs.platform.isWindows))
+
+})
+
+test_that("folders not created yet keep their names after the real path of what exists", {
+
+   root <- tempfile("rig-real-path-")
+   dir.create(root)
+   on.exit(unlink(root, recursive = TRUE), add = TRUE)
+   real <- normalizePath(root, winslash = "/")
+
+   expect_identical(.rs.rig.realPath(root), real)
+   expect_identical(.rs.rig.realPath(file.path(root, "new", "R")), paste0(real, "/new/R"))
+
+})
+
+test_that("rig is given the real R install directory when it's reached through a junction", {
+
+   skip_if_not(.rs.platform.isWindows, "junctions are Windows only")
+
+   # rig 0.11 fails on its R links when the folder goes through a junction (#19468)
+   root <- tempfile("rig-junction-")
+   target <- file.path(root, "real")
+   junction <- file.path(root, "junction")
+   dir.create(target, recursive = TRUE)
+   on.exit(unlink(root, recursive = TRUE), add = TRUE)
+   expect_true(Sys.junction(target, junction))
+
+   expected <- chartr("/", "\\", normalizePath(target, winslash = "/"))
+   expect_identical(.rs.rig.installDirForRig(junction, windows = TRUE), expected)
+   expect_identical(.rs.rig.installDirForRig(file.path(junction, "new"), windows = TRUE),
+                    paste0(expected, "\\new"))
+   expect_identical(.rs.rig.installDirForRig(target, windows = TRUE), expected)
 
 })
 
@@ -1638,6 +1672,222 @@ test_that("rig's PATH entry is taken out without disturbing other changes", {
 
 })
 
+# A rig quick link on Windows: a stand-in for rig-shim.exe, then the footer
+# rig appends ("RIGSHIM2" when an environment block is given, as raw bytes)
+writeShim <- function(path, target, marker = "", env = NULL)
+{
+   u32 <- function(n) writeBin(as.integer(n), raw(), size = 4L, endian = "little")
+   if (is.character(target))
+      target <- charToRaw(enc2utf8(target))
+   marker <- charToRaw(marker)
+
+   footer <- if (is.null(env))
+      c(u32(length(target)), u32(length(marker)), charToRaw("RIGSHIM1"))
+   else
+      c(env, u32(length(target)), u32(length(marker)), u32(length(env)), charToRaw("RIGSHIM2"))
+
+   writeBin(c(charToRaw("MZ rig-shim"), target, marker, footer), path)
+}
+
+test_that("the R a rig quick link runs is read from its footer", {
+
+   root <- tempfile("rig-shims-")
+   dir.create(root)
+   on.exit(unlink(root, recursive = TRUE), add = TRUE)
+   shim <- function(name) file.path(root, name)
+
+   writeShim(shim("v1.exe"), "C:\\Users\\me\\AppData\\Roaming\\rig\\data\\r\\4.6.1\\bin\\R.exe")
+   expect_identical(.rs.rig.shimTarget(shim("v1.exe")), "C:\\Users\\me\\AppData\\Roaming\\rig\\data\\r\\4.6.1\\bin\\R.exe")
+
+   # the default-R links carry a marker after the target
+   writeShim(shim("marker.exe"), "D:\\R\\4.5.3\\bin\\R.exe", marker = "4.5.3")
+   expect_identical(.rs.rig.shimTarget(shim("marker.exe")), "D:\\R\\4.5.3\\bin\\R.exe")
+
+   # an environment block (key and value lengths as 16-bit numbers)
+   u16 <- function(n) writeBin(as.integer(n), raw(), size = 2L, endian = "little")
+   env <- c(u16(5L), charToRaw("RVENV"), u16(1L), charToRaw("1"))
+   writeShim(shim("v2.exe"), "D:\\R\\4.4.3\\bin\\R.exe", marker = "x", env = env)
+   expect_identical(.rs.rig.shimTarget(shim("v2.exe")), "D:\\R\\4.4.3\\bin\\R.exe")
+
+   # a target that isn't ASCII
+   writeShim(shim("utf8.exe"), "C:\\Users\\Zo\u00eb\\R\\4.6.1\\bin\\R.exe")
+   expect_identical(.rs.rig.shimTarget(shim("utf8.exe")), "C:\\Users\\Zo\u00eb\\R\\4.6.1\\bin\\R.exe")
+
+   # what rig can't read either: not UTF-8, no footer, lengths past the
+   # start of the file, too short, missing
+   writeShim(shim("latin1.exe"), as.raw(c(0x43, 0x3a, 0x5c, 0xeb)))
+   expect_identical(.rs.rig.shimTarget(shim("latin1.exe")), NA_character_)
+   writeBin(charToRaw("MZ an ordinary program"), shim("plain.exe"))
+   expect_identical(.rs.rig.shimTarget(shim("plain.exe")), NA_character_)
+   writeBin(c(charToRaw("MZ"), writeBin(c(1000L, 0L), raw(), size = 4L, endian = "little"), charToRaw("RIGSHIM1")), shim("cut.exe"))
+   expect_identical(.rs.rig.shimTarget(shim("cut.exe")), NA_character_)
+   # damaged lengths: one past R's integers (0x80000000), and two whose sum
+   # overflows them (0x7FFFFFF0 each)
+   writeBin(c(charToRaw("MZ"), as.raw(c(0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00)), charToRaw("RIGSHIM1")), shim("na.exe"))
+   expect_identical(.rs.rig.shimTarget(shim("na.exe")), NA_character_)
+   writeBin(c(charToRaw("MZ"), writeBin(c(2147483632L, 2147483632L), raw(), size = 4L, endian = "little"), charToRaw("RIGSHIM1")), shim("overflow.exe"))
+   expect_identical(.rs.rig.shimTarget(shim("overflow.exe")), NA_character_)
+   writeBin(charToRaw("SHIM1"), shim("short.exe"))
+   expect_identical(.rs.rig.shimTarget(shim("short.exe")), NA_character_)
+   expect_identical(.rs.rig.shimTarget(shim("missing.exe")), NA_character_)
+
+})
+
+test_that("rig's links to R in other folders are moved aside, and put back", {
+
+   bin <- tempfile("rig-bin-")
+   dir.create(bin)
+   on.exit(unlink(bin, recursive = TRUE), add = TRUE)
+   link <- function(name) file.path(bin, name)
+   root <- "D:\\R versions"
+
+   # rig 0.11 stops at a link by name whose R isn't in the folder it installs
+   # into (compared ignoring case), or that it can't read (#19468)
+   writeShim(link("R-release.exe"), "C:\\Users\\me\\AppData\\Roaming\\rig\\data\\r\\4.6.1\\bin\\R.exe")
+   writeShim(link("R-oldrel-x86_64.exe"), "d:\\r VERSIONS\\4.5.3-x86_64\\bin\\R.exe")
+   writeShim(link("R-next.exe"), "D:\\R versions-old\\4.7.0\\bin\\R.exe")
+   writeShim(link("R-oldrel.exe"), "D:\\R versions\\R.exe")
+   writeBin(charToRaw("MZ"), link("R-release-x86_64.exe"))
+
+   # other links, and names rig doesn't take for aliases, stay
+   writeShim(link("R-4.6.1.exe"), "C:\\elsewhere\\4.6.1\\bin\\R.exe")
+   writeShim(link("R.exe"), "C:\\elsewhere\\4.6.1\\bin\\R.exe", marker = "4.6.1")
+   writeShim(link("R-devel.exe"), "C:\\elsewhere\\devel\\bin\\R.exe")
+   writeShim(link("R-release.exe.bak"), "C:\\elsewhere\\4.6.1\\bin\\R.exe")
+
+   moving <- .rs.rig.linksToMoveAside(bin, root)
+   expected <- link(c("R-next.exe", "R-oldrel.exe", "R-release-x86_64.exe", "R-release.exe"))
+   expect_setequal(names(moving), expected)
+   expect_identical(unname(moving[expected]), paste0(expected, ".rstudio-moved"))
+   expect_false(link("R-next.exe") %in% names(.rs.rig.linksToMoveAside(bin, "D:\\R versions-old")))
+   expect_identical(.rs.rig.linksToMoveAside(NULL, root), character())
+   expect_length(.rs.rig.linksToMoveAside(file.path(bin, "missing"), root), 0L)
+
+   messages <- .rs.rig.moveLinksAside(moving)
+   expect_length(messages, 1L)
+   expect_match(messages, "^Moved aside until R is installed, as they run R in another folder: ")
+   expect_false(any(file.exists(names(moving))))
+   expect_true(all(file.exists(moving)))
+   expect_true(file.exists(link("R-oldrel-x86_64.exe")))
+   expect_length(.rs.rig.linksToMoveAside(bin, root), 0L)
+
+   # a name already taken by a link moved aside earlier is not taken over
+   writeShim(link("R-release.exe"), "C:\\elsewhere\\4.6.2\\bin\\R.exe")
+   expect_length(.rs.rig.linksToMoveAside(bin, root), 0L)
+   unlink(link("R-release.exe"))
+
+   back <- .rs.rig.moveLinksBack(moving)
+   expect_false(back$retry)
+   expect_length(back$messages, 1L)
+   expect_match(back$messages, "^Put back the links to R in another folder: ")
+   expect_true(all(file.exists(names(moving))))
+   expect_false(any(file.exists(moving)))
+   expect_identical(.rs.rig.shimTarget(link("R-release.exe")), "C:\\Users\\me\\AppData\\Roaming\\rig\\data\\r\\4.6.1\\bin\\R.exe")
+
+   # nothing is left to put back the second time
+   expect_identical(.rs.rig.moveLinksBack(moving), list(messages = character(), retry = FALSE))
+   expect_identical(.rs.rig.moveLinksBack(NULL), list(messages = character(), retry = FALSE))
+   expect_identical(.rs.rig.moveLinksAside(character()), character())
+
+   # a link whose name was taken in the meantime stays aside, untouched, and
+   # that is not a failure to retry
+   .rs.rig.moveLinksAside(moving[link("R-release.exe")])
+   writeShim(link("R-release.exe"), "D:\\R versions\\4.6.2\\bin\\R.exe")
+   back <- .rs.rig.moveLinksBack(moving)
+   expect_false(back$retry)
+   expect_match(back$messages, "^Left a link to R in another folder moved aside: ")
+   expect_identical(.rs.rig.shimTarget(link("R-release.exe")), "D:\\R versions\\4.6.2\\bin\\R.exe")
+   expect_identical(.rs.rig.shimTarget(moving[[link("R-release.exe")]]), "C:\\Users\\me\\AppData\\Roaming\\rig\\data\\r\\4.6.1\\bin\\R.exe")
+
+})
+
+test_that("links moved aside for an install are put back after it, or by the next session", {
+
+   bin <- tempfile("rig-bin-")
+   home <- tempfile("rig-home-")
+   for (dir in c(bin, home))
+      dir.create(dir)
+   on.exit(unlink(c(bin, home), recursive = TRUE), add = TRUE)
+
+   release <- file.path(bin, "R-release.exe")
+   writeShim(release, "C:\\elsewhere\\4.6.1\\bin\\R.exe")
+   file <- file.path(home, "rig-install-snapshot.rds")
+   launchd <- fakeLaunchd()
+
+   # the session that moved the link aside exited mid-install
+   paths <- .rs.rig.userDefaultPaths(list(binary_dir = bin), platform = "windows")
+   snapshot <- .rs.rig.userDefaultSnapshot(paths, launchd$launchctl, registry = NULL, binaryDir = bin)
+   snapshot$pid <- 999999L
+   snapshot$movedLinks <- .rs.rig.linksToMoveAside(bin, "D:\\R")
+   saveRDS(snapshot, file)
+   .rs.rig.moveLinksAside(snapshot$movedLinks)
+   expect_false(file.exists(release))
+
+   messages <- .rs.rig.userInstallRecover(file, function(pid) FALSE, launchd$launchctl)
+   expect_match(messages, "^Put back the links to R in another folder: ")
+   expect_true(file.exists(release))
+   expect_false(file.exists(file))
+
+})
+
+test_that("a user-mode install on Windows moves rig's links to R elsewhere aside while it runs", {
+
+   skip_if(.rs.platform.isWindows, "the stand-in rig is a shell script")
+
+   home <- tempfile("rig-home-")
+   dir.create(home)
+   on.exit(unlink(home, recursive = TRUE), add = TRUE)
+   root <- file.path(home, "R")
+   bin <- file.path(home, ".local", "bin")
+   custom <- "D:\\R versions"
+   for (dir in c(root, bin))
+      dir.create(dir, recursive = TRUE)
+
+   release <- file.path(bin, "R-release.exe")
+   oldrel <- file.path(bin, "R-oldrel.exe")
+   writeShim(release, "C:\\elsewhere\\4.6.1\\bin\\R.exe")
+   writeShim(oldrel, paste0(custom, "\\4.5.3\\bin\\R.exe"))
+
+   rig <- fakeRig(home, list(r_root = root, binary_dir = bin))
+   file <- file.path(home, "rig-install-snapshot.rds")
+   launchd <- fakeLaunchd()
+   state <- .rs.rig.installState
+
+   # only the link to R outside the destination moves, after the snapshot
+   # recording it is saved
+   withr::with_envvar(c(HOME = home, RIG_R_INSTALL_DIR = NA), {
+      messages <- .rs.rig.userInstallBegin(rig, file, launchd$launchctl, directory = custom, windows = TRUE)
+   })
+   expect_match(messages, "^Moved aside until R is installed")
+   expect_false(file.exists(release))
+   expect_true(file.exists(oldrel))
+   expect_identical(names(readRDS(file)$movedLinks), release)
+   expect_identical(state$snapshot$movedLinks, readRDS(file)$movedLinks)
+
+   # the end of the install puts it back and drops the snapshot
+   messages <- .rs.rig.userInstallEnd(launchd$launchctl)
+   expect_match(messages, "^Put back the links to R in another folder: ", all = FALSE)
+   expect_true(file.exists(release))
+   expect_false(file.exists(file))
+
+   # without a destination, rig's own root is the one compared with
+   withr::with_envvar(c(HOME = home, RIG_R_INSTALL_DIR = NA), {
+      .rs.rig.userInstallBegin(rig, file, launchd$launchctl, windows = TRUE)
+   })
+   expect_setequal(names(state$snapshot$movedLinks), c(release, oldrel))
+   .rs.rig.userInstallEnd(launchd$launchctl)
+   expect_true(all(file.exists(c(release, oldrel))))
+
+   # elsewhere nothing is moved
+   withr::with_envvar(c(HOME = home, RIG_R_INSTALL_DIR = NA), {
+      expect_identical(.rs.rig.userInstallBegin(rig, file, launchd$launchctl, directory = custom, windows = FALSE), character())
+   })
+   expect_null(state$snapshot$movedLinks)
+   expect_true(file.exists(release))
+   .rs.rig.userInstallEnd(launchd$launchctl)
+
+})
+
 test_that("a running process is told from one that is gone, without being signalled", {
 
    expect_true(.rs.isProcessRunning(Sys.getpid()))
@@ -1713,6 +1963,159 @@ test_that("the architectures of a Windows R build are read from R.dll", {
    # an x64 build is still used when it is the only one
    match <- .rs.findInstalledRVersion("4.6.1", installed[1L, ], architecture = "arm64")
    expect_equal(match$home, .rs.scalar(file.path(root, "x86_64")))
+
+   # the x64 build is found when it was the one asked for (installing R)
+   match <- .rs.findInstalledRVersion("4.6.1", installed[2:1, ], architecture = "x86_64")
+   expect_equal(match$home, .rs.scalar(file.path(root, "x86_64")))
+
+})
+
+test_that("installing R offers a choice of build only where both builds run", {
+
+   if (.rs.platform.isMacos || .rs.platform.isWindows)
+      expect_identical(.rs.rig.installArchitectures("arm64"), c("arm64", "x86_64"))
+   else
+      expect_identical(.rs.rig.installArchitectures("arm64"), character())
+
+   expect_identical(.rs.rig.installArchitectures("x86-64"), character())
+   expect_identical(.rs.rig.installArchitectures("x86_64"), character())
+
+})
+
+test_that("rig's answer on whether it has an installer for an R version is read", {
+
+   # what 'rig resolve --json' prints (stdout and stderr together), as seen
+   # from rig 0.11.0
+   found <- c(
+      "[INFO] RIG START [pid:1] rig resolve 4.4.3 --json --arch aarch64",
+      "[",
+      "  {",
+      "    \"version\": \"4.4.3\",",
+      "    \"url\": \"https://github.com/r-hub/R/releases/download/v4.4.3/R-4.4.3-aarch64.exe\",",
+      "    \"arch\": \"aarch64\"",
+      "  }",
+      "]"
+   )
+   noInstaller <- c("[", "  {", "    \"version\": \"4.4.3\",", "    \"url\": null", "  }", "]")
+   notFound <- structure(
+      "Error: Failed to resolve R version: Cannot download JSON: HTTP status client error (404 Not Found) for url (https://api.r-hub.io/rversions/resolve/4.3.3/windows/aarch64)",
+      status = 1L
+   )
+   offline <- structure(
+      "Error: Failed to resolve R version: Cannot download JSON: error sending request for url (https://api.r-hub.io/rversions/resolve/4.4.3/windows/x86_64)",
+      status = 1L
+   )
+   timedOut <- structure(character(), status = 124L)
+
+   answering <- function(output)
+   {
+      force(output)
+      function(rig, args) output
+   }
+
+   expect_identical(.rs.rig.resolve("4.4.3", "aarch64", "rig", answering(found)), "available")
+   expect_identical(.rs.rig.resolve("4.4.3", "aarch64", "rig", answering(noInstaller)), "unavailable")
+   expect_identical(.rs.rig.resolve("4.3.3", "aarch64", "rig", answering(notFound)), "unavailable")
+
+   # rig couldn't be asked, so it's not known whether the installer exists
+   expect_identical(.rs.rig.resolve("4.4.3", "x86_64", "rig", answering(offline)), "unknown")
+   expect_identical(.rs.rig.resolve("4.4.3", "x86_64", "rig", answering(timedOut)), "unknown")
+   failing <- function(rig, args) stop("rig could not be started")
+   expect_identical(.rs.rig.resolve("4.4.3", "x86_64", "rig", failing), "unknown")
+   unasked <- function(rig, args) stop("rig was asked")
+   expect_identical(.rs.rig.resolve("4.4.3", "x86_64", "", unasked), "unknown")
+
+})
+
+test_that("rig is asked about the requested version and build", {
+
+   calls <- list()
+   recording <- function(rig, args)
+   {
+      calls[[length(calls) + 1L]] <<- list(rig = rig, args = args)
+      "[]"
+   }
+
+   .rs.rig.resolve("4.3.3", "x86_64", "path/to/rig", recording)
+   .rs.rig.resolve("4.3", "", "path/to/rig", recording)
+
+   expect_identical(calls[[1L]]$rig, "path/to/rig")
+   expect_identical(calls[[1L]]$args, c("resolve", "4.3.3", "--json", "--arch", "x86_64"))
+
+   # no build named where there's no choice: rig uses the machine's own
+   expect_identical(calls[[2L]]$args, c("resolve", "4.3", "--json"))
+
+})
+
+test_that("each build of R this machine runs is checked, native first", {
+
+   resolve <- function(version, architecture, rig)
+   {
+      expect_identical(version, "4.3.3")
+      expect_identical(rig, "path/to/rig")
+      if (identical(architecture, "x86_64")) "available" else "unavailable"
+   }
+
+   expect_identical(
+      .rs.rig.checkRVersion("4.3.3", c("arm64", "x86_64"), "path/to/rig", resolve),
+      list(
+         list(architecture = .rs.scalar("arm64"), status = .rs.scalar("unavailable")),
+         list(architecture = .rs.scalar("x86_64"), status = .rs.scalar("available"))
+      )
+   )
+
+   # where there's no choice of build, rig's default build is checked
+   expect_identical(
+      .rs.rig.checkRVersion("4.3.3", character(), "path/to/rig", resolve),
+      list(list(architecture = .rs.scalar(""), status = .rs.scalar("unavailable")))
+   )
+
+})
+
+test_that("on ARM64 Windows, R older than each build's minimum isn't offered", {
+
+   expect_identical(.rs.rig.minimumRVersion("arm64", windows = TRUE), "4.4.0")
+   expect_identical(.rs.rig.minimumRVersion("x86_64", windows = TRUE), "4.2.0")
+   expect_null(.rs.rig.minimumRVersion("", windows = TRUE))
+   expect_null(.rs.rig.minimumRVersion("arm64", windows = FALSE))
+   expect_null(.rs.rig.minimumRVersion("x86_64", windows = FALSE))
+
+   expect_true(.rs.rig.olderThan("4.1.3", "4.2.0"))
+   expect_true(.rs.rig.olderThan("4.1", "4.2.0"))
+   expect_true(.rs.rig.olderThan("3.6.3", "4.2.0"))
+   expect_false(.rs.rig.olderThan("4.2", "4.2.0"))
+   expect_false(.rs.rig.olderThan("4.2.0", "4.2.0"))
+   expect_false(.rs.rig.olderThan("5.0.1", "4.2.0"))
+   expect_false(.rs.rig.olderThan("release", "4.2.0"))
+   expect_false(.rs.rig.olderThan("4.1.3", NULL))
+
+   # below a build's minimum, rig isn't asked; at or above it, it still is
+   asked <- character()
+   resolve <- function(version, architecture, rig)
+   {
+      asked <<- c(asked, architecture)
+      "available"
+   }
+   windows <- function(architecture) .rs.rig.minimumRVersion(architecture, windows = TRUE)
+
+   expect_identical(
+      .rs.rig.checkRVersion("4.3.3", c("arm64", "x86_64"), "path/to/rig", resolve, windows),
+      list(
+         list(architecture = .rs.scalar("arm64"), status = .rs.scalar("unavailable")),
+         list(architecture = .rs.scalar("x86_64"), status = .rs.scalar("available"))
+      )
+   )
+   expect_identical(asked, "x86_64")
+
+   asked <- character()
+   expect_identical(
+      .rs.rig.checkRVersion("4.1.3", c("arm64", "x86_64"), "path/to/rig", resolve, windows),
+      list(
+         list(architecture = .rs.scalar("arm64"), status = .rs.scalar("unavailable")),
+         list(architecture = .rs.scalar("x86_64"), status = .rs.scalar("unavailable"))
+      )
+   )
+   expect_identical(asked, character())
 
 })
 

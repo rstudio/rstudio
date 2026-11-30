@@ -67,9 +67,10 @@ class RInstallJob : public boost::enable_shared_from_this<RInstallJob>
 {
 public:
    static boost::shared_ptr<RInstallJob> create(const std::string& version,
-                                               const std::string& directory)
+                                               const std::string& directory,
+                                               const std::string& architecture)
    {
-      boost::shared_ptr<RInstallJob> pJob(new RInstallJob(version, directory));
+      boost::shared_ptr<RInstallJob> pJob(new RInstallJob(version, directory, architecture));
       pJob->initialize();
       return pJob;
    }
@@ -111,14 +112,18 @@ public:
    }
 
 private:
-   RInstallJob(const std::string& version, const std::string& directory)
-      : version_(version), directory_(directory)
+   RInstallJob(const std::string& version,
+               const std::string& directory,
+               const std::string& architecture)
+      : version_(version), directory_(directory), architecture_(architecture)
    {
    }
 
    void initialize()
    {
       std::string name = "Install R " + version_;
+      if (!architecture_.empty())
+         name += " (" + architecture_ + ")";
 
       // the job outlives this object (jobs are never discarded), so its stop
       // action must not keep this object alive
@@ -176,6 +181,11 @@ private:
          LOG_ERROR(directoryError);
 
       std::vector<std::string> args = { "add", version_, "--user" };
+      if (!architecture_.empty())
+      {
+         args.push_back("--arch");
+         args.push_back(architecture_);
+      }
       log("Installing into " + rigDirectory + "\n");
       log("$ " + rigPath + " " + core::algorithm::join(args, " ") + "\n");
 
@@ -294,6 +304,7 @@ private:
          Error lookupError = r::exec::RFunction(".rs.rig.installedRVersion")
                .addParam("version", version_)
                .addParam("directory", directory_)
+               .addParam("architecture", architecture_)
                .call(&installed);
          if (lookupError)
             LOG_ERROR(lookupError);
@@ -343,6 +354,7 @@ private:
 private:
    std::string version_;
    std::string directory_;
+   std::string architecture_;
    boost::shared_ptr<jobs::Job> pJob_;
    bool processRunning_ = false;
    bool stopped_ = false;
@@ -446,6 +458,17 @@ Error rigInstallRVersion(const json::JsonRpcRequest& request,
    if (!boost::regex_match(version, boost::regex("\\d+\\.\\d+(\\.\\d+)?")))
       return Error(json::errc::ParamInvalid, ERROR_LOCATION);
 
+   // the build of R to install where there's a choice; empty for rig's default
+   std::string architecture;
+   if (request.params.getSize() > 2)
+   {
+      if (!request.params[2].isString())
+         return Error(json::errc::ParamTypeMismatch, ERROR_LOCATION);
+      architecture = request.params[2].getString();
+   }
+   if (!architecture.empty() && architecture != "arm64" && architecture != "x86_64")
+      return Error(json::errc::ParamInvalid, ERROR_LOCATION);
+
    if (s_pInstallJob && s_pInstallJob->running())
       return Error("RInstallInProgress", 1, "An R installation is already in progress", ERROR_LOCATION);
 
@@ -464,8 +487,33 @@ Error rigInstallRVersion(const json::JsonRpcRequest& request,
    if (error)
       LOG_ERROR(error);
 
-   s_pInstallJob = RInstallJob::create(version, normalizedDirectory);
+   s_pInstallJob = RInstallJob::create(version, normalizedDirectory, architecture);
    pResponse->setResult(s_pInstallJob->jobId());
+   return Success();
+}
+
+// asked when the user chooses to install R, so that a version or build rig
+// has no installer for is reported before any install starts
+Error rigCheckRVersion(const json::JsonRpcRequest& request,
+                       json::JsonRpcResponse* pResponse)
+{
+   if (options().programMode() != kSessionProgramModeDesktop)
+      return Error(json::errc::MethodUnexpected, ERROR_LOCATION);
+
+   std::string version;
+   Error error = json::readParams(request.params, &version);
+   if (error)
+      return error;
+
+   if (!boost::regex_match(version, boost::regex("\\d+\\.\\d+(\\.\\d+)?")))
+      return Error(json::errc::ParamInvalid, ERROR_LOCATION);
+
+   json::Value builds;
+   error = r::exec::RFunction(".rs.rig.checkRVersion", version).call(&builds);
+   if (error)
+      return error;
+
+   pResponse->setResult(builds);
    return Success();
 }
 
@@ -490,6 +538,7 @@ Error initialize()
    initBlock.addFunctions()
       (bind(registerRpcMethod, "rig_install_r_version", rigInstallRVersion))
       (bind(registerRpcMethod, "rig_get_install_dir", rigGetInstallDir))
+      (bind(registerRpcMethod, "rig_check_r_version", rigCheckRVersion))
       (bind(registerRpcMethod, "rig_list_r_installations", rigListRInstallations))
       (bind(registerRpcMethod, "rig_describe_r_installation", rigDescribeRInstallation))
       (bind(sourceModuleRFile, "SessionRig.R"));

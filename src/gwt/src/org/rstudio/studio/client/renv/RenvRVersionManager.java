@@ -14,6 +14,9 @@
  */
 package org.rstudio.studio.client.renv;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.rstudio.core.client.StringUtil;
 import org.rstudio.core.client.widget.ProgressIndicator;
 import org.rstudio.studio.client.application.Desktop;
@@ -23,6 +26,7 @@ import org.rstudio.studio.client.renv.events.ProjectRVersionMismatchEvent;
 import org.rstudio.studio.client.renv.events.RInstallCompletedEvent;
 import org.rstudio.studio.client.renv.events.RenvConsoleNoticeEvent;
 import org.rstudio.studio.client.renv.events.RenvRestorePromptEvent;
+import org.rstudio.studio.client.renv.model.RBuildAvailability;
 import org.rstudio.studio.client.renv.model.RVersionInstall;
 import org.rstudio.studio.client.renv.model.RenvServerOperations;
 import org.rstudio.studio.client.renv.ui.InstallRDialog;
@@ -31,6 +35,7 @@ import org.rstudio.studio.client.server.ServerRequestCallback;
 import org.rstudio.studio.client.workbench.views.console.events.SendToConsoleEvent;
 
 import com.google.gwt.core.client.GWT;
+import com.google.gwt.core.client.JsArray;
 import com.google.gwt.user.client.Command;
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
@@ -102,13 +107,7 @@ public class RenvRVersionManager
          // A nearby patch release can be used immediately, but also offer
          // the exact requested version. A major.minor request is already
          // satisfied by any installed patch release in that series.
-         showNotice(
-               false,
-               message,
-               constants_.installRVersion(requested),
-               () -> installR(requested),
-               installed == null ? null : constants_.switchToRVersion(installed.version),
-               installed == null ? null : () -> switchToR(installed));
+         showInstallOffer(requested, message, installed, null);
       }
       else if (installed != null)
       {
@@ -155,20 +154,91 @@ public class RenvRVersionManager
       }
    }
 
-   private void installR(String version)
+   // The offer to install the requested version, with a nearby installed
+   // patch release offered as well; 'note' (if any) follows the message.
+   private void showInstallOffer(String version, String message, RVersionInstall installed, String note)
+   {
+      showNotice(
+            false,
+            note == null ? message : message + " " + note,
+            constants_.installRVersion(version),
+            () -> installR(version, message, installed),
+            installed == null ? null : constants_.switchToRVersion(installed.version),
+            installed == null ? null : () -> switchToR(installed));
+   }
+
+   // Ask rig which builds of the version it has before anything else, so that
+   // one it has no installer for is reported here rather than failing in rig.
+   private void installR(String version, String message, RVersionInstall installed)
    {
       if (installDialogPending_)
          return;
 
       installDialogPending_ = true;
+      server_.rigCheckRVersion(version, new ServerRequestCallback<JsArray<RBuildAvailability>>()
+      {
+         @Override
+         public void onResponseReceived(JsArray<RBuildAvailability> builds)
+         {
+            onRVersionChecked(version, message, installed, builds);
+         }
+
+         @Override
+         public void onError(ServerError error)
+         {
+            installDialogPending_ = false;
+            showInstallOffer(version, message, installed, constants_.rVersionCheckFailed(version));
+         }
+      });
+   }
+
+   private void onRVersionChecked(String version,
+                                  String message,
+                                  RVersionInstall installed,
+                                  JsArray<RBuildAvailability> builds)
+   {
+      List<String> offered = new ArrayList<>();
+      List<String> available = new ArrayList<>();
+      boolean unknown = false;
+      for (int i = 0; i < builds.length(); i++)
+      {
+         String architecture = builds.get(i).getArchitecture();
+         String status = builds.get(i).getStatus();
+         offered.add(architecture);
+         if (StringUtil.equals(status, "available"))
+            available.add(architecture);
+         else if (!StringUtil.equals(status, "unavailable"))
+            unknown = true;
+      }
+
+      // a build rig couldn't be asked about might still exist, so the offer
+      // stays up to try again
+      if (unknown)
+      {
+         installDialogPending_ = false;
+         showInstallOffer(version, message, installed, constants_.rVersionCheckFailed(version));
+         return;
+      }
+
+      if (available.isEmpty())
+      {
+         installDialogPending_ = false;
+         showNotice(
+               false,
+               message + " " + constants_.rVersionUnavailable(version),
+               installed == null ? null : constants_.switchToRVersion(installed.version),
+               installed == null ? null : () -> switchToR(installed));
+         return;
+      }
+
       server_.rigGetInstallDir(new ServerRequestCallback<String>()
       {
          @Override
          public void onResponseReceived(String directory)
          {
             installDialogPending_ = false;
-            new InstallRDialog(version, directory,
-                  (path, indicator) -> installR(version, path, indicator)).showModal();
+            new InstallRDialog(version, directory, offered, available,
+                  (choice, indicator) -> installR(version, choice, indicator)).showModal();
          }
 
          @Override
@@ -190,7 +260,7 @@ public class RenvRVersionManager
       });
    }
 
-   private void installR(String version, String directory, ProgressIndicator indicator)
+   private void installR(String version, InstallRDialog.Choice choice, ProgressIndicator indicator)
    {
       indicator.onProgress(constants_.rInstallStarting());
 
@@ -198,7 +268,7 @@ public class RenvRVersionManager
       // so be ready for its completion event before asking
       pendingInstall_ = version;
 
-      server_.rigInstallRVersion(version, directory, new ServerRequestCallback<String>()
+      server_.rigInstallRVersion(version, choice.directory, choice.architecture, new ServerRequestCallback<String>()
       {
          @Override
          public void onResponseReceived(String jobId)
