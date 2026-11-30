@@ -28,6 +28,7 @@ const loadPageLocalization = () => {
       'sessionPath',
       'rSessionFailedToStart',
       'rstudioVersion',
+      'warning',
       'errorMessage',
       'processOutput',
       'rSessionExitedWithCode',
