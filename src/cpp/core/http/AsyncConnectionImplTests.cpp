@@ -31,6 +31,7 @@
 #include <chrono>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <boost/asio/error.hpp>
@@ -38,11 +39,14 @@
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/read.hpp>
 #include <boost/make_shared.hpp>
+#include <boost/weak_ptr.hpp>
 
 #include <core/http/AsyncConnectionImpl.hpp>
 #include <core/http/Response.hpp>
 
 #include <gtest/gtest.h>
+
+#include "RequestParserTestUtils.hpp"
 
 namespace rstudio {
 namespace core {
@@ -977,6 +981,198 @@ TEST(AsyncConnectionImpl, WriteResponseLetsTheFilterOverrideFramingHeadersToo)
    EXPECT_NE(received.find("Transfer-Encoding: gzip"), std::string::npos);
    EXPECT_NE(received.find("Connection: keep-alive"), std::string::npos);
    EXPECT_EQ(received.find("Connection: close"), std::string::npos);
+}
+
+TEST(AsyncConnectionImpl, ClientLeavingMidUploadTellsTheUploadHandler)
+{
+   // the upload handler (rserver's FormProxy) is what can stop forwarding the
+   // body to the session; a connection that just closes leaves the session
+   // waiting for the rest
+   boost::asio::io_context ioc;
+
+   tcp::acceptor acceptor(ioc, tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0));
+   unsigned short port = acceptor.local_endpoint().port();
+
+   std::vector<std::pair<std::size_t, bool>> calls;
+   AsyncUriUploadHandlerFunction uploadHandler =
+         [&](boost::shared_ptr<AsyncConnection>, const std::string& formData, bool complete)
+   {
+      calls.emplace_back(formData.size(), complete);
+      return true;
+   };
+
+   boost::shared_ptr<TcpAsyncConnection> pConnection =
+      boost::make_shared<TcpAsyncConnection>(
+         ioc,
+         boost::shared_ptr<boost::asio::ssl::context>(),
+         /*requestSequence=*/1,
+         [&](boost::shared_ptr<TcpAsyncConnection> pConn, http::Request*) -> bool {
+            pConn->setUploadHandler(uploadHandler);
+            return true;
+         },
+         TcpAsyncConnection::Handler(),
+         TcpAsyncConnection::ClosedHandler());
+
+   boost::system::error_code ec;
+   pConnection->socket().connect(
+      tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), port), ec);
+   ASSERT_FALSE(ec);
+
+   tcp::socket peer(ioc);
+   acceptor.accept(peer, ec);
+   ASSERT_FALSE(ec);
+
+   // a tenth of the body, then nothing more
+   std::string request =
+         "POST /upload HTTP/1.1\r\n"
+         "Host: localhost\r\n"
+         "Content-Type: multipart/form-data; boundary=b\r\n"
+         "Content-Length: 1000\r\n"
+         "\r\n" + std::string(100, 'x');
+   boost::asio::write(peer, boost::asio::buffer(request), ec);
+   ASSERT_FALSE(ec);
+   peer.shutdown(tcp::socket::shutdown_send, ec);
+
+   boost::weak_ptr<TcpAsyncConnection> pWeakConnection = pConnection;
+   pConnection->startReading();
+   pConnection.reset();
+   ioc.run_for(std::chrono::seconds(30));
+
+   ASSERT_EQ(1u, calls.size());
+   EXPECT_EQ(std::make_pair(std::size_t(0), true), calls[0]);
+   EXPECT_TRUE(pWeakConnection.expired());
+}
+
+TEST(AsyncConnectionImpl, UploadHandlerVisitedWithAFullRequestGetsItsWholeBody)
+{
+   // a POST to an upload handler that isn't multipart/form-data is read in
+   // full and dispatched like any other request
+   boost::asio::io_context ioc;
+
+   tcp::acceptor acceptor(ioc, tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0));
+   unsigned short port = acceptor.local_endpoint().port();
+
+   int calls = 0;
+   bool complete = false;
+   std::string received;
+   AsyncUriUploadHandlerFunction uploadHandler =
+         [&](boost::shared_ptr<AsyncConnection>, const std::string& formData, bool isComplete)
+   {
+      ++calls;
+      complete = isComplete;
+      received = formData;
+      return true;
+   };
+
+   boost::shared_ptr<TcpAsyncConnection> pConnection =
+      boost::make_shared<TcpAsyncConnection>(
+         ioc,
+         boost::shared_ptr<boost::asio::ssl::context>(),
+         /*requestSequence=*/1,
+         [](boost::shared_ptr<TcpAsyncConnection>, http::Request*) -> bool { return true; },
+         [&](boost::shared_ptr<TcpAsyncConnection> pConn, http::Request*) {
+            visitHandler(AsyncUriHandlerFunctionVariant(uploadHandler), pConn);
+         },
+         TcpAsyncConnection::ClosedHandler());
+
+   boost::system::error_code ec;
+   pConnection->socket().connect(
+      tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), port), ec);
+   ASSERT_FALSE(ec);
+
+   tcp::socket peer(ioc);
+   acceptor.accept(peer, ec);
+   ASSERT_FALSE(ec);
+
+   std::string request =
+         "POST /upload HTTP/1.1\r\n"
+         "Host: localhost\r\n"
+         "Content-Type: text/plain\r\n"
+         "Content-Length: 9\r\n"
+         "\r\n"
+         "form data";
+   boost::asio::write(peer, boost::asio::buffer(request), ec);
+   ASSERT_FALSE(ec);
+
+   pConnection->startReading();
+   ioc.run_for(std::chrono::seconds(30));
+
+   EXPECT_EQ(1, calls);
+   EXPECT_TRUE(complete);
+   EXPECT_EQ("form data", received);
+   pConnection->close();
+}
+
+TEST(AsyncConnectionImpl, OversizedBodyIsRefusedWhileItIsStillBeingSent)
+{
+   ScopedMaxBufferedBodySize limit(1024);
+
+   boost::asio::io_context ioc;
+
+   tcp::acceptor acceptor(ioc, tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0));
+   unsigned short port = acceptor.local_endpoint().port();
+
+   int handlerCalls = 0;
+   boost::shared_ptr<TcpAsyncConnection> pConnection =
+      boost::make_shared<TcpAsyncConnection>(
+         ioc,
+         boost::shared_ptr<boost::asio::ssl::context>(),
+         /*requestSequence=*/1,
+         [](boost::shared_ptr<TcpAsyncConnection>, http::Request*) -> bool { return true; },
+         [&](boost::shared_ptr<TcpAsyncConnection>, http::Request*) {
+            handlerCalls++;
+         },
+         TcpAsyncConnection::ClosedHandler());
+
+   boost::system::error_code ec;
+   pConnection->socket().connect(
+      tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), port), ec);
+   ASSERT_FALSE(ec);
+
+   tcp::socket peer(ioc);
+   acceptor.accept(peer, ec);
+   ASSERT_FALSE(ec);
+
+   // the body below outgrows the socket buffers, so the server must be
+   // reading while it is written
+   bool closedByServer = false;
+   pConnection->startReading();
+   std::thread server([&]() {
+      ioc.run_for(std::chrono::seconds(10));
+      closedByServer = pConnection->closed();
+
+      // a server that never answers would leave the reads below blocked
+      pConnection->close();
+   });
+
+   // a body declared far larger than the limit, sent the way a client that
+   // has not yet seen the response sends it: far more of it than the server
+   // reads before refusing it. Were the server to close on that unread input,
+   // the reset would fail this write and take the response with it.
+   std::string request =
+         "POST /rpc/client_init HTTP/1.1\r\n"
+         "Host: localhost\r\n"
+         "Content-Type: application/json\r\n"
+         "Content-Length: 104857600\r\n"
+         "\r\n" + std::string(4 * 1024 * 1024, 'x');
+   boost::system::error_code writeEc;
+   boost::asio::write(peer, boost::asio::buffer(request), writeEc);
+   EXPECT_FALSE(writeEc) << writeEc.message();
+
+   std::string received;
+   boost::system::error_code readEc;
+   boost::asio::read(peer, boost::asio::dynamic_buffer(received), readEc);
+   EXPECT_EQ(boost::asio::error::eof, readEc) << readEc.message();
+   EXPECT_EQ(0u, received.find("HTTP/1.1 413 Content Too Large")) << received;
+
+   // the server stops discarding input once we close, rather than holding
+   // the connection open until its linger timeout
+   auto closeTime = std::chrono::steady_clock::now();
+   peer.close();
+   server.join();
+   EXPECT_TRUE(closedByServer);
+   EXPECT_LT(std::chrono::steady_clock::now() - closeTime, std::chrono::seconds(2));
+   EXPECT_EQ(0, handlerCalls);
 }
 
 } // namespace tests

@@ -285,8 +285,8 @@ Error initializeProjectFromTemplate(const FilePath& projectFilePath,
    FilePath projectPath = projectFilePath.getParent();
 
    return r::exec::RFunction(".rs.initializeProjectFromTemplate")
-         .addParam(string_utils::utf8ToSystem(projectFilePath.getAbsolutePath()))
-         .addParam(string_utils::utf8ToSystem(projectPath.getAbsolutePath()))
+         .addParam(projectFilePath.getAbsolutePath())
+         .addParam(projectPath.getAbsolutePath())
          .addParam(descriptionJson)
          .addParam(inputsJson)
          .call();
@@ -320,8 +320,8 @@ Error addFirstRunDocsForTemplate(const FilePath& projectFilePath,
       return Success();
 
    return r::exec::RFunction(".rs.addFirstRunDocumentsForTemplate")
-         .addParam(string_utils::utf8ToSystem(projectFilePath.getAbsolutePath()))
-         .addParam(string_utils::utf8ToSystem(projectFilePath.getParent().getAbsolutePath()))
+         .addParam(projectFilePath.getAbsolutePath())
+         .addParam(projectFilePath.getParent().getAbsolutePath())
          .addParam(openFiles)
          .call();
 }
@@ -1305,7 +1305,7 @@ void startup(const std::string& firstProjectPath)
 
 SEXP rs_writeProjectFile(SEXP projectFilePathSEXP)
 {
-   std::string absolutePath = r::sexp::asUtf8String(projectFilePathSEXP);
+   std::string absolutePath = r::sexp::asString(projectFilePathSEXP);
    FilePath projectFilePath(absolutePath);
 
    Error error = r_util::writeProjectFile(
@@ -1341,7 +1341,7 @@ SEXP rs_addFirstRunDoc(SEXP projectFileAbsolutePathSEXP, SEXP docRelativePathsSE
 
 SEXP rs_requestOpenProject(SEXP projectFileSEXP, SEXP newSessionSEXP)
 {
-   std::string projectFile = r::sexp::asUtf8String(projectFileSEXP);
+   std::string projectFile = r::sexp::asString(projectFileSEXP);
    bool newSession = r::sexp::asLogical(newSessionSEXP);
 
    // opening projects in a new session is only supported in desktop, RSP
@@ -1454,7 +1454,7 @@ json::Array websiteOutputFormatsJson()
       std::vector<std::string> formats;
 
       Error error = r::exec::RFunction(".rs.getAllOutputFormats")
-            .addUtf8Param(projectContext().buildTargetPath())
+            .addParam(projectContext().buildTargetPath())
             .addParam(projectContext().defaultEncoding())
             .call(&formats);
 

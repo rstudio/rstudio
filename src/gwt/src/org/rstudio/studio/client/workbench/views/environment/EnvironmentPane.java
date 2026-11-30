@@ -72,7 +72,6 @@ import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JsArray;
 import com.google.gwt.core.client.JsArrayString;
 import com.google.gwt.core.client.Scheduler;
-import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.event.logical.shared.ResizeEvent;
 import com.google.gwt.event.logical.shared.ResizeHandler;
 import com.google.gwt.event.logical.shared.ValueChangeEvent;
@@ -80,7 +79,6 @@ import com.google.gwt.event.logical.shared.ValueChangeHandler;
 import com.google.gwt.resources.client.ImageResource;
 import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.ui.MenuItem;
-import com.google.gwt.user.client.ui.SuggestOracle;
 import com.google.gwt.user.client.ui.Widget;
 import com.google.inject.Inject;
 
@@ -239,8 +237,8 @@ public class EnvironmentPane extends WorkbenchPane
             languageMenu_);
       ElementIds.assignElementId(languageButton_, ElementIds.MB_ENV_LANGUAGE);
 
-      // nudge language selector up to baseline align with environment selector
-      languageButton_.getElement().getStyle().setMarginTop(-4, Unit.PX);
+      languageButton_.addStyleName(
+            EnvironmentPaneResources.INSTANCE.environmentPaneStyle().languageButton());
 
       toolbar.addLeftWidget(languageButton_);
       toolbar.addLeftSeparator();
@@ -254,16 +252,7 @@ public class EnvironmentPane extends WorkbenchPane
       ElementIds.assignElementId(environmentButton_, ElementIds.MB_ENVIRONMENT_LIST);
       toolbar.addLeftWidget(environmentButton_);
 
-      SearchWidget searchWidget = new SearchWidget(constants_.searchEnvironment(), new SuggestOracle() {
-         @Override
-         public void requestSuggestions(Request request, Callback callback)
-         {
-            // no suggestions
-            callback.onSuggestionsReady(
-                  request,
-                  new Response(new ArrayList<>()));
-         }
-      });
+      SearchWidget searchWidget = new SearchWidget(constants_.searchEnvironment());
 
       ElementIds.assignElementId(searchWidget, ElementIds.SW_ENVIRONMENT);
       searchWidget.addValueChangeHandler(new ValueChangeHandler<String>() {

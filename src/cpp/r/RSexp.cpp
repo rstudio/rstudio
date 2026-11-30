@@ -43,6 +43,8 @@
 #include <r/RRuntime.hpp>
 #include <r/RSexpInternal.hpp>
 #include <r/RUtil.hpp>
+#include <r/RVersion.hpp>
+#include <r/session/RSession.hpp>
 
 // clean out global definitions of TRUE and FALSE so we can
 // use the Rboolean variations of them
@@ -128,69 +130,270 @@ FunctionSymbolUsageCache& functionSymbolUsageCache()
    return instance;
 }
 
-std::string translate(SEXP charSEXP, bool asUtf8 = false)
+// C++ treats a std::string as UTF-8, so strings read from R are converted to
+// UTF-8
+std::string translate(SEXP charSEXP)
 {
-   if (asUtf8)
+   // "bytes" strings have no encoding to convert from, and translating one
+   // is an R error that would longjmp through this frame
+   cetype_t encoding = Rf_getCharCE(charSEXP);
+   if (encoding == CE_BYTES || encoding == CE_UTF8)
+      return std::string(CHAR(charSEXP), LENGTH(charSEXP));
+
+   // release the R_alloc() buffer a conversion makes, which would otherwise
+   // live until R next resets its allocation stack
+   const void* vmax = vmaxget();
+   std::string result = Rf_translateCharUTF8(charSEXP);
+   vmaxset(vmax);
+   return result;
+}
+
+bool hasNul(const std::string& value)
+{
+   return value.find('\0') != std::string::npos;
+}
+
+// NulCheckScope's state. it's kept here rather than in the scope, so that an R
+// error longjmping past a scope (skipping its destructor) leaves no pointer to
+// it behind, only create() still making NA for a nul until the next top-level
+// prompt (see endStrayNulCheckScopes())
+int s_nulCheckDepth = 0;
+bool s_nulFound = false;
+
+// whether a NulCheckScope is active and the value has a nul, which is then
+// recorded for the scope; the caller makes NA instead of the string
+bool recordNul(const std::string& value)
+{
+   if (s_nulCheckDepth == 0 || !hasNul(value))
+      return false;
+
+   s_nulFound = true;
+   return true;
+}
+
+// strings created for R are marked UTF-8, the encoding C++ strings are in.
+// marked native, R would misread non-ASCII text wherever the native encoding
+// is not UTF-8 (e.g. Windows with R < 4.2)
+SEXP mkCharUtf8(const std::string& value)
+{
+   if (recordNul(value))
+      return NA_STRING;
+
+   return Rf_mkCharCE(value.c_str(), CE_UTF8);
+}
+
+// names read from R arrive in C++ as UTF-8 (see translate()), but a symbol's
+// name is native; Rf_install() would take the UTF-8 bytes as native and, where
+// native is not UTF-8, name a different symbol than the one R bound. returns
+// nullptr for a name R can't make a symbol from (see isSymbolName()); R
+// checks the length of the native name, which can be shorter (or, with
+// escapes for characters native can't represent, longer) than the UTF-8 one
+SEXP installUtf8(const std::string& name)
+{
+   if (name.empty() || hasNul(name))
+      return nullptr;
+
+   Protect protect;
+   SEXP charSEXP;
+   protect.add(charSEXP = mkCharUtf8(name));
+
+   const void* vmax = vmaxget();
+   bool installable = isSymbolName(Rf_translateChar(charSEXP));
+   vmaxset(vmax);
+   if (!installable)
+      return nullptr;
+
+   return Rf_installTrChar(charSEXP);
+}
+
+// R code that C++ runs while merely reading a binding (an active binding's
+// function, a promise being forced) runs with R errors and interrupts caught,
+// as one would otherwise longjmp past the C++ caller. they're caught by
+// R_tryCatch() rather than R_ToplevelExec(), which would print the error (a
+// lookup the IDE makes on its own shouldn't write to the console), except
+// before R 3.6.2 (see evaluateCaught())
+struct CaughtEvaluation
+{
+   SEXP (*evaluate)(CaughtEvaluation*);
+   SEXP firstSEXP;
+   SEXP secondSEXP;
+
+   // a protected list the result is stored in, so that it stays protected
+   // while tryCatch() unwinds; returned through R as a value instead, an
+   // unforced promise (as R < 4.6 reads one) could be forced on the way
+   SEXP holderSEXP;
+
+   bool unbound;
+   bool caught;
+   bool interrupted;
+};
+
+SEXP caughtEvaluationBody(void* data)
+{
+   CaughtEvaluation* pEvaluation = static_cast<CaughtEvaluation*>(data);
+   SEXP resultSEXP = pEvaluation->evaluate(pEvaluation);
+   if (resultSEXP == nullptr)
+      pEvaluation->unbound = true;
+   else
+      SET_VECTOR_ELT(pEvaluation->holderSEXP, 0, resultSEXP);
+   return R_NilValue;
+}
+
+SEXP caughtEvaluationHandler(SEXP conditionSEXP, void* data)
+{
+   CaughtEvaluation* pEvaluation = static_cast<CaughtEvaluation*>(data);
+   pEvaluation->caught = true;
+   pEvaluation->interrupted = Rf_inherits(conditionSEXP, "interrupt");
+   return R_NilValue;
+}
+
+// before R 3.6.2, R_tryCatch() transferred control for every condition, so a
+// warning or message would read as a failure; executeSafely() has the right
+// semantics there, at the cost of printing a caught error
+bool tryCatchIsSelective()
+{
+   static const bool s_selective = r::version() >= core::Version("3.6.2");
+   return s_selective;
+}
+
+// returns the result, or nullptr if an R error or interrupt was caught
+SEXP evaluateCaught(SEXP (*evaluate)(CaughtEvaluation*), SEXP firstSEXP, SEXP secondSEXP)
+{
+   static SEXP s_conditionsSEXP = nullptr;
+   if (s_conditionsSEXP == nullptr)
    {
-      if (Rf_getCharCE(charSEXP) == CE_UTF8)
-         return std::string(CHAR(charSEXP), LENGTH(charSEXP));
-      else
-         return Rf_translateCharUTF8(charSEXP);
+      s_conditionsSEXP = Rf_allocVector(STRSXP, 2);
+      R_PreserveObject(s_conditionsSEXP);
+      SET_STRING_ELT(s_conditionsSEXP, 0, Rf_mkChar("error"));
+      SET_STRING_ELT(s_conditionsSEXP, 1, Rf_mkChar("interrupt"));
+   }
+
+   // the result is left unprotected on return, as a plain lookup's is, and the
+   // caller must protect it: a forced promise's value stays reachable from the
+   // promise, but an active binding's function can return a fresh value
+   Protect protect;
+   SEXP holderSEXP;
+   protect.add(holderSEXP = Rf_allocVector(VECSXP, 1));
+
+   CaughtEvaluation evaluation = { evaluate, firstSEXP, secondSEXP, holderSEXP, false, false, false };
+   if (tryCatchIsSelective())
+   {
+      R_tryCatch(caughtEvaluationBody, &evaluation,
+                 s_conditionsSEXP,
+                 caughtEvaluationHandler, &evaluation,
+                 nullptr, nullptr);
    }
    else
    {
-      if (Rf_getCharCE(charSEXP) == CE_NATIVE)
-         return std::string(CHAR(charSEXP), LENGTH(charSEXP));
-      else
-         return Rf_translateChar(charSEXP);
+      // executeSafely() also sets aside the user's options(error) handler, which
+      // would otherwise run (e.g. recover()) for an error the lookup catches;
+      // it can't tell an interrupt from an error, so one isn't re-armed here
+      Error error = r::exec::executeSafely([&]() { caughtEvaluationBody(&evaluation); });
+      if (error)
+         evaluation.caught = true;
    }
+
+   // an interrupt is meant for R code that's running (as when a request is
+   // handled while the user's code runs, or a later callback runs from the
+   // idle loop at the prompt, #19236), not for the lookup; re-arm it, so
+   // that code sees it when it next checks. at the top-level prompt itself
+   // (as in its change detection) none is running, and one still pending
+   // arrived as a command finished; the lookup uses it up, as R's jump to
+   // top level would have, rather than leave it for the user's next command
+   bool codeRunning = !r::session::atTopLevelPrompt() || r::session::inputHandlersRunning();
+   if (evaluation.interrupted && codeRunning)
+      r::exec::setInterruptsPending(true);
+
+   if (evaluation.caught || evaluation.unbound)
+      return nullptr;
+
+   return VECTOR_ELT(holderSEXP, 0);
 }
 
-std::string asStringImpl(SEXP objectSEXP, bool asUtf8)
+SEXP forcePromiseImpl(CaughtEvaluation* pEvaluation)
 {
-   switch (TYPEOF(objectSEXP))
+   // Rf_eval ignores the environment argument for promises; the promise's
+   // own stored environment is used for evaluation
+   return Rf_eval(pEvaluation->firstSEXP, R_BaseEnv);
+}
+
+// returns nullptr if an R error or interrupt was caught; a promise that's
+// been forced runs no code, and its value is read directly
+SEXP forcePromiseCaught(SEXP promiseSEXP)
+{
+   SEXP valueSEXP = runtime::forcedPromiseValue(promiseSEXP);
+   if (valueSEXP != nullptr)
+      return valueSEXP;
+
+   return evaluateCaught(forcePromiseImpl, promiseSEXP, nullptr);
+}
+
+SEXP findVarInFrameImpl(CaughtEvaluation* pEvaluation)
+{
+   return runtime::findVarInFrame(pEvaluation->firstSEXP, pEvaluation->secondSEXP);
+}
+
+// whether reading a binding of this type can run R code: an active binding
+// calls its function, and R_getVarEx() (R >= 4.6) forces a promise and raises
+// an error for a missing argument, where R's older lookups return either as is
+bool readingRunsCode(int bindingType)
+{
+   if (bindingType == runtime::kBindingTypeActive)
+      return true;
+
+   return runtime::lookupsForcePromises() &&
+          (bindingType == runtime::kBindingTypeDelayed ||
+           bindingType == runtime::kBindingTypeMissing);
+}
+
+SEXP readBinding(SEXP envSEXP, SEXP nameSEXP, int bindingType)
+{
+   if (readingRunsCode(bindingType))
+      return evaluateCaught(findVarInFrameImpl, envSEXP, nameSEXP);
+
+   return runtime::findVarInFrame(envSEXP, nameSEXP);
+}
+
+} // anonymous namespace
+
+bool isSymbolName(const std::string& name)
+{
+   return !name.empty() && name.size() <= kMaxSymbolNameBytes && !hasNul(name);
+}
+
+std::string asString(SEXP object)
+{
+   switch (TYPEOF(object))
    {
-   
+
    case CHARSXP:
-      return translate(objectSEXP, asUtf8);
-      
+      return translate(object);
+
    case STRSXP:
-      if (length(objectSEXP) == 0)
+      if (length(object) == 0)
       {
          return std::string();
       }
       else
       {
-         SEXP charSEXP = STRING_ELT(objectSEXP, 0);
-         return translate(charSEXP, asUtf8);
+         SEXP charSEXP = STRING_ELT(object, 0);
+         return translate(charSEXP);
       }
-      
+
    default:
       Protect protect;
       SEXP charSEXP;
-      protect.add(charSEXP = Rf_asChar(objectSEXP));
-      return translate(charSEXP, asUtf8);
-      
+      protect.add(charSEXP = Rf_asChar(object));
+      return translate(charSEXP);
+
    }
 }
 
-} // anonymous namespace
-   
-std::string asString(SEXP object) 
-{
-   return asStringImpl(object, false);
-}
-
-std::string asUtf8String(SEXP object)
-{
-   return asStringImpl(object, true);
-}
-   
 std::string safeAsString(SEXP object, const std::string& defValue)
 {
    if (object != R_NilValue)
-      return asStringImpl(object, false);
-   else 
+      return asString(object);
+   else
       return defValue;
 }
     
@@ -218,9 +421,7 @@ bool fillVectorString(SEXP object, std::vector<std::string>* pVector)
    pVector->reserve(pVector->size() + n);
    for (int i = 0; i < n; i++)
    {
-      SEXP charSEXP = STRING_ELT(object, i);
-      pVector->push_back(
-               std::string(CHAR(charSEXP), LENGTH(charSEXP)));
+      pVector->push_back(translate(STRING_ELT(object, i)));
    }
    
    return true;
@@ -234,9 +435,7 @@ bool fillSetString(SEXP object, std::set<std::string>* pSet)
    int n = Rf_length(object);
    for (int i = 0; i < n; i++)
    {
-      SEXP charSEXP = STRING_ELT(object, i);
-      pSet->insert(
-               std::string(CHAR(charSEXP), LENGTH(charSEXP)));
+      pSet->insert(translate(STRING_ELT(object, i)));
    }
    
    return true;
@@ -305,9 +504,8 @@ SEXP forcePromise(SEXP objectSEXP)
    if (TYPEOF(objectSEXP) != PROMSXP)
       return objectSEXP;
 
-   // NOTE: Rf_eval ignores the environment argument for promises;
-   // the promise's own stored environment is used for evaluation.
-   return ::Rf_eval(objectSEXP, R_BaseEnv);
+   SEXP valueSEXP = forcePromiseCaught(objectSEXP);
+   return valueSEXP == nullptr ? R_NilValue : valueSEXP;
 }
 
 SEXP findNamespace(const std::string& package)
@@ -448,8 +646,8 @@ namespace {
 // Uses runtime::getBindingType for frame-presence checks because it's
 // non-evaluating -- a value lookup via findVarInFrame would invoke an
 // active binding's getter, which we must avoid while merely inspecting
-// where the binding lives.
-SEXP findBindingFrame(SEXP sym, SEXP env)
+// where the binding lives. pBindingType, if given, gets the binding's type.
+SEXP findBindingFrame(SEXP sym, SEXP env, int* pBindingType = nullptr)
 {
    while (env != R_EmptyEnv)
    {
@@ -457,6 +655,8 @@ SEXP findBindingFrame(SEXP sym, SEXP env)
       if (bt != runtime::kBindingTypeNotFound &&
           bt != runtime::kBindingTypeUnbound)
       {
+         if (pBindingType != nullptr)
+            *pBindingType = bt;
          return env;
       }
       env = getParentEnv(env);
@@ -468,7 +668,10 @@ SEXP findBindingFrame(SEXP sym, SEXP env)
 
 BindingType getBindingType(const std::string& name, SEXP env)
 {
-   SEXP sym = Rf_install(name.c_str());
+   SEXP sym = installUtf8(name);
+   if (sym == nullptr)
+      return BindingType::Unbound;
+
    int bt = runtime::getBindingType(sym, env);
 
    // .Last.value lives in baseenv (SET_SYMVALUE on R_LastvalueSymbol), not
@@ -503,7 +706,9 @@ BindingType getBindingType(const std::string& name, SEXP env)
 
 SEXP getBindingIdentity(const std::string& name, SEXP env, BindingType type)
 {
-   SEXP sym = Rf_install(name.c_str());
+   SEXP sym = installUtf8(name);
+   if (sym == nullptr)
+      return R_NilValue;
 
    switch (type)
    {
@@ -584,7 +789,7 @@ bool hasActiveBindingImpl(const std::string& name,
    // iterate over items and search for active bindings
    for (int i = 0, n = Rf_length(bindingsSEXP); i < n; ++i)
    {
-      const char* binding = CHAR(STRING_ELT(bindingsSEXP, i));
+      std::string binding = translate(STRING_ELT(bindingsSEXP, i));
       if (hasActiveBindingImpl(binding, varSEXP, pVisitedObjects))
          return true;
    }
@@ -624,7 +829,10 @@ bool isActiveBinding(SEXP nameSEXP, SEXP envSEXP)
 
 bool isActiveBinding(const std::string& name, SEXP envSEXP)
 {
-   SEXP nameSEXP = Rf_install(name.c_str());
+   SEXP nameSEXP = installUtf8(name);
+   if (nameSEXP == nullptr)
+      return false;
+
    return isActiveBinding(nameSEXP, envSEXP);
 }
 
@@ -647,17 +855,28 @@ SEXP functionBody(SEXP functionSEXP)
 
 SEXP findVarInFrame(SEXP envSEXP, SEXP nameSEXP)
 {
-   return runtime::findVarInFrame(envSEXP, nameSEXP);
+   return readBinding(envSEXP, nameSEXP, runtime::getBindingType(nameSEXP, envSEXP));
 }
 
 SEXP findVar(SEXP nameSEXP, SEXP envSEXP)
 {
-   return runtime::findVar(nameSEXP, envSEXP);
+   // find the binding's frame and type without reading it, to see whether
+   // reading it can run R code, then read it there. R's own lookup (and its
+   // global cache) can't be tried first: reading is what runs the code
+   int bindingType = runtime::kBindingTypeNotFound;
+   SEXP frameSEXP = findBindingFrame(nameSEXP, envSEXP, &bindingType);
+   if (frameSEXP == R_EmptyEnv)
+      return runtime::findVar(nameSEXP, envSEXP);
+
+   return readBinding(frameSEXP, nameSEXP, bindingType);
 }
 
 SEXP findVar(const std::string& name, SEXP envSEXP)
 {
-   SEXP nameSEXP = Rf_install(name.c_str());
+   SEXP nameSEXP = installUtf8(name);
+   if (nameSEXP == nullptr)
+      return nullptr;
+
    return findVar(nameSEXP, envSEXP);
 }
 
@@ -697,48 +916,40 @@ SEXP findFunction(const std::string& name, const std::string& ns)
    // to the console. To avoid this,
    // we instead attempt to find the function by manually
    // walking through the environment (and its enclosing environments)
-   SEXP nameSEXP = Rf_install(name.c_str());
-   
-   // Search through frames until we find the global environment.
+   SEXP nameSEXP = installUtf8(name);
+   if (nameSEXP == nullptr)
+      return nullptr;
+
+   // Search through the frames, as R does for a function. Each binding is
+   // read once, and one whose R code (an active binding's function, or a
+   // promise) fails ends the search, as it would end R's: a binding further
+   // out would be a function R wouldn't find.
    while (env != R_EmptyEnv)
    {
-      // If we're searching the global environment, then
-      // try using 'findVar', as this will attempt a search
-      // of R's own internal global cache.
-      if (env == R_GlobalEnv)
+      int bindingType = runtime::getBindingType(nameSEXP, env);
+      SEXP resultSEXP = readBinding(env, nameSEXP, bindingType);
+
+      // a missing argument (which R < 4.6 reads as R_MissingArg) is an error
+      // for R's lookup too
+      if ((resultSEXP == nullptr && readingRunsCode(bindingType)) || resultSEXP == R_MissingArg)
+         return nullptr;
+
+      if (resultSEXP != nullptr && TYPEOF(resultSEXP) == PROMSXP)
       {
-         SEXP resultSEXP = findVar(nameSEXP, R_GlobalEnv);
-         if (resultSEXP != nullptr)
-         {
-            if (Rf_isFunction(resultSEXP))
-               return resultSEXP;
-            else if (TYPEOF(resultSEXP) == PROMSXP)
-            {
-               protect.add(resultSEXP = Rf_eval(resultSEXP, env));
-               if (Rf_isFunction(resultSEXP))
-                  return resultSEXP;
-            }
-         }
+         // as can a promise's value, e.g. delayedAssign("f", quote(expr = ))
+         resultSEXP = forcePromiseCaught(resultSEXP);
+         if (resultSEXP == nullptr || resultSEXP == R_MissingArg)
+            return nullptr;
+
+         protect.add(resultSEXP);
       }
-      
-      // Otherwise, just perform a simple search through
-      // the current frame.
-      SEXP resultSEXP = findVarInFrame(env, nameSEXP);
-      if (resultSEXP != nullptr)
-      {
-         if (Rf_isFunction(resultSEXP))
-            return resultSEXP;
-         else if (TYPEOF(resultSEXP) == PROMSXP)
-         {
-            protect.add(resultSEXP = Rf_eval(resultSEXP, env));
-            if (Rf_isFunction(resultSEXP))
-               return resultSEXP;
-         }
-      }
-      
+
+      if (resultSEXP != nullptr && Rf_isFunction(resultSEXP))
+         return resultSEXP;
+
       env = getParentEnv(env);
    }
-   
+
    return nullptr;
 }   
    
@@ -906,7 +1117,7 @@ bool setNames(SEXP sexp, const std::vector<std::string>& names)
 
    SEXP namesSEXP = Rf_getAttrib(sexp, R_NamesSymbol);
    for (std::size_t i = 0; i < n; ++i)
-      SET_STRING_ELT(namesSEXP, i, Rf_mkChar(names[i].c_str()));
+      SET_STRING_ELT(namesSEXP, i, mkCharUtf8(names[i]));
 
    return true;
 }
@@ -1084,7 +1295,7 @@ Error extract(SEXP valueSEXP, std::vector<int>* pVector)
    return Success();
 }
 
-Error extract(SEXP valueSEXP, std::string* pString, bool asUtf8)
+Error extract(SEXP valueSEXP, std::string* pString)
 {
    if (TYPEOF(valueSEXP) != STRSXP)
       return Error(errc::UnexpectedDataTypeError, ERROR_LOCATION);
@@ -1092,35 +1303,35 @@ Error extract(SEXP valueSEXP, std::string* pString, bool asUtf8)
    if (Rf_length(valueSEXP) < 1)
       return Error(errc::NoDataAvailableError, ERROR_LOCATION);
 
-   *pString = translate(STRING_ELT(valueSEXP, 0), asUtf8);
+   *pString = translate(STRING_ELT(valueSEXP, 0));
    return Success();
 }
 
-Error extract(SEXP valueSEXP, std::vector<std::string>* pVector, bool asUtf8)
+Error extract(SEXP valueSEXP, std::vector<std::string>* pVector)
 {
    if (TYPEOF(valueSEXP) != STRSXP)
       return Error(errc::UnexpectedDataTypeError, ERROR_LOCATION);
 
    pVector->clear();
    for (int i = 0; i < Rf_length(valueSEXP); i++)
-      pVector->push_back(translate(STRING_ELT(valueSEXP, i), asUtf8));
+      pVector->push_back(translate(STRING_ELT(valueSEXP, i)));
    
    return Success();
 }
 
-Error extract(SEXP valueSEXP, std::set<std::string>* pSet, bool asUtf8)
+Error extract(SEXP valueSEXP, std::set<std::string>* pSet)
 {
    if (TYPEOF(valueSEXP) != STRSXP)
       return Error(errc::UnexpectedDataTypeError, ERROR_LOCATION);
    
    pSet->clear();
    for (int i = 0; i < Rf_length(valueSEXP); i++)
-      pSet->insert(translate(STRING_ELT(valueSEXP, i), asUtf8));
+      pSet->insert(translate(STRING_ELT(valueSEXP, i)));
    
    return Success();
 }
 
-Error extract(SEXP valueSEXP, std::map<std::string, std::set<std::string>>* pMap, bool asUtf8)
+Error extract(SEXP valueSEXP, std::map<std::string, std::set<std::string>>* pMap)
 {
    if (TYPEOF(valueSEXP) != VECSXP)
       return Error(errc::UnexpectedDataTypeError, ERROR_LOCATION);
@@ -1137,9 +1348,9 @@ Error extract(SEXP valueSEXP, std::map<std::string, std::set<std::string>>* pMap
       SEXP el = VECTOR_ELT(valueSEXP, i);
       std::set<std::string> contents;
       for (int j = 0; j < Rf_length(el); ++j)
-         contents.insert(translate(STRING_ELT(el, j), asUtf8));
+         contents.insert(translate(STRING_ELT(el, j)));
       
-      std::string name = translate(STRING_ELT(namesSEXP, i), asUtf8);
+      std::string name = translate(STRING_ELT(namesSEXP, i));
       pMap->operator [](name) = contents;
    }
    
@@ -1148,9 +1359,8 @@ Error extract(SEXP valueSEXP, std::map<std::string, std::set<std::string>>* pMap
 
 Error extract(SEXP valueSEXP, FilePath* pFilePath)
 {
-   // extract result (require UTF-8)
    std::string path;
-   Error error = extract(valueSEXP, &path, true);
+   Error error = extract(valueSEXP, &path);
    if (error)
       return error;
    
@@ -1254,34 +1464,48 @@ SEXP create(const core::json::Value& value, Protect* pProtect)
 
 namespace {
 
-SEXP createYamlMap(const YAML::Node& node, Protect* pProtect)
+SEXP createYaml(const YAML::Node& node, std::vector<YAML::Node>* pAncestors, Protect* pProtect);
+
+// an alias can refer to a node that contains it (`a: &x [1, *x]`); R can't
+// represent the cycle, and following it would recurse until the stack overflowed
+bool isYamlAncestor(const YAML::Node& node, const std::vector<YAML::Node>& ancestors)
+{
+   for (const YAML::Node& ancestor : ancestors)
+   {
+      if (ancestor.is(node))
+         return true;
+   }
+   return false;
+}
+
+SEXP createYamlMap(const YAML::Node& node, std::vector<YAML::Node>* pAncestors, Protect* pProtect)
 {
    ListBuilder builder(pProtect);
- 
+
    for (auto it = node.begin();
         it != node.end();
         ++it)
    {
       std::string key = it->first.as<std::string>();
-      SEXP value = create(it->second, pProtect);
+      SEXP value = createYaml(it->second, pAncestors, pProtect);
       builder.add(key, value);
    }
-   
+
    return r::sexp::create(builder, pProtect);
 }
 
-SEXP createYamlSequence(const YAML::Node& node, Protect* pProtect)
+SEXP createYamlSequence(const YAML::Node& node, std::vector<YAML::Node>* pAncestors, Protect* pProtect)
 {
    ListBuilder builder(pProtect);
-   
+
    for (auto it = node.begin();
         it != node.end();
         ++it)
    {
-      SEXP value = create(*it, pProtect);
+      SEXP value = createYaml(*it, pAncestors, pProtect);
       builder.add(value);
    }
-   
+
    return r::sexp::create(builder, pProtect);
 }
 
@@ -1377,17 +1601,25 @@ SEXP createYamlScalar(const YAML::Node& node, Protect* pProtect)
    return r::sexp::create(text, pProtect);
 }
 
-} // end anonymous namespace
-
-SEXP create(const YAML::Node& node, Protect* pProtect)
+SEXP createYaml(const YAML::Node& node, std::vector<YAML::Node>* pAncestors, Protect* pProtect)
 {
    auto type = node.Type();
    switch (type)
    {
    case YAML::NodeType::Map:
-      return createYamlMap(node, pProtect);
    case YAML::NodeType::Sequence:
-      return createYamlSequence(node, pProtect);
+   {
+      // a cyclic alias becomes NULL
+      if (isYamlAncestor(node, *pAncestors))
+         return R_NilValue;
+
+      pAncestors->push_back(node);
+      SEXP valueSEXP = type == YAML::NodeType::Map ?
+               createYamlMap(node, pAncestors, pProtect) :
+               createYamlSequence(node, pAncestors, pProtect);
+      pAncestors->pop_back();
+      return valueSEXP;
+   }
    case YAML::NodeType::Scalar:
       return createYamlScalar(node, pProtect);
    case YAML::NodeType::Undefined:
@@ -1398,35 +1630,36 @@ SEXP create(const YAML::Node& node, Protect* pProtect)
    }
 }
 
+} // end anonymous namespace
 
+SEXP create(const YAML::Node& node, Protect* pProtect)
+{
+   std::vector<YAML::Node> ancestors;
+   return createYaml(node, &ancestors, pProtect);
+}
 
 SEXP create(const char* value, Protect* pProtect)
 {
    return create(std::string(value), pProtect);
 }
 
-// NOTE: by default, we create strings in the _native_ encoding,
-// not as UTF-8 strings. this is primarily because in a number of
-// places we explicitly convert strings from UTF-8 to the native
-// encoding, and so those code paths rely on the 'value' parameter
-// here really being in the native encoding. we should change this
-// to CE_UTF8 in the future but that will require auditing all
-// usages of create(), of which there are many (especially through
-// e.g. the RFunction class)
 SEXP create(const std::string& value, Protect* pProtect)
 {
-   SEXP charSEXP;
+   SEXP strSEXP;
+   pProtect->add(strSEXP = Rf_allocVector(STRSXP, 1));
 
+   // protection not required as long as we immediately assign into protected STRSXP
    int size = static_cast<int>(value.size());
-   pProtect->add(charSEXP = Rf_mkCharLenCE(value.c_str(), size, CE_NATIVE));
-   
-   SEXP valueSEXP;
-   pProtect->add(valueSEXP = Rf_allocVector(STRSXP, 1));
-   
-   SET_STRING_ELT(valueSEXP, 0, charSEXP);
-   return valueSEXP;
+   SEXP charSEXP = recordNul(value) ? NA_STRING : Rf_mkCharLenCE(value.c_str(), size, CE_UTF8);
+   SET_STRING_ELT(strSEXP, 0, charSEXP);
+   return strSEXP;
 }
-   
+
+SEXP create(const FilePath& value, Protect* pProtect)
+{
+   return create(value.getAbsolutePath(), pProtect);
+}
+
 SEXP create(int value, Protect* pProtect)
 {
    SEXP valueSEXP;
@@ -1456,10 +1689,13 @@ SEXP create(const core::json::Array& value, Protect* pProtect)
    SEXP listSEXP;
    pProtect->add(listSEXP = Rf_allocVector(VECSXP, value.getSize()));
    
-   // add each array element to it
+   // add each array element to it. each is protected only until it's stored
+   // in the (protected) list, so that a long array can't overflow R's
+   // protection stack, whose overflow is an R error
    for (size_t i=0; i<value.getSize(); i++)
    {
-      SEXP valueSEXP = create(value[i], pProtect);
+      Protect elementProtect;
+      SEXP valueSEXP = create(value[i], &elementProtect);
       SET_VECTOR_ELT(listSEXP, i,  valueSEXP);
    }
    return listSEXP;
@@ -1480,10 +1716,11 @@ SEXP create(const core::json::Object& value, Protect* pProtect)
    for (const core::json::Object::Member& member : value)
    {
       // set name
-      SET_STRING_ELT(namesSEXP, index, Rf_mkChar(member.getName().c_str()));
-      
-      // set value
-      SEXP valueSEXP = create(member.getValue(), pProtect);
+      SET_STRING_ELT(namesSEXP, index, mkCharUtf8(member.getName()));
+
+      // set value, protected only until it's stored (as for arrays)
+      Protect elementProtect;
+      SEXP valueSEXP = create(member.getValue(), &elementProtect);
       SET_VECTOR_ELT(listSEXP, index,  valueSEXP);
       
       // increment element index
@@ -1506,7 +1743,7 @@ SEXP create(const std::vector<std::string>& value, Protect* pProtect)
    for (std::vector<std::string>::const_iterator 
         it = value.begin(); it != value.end(); ++it)
    {
-      SET_STRING_ELT(valueSEXP, index++, Rf_mkChar(it->c_str()));
+      SET_STRING_ELT(valueSEXP, index++, mkCharUtf8(*it));
    }
    
    return valueSEXP;
@@ -1587,7 +1824,7 @@ SEXP create(const std::map<std::string, std::vector<std::string> > &value,
    typedef std::map< std::string, std::vector<std::string> >::const_iterator iterator;
    for (iterator it = value.begin(); it != value.end(); ++it)
    {
-      SET_STRING_ELT(namesSEXP, index, Rf_mkChar(it->first.c_str()));
+      SET_STRING_ELT(namesSEXP, index, mkCharUtf8(it->first));
       SET_VECTOR_ELT(listSEXP, index, r::sexp::create(it->second, pProtect));
       ++index;
    }
@@ -1609,7 +1846,7 @@ SEXP create(const std::map<std::string, SEXP> &value,
    typedef std::map<std::string, SEXP>::const_iterator iterator;
    for (iterator it = value.begin(); it != value.end(); ++it)
    {
-      SET_STRING_ELT(namesSEXP, index, Rf_mkChar(it->first.c_str()));
+      SET_STRING_ELT(namesSEXP, index, mkCharUtf8(it->first));
       SET_VECTOR_ELT(listSEXP, index, it->second);
       ++index;
    }
@@ -1632,8 +1869,8 @@ SEXP create(const std::vector<std::pair<std::string,std::string> >& value,
          it = value.begin(); it != value.end(); ++it)
    {
       // set name and value
-      SET_STRING_ELT(namesSEXP, index, Rf_mkChar(it->first.c_str()));
-      SET_STRING_ELT(charSEXP, index,  Rf_mkChar(it->second.c_str()));
+      SET_STRING_ELT(namesSEXP, index, mkCharUtf8(it->first));
+      SET_STRING_ELT(charSEXP, index,  mkCharUtf8(it->second));
       
       // increment element index
       index++;
@@ -1656,7 +1893,7 @@ SEXP create(const std::set<std::string> &value, Protect *pProtect)
         it != value.end();
         ++it)
    {
-      SET_STRING_ELT(charSEXP, index, Rf_mkChar(it->c_str()));
+      SET_STRING_ELT(charSEXP, index, mkCharUtf8(*it));
       ++index;
    }
    
@@ -1679,7 +1916,7 @@ SEXP create(const ListBuilder& builder, Protect *pProtect)
    for (int i = 0; i < n; i++)
    {
       SET_VECTOR_ELT(resultSEXP, i, objects[i] == nullptr ? R_NilValue : objects[i]);
-      SET_STRING_ELT(namesSEXP, i, Rf_mkChar(names[i].c_str()));
+      SET_STRING_ELT(namesSEXP, i, mkCharUtf8(names[i]));
    }
 
    // NOTE: empty lists are intentionally left unnamed
@@ -1703,45 +1940,12 @@ SEXP create(const std::map<std::string, std::string>& map, Protect* pProtect)
         it != map.end();
         ++it, ++i)
    {
-      SET_STRING_ELT(namesSEXP, i, Rf_mkChar(it->first.c_str()));
-      SET_STRING_ELT(listSEXP, i, Rf_mkChar(it->second.c_str()));
+      SET_STRING_ELT(namesSEXP, i, mkCharUtf8(it->first));
+      SET_STRING_ELT(listSEXP, i, mkCharUtf8(it->second));
    }
    
    Rf_setAttrib(listSEXP, R_NamesSymbol, namesSEXP);
    return listSEXP;
-}
-
-SEXP createUtf8(const std::string& data, Protect* pProtect)
-{
-   SEXP strSEXP;
-   pProtect->add(strSEXP = Rf_allocVector(STRSXP, 1));
-
-   // protection not required as long as we immediately assign into protected STRSXP
-   int size = static_cast<int>(data.size());
-   SEXP charSEXP = Rf_mkCharLenCE(data.c_str(), size, CE_UTF8);
-   SET_STRING_ELT(strSEXP, 0, charSEXP);
-   return strSEXP;
-}
-
-SEXP createUtf8(const FilePath& filePath, Protect* pProtect)
-{
-   return createUtf8(filePath.getAbsolutePath(), pProtect);
-}
-
-SEXP createUtf8(const std::vector<std::string>& data, Protect* pProtect)
-{
-   SEXP strSEXP;
-   pProtect->add(strSEXP = Rf_allocVector(STRSXP, data.size()));
-   
-   for (std::size_t i = 0, n = data.size(); i < n; i++)
-   {
-      // protection not required as long as we immediately assign into protected STRSXP
-      int size = static_cast<int>(data[i].size());
-      SEXP charSEXP = Rf_mkCharLenCE(data[i].c_str(), size, CE_UTF8);
-      SET_STRING_ELT(strSEXP, i, charSEXP);
-   }
-   
-   return strSEXP;
 }
 
 SEXP createRawVector(const std::string& data, Protect* pProtect)
@@ -1761,13 +1965,46 @@ SEXP createList(const std::vector<std::string>& names, Protect* pProtect)
    SEXP namesSEXP;
    pProtect->add(namesSEXP = Rf_allocVector(STRSXP, n));
    for (std::size_t i = 0; i < n; ++i)
-      SET_STRING_ELT(namesSEXP, i, Rf_mkChar(names[i].c_str()));
+      SET_STRING_ELT(namesSEXP, i, mkCharUtf8(names[i]));
 
    Rf_setAttrib(listSEXP, R_NamesSymbol, namesSEXP);
 
    return listSEXP;
 }
-   
+
+NulCheckScope::NulCheckScope()
+   : enclosingFoundNul_(s_nulFound)
+{
+   s_nulCheckDepth++;
+   s_nulFound = false;
+}
+
+NulCheckScope::~NulCheckScope()
+{
+   s_nulCheckDepth--;
+   s_nulFound = enclosingFoundNul_;
+}
+
+bool NulCheckScope::foundNul() const
+{
+   return s_nulFound;
+}
+
+void endStrayNulCheckScopes()
+{
+   if (s_nulCheckDepth == 0)
+      return;
+
+   WLOGF("Ending {} NulCheckScope(s) an R error left active", s_nulCheckDepth);
+   s_nulCheckDepth = 0;
+   s_nulFound = false;
+}
+
+bool containsNul(const std::string& value)
+{
+   return hasNul(value);
+}
+
 SEXP SEXPPreserver::add(SEXP dataSEXP)
 {
    if (dataSEXP == R_NilValue)

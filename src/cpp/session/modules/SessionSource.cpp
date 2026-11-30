@@ -486,7 +486,8 @@ Error friendlySaveError(const Error& error)
    if (isDiskSpaceError(error))
    {
       return Error(
-         boost::system::error_code(error.getCode(), boost::system::system_category()),
+         error.getName(),
+         error.getCode(),
          "There is not enough free space to save this file -- the disk may be "
          "full, or a disk quota may have been exceeded. Free up some disk space "
          "(or increase your disk quota) and try saving the file again.",
@@ -873,8 +874,8 @@ Error formatDocumentImpl(
 
       FilePath formatScriptPath = module_context::tempFile("rstudio-format-", "R");
       error = r::exec::RFunction(".rs.generateStylerFormatDocumentScript")
-            .addUtf8Param(documentPath)
-            .addUtf8Param(formatScriptPath)
+            .addParam(documentPath)
+            .addParam(formatScriptPath)
             .call();
       if (error)
          return onError(error, ERROR_LOCATION);
@@ -1494,7 +1495,7 @@ Error defaultRdResponse(const std::string& name,
 
    std::string contents;
    error = core::readStringFromFile(
-                        FilePath(string_utils::systemToUtf8(filePath)),
+                        FilePath(filePath),
                         &contents,
                         string_utils::LineEndingPosix);
    if (error)
@@ -1545,7 +1546,7 @@ Error createRdShell(const json::JsonRpcRequest& request,
       // if it was found then read it
       if (!filePath.empty())
       {
-         FilePath rdFilePath(string_utils::systemToUtf8(filePath));
+         FilePath rdFilePath(filePath);
          FilePath manFilePath = packageDir.completeChildPath("man").completeChildPath(
             rdFilePath.getFilename());
          if (!manFilePath.exists())
@@ -1662,7 +1663,7 @@ Error getScriptRunCommand(const json::JsonRpcRequest& request,
       error = r::exec::RFunction(
                  "system",
                   "chmod +x " +
-                  string_utils::utf8ToSystem(path)).call();
+                  path).call();
       if (error)
          return error;
    }
@@ -1855,7 +1856,7 @@ SEXP rs_fileEdit(SEXP fileSEXP)
 
       // extract string vector
       std::vector<std::string> filenames;
-      Error error = r::sexp::extract(fileSEXP, &filenames, true);
+      Error error = r::sexp::extract(fileSEXP, &filenames);
       if (error)
          throw r::exec::RErrorException(error.getSummary());
 
