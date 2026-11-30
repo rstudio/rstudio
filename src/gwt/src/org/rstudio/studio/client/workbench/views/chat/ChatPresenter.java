@@ -44,6 +44,7 @@ import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 import org.rstudio.studio.client.workbench.ui.PaneManager;
 import org.rstudio.studio.client.workbench.views.BasePresenter;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatBackendExitEvent;
+import org.rstudio.studio.client.workbench.views.chat.events.ChatConsoleWaitEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatCheckForUpdatesEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatPaneActiveEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatReturnToMainEvent;
@@ -132,6 +133,8 @@ public class ChatPresenter extends BasePresenter
       void hideConnectionLostNotification();
       void showReadlineNotification();
       void hideReadlineNotification();
+      void showConsoleWaitNotification(boolean shinyApp);
+      void hideConsoleWaitNotification();
 
       void showPoppedOutPlaceholder();
       void hidePoppedOutPlaceholder();
@@ -285,6 +288,26 @@ public class ChatPresenter extends BasePresenter
       // Listen for console read completion (to dismiss notification after readline)
       events_.addHandler(ConsoleReadCompletedEvent.TYPE, this);
 
+      // Listen for the agent's code waiting on the user's code in the Console,
+      // then fetch the current state, which may have been sent before this
+      // presenter loaded
+      events_.addHandler(ChatConsoleWaitEvent.TYPE, (ChatConsoleWaitEvent event) ->
+         showConsoleWait(event.getWaiting(), event.getShinyApp()));
+      server_.chatGetConsoleWait(new ServerRequestCallback<ChatConsoleWaitEvent.Data>()
+      {
+         @Override
+         public void onResponseReceived(ChatConsoleWaitEvent.Data data)
+         {
+            showConsoleWait(data.getWaiting(), data.getShinyApp());
+         }
+
+         @Override
+         public void onError(ServerError error)
+         {
+            Debug.logError(error);
+         }
+      });
+
       // Listen for backend exit events (crashes)
       events_.addHandler(ChatBackendExitEvent.TYPE, new ChatBackendExitEvent.Handler()
       {
@@ -292,6 +315,7 @@ public class ChatPresenter extends BasePresenter
          public void onChatBackendExit(ChatBackendExitEvent event)
          {
             display_.hideReadlineNotification();
+            showConsoleWait(false, false);
             if (event.getCrashed())
             {
                cachedUrl_ = null;
@@ -322,6 +346,7 @@ public class ChatPresenter extends BasePresenter
             {
                backendPollGeneration_++; // invalidate existing poll callbacks
                display_.hideReadlineNotification();
+               showConsoleWait(false, false);
 
                // Keep the bounds in case the window is closed while suspended,
                // without dirtying client state: pushing it would resume the session
@@ -499,6 +524,29 @@ public class ChatPresenter extends BasePresenter
          display_.hideReadlineNotification();
    }
 
+   private void showConsoleWait(boolean waiting, boolean shinyApp)
+   {
+      consoleWaiting_ = waiting;
+      consoleWaitShinyApp_ = shinyApp;
+      if (waiting)
+         display_.showConsoleWaitNotification(shinyApp);
+      else
+         display_.hideConsoleWaitNotification();
+
+      if (poppedOut_)
+         sendConsoleWaitToSatellite();
+   }
+
+   private void sendConsoleWaitToSatellite()
+   {
+      WindowEx window = satelliteManager_.getSatelliteWindowObject(ChatSatellite.NAME);
+      if (window != null)
+      {
+         events_.fireEventToSatellite(
+            new ChatConsoleWaitEvent(consoleWaiting_, consoleWaitShinyApp_), window);
+      }
+   }
+
    // When console input is received for a sub-prompt (readline, scan, etc.),
    // dismiss the notification immediately rather than waiting for R to return
    // to the top-level REPL. Browser prompts are not handled here because they
@@ -564,6 +612,13 @@ public class ChatPresenter extends BasePresenter
             break;
          case "open-global-options":
             commands_.showAssistantOptions().execute();
+            break;
+         case "console-wait-state":
+            // The popped-out window asks once it can show the notice
+            sendConsoleWaitToSatellite();
+            break;
+         case "interrupt-r":
+            commands_.interruptR().execute();
             break;
          case "retry-manifest":
             if (initializing_)
@@ -1139,6 +1194,7 @@ public class ChatPresenter extends BasePresenter
          initializing_ = false;  // Cancel any ongoing initialization
          stopBackend();
          display_.hideReadlineNotification();
+         showConsoleWait(false, false);
          display_.hideUpdateNotification();
          display_.setStatus(Display.Status.ASSISTANT_NOT_SELECTED);
       }
@@ -1680,6 +1736,10 @@ public class ChatPresenter extends BasePresenter
    // Satellite pop-out state
    private boolean windowsClosing_ = false;
    private boolean poppedOut_ = false;
+
+   // The console-wait state last received, for the popped-out window
+   private boolean consoleWaiting_ = false;
+   private boolean consoleWaitShinyApp_ = false;
    private boolean stateDirty_ = false;
    private SatelliteWindowGeometry savedGeometry_ = null;
    private String cachedUrl_ = null;

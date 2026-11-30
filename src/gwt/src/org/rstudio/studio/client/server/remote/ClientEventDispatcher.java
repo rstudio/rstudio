@@ -157,6 +157,7 @@ import org.rstudio.studio.client.workbench.views.buildtools.events.BuildErrorsEv
 import org.rstudio.studio.client.workbench.views.buildtools.events.BuildOutputEvent;
 import org.rstudio.studio.client.workbench.views.buildtools.events.BuildStartedEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatBackendExitEvent;
+import org.rstudio.studio.client.workbench.views.chat.events.ChatConsoleWaitEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatCheckForUpdatesEvent;
 import org.rstudio.studio.client.workbench.views.choosefile.events.ChooseFileEvent;
 import org.rstudio.studio.client.workbench.views.connections.events.ActiveConnectionsChangedEvent;
@@ -1257,6 +1258,12 @@ public class ClientEventDispatcher
          else if (type == ClientEvent.ChatCheckForUpdates)
          {
             eventBus_.dispatchEvent(new ChatCheckForUpdatesEvent());
+         }
+         else if (type == ClientEvent.ChatConsoleWait)
+         {
+            ChatConsoleWaitEvent.Data data = event.getData();
+            eventBus_.dispatchEvent(
+               new ChatConsoleWaitEvent(data.getWaiting(), data.getShinyApp()));
          }
          else if (type == ClientEvent.NotebookRenderCompleted)
          {

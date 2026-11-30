@@ -74,6 +74,10 @@ public interface ChatConstants extends com.google.gwt.i18n.client.Messages {
     String chatCopiedError();
     String chatCopyFailed();
     String chatReadlineWaiting();
+    String chatConsoleWaitShinyApp();
+    String chatConsoleWaitBusy();
+    String chatStopApp();
+    String chatInterruptR();
     String chatSessionSuspendedNotice();
     String chatRestartingRNotice();
 
