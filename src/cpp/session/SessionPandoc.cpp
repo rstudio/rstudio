@@ -17,6 +17,8 @@
 
 #include <shared_core/Error.hpp>
 
+#include <chrono>
+
 #include <core/StringUtils.hpp>
 
 #include <core/system/Process.hpp>
@@ -133,6 +135,31 @@ Error runPandocAsync(const std::vector<std::string>& args,
                      const boost::function<void(const core::system::ProcessResult&)>& onCompleted)
 {
    return runPandocAsync(pandocPath(), args, input, core::system::ProcessOptions(), onCompleted);
+}
+
+Error runPandocAsync(const std::string& pandocPath,
+                     const std::vector<std::string>& args,
+                     const std::string& input,
+                     core::system::ProcessOptions options,
+                     const boost::posix_time::time_duration& timeout,
+                     const boost::function<void(const core::system::ProcessResult&)>& onCompleted)
+{
+   core::system::ProcessCallbacks callbacks =
+      core::system::createProcessCallbacks(input, onCompleted);
+
+   // the supervisor terminates the process once onContinue returns false
+   std::chrono::steady_clock::time_point deadline =
+      std::chrono::steady_clock::now() +
+      std::chrono::milliseconds(timeout.total_milliseconds());
+   callbacks.onContinue = [deadline](core::system::ProcessOperations&) {
+      return std::chrono::steady_clock::now() < deadline;
+   };
+
+   return module_context::processSupervisor().runProgram(
+      pandocPath,
+      prependStackSize(args),
+      withPandocDefaultOptions(options),
+      callbacks);
 }
 
 

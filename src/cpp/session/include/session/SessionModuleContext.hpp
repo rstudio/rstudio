@@ -1161,6 +1161,16 @@ core::Error runPandocAsync(const std::vector<std::string>& args,
                            const std::string& input,
                            const boost::function<void(const core::system::ProcessResult&)>& onCompleted);
 
+// As runPandocAsync, but pandoc is terminated if it is still running once
+// 'timeout' has elapsed; 'onCompleted' is then called with the exit status of
+// the terminated process.
+core::Error runPandocAsync(const std::string& pandocPath,
+                           const std::vector<std::string>& args,
+                           const std::string& input,
+                           core::system::ProcessOptions options,
+                           const boost::posix_time::time_duration& timeout,
+                           const boost::function<void(const core::system::ProcessResult&)>& onCompleted);
+
 core::Error runPandocCiteproc(const std::vector<std::string>& args, core::system::ProcessResult* pResult);
 
 core::Error runPandocCiteprocAsync(const std::vector<std::string>& args,

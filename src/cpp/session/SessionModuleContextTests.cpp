@@ -15,6 +15,7 @@
 
 #include <session/SessionModuleContext.hpp>
 
+#include <csignal>
 #include <string>
 #include <vector>
 
@@ -1394,6 +1395,63 @@ TEST_F(IsTextFileStandInTest, EmptyFileCommandAnswerInspectsContents)
 
    core::FilePath binary = makeTempFile(".unmapped19435", binaryContents());
    EXPECT_FALSE(isTextFile(binary, makeFileCommand("")));
+}
+
+#endif
+
+#ifndef _WIN32
+
+// A pandoc that never returns must not leave its caller waiting forever
+// (#19837): the stand-in below would run for a minute if left alone.
+TEST(RunPandocAsyncTest, PandocStillRunningAtTimeoutIsTerminated)
+{
+   core::FilePath standIn = module_context::tempFile("stuck-pandoc-", "sh");
+   core::Error error = core::writeStringToFile(
+      standIn,
+      "#!/bin/sh\n"
+      "if [ \"$1\" = \"probe\" ]; then exit 0; fi\n"
+      "sleep 60\n");
+   ASSERT_FALSE(error) << error.asString();
+   error = standIn.changeFileMode(core::FileMode::USER_READ_WRITE_EXECUTE);
+   ASSERT_FALSE(error) << error.asString();
+
+   // scripts cannot run from a temp directory mounted noexec
+   core::system::ProcessResult probe;
+   error = core::system::runCommand(
+      core::shell_utils::escape(standIn) + " probe",
+      core::system::ProcessOptions(),
+      &probe);
+   if (error || probe.exitStatus != 0)
+      GTEST_SKIP() << "cannot run scripts in " << standIn.getParent().getAbsolutePath();
+
+   // shared: a completion arriving after a failed test has returned must not
+   // write through dangling references
+   auto pCompleted = boost::make_shared<bool>(false);
+   auto pExitStatus = boost::make_shared<int>(0);
+
+   error = module_context::runPandocAsync(
+      standIn.getAbsolutePath(),
+      {},
+      std::string(),
+      core::system::ProcessOptions(),
+      boost::posix_time::milliseconds(200),
+      [pCompleted, pExitStatus](const core::system::ProcessResult& result) {
+         *pCompleted = true;
+         *pExitStatus = result.exitStatus;
+      });
+   ASSERT_FALSE(error) << error.asString();
+
+   for (int i = 0; i < 200 && !*pCompleted; i++)
+   {
+      module_context::processSupervisor().poll();
+      boost::this_thread::sleep(boost::posix_time::milliseconds(50));
+   }
+
+   EXPECT_TRUE(*pCompleted) << "pandoc stand-in was not terminated within 10s";
+   EXPECT_EQ(128 + SIGTERM, *pExitStatus);
+
+   error = standIn.removeIfExists();
+   EXPECT_FALSE(error) << error.asString();
 }
 
 #endif

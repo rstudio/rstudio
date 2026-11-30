@@ -15,6 +15,8 @@
 
 #include "SessionBookdownXRefs.hpp"
 
+#include <algorithm>
+
 #include <boost/lambda/bind.hpp>
 
 #include <shared_core/FilePath.hpp>
@@ -117,9 +119,11 @@ struct XRefIndexEntry
 };
 
 
-XRefFileIndex indexForDoc(const std::string& file, const std::string& contents)
+// The markdown pandoc is given to index a document: the document with each
+// rmd code chunk preamble moved *into* its chunk (so pandoc parses it as a
+// code block)
+std::string xrefIndexInput(const std::string& contents)
 {
-   // move rmd code chunk preamble *into* chunk (so pandoc parses it as a code block)
    std::vector<std::string> lines;
    boost::algorithm::split(lines, contents, boost::algorithm::is_any_of("\r\n"));
    std::vector<std::string> indexLines;
@@ -136,16 +140,12 @@ XRefFileIndex indexForDoc(const std::string& file, const std::string& contents)
          indexLines.push_back(line);
       }
    }
-   std::string indexContents = boost::algorithm::join(indexLines, "\n");
-   
-   // build index
-   XRefFileIndex index(file);
+   return boost::algorithm::join(indexLines, "\n");
+}
 
-   // if we have no lines, bail early
-   if (indexContents.empty())
-      return index;
-
-   // otherwise, run pandoc w/ custom lua filter to capture index
+// pandoc arguments which run our custom lua writer to capture the index
+std::vector<std::string> xrefIndexPandocArgs()
+{
    std::vector<std::string> args;
    args.push_back("--from");
    args.push_back("markdown");
@@ -154,42 +154,50 @@ XRefFileIndex indexForDoc(const std::string& file, const std::string& contents)
    FilePath xrefLuaPath = resPath.completePath("xref.lua");
    std::string xrefLua = string_utils::utf8ToSystem(xrefLuaPath.getAbsolutePath());
    args.push_back(xrefLua);
-   core::system::ProcessResult result;
-   Error error = module_context::runPandoc(args, indexContents, &result);
-   if (error)
+   return args;
+}
+
+// Reads the index entries out of a completed pandoc run; false if it failed
+bool xrefIndexEntries(const core::system::ProcessResult& result,
+                      std::vector<std::string>* pEntries)
+{
+   if (result.exitStatus != EXIT_SUCCESS)
    {
+      Error error = systemError(boost::system::errc::state_not_recoverable, result.stdErr, ERROR_LOCATION);
+      error.addProperty("exit-status", result.exitStatus);
       LOG_ERROR(error);
+      return false;
    }
-   else if (result.exitStatus != EXIT_SUCCESS)
-   {
-      LOG_ERROR(systemError(boost::system::errc::state_not_recoverable, result.stdErr, ERROR_LOCATION));
-   }
+
+   boost::algorithm::split(*pEntries, result.stdOut, boost::algorithm::is_any_of("\n"));
+   return true;
+}
+
+// Indexes a document, waiting for pandoc. Only for a caller that needs the
+// index before it can answer; background indexing goes through
+// XRefAsyncIndexer, so that it cannot hold up the main thread.
+XRefFileIndex indexForDoc(const std::string& file, const std::string& contents)
+{
+   std::string indexContents = xrefIndexInput(contents);
+
+   // build index
+   XRefFileIndex index(file);
+
+   // if we have no lines, bail early
+   if (indexContents.empty())
+      return index;
+
+   // otherwise, run pandoc w/ custom lua filter to capture index
+   core::system::ProcessResult result;
+   Error error = module_context::runPandoc(xrefIndexPandocArgs(), indexContents, &result);
+   if (error)
+      LOG_ERROR(error);
    else
-   {
-      boost::algorithm::split(index.entries, result.stdOut, boost::algorithm::is_any_of("\n"));
-   }
+      xrefIndexEntries(result, &index.entries);
 
    // return the index
    return index;
 }
-
-XRefFileIndex indexForDoc(const FilePath& filePath, const std::string& contents)
-{
-   std::string file = bookRelativePath(filePath);
-   return indexForDoc(file, contents);
-}
-
-
-
-XRefFileIndex indexForDoc(const FilePath& filePath)
-{
-   std::string contents;
-   Error error = core::readStringFromFile(filePath, &contents);
-   if (error)
-      LOG_ERROR(error);
-   return indexForDoc(filePath, contents);
-}
-
 
 bool writeEntryId(const std::string& id, json::Object* pEntryJson)
 {
@@ -208,6 +216,27 @@ bool writeEntryId(const std::string& id, json::Object* pEntryJson)
 }
 
 
+using modules::rmarkdown::bookdown::xrefs::XRefAsyncIndexer;
+
+// the queue behind all background indexing in this module
+XRefAsyncIndexer& indexer()
+{
+   // pandoc runs complete by calling into the indexer, which can happen
+   // during shutdown, so it is deliberately never destroyed
+   static XRefAsyncIndexer* pInstance = new XRefAsyncIndexer(
+      modules::rmarkdown::bookdown::xrefs::runXRefIndexPandoc);
+   return *pInstance;
+}
+
+// indexer keys, by the index a request updates (see XRefAsyncIndexer::enqueue)
+const char* const kSavedIndexKeyPrefix = "saved:";
+const char* const kUnsavedIndexKeyPrefix = "unsaved:";
+
+bool isUnsavedIndexKey(const std::string& key)
+{
+   return boost::algorithm::starts_with(key, kUnsavedIndexKeyPrefix);
+}
+
 class XRefUnsavedIndex
 {
 public:
@@ -219,27 +248,36 @@ public:
 
    void updateUnsaved(const FileInfo& fileInfo, const std::string& contents, bool dirty)
    {
-      // always remove to start with
-      removeUnsaved(fileInfo);
-
-      // add it back if it's dirty
-      if (dirty)
+      if (!dirty)
       {
-         FilePath filePath = toFilePath(fileInfo);
-         XRefFileIndex idx = indexForDoc(filePath, contents);
-         unsavedFiles_[bookRelativePath(filePath)] = idx;
+         removeUnsaved(fileInfo);
+         return;
       }
+
+      // the entries we already have for the document stay in use until the
+      // new ones arrive
+      std::string file = bookRelativePath(toFilePath(fileInfo));
+      indexer().enqueue(
+         kUnsavedIndexKeyPrefix + file,
+         contents,
+         [this, file](const std::vector<std::string>& entries) {
+            XRefFileIndex idx(file);
+            idx.entries = entries;
+            unsavedFiles_[file] = idx;
+         });
    }
 
    void removeUnsaved(const FileInfo& fileInfo)
    {
-      FilePath filePath = toFilePath(fileInfo);
-      unsavedFiles_.erase(bookRelativePath(filePath));
-
+      std::string file = bookRelativePath(toFilePath(fileInfo));
+      std::string key = kUnsavedIndexKeyPrefix + file;
+      indexer().cancel([key](const std::string& candidate) { return candidate == key; });
+      unsavedFiles_.erase(file);
    }
 
    void removeAllUnsaved()
    {
+      indexer().cancel(isUnsavedIndexKey);
       unsavedFiles_.clear();
    }
 
@@ -429,6 +467,7 @@ void fileChangeHandler(const core::system::FileChangeEvent& event)
    // paths for the rmd file and it's corresponding index file
    FilePath rmdFile = FilePath(event.fileInfo().absolutePath());
    FilePath idxFile = xrefIndexFilePath(FilePath(event.fileInfo().absolutePath()));
+   std::string key = kSavedIndexKeyPrefix + bookRelativePath(rmdFile);
 
    if (event.type() == core::system::FileChangeEvent::FileAdded)
    {
@@ -442,15 +481,29 @@ void fileChangeHandler(const core::system::FileChangeEvent& event)
    {
       if (rmdFile.exists())
       {
-         XRefFileIndex idx = indexForDoc(rmdFile);
-         Error error = writeStringVectorToFile(idxFile, idx.entries);
+         std::string contents;
+         Error error = core::readStringFromFile(rmdFile, &contents);
          if (error)
             LOG_ERROR(error);
+
+         // the index file is written once pandoc is done; a file that fails
+         // to index keeps its old index file, which stays older than the
+         // file and so is retried the next time the project is opened
+         indexer().enqueue(
+            key,
+            contents,
+            [idxFile](const std::vector<std::string>& entries) {
+               Error error = writeStringVectorToFile(idxFile, entries);
+               if (error)
+                  LOG_ERROR(error);
+            });
       }
    }
    // if this is a delete then remove the index
    else if (event.type() == core::system::FileChangeEvent::FileRemoved)
    {
+      indexer().cancel([key](const std::string& candidate) { return candidate == key; });
+
       Error error = idxFile.removeIfExists();
       if (error)
          LOG_ERROR(error);
@@ -664,6 +717,152 @@ namespace modules {
 namespace rmarkdown {
 namespace bookdown {
 namespace xrefs {
+
+namespace {
+
+// A pandoc run this long is not going to finish: indexing a chapter takes
+// well under a second.
+const boost::posix_time::time_duration kIndexTimeout = boost::posix_time::seconds(30);
+
+void onIndexPandocCompleted(const FilePath& inputFile,
+                            const XRefAsyncIndexer::RunCompleted& onCompleted,
+                            const core::system::ProcessResult& result)
+{
+   Error error = inputFile.removeIfExists();
+   if (error)
+      LOG_ERROR(error);
+
+   onCompleted(result);
+}
+
+} // anonymous namespace
+
+XRefAsyncIndexer::XRefAsyncIndexer(const Runner& runner)
+   : runner_(runner),
+     running_(false),
+     runId_(0),
+     runAbandoned_(false)
+{
+}
+
+void XRefAsyncIndexer::enqueue(const std::string& key,
+                               const std::string& contents,
+                               const Indexed& onIndexed)
+{
+   cancel([&key](const std::string& candidate) { return candidate == key; });
+
+   Request request;
+   request.key = key;
+   request.contents = contents;
+   request.onIndexed = onIndexed;
+   queue_.push_back(request);
+
+   runNext();
+}
+
+void XRefAsyncIndexer::cancel(const boost::function<bool(const std::string& key)>& matches)
+{
+   queue_.erase(
+      std::remove_if(
+         queue_.begin(),
+         queue_.end(),
+         [&matches](const Request& request) { return matches(request.key); }),
+      queue_.end());
+
+   // pandoc is left to finish; its result is discarded when it does
+   if (running_ && matches(runKey_))
+      runAbandoned_ = true;
+}
+
+std::size_t XRefAsyncIndexer::pending() const
+{
+   std::size_t running = (running_ && !runAbandoned_) ? 1 : 0;
+   return queue_.size() + running;
+}
+
+void XRefAsyncIndexer::runNext()
+{
+   while (!running_ && !queue_.empty())
+   {
+      Request request = queue_.front();
+      queue_.pop_front();
+
+      // nothing for pandoc to do
+      std::string markdown = xrefIndexInput(request.contents);
+      if (markdown.empty())
+      {
+         request.onIndexed(std::vector<std::string>());
+         continue;
+      }
+
+      running_ = true;
+      runId_++;
+      runKey_ = request.key;
+      runAbandoned_ = false;
+
+      int runId = runId_;
+      Indexed onIndexed = request.onIndexed;
+      Error error = runner_(
+         markdown,
+         [this, runId, onIndexed](const core::system::ProcessResult& result) {
+            onRunCompleted(runId, onIndexed, result);
+         });
+
+      // a runner that fails to start pandoc never completes the run
+      if (error)
+      {
+         LOG_ERROR(error);
+         running_ = false;
+      }
+   }
+}
+
+void XRefAsyncIndexer::onRunCompleted(int runId,
+                                      const Indexed& onIndexed,
+                                      const core::system::ProcessResult& result)
+{
+   if (!running_ || runId != runId_)
+      return;
+
+   bool abandoned = runAbandoned_;
+   running_ = false;
+
+   std::vector<std::string> entries;
+   if (!abandoned && xrefIndexEntries(result, &entries))
+      onIndexed(entries);
+
+   runNext();
+}
+
+Error runXRefIndexPandoc(const std::string& markdown,
+                         const XRefAsyncIndexer::RunCompleted& onCompleted)
+{
+   // pandoc reads the document from a file: handing it over on stdin would
+   // block the main thread until pandoc had read it all
+   FilePath inputFile = module_context::tempFile("xref-index-", "md");
+   Error error = core::writeStringToFile(inputFile, markdown);
+   if (error)
+      return error;
+
+   std::vector<std::string> args = xrefIndexPandocArgs();
+   args.push_back(string_utils::utf8ToSystem(inputFile.getAbsolutePath()));
+
+   error = module_context::runPandocAsync(
+      module_context::pandocPath(),
+      args,
+      std::string(),
+      core::system::ProcessOptions(),
+      kIndexTimeout,
+      boost::bind(onIndexPandocCompleted, inputFile, onCompleted, _1));
+   if (error)
+   {
+      Error removeError = inputFile.removeIfExists();
+      if (removeError)
+         LOG_ERROR(removeError);
+   }
+
+   return error;
+}
 
 Error initialize()
 {
