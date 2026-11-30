@@ -71,8 +71,9 @@ public:
    // Queue a document for indexing. 'key' identifies the index being
    // updated: a newer request for a key replaces an older one, whose
    // 'onIndexed' is then never called, even if pandoc was already running
-   // for it. 'onIndexed' is also not called if indexing fails, which leaves
-   // whatever the caller indexed before in place.
+   // for it. A request with the same contents as the one it would replace is
+   // ignored instead. 'onIndexed' is also not called if indexing fails,
+   // which leaves whatever the caller indexed before in place.
    void enqueue(const std::string& key,
                 const std::string& contents,
                 const Indexed& onIndexed);
@@ -109,6 +110,7 @@ private:
    bool running_;
    int runId_;
    std::string runKey_;
+   std::string runContents_;
    bool runAbandoned_;
 };
 

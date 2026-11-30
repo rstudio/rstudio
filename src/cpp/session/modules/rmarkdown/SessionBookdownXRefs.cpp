@@ -913,6 +913,16 @@ void XRefAsyncIndexer::enqueue(const std::string& key,
    if (stopped_)
       return;
 
+   // these contents are already on their way into this index (an autosave
+   // that changed nothing, for example); starting over would only delay them
+   bool running = running_ && !runAbandoned_ && runKey_ == key && runContents_ == contents;
+   bool queued = std::any_of(
+      queue_.begin(),
+      queue_.end(),
+      [&](const Request& request) { return request.key == key && request.contents == contents; });
+   if (running || queued)
+      return;
+
    cancel([&key](const std::string& candidate) { return candidate == key; });
 
    Request request;
@@ -962,6 +972,7 @@ void XRefAsyncIndexer::runNext()
       running_ = true;
       runId_++;
       runKey_ = request.key;
+      runContents_ = request.contents;
       runAbandoned_ = false;
 
       int runId = runId_;
@@ -1025,11 +1036,16 @@ Error runXRefIndexPandoc(const std::string& markdown,
    std::vector<std::string> args = xrefIndexPandocArgs();
    args.push_back(inputFile.getAbsolutePath());
 
+   // indexing is not work a session should stay up for: what is unfinished
+   // when the session suspends is indexed again when it resumes
+   core::system::ProcessOptions options;
+   options.allowParentSuspend = true;
+
    error = module_context::runPandocAsync(
       module_context::pandocPath(),
       args,
       std::string(),
-      core::system::ProcessOptions(),
+      options,
       kIndexTimeout,
       boost::bind(onIndexPandocCompleted, inputFile, onCompleted, _1));
    if (error)

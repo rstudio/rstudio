@@ -17,6 +17,9 @@
 
 #include "SessionBookdownXRefs.hpp"
 
+#include <algorithm>
+
+#include <boost/algorithm/string.hpp>
 #include <boost/make_shared.hpp>
 #include <boost/thread.hpp>
 
@@ -192,6 +195,34 @@ TEST(XRefAsyncIndexerTest, NewerRequestSupersedesRunInFlight)
    EXPECT_EQ(Entries({"h1:new New"}), fresh.entries);
 }
 
+TEST(XRefAsyncIndexerTest, RequestWithUnchangedContentsDoesNotStartOver)
+{
+   FakePandoc pandoc;
+   XRefAsyncIndexer indexer(pandoc.runner());
+   Indexed running, repeated, queued, repeatedQueued;
+
+   indexer.enqueue("unsaved:01.Rmd", "# One {#one}", running.callback());
+   indexer.enqueue("unsaved:02.Rmd", "# Two {#two}", queued.callback());
+
+   // e.g. autosaves that changed nothing
+   indexer.enqueue("unsaved:01.Rmd", "# One {#one}", repeated.callback());
+   indexer.enqueue("unsaved:02.Rmd", "# Two {#two}", repeatedQueued.callback());
+
+   EXPECT_EQ(2u, indexer.pending());
+
+   pandoc.complete(0, "h1:one One");
+
+   EXPECT_EQ(1, running.calls);
+   ASSERT_EQ(2u, pandoc.runs.size());
+
+   pandoc.complete(1, "h1:two Two");
+
+   EXPECT_EQ(1, queued.calls);
+   EXPECT_EQ(0, repeated.calls);
+   EXPECT_EQ(0, repeatedQueued.calls);
+   EXPECT_EQ(2u, pandoc.runs.size());
+}
+
 TEST(XRefAsyncIndexerTest, CancelDropsQueuedAndRunningRequests)
 {
    FakePandoc pandoc;
@@ -341,12 +372,14 @@ TEST(XRefAsyncIndexerTest, IndexesDocumentWithPandoc)
    }
 
    ASSERT_EQ(1, pIndexed->calls) << "pandoc did not complete within 20s";
-   EXPECT_NE(
-      pIndexed->entries.end(),
-      std::find(pIndexed->entries.begin(), pIndexed->entries.end(), "h1:intro Introduction"));
-   EXPECT_NE(
-      pIndexed->entries.end(),
-      std::find(pIndexed->entries.begin(), pIndexed->entries.end(), "fig:cars Cars"));
+
+   // pandoc ends its lines the platform's way
+   Entries entries;
+   for (const std::string& entry : pIndexed->entries)
+      entries.push_back(boost::algorithm::trim_copy(entry));
+
+   EXPECT_NE(entries.end(), std::find(entries.begin(), entries.end(), "h1:intro Introduction"));
+   EXPECT_NE(entries.end(), std::find(entries.begin(), entries.end(), "fig:cars Cars"));
 }
 
 } // namespace xrefs
