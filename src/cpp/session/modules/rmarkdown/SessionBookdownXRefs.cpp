@@ -233,6 +233,13 @@ XRefAsyncIndexer& indexer()
 const char* const kSavedIndexKeyPrefix = "saved:";
 const char* const kUnsavedIndexKeyPrefix = "unsaved:";
 
+// by absolute path: the book directory, and with it a chapter's relative
+// path, can change while a request is pending
+std::string savedIndexKey(const FilePath& rmdFile)
+{
+   return kSavedIndexKeyPrefix + rmdFile.getAbsolutePath();
+}
+
 bool isUnsavedIndexKey(const std::string& key)
 {
    return boost::algorithm::starts_with(key, kUnsavedIndexKeyPrefix);
@@ -470,7 +477,7 @@ json::Array indexEntriesToXRefs(const std::vector<XRefIndexEntry>& entries, bool
 void indexSavedFile(const FilePath& rmdFile)
 {
    FilePath idxFile = xrefIndexFilePath(rmdFile);
-   std::string key = kSavedIndexKeyPrefix + bookRelativePath(rmdFile);
+   std::string key = savedIndexKey(rmdFile);
 
    std::string contents;
    Error error = core::readStringFromFile(rmdFile, &contents);
@@ -520,7 +527,7 @@ void fileChangeHandler(const core::system::FileChangeEvent& event)
    // paths for the rmd file and it's corresponding index file
    FilePath rmdFile = FilePath(event.fileInfo().absolutePath());
    FilePath idxFile = xrefIndexFilePath(FilePath(event.fileInfo().absolutePath()));
-   std::string key = kSavedIndexKeyPrefix + bookRelativePath(rmdFile);
+   std::string key = savedIndexKey(rmdFile);
 
    if (event.type() == core::system::FileChangeEvent::FileAdded)
    {
@@ -988,6 +995,7 @@ void XRefAsyncIndexer::runNext()
       {
          LOG_ERROR(error);
          running_ = false;
+         std::string().swap(runContents_);
       }
    }
 }
@@ -1001,6 +1009,7 @@ void XRefAsyncIndexer::onRunCompleted(int runId,
 
    bool abandoned = runAbandoned_;
    running_ = false;
+   std::string().swap(runContents_);
 
    std::vector<std::string> entries;
    if (!abandoned && xrefIndexEntries(result, &entries))
