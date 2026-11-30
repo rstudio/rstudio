@@ -537,4 +537,64 @@ code_2 <- 3
     range = await editor.getFoldWidgetRange(2);
     expect(range?.end.row).toBe(3);
   });
+
+  // Ace's background tokenizer empties the session's fold widget cache as it
+  // reports the rows it went over (some 700ms after the text last changed),
+  // and the gutter refills the cache only as it next renders. Ace's click
+  // handler reads the cache, so a click in between found no widget and did
+  // nothing; see acemixins/fold_widget_click.js.
+  test('a fold widget clicked right after a tokenizer update still folds', async ({
+    rstudioPage: page,
+  }) => {
+    const content = heredoc`
+      f <- function() {
+        1
+      }
+    `;
+
+    await writeAndOpenFile(page, sandbox.dir, 'code_folding.R', content);
+
+    const editor = new AceEditor(page, 'f <- function');
+    await expect.poll(() => editor.getFoldWidget(0)).toBe('start');
+
+    type FoldEditor = {
+      container: HTMLElement;
+      session: {
+        foldWidgets: (string | null | undefined)[];
+        getLength(): number;
+        bgTokenizer: { fireUpdateEvent(firstRow: number, lastRow: number): void };
+      };
+    };
+    const widgetRendered = () =>
+      page.evaluate(() => {
+        const editor = window.rstudio!.documents.activeEditor() as unknown as FoldEditor;
+        return editor.container.querySelector('.ace_fold-widget.ace_open') != null;
+      });
+    await expect.poll(widgetRendered).toBe(true);
+
+    // The update and the click in one task, so that no frame (and no gutter
+    // render) comes between them. A click made by script has no position,
+    // and Ace goes by the position, so the event is built by hand.
+    const cacheEmptied = await page.evaluate(() => {
+      const editor = window.rstudio!.documents.activeEditor() as unknown as FoldEditor;
+      const session = editor.session;
+      const widget = editor.container.querySelector('.ace_fold-widget.ace_open')!;
+      const rect = widget.getBoundingClientRect();
+
+      session.bgTokenizer.fireUpdateEvent(0, session.getLength());
+      const emptied = session.foldWidgets[0] == null;
+      widget.dispatchEvent(
+        new MouseEvent('click', {
+          bubbles: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }),
+      );
+      return emptied;
+    });
+
+    // (were Ace to keep its cache through the update, the click would prove nothing)
+    expect(cacheEmptied).toBe(true);
+    await expect.poll(() => editor.getFoldCount()).toBe(1);
+  });
 });
