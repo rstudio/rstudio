@@ -6,10 +6,11 @@
 // tabindex=-1, so the scans fail on either result.
 
 import AxeBuilder from '@axe-core/playwright';
-import type { AxeResults, NodeResult } from 'axe-core';
+import type { AxeResults } from 'axe-core';
 
 import { test, expect } from '@fixtures/rstudio.fixture';
 
+import { expectNoFindings } from '@utils/a11y';
 import { executeCommand } from '@utils/commands';
 
 const ENVIRONMENT_PANEL = '#rstudio_workbench_panel_environment';
@@ -32,11 +33,6 @@ const EXPECTED_TARGETS = [
 // Open and its recent-files menu, a split button
 const EXPECTED_MAIN_TARGETS = ['#rstudio_tb_opensourcedoc', '#rstudio_open_mru_menubutton'];
 
-function describeNode(node: NodeResult): string {
-  const messages = [...node.any, ...node.all, ...node.none].map((check) => check.message);
-  return `${node.html.replace(/\s+/g, ' ').slice(0, 120)}: ${messages.join(' | ')}`;
-}
-
 function expectScanned(results: AxeResults, targets: string[]): void {
   const scanned = [...results.passes, ...results.violations, ...results.incomplete]
     .flatMap((rule) => rule.nodes)
@@ -44,13 +40,6 @@ function expectScanned(results: AxeResults, targets: string[]): void {
   for (const target of targets) {
     expect(scanned.filter((node) => node.includes(target)), `${target} scanned`).toHaveLength(1);
   }
-}
-
-function expectNoFindings(results: AxeResults): void {
-  const failing = [...results.violations, ...results.incomplete]
-    .flatMap((rule) => rule.nodes)
-    .map(describeNode);
-  expect(failing, 'targets axe reports as violations or Needs Review').toEqual([]);
 }
 
 test.describe('Toolbar target size (#19786)', () => {

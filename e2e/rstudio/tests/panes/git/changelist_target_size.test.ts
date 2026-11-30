@@ -4,10 +4,10 @@
 // and it skips the role=checkbox images, so their spacing is measured here.
 
 import AxeBuilder from '@axe-core/playwright';
-import type { NodeResult } from 'axe-core';
 
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { executeInConsole } from '@pages/console_pane.page';
+import { expectNoFindings } from '@utils/a11y';
 import { executeCommand, openProject } from '@utils/commands';
 import { heredoc } from '@utils/heredoc';
 import { closeProjectIfOpen } from '@utils/project';
@@ -16,11 +16,6 @@ import { useSuiteSandbox } from '@utils/sandbox';
 
 const GIT_PANEL = '#rstudio_workbench_panel_git';
 const PROJECT_NAME = 'GitChangelistTargetSize';
-
-function describeNode(node: NodeResult): string {
-  const messages = [...node.any, ...node.all, ...node.none].map((check) => check.message);
-  return `${node.html.replace(/\s+/g, ' ').slice(0, 120)}: ${messages.join(' | ')}`;
-}
 
 test.describe('Git changelist target size (#19786)', () => {
   const sandbox = useSuiteSandbox();
@@ -96,10 +91,7 @@ test.describe('Git changelist target size (#19786)', () => {
     expect(scanned.filter((html) => html.includes('rstudio-vcs-go-to-change')).length,
       'go-to-change buttons scanned').toBeGreaterThanOrEqual(3);
 
-    const failing = [...results.violations, ...results.incomplete]
-      .flatMap((rule) => rule.nodes)
-      .map(describeNode);
-    expect(failing, 'targets axe reports as violations or Needs Review').toEqual([]);
+    expectNoFindings(results);
 
     // Neighboring checkboxes' centers must be at least 24px apart, so their
     // 24px circles don't overlap.
