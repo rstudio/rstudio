@@ -219,8 +219,10 @@ public class ChatSatelliteWindow extends SatelliteWindow
       consoleWaitButton_.setText(shinyApp ? constants_.chatStopApp() : constants_.chatInterruptR());
       if (!shown)
       {
+         // Below the toolbar from the start; layoutFrame() sizes it
          panel.add(consoleWaitNotice_);
          panel.setWidgetLeftRight(consoleWaitNotice_, 0, Unit.PX, 0, Unit.PX);
+         panel.setWidgetTopHeight(consoleWaitNotice_, TOOLBAR_HEIGHT, Unit.PX, 1, Unit.PX);
       }
 
       // Screen readers announce a status region's text only when it changes

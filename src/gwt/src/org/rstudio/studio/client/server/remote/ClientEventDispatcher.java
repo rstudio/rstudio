@@ -1262,7 +1262,8 @@ public class ClientEventDispatcher
          else if (type == ClientEvent.ChatConsoleWait)
          {
             ChatConsoleWaitEvent.Data data = event.getData();
-            eventBus_.dispatchEvent(new ChatConsoleWaitEvent(data.getWaiting(), data.getShinyApp()));
+            eventBus_.dispatchEvent(
+               new ChatConsoleWaitEvent(data.getWaiting(), data.getShinyApp()));
          }
          else if (type == ClientEvent.NotebookRenderCompleted)
          {

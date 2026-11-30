@@ -688,12 +688,14 @@ public class ChatPane
     * Shows that Posit Assistant's code waits for the user's code in the
     * Console, with a button that interrupts R as the Console's Stop button
     * does. Takes the place of an informational notification, as those do,
-    * and is announced to screen readers, which the others are not.
+    * but not of an update or connection-lost one, and is announced to screen
+    * readers, which the others are not.
     */
    @Override
    public void showConsoleWaitNotification(boolean shinyApp)
    {
-      if (isUpdateNotificationShowing())
+      if (isUpdateNotificationShowing() ||
+          currentNotificationType_ == NotificationType.CONNECTION_LOST)
       {
          return;
       }
