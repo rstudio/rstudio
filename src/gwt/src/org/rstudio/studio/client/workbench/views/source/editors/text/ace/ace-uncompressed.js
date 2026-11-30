@@ -48488,13 +48488,26 @@ var GutterKeyboardHandler = /** @class */ (function () {
             return;
         }
     };
+    GutterKeyboardHandler.prototype.$getFoldWithRange = function (range) {
+        if (!range)
+            return null;
+        var fold = this.editor.session.getFoldAt(range.start.row, range.start.column, 1);
+        return fold && fold.range.isEqual(range) ? fold : null;
+    };
     GutterKeyboardHandler.prototype.$activateEndFoldWidget = function (row, e) {
         var session = this.editor.session;
         var range = session.getFoldWidgetRange(row, true);
         this.$blurFoldWidget(this.activeRowIndex);
-        session.onFoldWidgetClick(row, e);
-        var fold = range && session.getFoldAt(range.start.row, range.start.column, 1);
-        var folded = !!fold && fold.range.isEqual(range);
+        var fold = this.$getFoldWithRange(range);
+        var folded = false;
+        if (fold) {
+            session.expandFold(fold);
+        }
+        else {
+            session.onFoldWidgetClick(row, e);
+            fold = this.$getFoldWithRange(range);
+            folded = !!fold;
+        }
         var widgetRow = folded ? range.start.row : row;
         this.editor.renderer.updateFull(true);
         if (!this.editor.isRowFullyVisible(widgetRow)) {
