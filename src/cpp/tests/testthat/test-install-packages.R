@@ -66,12 +66,8 @@
    }
    tools::write_PACKAGES(contrib, type = "source")
 
-   # on Windows a file URL needs a third slash before the drive (file:///C:/...)
-   repoDir <- file.path(base, "repo")
-   reposUrl <- if (.Platform$OS.type == "windows")
-      paste0("file:///", normalizePath(repoDir, winslash = "/"))
-   else
-      paste0("file://", repoDir)
+   # a file URL on every platform (file:///C:/... on Windows), as in test-dependencies.R
+   reposUrl <- paste0("file:///", sub("^/+", "", normalizePath(file.path(base, "repo"), winslash = "/")))
 
    list(
       base     = base,
