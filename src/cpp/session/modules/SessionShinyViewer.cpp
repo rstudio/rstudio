@@ -60,9 +60,9 @@ namespace {
 // track a pending Shiny path launch
 FilePath s_pendingShinyPath;
 
-// Whether a foreground app has launched since the console last prompted. An
-// app run without launching a viewer (launch.browser = FALSE, or the "none"
-// viewer type) is not seen.
+// Whether a foreground app has launched since the console last prompted or
+// took input; input starts new code, and some prompts (after idle-loop code)
+// aren't reported. An app run without launching a viewer is not seen.
 bool s_foregroundAppRunning = false;
 
 void onConsolePrompt(const std::string&)
@@ -353,6 +353,8 @@ Error initShinyViewerPref(boost::shared_ptr<std::string> pShinyViewerType)
  
 void onConsoleInput(const std::string& input)
 {
+   s_foregroundAppRunning = false;
+
    boost::smatch match;
 
    // capture source commands -- note that this doesn't handle quotes in file
