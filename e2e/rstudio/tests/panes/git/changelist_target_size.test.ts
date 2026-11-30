@@ -71,6 +71,16 @@ test.describe('Git changelist target size (#19786)', () => {
     await expect(table.getByRole('checkbox', { name: 'Stage c.R', exact: true }))
       .toBeVisible({ timeout: 30000 });
 
+    // A selected row also matches the base sheet's .cellTableSelectedRow
+    // { height: auto }, so measure with one selected. CI builds obfuscate
+    // class names, so the selection shows in the row's background instead.
+    const rowBackground = (file: string) =>
+      table.getByRole('row').filter({ hasText: file })
+        .evaluate((row) => getComputedStyle(row).backgroundColor);
+    const unselected = await rowBackground('a.R');
+    await table.getByRole('row').filter({ hasText: 'b.R' }).getByRole('cell').nth(2).click();
+    await expect.poll(() => rowBackground('b.R'), 'b.R row selected').not.toBe(unselected);
+
     const results = await new AxeBuilder({ page })
       .include(`${GIT_PANEL} table[aria-label="Changed files"]`)
       .withRules(['target-size'])
