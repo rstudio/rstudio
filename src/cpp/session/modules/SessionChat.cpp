@@ -500,6 +500,9 @@ struct PendingExecutionRequest
    // Unlike timeout, which limits only the agent's code, it is set for every
    // request that sends one: the backend's timer runs either way.
    int responseTimeout = 0;
+   // Whether it has waited on the user's code, which it may not outwait (see
+   // processPendingExecution)
+   bool waitedOnUserCode = false;
    std::chrono::steady_clock::time_point queuedTime = std::chrono::steady_clock::now();
 };
 
@@ -1495,7 +1498,10 @@ void processPendingExecution()
    // A request never runs if it was canceled while it waited, if its own
    // timeout ran out (the backend has already given up on it), or if it waited
    // past the queue cap. It is answered here, before the console is marked
-   // busy, and its cancellation (if any) retired.
+   // busy, and its cancellation (if any) retired. Behind the user's code, the
+   // timeout is the one it sent; behind the agent's code, only the agent's
+   // code is limited, so a teardown after code that outran its limit runs.
+   int queueTimeout = request.waitedOnUserCode ? request.responseTimeout : request.timeout;
    auto now = std::chrono::steady_clock::now();
    auto waitTimeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
       now - request.queuedTime).count();
@@ -1505,7 +1511,7 @@ void processPendingExecution()
       canceled = s_canceledTrackingIds.erase(request.trackingId) > 0;
    }
    bool deadlinePassed =
-      chat_execution::expiredInQueue(request.queuedTime, request.responseTimeout, now);
+      chat_execution::expiredInQueue(request.queuedTime, queueTimeout, now);
 
    if (canceled || deadlinePassed || waitTimeMs > kMaxQueueWaitMs)
    {
@@ -1523,7 +1529,7 @@ void processPendingExecution()
       }
       else if (pOps && deadlinePassed)
       {
-         std::string message = timedOutMessage(request.responseTimeout) + " while waiting to run";
+         std::string message = timedOutMessage(queueTimeout) + " while waiting to run";
          sendNotRunResult(*pOps, request.requestId, message, false, true);
       }
       else if (pOps)
@@ -1642,6 +1648,7 @@ bool answerRequestsBlockedByUserCode(bool shinyApp)
          }
          else
          {
+            it->waitedOnUserCode = true;
             noticeDue = noticeDue || chat_execution::waitNoticeDue(it->queuedTime, now);
             ++it;
          }
@@ -4391,10 +4398,6 @@ void showTestManifestWarning()
 // as a re-join and clears the just-enqueued banner (rstudio/rstudio#18166).
 void onClientInit()
 {
-   // A new client has no console-wait notice, so send it the current state
-   // on the next check rather than only on a change
-   s_consoleWaitShown = false;
-
    // Only warn about the test manifest when Posit Assistant is actually
    // available and this session would use a manifest at all; a build without
    // Posit Assistant, one where an administrator disabled it, and one where
@@ -5731,6 +5734,19 @@ Error chatGetBackendUrl(const json::JsonRpcRequest& request,
    return Success();
 }
 
+// The console-wait state last sent with chat_console_wait, for a chat pane
+// that loads after it was sent (the pane loads on demand, and drops events
+// that arrive before it does)
+Error chatGetConsoleWait(const json::JsonRpcRequest&,
+                         json::JsonRpcResponse* pResponse)
+{
+   json::Object result;
+   result["waiting"] = s_consoleWaitShown;
+   result["shiny_app"] = s_consoleWaitShinyApp;
+   pResponse->setResult(result);
+   return Success();
+}
+
 Error chatGetBackendStatus(const json::JsonRpcRequest& request,
                            json::JsonRpcResponse* pResponse)
 {
@@ -6646,6 +6662,7 @@ Error initialize()
       (bind(registerRpcMethod, "chat_stop_backend", chatStopBackend))
       (bind(registerRpcMethod, "chat_get_backend_url", chatGetBackendUrl))
       (bind(registerRpcMethod, "chat_get_backend_status", chatGetBackendStatus))
+      (bind(registerRpcMethod, "chat_get_console_wait", chatGetConsoleWait))
       (bind(registerRpcMethod, "chat_get_version", chatGetVersion))
       (bind(registerAsyncRpcMethod, "chat_check_for_updates", chatCheckForUpdates))
       (bind(registerRpcMethod, "chat_set_update_check_override", chatSetUpdateCheckOverride))

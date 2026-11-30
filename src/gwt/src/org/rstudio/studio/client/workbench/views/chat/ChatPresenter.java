@@ -288,13 +288,24 @@ public class ChatPresenter extends BasePresenter
       // Listen for console read completion (to dismiss notification after readline)
       events_.addHandler(ConsoleReadCompletedEvent.TYPE, this);
 
-      // Listen for the agent's code waiting on the user's code in the Console
+      // Listen for the agent's code waiting on the user's code in the Console,
+      // then fetch the current state, which may have been sent before this
+      // presenter loaded
       events_.addHandler(ChatConsoleWaitEvent.TYPE, (ChatConsoleWaitEvent event) ->
+         showConsoleWait(event.getWaiting(), event.getShinyApp()));
+      server_.chatGetConsoleWait(new ServerRequestCallback<ChatConsoleWaitEvent.Data>()
       {
-         if (event.getWaiting())
-            display_.showConsoleWaitNotification(event.getShinyApp());
-         else
-            display_.hideConsoleWaitNotification();
+         @Override
+         public void onResponseReceived(ChatConsoleWaitEvent.Data data)
+         {
+            showConsoleWait(data.getWaiting(), data.getShinyApp());
+         }
+
+         @Override
+         public void onError(ServerError error)
+         {
+            Debug.logError(error);
+         }
       });
 
       // Listen for backend exit events (crashes)
@@ -516,6 +527,14 @@ public class ChatPresenter extends BasePresenter
    // dismiss the notification immediately rather than waiting for R to return
    // to the top-level REPL. Browser prompts are not handled here because they
    // add to history; they are dismissed by onConsolePrompt() instead.
+   private void showConsoleWait(boolean waiting, boolean shinyApp)
+   {
+      if (waiting)
+         display_.showConsoleWaitNotification(shinyApp);
+      else
+         display_.hideConsoleWaitNotification();
+   }
+
    @Override
    public void onConsoleReadCompleted(ConsoleReadCompletedEvent event)
    {
