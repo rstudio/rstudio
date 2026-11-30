@@ -14,15 +14,19 @@
  */
 package org.rstudio.studio.client.workbench.views.chat.events;
 
+import org.rstudio.core.client.js.JavaScriptSerializable;
+import org.rstudio.studio.client.application.events.CrossWindowEvent;
+
 import com.google.gwt.core.client.JavaScriptObject;
 import com.google.gwt.event.shared.EventHandler;
-import com.google.gwt.event.shared.GwtEvent;
 
 /**
  * Whether Posit Assistant has code waiting for the R console while the
- * console runs the user's code, and whether that code is a Shiny app.
+ * console runs the user's code, and whether that code is a Shiny app. The
+ * main window also sends it on to the popped-out chat window.
  */
-public class ChatConsoleWaitEvent extends GwtEvent<ChatConsoleWaitEvent.Handler>
+@JavaScriptSerializable
+public class ChatConsoleWaitEvent extends CrossWindowEvent<ChatConsoleWaitEvent.Handler>
 {
    public interface Handler extends EventHandler
    {
@@ -44,6 +48,10 @@ public class ChatConsoleWaitEvent extends GwtEvent<ChatConsoleWaitEvent.Handler>
       }-*/;
    }
 
+   public ChatConsoleWaitEvent()
+   {
+   }
+
    public ChatConsoleWaitEvent(boolean waiting, boolean shinyApp)
    {
       waiting_ = waiting;
@@ -61,6 +69,12 @@ public class ChatConsoleWaitEvent extends GwtEvent<ChatConsoleWaitEvent.Handler>
    }
 
    @Override
+   public boolean forward()
+   {
+      return false;
+   }
+
+   @Override
    public Type<Handler> getAssociatedType()
    {
       return TYPE;
@@ -74,6 +88,6 @@ public class ChatConsoleWaitEvent extends GwtEvent<ChatConsoleWaitEvent.Handler>
 
    public static final Type<Handler> TYPE = new Type<>();
 
-   private final boolean waiting_;
-   private final boolean shinyApp_;
+   private boolean waiting_;
+   private boolean shinyApp_;
 }

@@ -315,7 +315,7 @@ public class ChatPresenter extends BasePresenter
          public void onChatBackendExit(ChatBackendExitEvent event)
          {
             display_.hideReadlineNotification();
-            display_.hideConsoleWaitNotification();
+            showConsoleWait(false, false);
             if (event.getCrashed())
             {
                cachedUrl_ = null;
@@ -529,10 +529,25 @@ public class ChatPresenter extends BasePresenter
    // add to history; they are dismissed by onConsolePrompt() instead.
    private void showConsoleWait(boolean waiting, boolean shinyApp)
    {
+      consoleWaiting_ = waiting;
+      consoleWaitShinyApp_ = shinyApp;
       if (waiting)
          display_.showConsoleWaitNotification(shinyApp);
       else
          display_.hideConsoleWaitNotification();
+
+      if (poppedOut_)
+         sendConsoleWaitToSatellite();
+   }
+
+   private void sendConsoleWaitToSatellite()
+   {
+      WindowEx window = satelliteManager_.getSatelliteWindowObject(ChatSatellite.NAME);
+      if (window != null)
+      {
+         events_.fireEventToSatellite(
+            new ChatConsoleWaitEvent(consoleWaiting_, consoleWaitShinyApp_), window);
+      }
    }
 
    @Override
@@ -596,6 +611,13 @@ public class ChatPresenter extends BasePresenter
             break;
          case "open-global-options":
             commands_.showAssistantOptions().execute();
+            break;
+         case "console-wait-state":
+            // The popped-out window asks once it can show the notice
+            sendConsoleWaitToSatellite();
+            break;
+         case "interrupt-r":
+            commands_.interruptR().execute();
             break;
          case "retry-manifest":
             if (initializing_)
@@ -1171,7 +1193,7 @@ public class ChatPresenter extends BasePresenter
          initializing_ = false;  // Cancel any ongoing initialization
          stopBackend();
          display_.hideReadlineNotification();
-         display_.hideConsoleWaitNotification();
+         showConsoleWait(false, false);
          display_.hideUpdateNotification();
          display_.setStatus(Display.Status.ASSISTANT_NOT_SELECTED);
       }
@@ -1713,6 +1735,10 @@ public class ChatPresenter extends BasePresenter
    // Satellite pop-out state
    private boolean windowsClosing_ = false;
    private boolean poppedOut_ = false;
+
+   // The console-wait state last received, for the popped-out window
+   private boolean consoleWaiting_ = false;
+   private boolean consoleWaitShinyApp_ = false;
    private boolean stateDirty_ = false;
    private SatelliteWindowGeometry savedGeometry_ = null;
    private String cachedUrl_ = null;
