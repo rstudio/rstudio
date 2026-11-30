@@ -1505,7 +1505,7 @@ void processPendingExecution()
       canceled = s_canceledTrackingIds.erase(request.trackingId) > 0;
    }
    bool deadlinePassed =
-      chat_execution::expiredInQueue(request.queuedTime, request.timeout, now);
+      chat_execution::expiredInQueue(request.queuedTime, request.responseTimeout, now);
 
    if (canceled || deadlinePassed || waitTimeMs > kMaxQueueWaitMs)
    {
@@ -1523,7 +1523,7 @@ void processPendingExecution()
       }
       else if (pOps && deadlinePassed)
       {
-         std::string message = timedOutMessage(request.timeout) + " while waiting to run";
+         std::string message = timedOutMessage(request.responseTimeout) + " while waiting to run";
          sendNotRunResult(*pOps, request.requestId, message, false, true);
       }
       else if (pOps)
@@ -4391,6 +4391,10 @@ void showTestManifestWarning()
 // as a re-join and clears the just-enqueued banner (rstudio/rstudio#18166).
 void onClientInit()
 {
+   // A new client has no console-wait notice, so send it the current state
+   // on the next check rather than only on a change
+   s_consoleWaitShown = false;
+
    // Only warn about the test manifest when Posit Assistant is actually
    // available and this session would use a manifest at all; a build without
    // Posit Assistant, one where an administrator disabled it, and one where
