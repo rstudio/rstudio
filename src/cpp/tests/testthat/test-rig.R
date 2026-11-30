@@ -1672,6 +1672,216 @@ test_that("rig's PATH entry is taken out without disturbing other changes", {
 
 })
 
+# A rig quick link on Windows: a stand-in for rig-shim.exe, then the footer
+# rig appends ("RIGSHIM2" when an environment block is given, as raw bytes)
+writeShim <- function(path, target, marker = "", env = NULL)
+{
+   u32 <- function(n) writeBin(as.integer(n), raw(), size = 4L, endian = "little")
+   if (is.character(target))
+      target <- charToRaw(enc2utf8(target))
+   marker <- charToRaw(marker)
+
+   footer <- if (is.null(env))
+      c(u32(length(target)), u32(length(marker)), charToRaw("RIGSHIM1"))
+   else
+      c(env, u32(length(target)), u32(length(marker)), u32(length(env)), charToRaw("RIGSHIM2"))
+
+   writeBin(c(charToRaw("MZ rig-shim"), target, marker, footer), path)
+}
+
+test_that("the R a rig quick link runs is read from its footer", {
+
+   root <- tempfile("rig-shims-")
+   dir.create(root)
+   on.exit(unlink(root, recursive = TRUE), add = TRUE)
+   shim <- function(name) file.path(root, name)
+
+   writeShim(shim("v1.exe"), "C:\\Users\\me\\AppData\\Roaming\\rig\\data\\r\\4.6.1\\bin\\R.exe")
+   expect_identical(.rs.rig.shimTarget(shim("v1.exe")), "C:\\Users\\me\\AppData\\Roaming\\rig\\data\\r\\4.6.1\\bin\\R.exe")
+
+   # the default-R links carry a marker after the target
+   writeShim(shim("marker.exe"), "D:\\R\\4.5.3\\bin\\R.exe", marker = "4.5.3")
+   expect_identical(.rs.rig.shimTarget(shim("marker.exe")), "D:\\R\\4.5.3\\bin\\R.exe")
+
+   # an environment block (key and value lengths as 16-bit numbers)
+   u16 <- function(n) writeBin(as.integer(n), raw(), size = 2L, endian = "little")
+   env <- c(u16(5L), charToRaw("RVENV"), u16(1L), charToRaw("1"))
+   writeShim(shim("v2.exe"), "D:\\R\\4.4.3\\bin\\R.exe", marker = "x", env = env)
+   expect_identical(.rs.rig.shimTarget(shim("v2.exe")), "D:\\R\\4.4.3\\bin\\R.exe")
+
+   # a target that isn't ASCII
+   writeShim(shim("utf8.exe"), "C:\\Users\\Zo\u00eb\\R\\4.6.1\\bin\\R.exe")
+   expect_identical(.rs.rig.shimTarget(shim("utf8.exe")), "C:\\Users\\Zo\u00eb\\R\\4.6.1\\bin\\R.exe")
+
+   # what rig can't read either: not UTF-8, no footer, lengths past the
+   # start of the file, too short, missing
+   writeShim(shim("latin1.exe"), as.raw(c(0x43, 0x3a, 0x5c, 0xeb)))
+   expect_identical(.rs.rig.shimTarget(shim("latin1.exe")), NA_character_)
+   writeBin(charToRaw("MZ an ordinary program"), shim("plain.exe"))
+   expect_identical(.rs.rig.shimTarget(shim("plain.exe")), NA_character_)
+   writeBin(c(charToRaw("MZ"), writeBin(c(1000L, 0L), raw(), size = 4L, endian = "little"), charToRaw("RIGSHIM1")), shim("cut.exe"))
+   expect_identical(.rs.rig.shimTarget(shim("cut.exe")), NA_character_)
+   writeBin(charToRaw("SHIM1"), shim("short.exe"))
+   expect_identical(.rs.rig.shimTarget(shim("short.exe")), NA_character_)
+   expect_identical(.rs.rig.shimTarget(shim("missing.exe")), NA_character_)
+
+})
+
+test_that("rig's links to R in other folders are moved aside, and put back", {
+
+   bin <- tempfile("rig-bin-")
+   dir.create(bin)
+   on.exit(unlink(bin, recursive = TRUE), add = TRUE)
+   link <- function(name) file.path(bin, name)
+   root <- "D:\\R versions"
+
+   # rig 0.11 stops at a link by name whose R isn't in the folder it installs
+   # into (compared ignoring case), or that it can't read (#19468)
+   writeShim(link("R-release.exe"), "C:\\Users\\me\\AppData\\Roaming\\rig\\data\\r\\4.6.1\\bin\\R.exe")
+   writeShim(link("R-oldrel-x86_64.exe"), "d:\\r VERSIONS\\4.5.3-x86_64\\bin\\R.exe")
+   writeShim(link("R-next.exe"), "D:\\R versions-old\\4.7.0\\bin\\R.exe")
+   writeShim(link("R-oldrel.exe"), "D:\\R versions\\R.exe")
+   writeBin(charToRaw("MZ"), link("R-release-x86_64.exe"))
+
+   # other links, and names rig doesn't take for aliases, stay
+   writeShim(link("R-4.6.1.exe"), "C:\\elsewhere\\4.6.1\\bin\\R.exe")
+   writeShim(link("R.exe"), "C:\\elsewhere\\4.6.1\\bin\\R.exe", marker = "4.6.1")
+   writeShim(link("R-devel.exe"), "C:\\elsewhere\\devel\\bin\\R.exe")
+   writeShim(link("R-release.exe.bak"), "C:\\elsewhere\\4.6.1\\bin\\R.exe")
+
+   moving <- .rs.rig.linksToMoveAside(bin, root)
+   expected <- link(c("R-next.exe", "R-oldrel.exe", "R-release-x86_64.exe", "R-release.exe"))
+   expect_setequal(names(moving), expected)
+   expect_identical(unname(moving[expected]), paste0(expected, ".rstudio-moved"))
+   expect_false(link("R-next.exe") %in% names(.rs.rig.linksToMoveAside(bin, "D:\\R versions-old")))
+   expect_identical(.rs.rig.linksToMoveAside(NULL, root), character())
+   expect_length(.rs.rig.linksToMoveAside(file.path(bin, "missing"), root), 0L)
+
+   messages <- .rs.rig.moveLinksAside(moving)
+   expect_length(messages, 1L)
+   expect_match(messages, "^Moved aside until R is installed, as they run R in another folder: ")
+   expect_false(any(file.exists(names(moving))))
+   expect_true(all(file.exists(moving)))
+   expect_true(file.exists(link("R-oldrel-x86_64.exe")))
+   expect_length(.rs.rig.linksToMoveAside(bin, root), 0L)
+
+   # a name already taken by a link moved aside earlier is not taken over
+   writeShim(link("R-release.exe"), "C:\\elsewhere\\4.6.2\\bin\\R.exe")
+   expect_length(.rs.rig.linksToMoveAside(bin, root), 0L)
+   unlink(link("R-release.exe"))
+
+   back <- .rs.rig.moveLinksBack(moving)
+   expect_false(back$retry)
+   expect_length(back$messages, 1L)
+   expect_match(back$messages, "^Put back the links to R in another folder: ")
+   expect_true(all(file.exists(names(moving))))
+   expect_false(any(file.exists(moving)))
+   expect_identical(.rs.rig.shimTarget(link("R-release.exe")), "C:\\Users\\me\\AppData\\Roaming\\rig\\data\\r\\4.6.1\\bin\\R.exe")
+
+   # nothing is left to put back the second time
+   expect_identical(.rs.rig.moveLinksBack(moving), list(messages = character(), retry = FALSE))
+   expect_identical(.rs.rig.moveLinksBack(NULL), list(messages = character(), retry = FALSE))
+   expect_identical(.rs.rig.moveLinksAside(character()), character())
+
+   # a link whose name was taken in the meantime stays aside, untouched, and
+   # that is not a failure to retry
+   .rs.rig.moveLinksAside(moving[link("R-release.exe")])
+   writeShim(link("R-release.exe"), "D:\\R versions\\4.6.2\\bin\\R.exe")
+   back <- .rs.rig.moveLinksBack(moving)
+   expect_false(back$retry)
+   expect_match(back$messages, "^Left a link to R in another folder moved aside: ")
+   expect_identical(.rs.rig.shimTarget(link("R-release.exe")), "D:\\R versions\\4.6.2\\bin\\R.exe")
+   expect_identical(.rs.rig.shimTarget(moving[[link("R-release.exe")]]), "C:\\Users\\me\\AppData\\Roaming\\rig\\data\\r\\4.6.1\\bin\\R.exe")
+
+})
+
+test_that("links moved aside for an install are put back after it, or by the next session", {
+
+   bin <- tempfile("rig-bin-")
+   home <- tempfile("rig-home-")
+   for (dir in c(bin, home))
+      dir.create(dir)
+   on.exit(unlink(c(bin, home), recursive = TRUE), add = TRUE)
+
+   release <- file.path(bin, "R-release.exe")
+   writeShim(release, "C:\\elsewhere\\4.6.1\\bin\\R.exe")
+   file <- file.path(home, "rig-install-snapshot.rds")
+   launchd <- fakeLaunchd()
+
+   # the session that moved the link aside exited mid-install
+   paths <- .rs.rig.userDefaultPaths(list(binary_dir = bin), platform = "windows")
+   snapshot <- .rs.rig.userDefaultSnapshot(paths, launchd$launchctl, registry = NULL, binaryDir = bin)
+   snapshot$pid <- 999999L
+   snapshot$movedLinks <- .rs.rig.linksToMoveAside(bin, "D:\\R")
+   saveRDS(snapshot, file)
+   .rs.rig.moveLinksAside(snapshot$movedLinks)
+   expect_false(file.exists(release))
+
+   messages <- .rs.rig.userInstallRecover(file, function(pid) FALSE, launchd$launchctl)
+   expect_match(messages, "^Put back the links to R in another folder: ")
+   expect_true(file.exists(release))
+   expect_false(file.exists(file))
+
+})
+
+test_that("a user-mode install on Windows moves rig's links to R elsewhere aside while it runs", {
+
+   skip_if(.rs.platform.isWindows, "the stand-in rig is a shell script")
+
+   home <- tempfile("rig-home-")
+   dir.create(home)
+   on.exit(unlink(home, recursive = TRUE), add = TRUE)
+   root <- file.path(home, "R")
+   bin <- file.path(home, ".local", "bin")
+   custom <- "D:\\R versions"
+   for (dir in c(root, bin))
+      dir.create(dir, recursive = TRUE)
+
+   release <- file.path(bin, "R-release.exe")
+   oldrel <- file.path(bin, "R-oldrel.exe")
+   writeShim(release, "C:\\elsewhere\\4.6.1\\bin\\R.exe")
+   writeShim(oldrel, paste0(custom, "\\4.5.3\\bin\\R.exe"))
+
+   rig <- fakeRig(home, list(r_root = root, binary_dir = bin))
+   file <- file.path(home, "rig-install-snapshot.rds")
+   launchd <- fakeLaunchd()
+   state <- .rs.rig.installState
+
+   # only the link to R outside the destination moves, after the snapshot
+   # recording it is saved
+   withr::with_envvar(c(HOME = home, RIG_R_INSTALL_DIR = NA), {
+      messages <- .rs.rig.userInstallBegin(rig, file, launchd$launchctl, directory = custom, windows = TRUE)
+   })
+   expect_match(messages, "^Moved aside until R is installed")
+   expect_false(file.exists(release))
+   expect_true(file.exists(oldrel))
+   expect_identical(names(readRDS(file)$movedLinks), release)
+   expect_identical(state$snapshot$movedLinks, readRDS(file)$movedLinks)
+
+   # the end of the install puts it back and drops the snapshot
+   messages <- .rs.rig.userInstallEnd(launchd$launchctl)
+   expect_match(messages, "^Put back the links to R in another folder: ", all = FALSE)
+   expect_true(file.exists(release))
+   expect_false(file.exists(file))
+
+   # without a destination, rig's own root is the one compared with
+   withr::with_envvar(c(HOME = home, RIG_R_INSTALL_DIR = NA), {
+      .rs.rig.userInstallBegin(rig, file, launchd$launchctl, windows = TRUE)
+   })
+   expect_setequal(names(state$snapshot$movedLinks), c(release, oldrel))
+   .rs.rig.userInstallEnd(launchd$launchctl)
+   expect_true(all(file.exists(c(release, oldrel))))
+
+   # elsewhere nothing is moved
+   withr::with_envvar(c(HOME = home, RIG_R_INSTALL_DIR = NA), {
+      expect_identical(.rs.rig.userInstallBegin(rig, file, launchd$launchctl, directory = custom, windows = FALSE), character())
+   })
+   expect_null(state$snapshot$movedLinks)
+   expect_true(file.exists(release))
+   .rs.rig.userInstallEnd(launchd$launchctl)
+
+})
+
 test_that("a running process is told from one that is gone, without being signalled", {
 
    expect_true(.rs.isProcessRunning(Sys.getpid()))

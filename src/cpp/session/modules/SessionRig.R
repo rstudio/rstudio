@@ -750,6 +750,133 @@
    invisible(dir.exists(dir))
 })
 
+#' The R executable a rig quick link on Windows (a copy of rig-shim.exe)
+#' runs, read from the footer rig appends to it ("RIGSHIM1", or "RIGSHIM2"
+#' with an environment block); NA when it has no footer that can be read.
+.rs.addFunction("rig.shimTarget", function(path)
+{
+   size <- file.size(path)
+   if (is.na(size) || size < 8)
+      return(NA_character_)
+
+   con <- .rs.tryCatch(file(path, open = "rb"))
+   if (inherits(con, "error"))
+      return(NA_character_)
+   on.exit(close(con), add = TRUE)
+
+   seek(con, size - 8)
+   magic <- readBin(con, "raw", n = 8L)
+   lengths <- if (identical(magic, charToRaw("RIGSHIM1"))) 2L else if (identical(magic, charToRaw("RIGSHIM2"))) 3L else 0L
+   trailer <- 4 * lengths + 8
+   if (lengths == 0L || size < trailer)
+      return(NA_character_)
+
+   # the target, the marker and (RIGSHIM2) the environment block come before
+   # their lengths, in that order
+   seek(con, size - trailer)
+   sizes <- readBin(con, "integer", n = lengths, size = 4L, endian = "little")
+   if (any(sizes < 0L) || size < trailer + sum(sizes))
+      return(NA_character_)
+
+   seek(con, size - trailer - sum(sizes))
+   bytes <- readBin(con, "raw", n = sizes[[1L]] + sizes[[2L]])
+   text <- .rs.tryCatch(c(
+      rawToChar(bytes[seq_len(sizes[[1L]])]),
+      rawToChar(bytes[sizes[[1L]] + seq_len(sizes[[2L]])])
+   ))
+   if (inherits(text, "error") || !all(validUTF8(text)))
+      return(NA_character_)
+
+   target <- text[[1L]]
+   Encoding(target) <- "UTF-8"
+   target
+})
+
+#' rig's links to R versions by name (R-release.exe, R-oldrel-x86_64.exe and
+#' so on) in 'binaryDir' that don't run an R in 'root', with the name each
+#' is moved aside to while rig installs into 'root'. rig 0.11 reads them
+#' whenever it lists R versions, which it does when installing, and stops at
+#' one whose R isn't in the folder it installs into, or that it can't read
+#' (#19468). A link whose new name is already taken is left where it is.
+.rs.addFunction("rig.linksToMoveAside", function(binaryDir, root)
+{
+   if (is.null(binaryDir) || !nzchar(binaryDir))
+      return(character())
+
+   links <- list.files(binaryDir, pattern = "^R-(oldrel|release|next)(-x86_64)?[.]exe$", full.names = TRUE)
+
+   # rig's test: the R is <root>\<version>\..., compared ignoring case
+   prefix <- tolower(paste0(root, "\\"))
+   elsewhere <- vapply(links, function(link) {
+      target <- .rs.rig.shimTarget(link)
+      is.na(target) || !startsWith(tolower(target), prefix) ||
+         !grepl("\\", substring(target, nchar(prefix) + 1L), fixed = TRUE)
+   }, logical(1), USE.NAMES = FALSE)
+
+   links <- links[elsewhere]
+   aside <- sprintf("%s.rstudio-moved", links)
+   free <- !file.exists(aside)
+   setNames(aside[free], links[free])
+})
+
+#' Move rig's links aside (see rig.linksToMoveAside). Returns messages for
+#' the job's log.
+.rs.addFunction("rig.moveLinksAside", function(links)
+{
+   moved <- character()
+   failed <- character()
+   for (link in names(links))
+   {
+      if (suppressWarnings(file.rename(link, links[[link]])))
+         moved <- c(moved, link)
+      else
+         failed <- c(failed, link)
+   }
+
+   c(
+      character(),
+      if (length(moved))
+         paste("Moved aside until R is installed, as they run R in another folder:", paste(moved, collapse = ", ")),
+      if (length(failed))
+         paste("Could not move aside a link to R in another folder:", failed)
+   )
+})
+
+#' Put back the links moved aside for an install. A link stays aside when a
+#' file has taken its name since. Returns messages for the log, and whether
+#' anything is left to try again ('retry').
+.rs.addFunction("rig.moveLinksBack", function(links)
+{
+   restored <- character()
+   kept <- character()
+   failed <- character()
+   for (link in names(links))
+   {
+      aside <- links[[link]]
+      if (!file.exists(aside))
+         next
+
+      if (file.exists(link))
+         kept <- c(kept, sprintf("%s (as %s; another file has its name now)", link, aside))
+      else if (suppressWarnings(file.rename(aside, link)))
+         restored <- c(restored, link)
+      else
+         failed <- c(failed, sprintf("%s (still %s)", link, aside))
+   }
+
+   messages <- c(
+      character(),
+      if (length(restored))
+         paste("Put back the links to R in another folder:", paste(restored, collapse = ", ")),
+      if (length(kept))
+         paste("Left a link to R in another folder moved aside:", kept),
+      if (length(failed))
+         paste("Could not put back a link to R in another folder:", failed)
+   )
+
+   list(messages = messages, retry = length(failed) > 0L)
+})
+
 #' Write the snapshot to 'file', replacing any earlier one whole (so that a
 #' failed write leaves it as it was). Returns a message when that fails.
 .rs.addFunction("rig.saveSnapshot", function(snapshot, file)
@@ -794,7 +921,8 @@
                                                  file = NULL,
                                                  launchctl = .rs.rig.launchctl,
                                                  running = .rs.isProcessRunning,
-                                                 directory = "")
+                                                 directory = "",
+                                                 windows = .rs.platform.isWindows)
 {
    state <- .rs.rig.installState
    state$snapshot <- NULL
@@ -834,12 +962,23 @@
          snapshot$registryError
       ))
 
+   # rig's links to R in other folders are listed in the snapshot before
+   # they are moved aside, so that a session that exits mid-install has them
+   # put back by the next one
+   if (windows)
+   {
+      root <- if (nzchar(directory)) directory else dirs$r_root
+      snapshot$movedLinks <- .rs.rig.linksToMoveAside(dirs$binary_dir, root)
+   }
+
    if (!is.null(file))
    {
       failure <- .rs.rig.saveSnapshot(snapshot, file)
       if (length(failure))
          stop(failure)
    }
+
+   notes <- c(notes, .rs.rig.moveLinksAside(snapshot$movedLinks))
 
    state$snapshot <- snapshot
    state$file <- file
@@ -878,10 +1017,11 @@
    # the snapshot stays on disk while something is left to undo, for the
    # next session to try again
    result <- .rs.rig.userDefaultRestore(snapshot, launchctl)
-   if (!is.null(file) && length(result$failed) == 0L)
+   links <- .rs.rig.moveLinksBack(snapshot$movedLinks)
+   if (!is.null(file) && length(result$failed) == 0L && !links$retry)
       unlink(file)
 
-   .rs.rig.restoreMessages(result)
+   c(.rs.rig.restoreMessages(result), links$messages)
 })
 
 #' Undo an install a previous session did not get to undo, from the snapshot
@@ -906,10 +1046,11 @@
       return(character())
 
    result <- .rs.rig.userDefaultRestore(snapshot, launchctl)
-   if (length(result$failed) == 0L)
+   links <- .rs.rig.moveLinksBack(snapshot$movedLinks)
+   if (length(result$failed) == 0L && !links$retry)
       unlink(file)
 
-   .rs.rig.restoreMessages(result)
+   c(.rs.rig.restoreMessages(result), links$messages)
 })
 
 #' An empty table of R installations.
