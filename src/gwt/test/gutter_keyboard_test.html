@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <!--
+    Regression tests for keyboard access to the editor gutter while screen
+    reader support is on (https://github.com/rstudio/rstudio/issues/13787).
+
+    The editor is configured the way AceEditorWidget and the screen reader
+    preference configure it: no gutter line highlight, and Ace's keyboard
+    accessibility mode on.
+  -->
+  <title>Gutter keyboard access</title>
+  <script src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/ace-uncompressed.js"></script>
+  <script src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/acesupport.js"></script>
+  <style>
+    #editor { position: relative; width: 500px; height: 280px; }
+  </style>
+</head>
+<body>
+<h2>Gutter keyboard access (#13787)</h2>
+<p>Passed: <span id="passed"></span>, Failed: <span id="failed"></span></p>
+<div id="editor"></div>
+<ol id="results"></ol>
+<script>
+(async function() {
+   var passed = 0, failed = 0;
+   function check(name, actual, expected) {
+      var ok = JSON.stringify(actual) === JSON.stringify(expected);
+      var item = document.createElement("li");
+      item.textContent = (ok ? "[PASS] " : "[FAIL] ") + name +
+         (ok ? "" : ": " + JSON.stringify(actual) + " != " + JSON.stringify(expected));
+      document.getElementById("results").appendChild(item);
+      if (ok) passed++; else failed++;
+   }
+
+   // The gutter handler acts on a 10ms timer after each key.
+   function settled() {
+      return new Promise(resolve => setTimeout(resolve, 50));
+   }
+   function press(keyCode) {
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {
+         keyCode: keyCode,
+         bubbles: true,
+         cancelable: true
+      }));
+      return settled();
+   }
+
+   // The row of the gutter cell holding focus, or a description of what
+   // holds focus instead.
+   function focusedFoldWidgetRow(editor) {
+      var active = document.activeElement;
+      if (!active || !active.classList.contains("ace_fold-widget"))
+         return "focus on " + (active ? active.className || active.tagName : "nothing");
+
+      var cells = editor.renderer.$gutterLayer.$lines.cells;
+      for (var i = 0; i < cells.length; i++) {
+         if (cells[i].element.contains(active))
+            return cells[i].row;
+      }
+      return "focus outside the gutter cells";
+   }
+
+   var ENTER = 13, ESCAPE = 27, UP = 38, DOWN = 40;
+
+   var errors = [];
+   window.addEventListener("error", e => errors.push(e.message));
+
+   try {
+      var RMode = require("mode/r").Mode;
+      var editor = require("rstudio/loader").loadEditor(document.getElementById("editor"));
+      var session = editor.getSession();
+      session.setMode(new RMode(false, session));
+      editor.setValue([
+         "first <- function() {",
+         "  1",
+         "}",
+         "",
+         "second <- function() {",
+         "  2",
+         "}",
+         "",
+         "last <- 3"
+      ].join("\n"), -1);
+
+      editor.setHighlightGutterLine(false);
+      editor.setOption("enableKeyboardAccessibility", true);
+
+      var gutter = editor.renderer.$gutter;
+
+      editor.moveCursorTo(5, 0);
+      editor.renderer.updateFull(true);
+      gutter.focus();
+      check("the gutter takes focus", document.activeElement === gutter, true);
+
+      await press(ENTER);
+      check("Enter raises no error", errors, []);
+      check("Enter focuses the fold widget nearest the cursor", focusedFoldWidgetRow(editor), 4);
+
+      await press(UP);
+      check("Up moves to the previous fold widget", focusedFoldWidgetRow(editor), 0);
+
+      await press(DOWN);
+      check("Down moves to the next fold widget", focusedFoldWidgetRow(editor), 4);
+
+      await press(ENTER);
+      check("Enter on a fold widget folds its region", session.isRowFolded(5), true);
+
+      await press(ENTER);
+      check("Enter on a folded widget unfolds its region", session.isRowFolded(5), false);
+
+      await press(ESCAPE);
+      check("Escape returns focus to the gutter", document.activeElement === gutter, true);
+
+      // With the cursor's row scrolled out of view, Enter scrolls it back
+      // before looking for the nearest widget.
+      var lines = [];
+      for (var i = 0; i < 100; i++)
+         lines.push("f" + i + " <- function() {", "  " + i, "}", "");
+      editor.setValue(lines.join("\n"), -1);
+      editor.moveCursorTo(200, 0);
+      editor.renderer.scrollToRow(0);
+      editor.renderer.updateFull(true);
+
+      gutter.focus();
+      await press(ENTER);
+      check("Enter with the cursor off screen raises no error", errors, []);
+      check("Enter with the cursor off screen focuses its fold widget", focusedFoldWidgetRow(editor), 200);
+   } catch (e) {
+      check("no exception: " + (e && e.stack || e), false, true);
+   }
+   document.getElementById("passed").textContent = passed;
+   document.getElementById("failed").textContent = failed;
+})();
+</script>
+</body>
+</html>

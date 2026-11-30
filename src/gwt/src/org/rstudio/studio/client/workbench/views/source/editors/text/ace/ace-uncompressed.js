@@ -48368,7 +48368,8 @@ var GutterKeyboardHandler = /** @class */ (function () {
                 this.editor.scrollToLine(row, true, true);
             setTimeout(
             function () {
-                var index = this.$rowToRowIndex(this.gutterLayer.$cursorCell.row);
+                var foldLine = this.editor.session.getFoldLine(row);
+                var index = this.$rowToRowIndex(foldLine ? foldLine.start.row : row);
                 var nearestFoldLaneWidgetIndex = this.$findNearestFoldLaneWidget(index);
                 var nearestAnnotationIndex = this.$findNearestAnnotation(index);
                 if (nearestFoldLaneWidgetIndex === null && nearestAnnotationIndex === null)
