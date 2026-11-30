@@ -74,6 +74,17 @@ private:
 // could start, so it should not start at all
 bool expiredInQueue(Clock::time_point queuedTime, int timeoutMs, Clock::time_point now);
 
+// Whether a request queued at queuedTime, waiting on the user's code, should
+// be answered now so the backend hears why it didn't run before its own
+// timer, which started earlier (see ExecutionDeadline), gives up on it. That
+// is a margin before the timeout the request sent: a fifth of it, at most 5
+// seconds. Never for a request without a timeout.
+bool busyAnswerDue(Clock::time_point queuedTime, int timeoutMs, Clock::time_point now);
+
+// Whether a request queued at queuedTime has waited on the user's code long
+// enough to tell the user, so a short wait doesn't flash a notice
+bool waitNoticeDue(Clock::time_point queuedTime, Clock::time_point now);
+
 // Decides when queued requests release the console's busy state. A request
 // that runs marks the console busy, and while more requests wait it is
 // handed from one to the next rather than released in between. A request

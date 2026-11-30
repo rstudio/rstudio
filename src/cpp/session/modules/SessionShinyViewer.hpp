@@ -31,6 +31,10 @@ const int SHINY_VIEWER_OPTIONS_NONE = 0;
 const int SHINY_VIEWER_OPTIONS_NOTOOLS = 1;
 const int SHINY_VIEWER_OPTIONS_WIDE = 2;
 
+// Whether R is running a Shiny app in the foreground, as far as RStudio can
+// tell: one launched a viewer since the console last prompted
+bool foregroundAppRunning();
+
 core::Error initialize();
                        
 } // namespace shiny_viewer

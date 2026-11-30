@@ -276,6 +276,38 @@ TEST(ChatExecutionDeadline, NeverExpiredInQueueWithoutATimeout)
    EXPECT_FALSE(expiredInQueue(kQueued, -1, kQueued + std::chrono::hours(24)));
 }
 
+TEST(ChatExecutionDeadline, BusyAnswerDueFiveSecondsBeforeALongTimeout)
+{
+   EXPECT_FALSE(busyAnswerDue(kQueued, 30000, kQueued + milliseconds(24999)));
+   EXPECT_TRUE(busyAnswerDue(kQueued, 30000, kQueued + milliseconds(25000)));
+   EXPECT_TRUE(busyAnswerDue(kQueued, 30000, kQueued + milliseconds(31000)));
+}
+
+TEST(ChatExecutionDeadline, BusyAnswerDueAFifthBeforeAShortTimeout)
+{
+   EXPECT_FALSE(busyAnswerDue(kQueued, 2000, kQueued + milliseconds(1599)));
+   EXPECT_TRUE(busyAnswerDue(kQueued, 2000, kQueued + milliseconds(1600)));
+}
+
+TEST(ChatExecutionDeadline, BusyAnswerNeverDueWithoutATimeout)
+{
+   EXPECT_FALSE(busyAnswerDue(kQueued, 0, kQueued + std::chrono::hours(24)));
+   EXPECT_FALSE(busyAnswerDue(kQueued, -1, kQueued + std::chrono::hours(24)));
+}
+
+TEST(ChatExecutionDeadline, BusyAnswerHasNoMarginForATinyTimeout)
+{
+   // A fifth of 1 ms rounds down to no margin
+   EXPECT_FALSE(busyAnswerDue(kQueued, 1, kQueued));
+   EXPECT_TRUE(busyAnswerDue(kQueued, 1, kQueued + milliseconds(1)));
+}
+
+TEST(ChatExecutionDeadline, WaitNoticeDueAfterThreeSeconds)
+{
+   EXPECT_FALSE(waitNoticeDue(kQueued, kQueued + milliseconds(2999)));
+   EXPECT_TRUE(waitNoticeDue(kQueued, kQueued + milliseconds(3000)));
+}
+
 TEST(ChatBusyHandoff, ReleasesAfterTheLastRequestRuns)
 {
    BusyHandoff handoff;

@@ -16,6 +16,7 @@
 #include "SessionChat.hpp"
 #include "SessionAssistant.hpp"
 #include "SessionNodeTools.hpp"
+#include "SessionShinyViewer.hpp"
 
 #include "chat/ChatConstants.hpp"
 #include "chat/ChatTypes.hpp"
@@ -38,6 +39,7 @@
 #include <atomic>
 #include <chrono>
 #include <ctime>
+#include <deque>
 #include <map>
 #include <queue>
 #include <set>
@@ -494,16 +496,37 @@ struct PendingExecutionRequest
    bool silentExecution = false;
    std::string expressionBoundaryHook;
    int timeout = 0;
+   // How long the backend waits for the response, from the timeout option.
+   // Unlike timeout, which limits only the agent's code, it is set for every
+   // request that sends one: the backend's timer runs either way.
+   int responseTimeout = 0;
    std::chrono::steady_clock::time_point queuedTime = std::chrono::steady_clock::now();
 };
 
 // intentionally leaked (see above)
 static boost::mutex& s_pendingExecutionMutex = make_leaked<boost::mutex>();
-static std::queue<PendingExecutionRequest>& s_pendingExecutionQueue = make_leaked<std::queue<PendingExecutionRequest>>();
+static std::deque<PendingExecutionRequest>& s_pendingExecutionQueue = make_leaked<std::deque<PendingExecutionRequest>>();
 static bool s_executionScheduled = false;
 
 // When queued chat executions release the console's busy state
 static chat_execution::BusyHandoff s_busyHandoff;
+
+// Agent executions (those capturing output) now running, nested ones
+// included. While none is, a busy console is running the user's code:
+// something they ran themselves, or sent with the chat pane's Run in Console.
+// Main thread only.
+static int s_agentExecutionsRunning = 0;
+
+// The chat pane's notice that a queued request waits on the user's code, as
+// last sent to the client. Main thread only.
+static bool s_consoleWaitShown = false;
+static bool s_consoleWaitShinyApp = false;
+
+// Whether a request has been answered unrun while the user's code still
+// holds the console. Later requests are answered at once rather than waiting
+// out their own timeouts, since a request answered so is followed by others
+// (an Assistant's teardown, then a retry without its setup). Main thread only.
+static bool s_busyAnswerSent = false;
 
 // Forward declaration
 void processPendingExecution();
@@ -1466,7 +1489,7 @@ void processPendingExecution()
          return;
 
       request = s_pendingExecutionQueue.front();
-      s_pendingExecutionQueue.pop();
+      s_pendingExecutionQueue.pop_front();
    }
 
    // A request never runs if it was canceled while it waited, if its own
@@ -1520,10 +1543,14 @@ void processPendingExecution()
    module_context::enqueClientEvent(busyEvent);
 
    // Execute the code (may take a long time - but we're outside poll callback!)
+   if (request.captureOutput)
+      ++s_agentExecutionsRunning;
    executeCodeImpl(request.weakOps.lock(), request.requestId, request.code,
                    request.trackingId, request.captureOutput, request.capturePlot,
                    request.silentExecution, request.expressionBoundaryHook,
                    request.timeout, request.queuedTime);
+   if (request.captureOutput)
+      --s_agentExecutionsRunning;
 
    continuePendingExecutions(true);
 }
@@ -1563,6 +1590,116 @@ void continuePendingExecutions(bool ran)
       r::session::setAtTopLevelPrompt(true);
       console_input::reissueLastConsolePrompt();
    }
+}
+
+// The error for a request answered unrun because the user's code holds the
+// console. It is the agent's to act on, so it says what to ask the user.
+std::string consoleBusyError(bool shinyApp)
+{
+   if (shinyApp)
+   {
+      return "Not run: the R console is busy running a Shiny app the user started. "
+             "Ask the user to stop the app, then try again.";
+   }
+
+   return "Not run: the R console is busy running code the user started. "
+          "Ask the user to wait for it to finish or to interrupt it, then try again.";
+}
+
+// While R runs the user's code, answers the queued requests that shouldn't
+// wait for it to finish: canceled ones, and ones about to time out (see
+// busyAnswerDue) or that follow one answered so (see s_busyAnswerSent). Drops
+// ones whose backend is gone. Returns whether a request left waiting has
+// waited long enough to tell the user.
+bool answerRequestsBlockedByUserCode(bool shinyApp)
+{
+   struct Answer
+   {
+      PendingExecutionRequest request;
+      bool canceled;
+   };
+
+   std::vector<Answer> answers;
+   bool noticeDue = false;
+   auto now = std::chrono::steady_clock::now();
+   {
+      boost::mutex::scoped_lock lock(s_pendingExecutionMutex);
+      boost::mutex::scoped_lock trackingLock(s_executionTrackingMutex);
+
+      auto it = s_pendingExecutionQueue.begin();
+      while (it != s_pendingExecutionQueue.end())
+      {
+         bool canceled = s_canceledTrackingIds.erase(it->trackingId) > 0;
+         bool gone = it->weakOps.expired();
+         bool busyAnswer = it->responseTimeout > 0 &&
+            (s_busyAnswerSent ||
+             chat_execution::busyAnswerDue(it->queuedTime, it->responseTimeout, now));
+         if (canceled || gone || busyAnswer)
+         {
+            if (!gone)
+               answers.push_back(Answer{*it, canceled});
+            it = s_pendingExecutionQueue.erase(it);
+         }
+         else
+         {
+            noticeDue = noticeDue || chat_execution::waitNoticeDue(it->queuedTime, now);
+            ++it;
+         }
+      }
+   }
+
+   // Answered outside the locks, as processPendingExecution() does
+   for (const Answer& answer : answers)
+   {
+      boost::shared_ptr<core::system::ProcessOperations> pOps = answer.request.weakOps.lock();
+      if (!pOps)
+         continue;
+
+      if (answer.canceled)
+      {
+         sendNotRunResult(*pOps, answer.request.requestId, kExecutionCanceledError, true, false);
+      }
+      else
+      {
+         DLOG("Console busy with user code; answering request unrun for trackingId: {}",
+              answer.request.trackingId);
+         sendNotRunResult(*pOps, answer.request.requestId, consoleBusyError(shinyApp),
+                          false, false);
+         s_busyAnswerSent = true;
+      }
+   }
+
+   return noticeDue;
+}
+
+// Keeps the chat pane's notice that a request waits on the user's code
+// current, and answers requests that can't wait (see above). Nothing waits on
+// the user's code at idle, where the queue drains, or while the agent's own
+// code runs; requests queued behind that wait as before.
+void checkRequestsBlockedByUserCode(bool isIdle)
+{
+   bool waiting = false;
+   bool shinyApp = false;
+   if (!isIdle && s_agentExecutionsRunning == 0)
+   {
+      shinyApp = shiny_viewer::foregroundAppRunning();
+      waiting = answerRequestsBlockedByUserCode(shinyApp);
+   }
+   else
+   {
+      s_busyAnswerSent = false;
+   }
+
+   if (waiting == s_consoleWaitShown && (!waiting || shinyApp == s_consoleWaitShinyApp))
+      return;
+
+   s_consoleWaitShown = waiting;
+   s_consoleWaitShinyApp = shinyApp;
+
+   json::Object data;
+   data["waiting"] = waiting;
+   data["shiny_app"] = shinyApp;
+   module_context::enqueClientEvent(ClientEvent(client_events::kChatConsoleWait, data));
 }
 
 // Handle runtime/executeCode request by queueing for deferred execution
@@ -1616,6 +1753,7 @@ void handleExecuteCode(core::system::ProcessOperations& ops,
    double timeoutValue = 0;
    json::readObject(options, "timeout", timeoutValue);
    int timeout = chat_execution::requestTimeout(timeoutValue, captureOutput, silentExecution);
+   int responseTimeout = chat_execution::timeoutFromOption(timeoutValue);
 
    // Check if R console is busy and log for debugging
    bool rIsBusy = console_input::executing() || r::session::isBusy();
@@ -1641,7 +1779,7 @@ void handleExecuteCode(core::system::ProcessOperations& ops,
          return;
       }
 
-      s_pendingExecutionQueue.push(PendingExecutionRequest{
+      s_pendingExecutionQueue.push_back(PendingExecutionRequest{
          .weakOps = ops.getWeakPtr(),
          .requestId = requestId,
          .code = code,
@@ -1650,7 +1788,8 @@ void handleExecuteCode(core::system::ProcessOperations& ops,
          .capturePlot = capturePlot,
          .silentExecution = silentExecution,
          .expressionBoundaryHook = expressionBoundaryHook,
-         .timeout = timeout});
+         .timeout = timeout,
+         .responseTimeout = responseTimeout});
 
       if (!s_executionScheduled)
       {
@@ -3865,6 +4004,7 @@ void onProjectOptionsUpdated()
 void onBackgroundProcessing(bool isIdle)
 {
    checkExecutionDeadline();
+   checkRequestsBlockedByUserCode(isIdle);
 
    std::vector<PendingNotification> toProcess;
 

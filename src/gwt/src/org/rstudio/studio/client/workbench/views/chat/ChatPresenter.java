@@ -44,6 +44,7 @@ import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 import org.rstudio.studio.client.workbench.ui.PaneManager;
 import org.rstudio.studio.client.workbench.views.BasePresenter;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatBackendExitEvent;
+import org.rstudio.studio.client.workbench.views.chat.events.ChatConsoleWaitEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatCheckForUpdatesEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatPaneActiveEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatReturnToMainEvent;
@@ -132,6 +133,8 @@ public class ChatPresenter extends BasePresenter
       void hideConnectionLostNotification();
       void showReadlineNotification();
       void hideReadlineNotification();
+      void showConsoleWaitNotification(boolean shinyApp);
+      void hideConsoleWaitNotification();
 
       void showPoppedOutPlaceholder();
       void hidePoppedOutPlaceholder();
@@ -285,6 +288,15 @@ public class ChatPresenter extends BasePresenter
       // Listen for console read completion (to dismiss notification after readline)
       events_.addHandler(ConsoleReadCompletedEvent.TYPE, this);
 
+      // Listen for the agent's code waiting on the user's code in the Console
+      events_.addHandler(ChatConsoleWaitEvent.TYPE, (ChatConsoleWaitEvent event) ->
+      {
+         if (event.getWaiting())
+            display_.showConsoleWaitNotification(event.getShinyApp());
+         else
+            display_.hideConsoleWaitNotification();
+      });
+
       // Listen for backend exit events (crashes)
       events_.addHandler(ChatBackendExitEvent.TYPE, new ChatBackendExitEvent.Handler()
       {
@@ -292,6 +304,7 @@ public class ChatPresenter extends BasePresenter
          public void onChatBackendExit(ChatBackendExitEvent event)
          {
             display_.hideReadlineNotification();
+            display_.hideConsoleWaitNotification();
             if (event.getCrashed())
             {
                cachedUrl_ = null;
@@ -1139,6 +1152,7 @@ public class ChatPresenter extends BasePresenter
          initializing_ = false;  // Cancel any ongoing initialization
          stopBackend();
          display_.hideReadlineNotification();
+         display_.hideConsoleWaitNotification();
          display_.hideUpdateNotification();
          display_.setStatus(Display.Status.ASSISTANT_NOT_SELECTED);
       }

@@ -23,8 +23,11 @@ import org.rstudio.core.client.widget.RStudioThemedFrame;
 import org.rstudio.core.client.widget.Toolbar;
 import org.rstudio.core.client.widget.ToolbarButton;
 import org.rstudio.core.client.widget.images.MessageDialogImages;
+import org.rstudio.studio.client.application.AriaLiveService;
 import org.rstudio.studio.client.application.Desktop;
 import org.rstudio.studio.client.application.events.EventBus;
+import org.rstudio.studio.client.application.events.AriaLiveStatusEvent.Severity;
+import org.rstudio.studio.client.application.events.AriaLiveStatusEvent.Timing;
 import org.rstudio.studio.client.application.events.ThemeChangedEvent;
 import org.rstudio.studio.client.application.model.ProductEditionInfo;
 import org.rstudio.studio.client.common.Timers;
@@ -60,6 +63,7 @@ public class ChatPane
       UPDATE_ERROR,
       UPDATE_CHECK_FAILURE,
       READLINE,
+      CONSOLE_WAIT,
       CONNECTION_LOST,
       SESSION_SUSPENDED
    }
@@ -67,12 +71,14 @@ public class ChatPane
    @Inject
    protected ChatPane(EventBus events,
                       Commands commands,
-                      Provider<ProductEditionInfo> pEdition)
+                      Provider<ProductEditionInfo> pEdition,
+                      AriaLiveService ariaLive)
    {
       super(constants_.chatTitle(), PaneManager.CHAT_PANE, events);
 
       events_ = events;
       commands_ = commands;
+      ariaLive_ = ariaLive;
       pEdition_ = pEdition;
 
       ensureWidget();
@@ -673,6 +679,45 @@ public class ChatPane
    public void hideReadlineNotification()
    {
       if (currentNotificationType_ == NotificationType.READLINE)
+      {
+         hideUpdateNotification();
+      }
+   }
+
+   /**
+    * Shows that Posit Assistant's code waits for the user's code in the
+    * Console, with a button that interrupts R as the Console's Stop button
+    * does. Takes the place of an informational notification, as those do,
+    * and is announced to screen readers, which the others are not.
+    */
+   @Override
+   public void showConsoleWaitNotification(boolean shinyApp)
+   {
+      if (isUpdateNotificationShowing())
+      {
+         return;
+      }
+
+      String message = shinyApp ?
+         constants_.chatConsoleWaitShinyApp() : constants_.chatConsoleWaitBusy();
+      setNotificationIcon(MessageDialogImages.INSTANCE.dialog_info2x());
+      updateMessageLabel_.setHTML(SafeHtmlUtils.htmlEscape(message));
+
+      new NotificationBuilder(updateButtonPanel_, RES.styles().chatNotificationButton())
+         .clear()
+         .addButton(shinyApp ? constants_.chatStopApp() : constants_.chatInterruptR(),
+                    () -> commands_.interruptR().execute());
+
+      currentNotificationType_ = NotificationType.CONSOLE_WAIT;
+      updateNotificationPanel_.setVisible(true);
+      updateFrameLayout();
+      ariaLive_.announce(AriaLiveService.INFO_BAR, message, Timing.IMMEDIATE, Severity.STATUS);
+   }
+
+   @Override
+   public void hideConsoleWaitNotification()
+   {
+      if (currentNotificationType_ == NotificationType.CONSOLE_WAIT)
       {
          hideUpdateNotification();
       }
@@ -1432,6 +1477,7 @@ public class ChatPane
    private final EventBus events_;
    private final Commands commands_;
    private final Provider<ProductEditionInfo> pEdition_;
+   private final AriaLiveService ariaLive_;
 
    private static final int FRAME_SWAP_DELAY_MS = 350;
    private static final int FRAME_LOAD_TIMEOUT_MS = 15000;

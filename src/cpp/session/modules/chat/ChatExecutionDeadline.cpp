@@ -79,6 +79,20 @@ bool expiredInQueue(Clock::time_point queuedTime, int timeoutMs, Clock::time_poi
    return timeoutMs > 0 && now - queuedTime >= std::chrono::milliseconds(timeoutMs);
 }
 
+bool busyAnswerDue(Clock::time_point queuedTime, int timeoutMs, Clock::time_point now)
+{
+   if (timeoutMs <= 0)
+      return false;
+
+   int marginMs = std::min(5000, timeoutMs / 5);
+   return now - queuedTime >= std::chrono::milliseconds(timeoutMs - marginMs);
+}
+
+bool waitNoticeDue(Clock::time_point queuedTime, Clock::time_point now)
+{
+   return now - queuedTime >= std::chrono::milliseconds(3000);
+}
+
 void BusyHandoff::started()
 {
    held_ = false;
