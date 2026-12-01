@@ -137,6 +137,16 @@ describe('windows-r-installation', () => {
     }
   });
 
+  it('tells an ARM64 machine by the machine type of kernel32.dll', () => {
+    const arm64 = join(rHome, 'arm64-kernel32.dll');
+    const x64 = join(rHome, 'x64-kernel32.dll');
+    writeFileSync(arm64, fakePeImage(kArm64));
+    writeFileSync(x64, fakePeImage(kX64));
+    assert.isTrue(isArm64MachineWin32(arm64));
+    assert.isFalse(isArm64MachineWin32(x64));
+    assert.isFalse(isArm64MachineWin32(join(rHome, 'missing-kernel32.dll')));
+  });
+
   it('tells an ARM64 machine from kernel32.dll on Windows, and is false elsewhere', () => {
     if (process.platform === 'win32') {
       const kernel32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'kernel32.dll');
