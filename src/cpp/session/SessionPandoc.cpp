@@ -17,6 +17,11 @@
 
 #include <shared_core/Error.hpp>
 
+#include <chrono>
+#include <csignal>
+
+#include <boost/make_shared.hpp>
+
 #include <core/StringUtils.hpp>
 
 #include <core/system/Process.hpp>
@@ -133,6 +138,114 @@ Error runPandocAsync(const std::vector<std::string>& args,
                      const boost::function<void(const core::system::ProcessResult&)>& onCompleted)
 {
    return runPandocAsync(pandocPath(), args, input, core::system::ProcessOptions(), onCompleted);
+}
+
+namespace {
+
+// how long pandoc gets to exit once it has been sent SIGTERM
+const std::chrono::seconds kTerminationGrace(3);
+
+// a gap between polls longer than this means the session was not attending
+// to its child processes
+const std::chrono::seconds kUnattendedInterval(1);
+
+// A pandoc run with a time limit, shared by its callbacks
+struct TimedRun
+{
+   std::chrono::steady_clock::time_point lastPoll;
+   std::chrono::steady_clock::time_point deadline;
+   bool timedOut = false;
+   bool completed = false;
+   boost::function<void(const core::system::ProcessResult&)> onCompleted;
+};
+
+// The run completes when pandoc exits or when we give up on it, whichever
+// comes first; a pandoc that exits after we gave up must not complete it
+// again.
+void completeTimedRun(boost::shared_ptr<TimedRun> pRun,
+                      const core::system::ProcessResult& result)
+{
+   if (pRun->completed)
+      return;
+
+   pRun->completed = true;
+   pRun->onCompleted(result);
+}
+
+} // anonymous namespace
+
+Error runPandocAsync(const std::string& pandocPath,
+                     const std::vector<std::string>& args,
+                     const std::string& input,
+                     core::system::ProcessOptions options,
+                     const boost::posix_time::time_duration& timeout,
+                     const boost::function<void(const core::system::ProcessResult&)>& onCompleted)
+{
+   boost::shared_ptr<TimedRun> pRun = boost::make_shared<TimedRun>();
+   pRun->lastPoll = std::chrono::steady_clock::now();
+   pRun->deadline = pRun->lastPoll + std::chrono::milliseconds(timeout.total_milliseconds());
+   pRun->onCompleted = onCompleted;
+
+   core::system::ProcessCallbacks callbacks = core::system::createProcessCallbacks(
+      input,
+      boost::bind(completeTimedRun, pRun, _1));
+
+   // createProcessCallbacks() installs an error callback that forwards to
+   // the one it was given, and we gave it none. Without one, the supervisor
+   // logs a failure to read pandoc's output and terminates pandoc, which
+   // completes the run.
+   callbacks.onError.clear();
+
+   // the supervisor terminates the process whenever onContinue returns false
+   long timeoutSeconds = timeout.total_seconds();
+   callbacks.onContinue = [pRun, timeoutSeconds](core::system::ProcessOperations& operations) {
+      std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+
+      // time the session spent not polling does not count against pandoc,
+      // which may have been waiting for us to read its output
+      std::chrono::steady_clock::duration unattended = now - pRun->lastPoll;
+      pRun->lastPoll = now;
+      if (unattended > kUnattendedInterval)
+         pRun->deadline += unattended;
+
+      if (now < pRun->deadline)
+         return true;
+
+      if (!pRun->timedOut)
+      {
+         pRun->timedOut = true;
+         WLOGF(
+            "pandoc (pid {}) is still running after {} seconds; terminating it",
+            operations.getPid(),
+            timeoutSeconds);
+      }
+
+      // a process that is stopped, or stuck in the kernel, does not exit on
+      // SIGTERM, and would otherwise never complete the run
+      if (!pRun->completed && now >= pRun->deadline + kTerminationGrace)
+      {
+         ELOGF(
+            "pandoc (pid {}) did not exit after being terminated; giving up on it",
+            operations.getPid());
+
+#ifndef _WIN32
+         // withPandocDefaultOptions() gives pandoc its own process group
+         ::kill(-operations.getPid(), SIGKILL);
+#endif
+
+         core::system::ProcessResult result;
+         result.stdErr = "pandoc did not exit after being terminated";
+         completeTimedRun(pRun, result);
+      }
+
+      return false;
+   };
+
+   return module_context::processSupervisor().runProgram(
+      pandocPath,
+      prependStackSize(args),
+      withPandocDefaultOptions(options),
+      callbacks);
 }
 
 

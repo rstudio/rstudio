@@ -22,6 +22,7 @@ public interface ConsoleConstants extends com.google.gwt.i18n.client.Messages {
     String consoleTabSecondLabel();
     String interruptRTitle();
     String interruptPythonTitle();
+    String interruptJuliaTitle();
     String consoleTabDebugLabel();
     String consoleTabProfilerLabel();
     String consoleJobProgress();
@@ -29,9 +30,11 @@ public interface ConsoleConstants extends com.google.gwt.i18n.client.Messages {
     String noConsoleErrorToFocusMessage();
     String noConsoleOutputToFocusMessage();
     String consoleErrorNotFocusedMessage();
+    String consoleOutputNotFocusedMessage();
     String consoleErrorHasNoActionsMessage();
     String errorString(String userMessage);
     String executingPythonCodeProgressCaption();
+    String executingJuliaCodeProgressCaption();
     String consoleOutputLabel();
     String noMatchesLabel();
     String notAllItemsShownText();

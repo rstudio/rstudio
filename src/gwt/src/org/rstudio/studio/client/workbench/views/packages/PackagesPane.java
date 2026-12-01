@@ -39,6 +39,7 @@ import org.rstudio.studio.client.RStudioGinjector;
 import org.rstudio.studio.client.application.events.EventBus;
 import org.rstudio.studio.client.common.GlobalDisplay;
 import org.rstudio.studio.client.common.SuperDevMode;
+import org.rstudio.studio.client.common.icons.StandardIcons;
 import org.rstudio.studio.client.packrat.model.PackratContext;
 import org.rstudio.studio.client.server.ServerError;
 import org.rstudio.studio.client.server.ServerRequestCallback;
@@ -415,7 +416,6 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       });
       
       helpButton_ = commands_.renvHelp().createToolbarButton(false);
-      helpButton_.addStyleName(ThemeStyles.INSTANCE.packagesToolbarTextButton());
       toolbar.addRightWidget(helpButton_);
       helpButton_.setVisible(false);
       helpSeparator_ = toolbar.addRightSeparator();
@@ -435,7 +435,6 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
          });
 
       repositoryButton_.setVisible(false);
-      repositoryButton_.addStyleName(ThemeStyles.INSTANCE.packagesToolbarTextButton());
       ElementIds.assignElementId(repositoryButton_, "packages_pane_repository_button");
       toolbar.addRightWidget(repositoryButton_);
       toolbar.addRightSeparator();
@@ -443,10 +442,6 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       ElementIds.assignElementId(searchWidget_, ElementIds.SW_PACKAGES);
       toolbar.addRightWidget(searchWidget_);
       toolbar.addRightSeparator();
-
-      ToolbarButton refreshButton = commands_.refreshPackages().createToolbarButton();
-      refreshButton.addStyleName(ThemeStyles.INSTANCE.refreshToolbarButton());
-      toolbar.addRightWidget(refreshButton);
 
       ToolbarPopupMenu moreMenu = new ToolbarPopupMenu();
       UserPrefMenuItem<Boolean> srcMenuItem = new UserPrefMenuItem<>(
@@ -456,13 +451,20 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
          prefs_);
       moreMenu.addItem(srcMenuItem);
 
+      // A gear, as in the Files pane: a menu with no icon of its own would
+      // look like the menu half of a split Refresh button.
       ToolbarMenuButton moreButton = new ToolbarMenuButton(
-         ToolbarMenuButton.NoText,
+         ToolbarButton.NoText,
          constants_.paneOptionsTitle(),
+         new ImageResource2x(StandardIcons.INSTANCE.options2x()),
          moreMenu,
-         false);
-      
+         true);
       toolbar.addRightWidget(moreButton);
+      toolbar.addRightSeparator();
+
+      ToolbarButton refreshButton = commands_.refreshPackages().createToolbarButton();
+      refreshButton.addStyleName(ThemeStyles.INSTANCE.refreshToolbarButton());
+      toolbar.addRightWidget(refreshButton);
 
       return toolbar;
    }

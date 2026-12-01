@@ -212,6 +212,7 @@ class ClientEvent extends JavaScriptObject
    public static final String AssistantStatusChanged = "assistant_status_changed";
    public static final String ChatBackendExit = "chat_backend_exit";
    public static final String ChatCheckForUpdates = "chat_check_for_updates";
+   public static final String ChatConsoleWait = "chat_console_wait";
    public static final String NotebookRenderCompleted = "notebook_render_completed";
    public static final String ConsoleReadCompleted = "console_read_completed";
    public static final String RStudioAPIShowMenu = "rstudioapi_show_menu";
@@ -220,6 +221,7 @@ class ClientEvent extends JavaScriptObject
    public static final String RenvRestorePrompt = "renv_restore_prompt";
    public static final String QuitAborted = "quit_aborted";
    public static final String AssistantNesMissingChanged = "assistant_nes_missing_changed";
+   public static final String JuliaEvent = "julia_event";
 
    protected ClientEvent()
    {

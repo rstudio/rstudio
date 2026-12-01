@@ -71,6 +71,7 @@ import org.rstudio.studio.client.common.synctex.model.SourceLocation;
 import org.rstudio.studio.client.events.EditorCommandDispatchEvent;
 import org.rstudio.studio.client.events.EditorCommandEvent;
 import org.rstudio.studio.client.events.RStudioApiRequestEvent;
+import org.rstudio.studio.client.events.JuliaEvent;
 import org.rstudio.studio.client.events.ReticulateEvent;
 import org.rstudio.studio.client.htmlpreview.events.HTMLPreviewCompletedEvent;
 import org.rstudio.studio.client.htmlpreview.events.HTMLPreviewOutputEvent;
@@ -157,6 +158,7 @@ import org.rstudio.studio.client.workbench.views.buildtools.events.BuildErrorsEv
 import org.rstudio.studio.client.workbench.views.buildtools.events.BuildOutputEvent;
 import org.rstudio.studio.client.workbench.views.buildtools.events.BuildStartedEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatBackendExitEvent;
+import org.rstudio.studio.client.workbench.views.chat.events.ChatConsoleWaitEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatCheckForUpdatesEvent;
 import org.rstudio.studio.client.workbench.views.choosefile.events.ChooseFileEvent;
 import org.rstudio.studio.client.workbench.views.connections.events.ActiveConnectionsChangedEvent;
@@ -1185,6 +1187,11 @@ public class ClientEventDispatcher
             ReticulateEvent.Data data = event.getData();
             eventBus_.dispatchEvent(new ReticulateEvent(data));
          }
+         else if (type == ClientEvent.JuliaEvent)
+         {
+            JuliaEvent.Data data = event.getData();
+            eventBus_.dispatchEvent(new JuliaEvent(data));
+         }
          else if (type == ClientEvent.RStudioApiRequest)
          {
             RStudioApiRequestEvent.Data data = event.getData();
@@ -1257,6 +1264,12 @@ public class ClientEventDispatcher
          else if (type == ClientEvent.ChatCheckForUpdates)
          {
             eventBus_.dispatchEvent(new ChatCheckForUpdatesEvent());
+         }
+         else if (type == ClientEvent.ChatConsoleWait)
+         {
+            ChatConsoleWaitEvent.Data data = event.getData();
+            eventBus_.dispatchEvent(
+               new ChatConsoleWaitEvent(data.getWaiting(), data.getShinyApp()));
          }
          else if (type == ClientEvent.NotebookRenderCompleted)
          {
