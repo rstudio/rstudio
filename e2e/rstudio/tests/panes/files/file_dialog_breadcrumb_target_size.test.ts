@@ -10,9 +10,10 @@
 
 import AxeBuilder from '@axe-core/playwright';
 import type { AxeResults } from 'axe-core';
+import type { Locator, Page } from '@playwright/test';
 
 import { test, expect } from '@fixtures/rstudio.fixture';
-import { executeInConsole } from '@pages/console_pane.page';
+import { executeInConsoleChecked } from '@pages/console_pane.page';
 import { expectNoFindings } from '@utils/a11y';
 import { executeCommand, openProject } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
@@ -30,6 +31,11 @@ const OVERFLOW_PARENTS = [
   'breadcrumb-overflow-parent-folder-one',
   'breadcrumb-overflow-parent-folder-two',
 ].join('/');
+
+async function closeDialog(page: Page, dialog: Locator): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0, { timeout: TIMEOUTS.fileOpen });
+}
 
 function scannedNodes(results: AxeResults): string[] {
   return [...results.passes, ...results.violations, ...results.incomplete]
@@ -63,7 +69,7 @@ test.describe('File dialog breadcrumb target size (#19786)', () => {
       // The "Go to project directory" button shows only while a project is open.
       const projectDir = `${sandbox.dir}/${OVERFLOW_PARENTS}/${PROJECT_NAME}`.replace(/\\/g, '/');
       const rprojPath = `${projectDir}/${PROJECT_NAME}.Rproj`;
-      await executeInConsole(
+      await executeInConsoleChecked(
         page,
         heredoc`
           {
@@ -71,7 +77,7 @@ test.describe('File dialog breadcrumb target size (#19786)', () => {
             writeLines("Version: 1.0", ${rPathLiteral(rprojPath)})
           }
         `,
-        { wait: true, timeout: 60000 },
+        { timeout: 60000 },
       );
       await openProject(page, rprojPath);
 
@@ -93,10 +99,13 @@ test.describe('File dialog breadcrumb target size (#19786)', () => {
           .include(OPEN_FILE_DIALOG)
           .withRules(['target-size'])
           .analyze();
-      } finally {
-        await page.keyboard.press('Escape');
-        await expect(dialog).toHaveCount(0, { timeout: TIMEOUTS.fileOpen });
+      } catch (err) {
+        // Logged only, so a close problem can't hide the original error.
+        await closeDialog(page, dialog).catch((closeErr: Error) =>
+          console.warn(`Open File dialog not closed: ${closeErr.message}`));
+        throw err;
       }
+      await closeDialog(page, dialog);
 
       // The breadcrumb scrolls, so the end of the path has to be scrolled into view.
       expect(crumbs.overflow, 'breadcrumb overflows').toBeGreaterThan(0);
