@@ -14,7 +14,6 @@
  */
 package org.rstudio.studio.client.rsconnect.ui;
 
-import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.DecorativeImage;
 import org.rstudio.studio.client.rsconnect.RsconnectConstants;
 import org.rstudio.studio.client.rsconnect.model.RSConnectAccount;
@@ -23,6 +22,7 @@ import com.google.gwt.core.client.GWT;
 import com.google.gwt.dom.client.Style.Cursor;
 import com.google.gwt.dom.client.Style.FontWeight;
 import com.google.gwt.dom.client.Style.Unit;
+import com.google.gwt.resources.client.ImageResource;
 import com.google.gwt.user.client.ui.Composite;
 import com.google.gwt.user.client.ui.HorizontalPanel;
 import com.google.gwt.user.client.ui.Label;
@@ -55,10 +55,14 @@ public class RSConnectAccountEntry extends Composite
       if (account == null)
          return;
       
-      DecorativeImage icon = new DecorativeImage(
-            (account.isShinyAppsAccount() || account.isConnectCloudAccount()) ?
-            new ImageResource2x(RSConnectResources.INSTANCE.cloudAccountIconSmall2x()) :
-            new ImageResource2x(RSConnectResources.INSTANCE.localAccountIconSmall2x()));
+      ImageResource iconResource;
+      if (account.isConnectCloudAccount())
+         iconResource = RSConnectServiceIcons.connectCloudSmall();
+      else if (account.isShinyAppsAccount())
+         iconResource = RSConnectServiceIcons.shinyAppsSmall();
+      else
+         iconResource = RSConnectServiceIcons.connectSmall();
+      DecorativeImage icon = new DecorativeImage(iconResource);
       icon.getElement().getStyle().setMarginRight(2, Unit.PX);
       panel_.add(icon);
 
