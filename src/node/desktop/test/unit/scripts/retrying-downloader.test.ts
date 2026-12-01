@@ -30,9 +30,10 @@ interface TestServer {
   requests: () => number;
 }
 
-// Answers the first `failures` requests the way GitHub's release-asset host
-// refuses a download, and later ones with `body`.
-async function startServer(failures: number, body: string): Promise<TestServer> {
+type Respond = (request: number, res: http.ServerResponse) => void;
+
+// Answers each request with `respond`, which gets the 1-based request number.
+async function startServer(respond: Respond): Promise<TestServer> {
   let count = 0;
 
   // Built with `new http.Server()` rather than `http.createServer()`: Snyk Code
@@ -40,18 +41,23 @@ async function startServer(failures: number, body: string): Promise<TestServer> 
   const server = new http.Server();
   server.on('request', (_req: http.IncomingMessage, res: http.ServerResponse) => {
     count++;
-    if (count <= failures) {
-      res.writeHead(618, 'jwt:expired');
-      res.end();
-    } else {
-      res.writeHead(200);
-      res.end(body);
-    }
+    respond(count, res);
   });
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
   return { server, url: `http://127.0.0.1:${port}/electron.zip`, requests: () => count };
+}
+
+// The way GitHub's release-asset host refuses a download.
+function refuse(res: http.ServerResponse): void {
+  res.writeHead(618, 'jwt:expired').end();
+}
+
+async function waitForContents(file: string, contents: string): Promise<void> {
+  while (!fs.existsSync(file) || fs.readFileSync(file, 'utf-8') !== contents) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
 }
 
 describe('retrying-downloader', () => {
@@ -69,7 +75,13 @@ describe('retrying-downloader', () => {
   });
 
   it('retries a download refused with HTTP 618 until it succeeds', async () => {
-    const started = await startServer(2, 'electron');
+    const started = await startServer((request, res) => {
+      if (request <= 2) {
+        refuse(res);
+      } else {
+        res.writeHead(200).end('electron');
+      }
+    });
     server = started.server;
     const target = path.join(tempDir, 'nested', 'electron.zip');
 
@@ -80,7 +92,7 @@ describe('retrying-downloader', () => {
   });
 
   it('gives up after the last attempt with the final status', async () => {
-    const started = await startServer(Infinity, 'electron');
+    const started = await startServer((_request, res) => refuse(res));
     server = started.server;
     const target = path.join(tempDir, 'electron.zip');
 
@@ -94,5 +106,60 @@ describe('retrying-downloader', () => {
     assert.match(error?.message ?? '', /HTTP 618 jwt:expired/);
     assert.equal(started.requests(), 3);
     assert.isFalse(fs.existsSync(target));
+  });
+
+  it('retries HTTP 429', async () => {
+    const started = await startServer((request, res) => {
+      if (request === 1) {
+        res.writeHead(429).end();
+      } else {
+        res.writeHead(200).end('electron');
+      }
+    });
+    server = started.server;
+    const target = path.join(tempDir, 'electron.zip');
+
+    await createRetryingDownloader({ attempts: 3, initialDelayMs: 0 }).download(started.url, target);
+
+    assert.equal(fs.readFileSync(target, 'utf-8'), 'electron');
+    assert.equal(started.requests(), 2);
+  });
+
+  it('fails right away on a 4xx status that a retry cannot fix', async () => {
+    const started = await startServer((_request, res) => res.writeHead(404).end());
+    server = started.server;
+    const target = path.join(tempDir, 'electron.zip');
+
+    let error: Error | undefined;
+    try {
+      await createRetryingDownloader({ attempts: 3, initialDelayMs: 0 }).download(started.url, target);
+    } catch (e) {
+      error = e as Error;
+    }
+
+    assert.match(error?.message ?? '', /HTTP 404 Not Found/);
+    assert.equal(started.requests(), 1);
+  });
+
+  it('retries a download cut off partway through, replacing the partial file', async () => {
+    const target = path.join(tempDir, 'electron.zip');
+    const started = await startServer((request, res) => {
+      if (request > 1) {
+        res.writeHead(200).end('electron');
+        return;
+      }
+
+      // Reset the connection only once the partial body is on disk, so the
+      // retry has a partial file to replace.
+      res.writeHead(200, { 'Content-Length': 'electron'.length });
+      res.write('elec');
+      void waitForContents(target, 'elec').then(() => res.destroy());
+    });
+    server = started.server;
+
+    await createRetryingDownloader({ attempts: 3, initialDelayMs: 0 }).download(started.url, target);
+
+    assert.equal(fs.readFileSync(target, 'utf-8'), 'electron');
+    assert.equal(started.requests(), 2);
   });
 });

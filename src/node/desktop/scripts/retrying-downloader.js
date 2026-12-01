@@ -22,15 +22,32 @@ async function downloadOnce(url, targetFilePath) {
   const response = await fetch(url);
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error(`HTTP ${response.status} ${response.statusText} for ${url}`);
+
+    const error = new Error(`HTTP ${response.status} ${response.statusText} for ${url}`);
+    error.status = response.status;
+    throw error;
   }
 
   await fs.promises.mkdir(path.dirname(targetFilePath), { recursive: true });
   await pipeline(Readable.fromWeb(response.body), fs.createWriteStream(targetFilePath));
 }
 
+// A 4xx says the request itself is wrong (a bad ELECTRON_MIRROR, a version
+// that was never published), so asking again gets the same answer; 408 and 429
+// are the two that ask for a retry. Everything else may be transient: network
+// errors, 5xx, and non-standard codes such as GitHub's 618.
+function isRetryable(error) {
+  const status = error.status;
+  if (status === 408 || status === 429) {
+    return true;
+  }
+
+  return !(status >= 400 && status < 500);
+}
+
 /**
- * An @electron/get downloader that retries failed downloads.
+ * An @electron/get downloader that retries downloads that failed in a way
+ * another attempt could fix.
  *
  * GitHub serves release downloads through a signed redirect to
  * release-assets.githubusercontent.com, which intermittently refuses even a
@@ -45,8 +62,9 @@ function createRetryingDownloader({ attempts = 5, initialDelayMs = 2000 } = {}) 
           await downloadOnce(url, targetFilePath);
           return;
         } catch (error) {
-          if (attempt >= attempts)
+          if (attempt >= attempts || !isRetryable(error)) {
             throw error;
+          }
 
           const delayMs = initialDelayMs * 2 ** (attempt - 1);
           console.warn(`${error.message}; retrying in ${delayMs / 1000}s (${attempt}/${attempts - 1})`);
