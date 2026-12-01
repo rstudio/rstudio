@@ -1996,14 +1996,22 @@ void didOpen(lsp::DidOpenTextDocumentParams params)
       params.textDocument.text);
 }
 
-void didChange(lsp::DidChangeTextDocumentParams params)
+// Whether a document's file URI names a path that might hold secrets.
+bool isSensitiveUri(const std::string& uri)
 {
-   if (!checkAgentRunning())
-      return;
+   const std::string filePrefix = "file://";
+   if (!boost::algorithm::starts_with(uri, filePrefix))
+      return false;
 
-   // Skip if agent isn't fully initialized yet; syncOpenDocuments()
-   // will send the current document state after initialization
-   if (!s_agentInitialized)
+   return isSensitivePath(FilePath(uri.substr(filePrefix.size())));
+}
+
+void forwardDocChange(const lsp::DidChangeTextDocumentParams& params)
+{
+   // A Save As reports its change under the new path before the source
+   // database has the document there, so the document loaded below can still
+   // have the old path. Check the new one, which may be hidden.
+   if (isSensitiveUri(params.textDocument.uri))
       return;
 
    boost::shared_ptr<source_database::SourceDocument> pDoc(new source_database::SourceDocument);
@@ -2022,6 +2030,19 @@ void didChange(lsp::DidChangeTextDocumentParams params)
          contentChange.range,
          contentChange.text);
    }
+}
+
+void didChange(lsp::DidChangeTextDocumentParams params)
+{
+   if (!checkAgentRunning())
+      return;
+
+   // Skip if agent isn't fully initialized yet; syncOpenDocuments()
+   // will send the current document state after initialization
+   if (!s_agentInitialized)
+      return;
+
+   forwardDocChange(params);
 }
 
 void didClose(lsp::DidCloseTextDocumentParams params)
@@ -3361,6 +3382,20 @@ void focusDocumentForTesting(const std::string& documentId)
       }
    };
    didFocus(params, pDoc);
+}
+
+void forwardDocChangeForTesting(const std::string& uri, const std::string& text)
+{
+   lsp::DidChangeTextDocumentParams params = {
+      .textDocument = {
+         .uri = uri,
+         .version = 1,
+      },
+      .contentChanges = {
+         { .range = {}, .text = text },
+      },
+   };
+   forwardDocChange(params);
 }
 
 void resendFocusForTesting()

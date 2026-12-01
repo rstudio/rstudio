@@ -38,6 +38,7 @@ using modules::assistant::agentPathOverrideApplies;
 using modules::assistant::AgentStderrTail;
 using modules::assistant::AgentStdoutReader;
 using modules::assistant::focusDocumentForTesting;
+using modules::assistant::forwardDocChangeForTesting;
 using modules::assistant::agentRequestTimeout;
 using modules::assistant::agentStderrTail;
 using modules::assistant::agentStdoutErrorSummary;
@@ -839,6 +840,23 @@ protected:
       moveTo(pDoc, fileName);
    }
 
+   // As a Save As does before the document is written to the source
+   // database: the new name leads to the document, which still has the old
+   // one. Returns the URI of the new name.
+   std::string startSaveAs(const std::string& id, const std::string& fileName)
+   {
+      auto pDoc = boost::make_shared<source_database::SourceDocument>();
+      EXPECT_FALSE(source_database::get(id, pDoc));
+      std::string oldPath = pDoc->path();
+
+      FilePath path = dir_.completeChildPath(fileName);
+      EXPECT_FALSE(path.getParent().ensureDirectory());
+      core::writeStringToFile(path, "x <- 1\n");
+      EXPECT_FALSE(pDoc->setPathAndContents(path.getAbsolutePath()));
+      source_database::events().onDocRenamed(oldPath, pDoc);
+      return modules::lsp::uriFromDocument(pDoc);
+   }
+
    std::string uri(const std::string& id)
    {
       auto pDoc = boost::make_shared<source_database::SourceDocument>();
@@ -980,6 +998,38 @@ TEST_F(FocusedDocumentTest, NewAgentIsSentFocusOfRDocumentWithoutExtension)
    resetForNewAgentForTesting();
    resendFocusForTesting();
    EXPECT_TRUE(containsFocus(writesAfterInitialization(), uri(id)));
+}
+
+// Whether the writes include a change notification for uri.
+bool containsChange(const std::vector<std::string>& writes, const std::string& uri)
+{
+   for (const std::string& write : writes)
+   {
+      if (write.find("textDocument/didChange") != std::string::npos &&
+          write.find(uri) != std::string::npos)
+         return true;
+   }
+   return false;
+}
+
+TEST_F(FocusedDocumentTest, AgentIsSentChangeSavedUnderANewName)
+{
+   std::string id = openDocument("analysis.R");
+   resetForNewAgentForTesting();
+
+   std::string newUri = startSaveAs(id, "renamed.R");
+   forwardDocChangeForTesting(newUri, "y <- 2");
+   EXPECT_TRUE(containsChange(writesAfterInitialization(), newUri));
+}
+
+TEST_F(FocusedDocumentTest, AgentIsNotSentChangeSavedUnderAHiddenName)
+{
+   std::string id = openDocument("analysis.R");
+   resetForNewAgentForTesting();
+
+   std::string newUri = startSaveAs(id, ".config/setup.R");
+   forwardDocChangeForTesting(newUri, "token <- 'secret'");
+   EXPECT_FALSE(containsChange(writesAfterInitialization(), newUri));
 }
 
 TEST(SessionAssistant, InitializeOutlastsRequestTimeout)
