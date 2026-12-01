@@ -192,35 +192,48 @@ public class RenvRVersionManager
       });
    }
 
+   // The builds rig was asked about (native first), those it has an installer
+   // for, and whether any of them couldn't be checked.
+   static class BuildCheck
+   {
+      final List<String> offered = new ArrayList<>();
+      final List<String> available = new ArrayList<>();
+      boolean unknown = false;
+   }
+
+   static BuildCheck readBuildCheck(JsArray<RBuildAvailability> builds)
+   {
+      BuildCheck check = new BuildCheck();
+      for (int i = 0; i < builds.length(); i++)
+      {
+         String architecture = builds.get(i).getArchitecture();
+         String status = builds.get(i).getStatus();
+         check.offered.add(architecture);
+         if (StringUtil.equals(status, "available"))
+            check.available.add(architecture);
+         else if (!StringUtil.equals(status, "unavailable"))
+            check.unknown = true;
+      }
+      return check;
+   }
+
    private void onRVersionChecked(String version,
                                   String message,
                                   RVersionInstall installed,
                                   JsArray<RBuildAvailability> builds)
    {
-      List<String> offered = new ArrayList<>();
-      List<String> available = new ArrayList<>();
-      boolean unknown = false;
-      for (int i = 0; i < builds.length(); i++)
-      {
-         String architecture = builds.get(i).getArchitecture();
-         String status = builds.get(i).getStatus();
-         offered.add(architecture);
-         if (StringUtil.equals(status, "available"))
-            available.add(architecture);
-         else if (!StringUtil.equals(status, "unavailable"))
-            unknown = true;
-      }
+      BuildCheck check = readBuildCheck(builds);
 
       // a build rig couldn't be asked about might still exist, so the offer
       // stays up to try again
-      if (unknown)
+      if (check.unknown)
       {
          installDialogPending_ = false;
          showInstallOffer(version, message, installed, constants_.rVersionCheckFailed(version));
          return;
       }
 
-      if (available.isEmpty())
+      if (check.available.isEmpty())
       {
          installDialogPending_ = false;
          showNotice(
@@ -237,7 +250,7 @@ public class RenvRVersionManager
          public void onResponseReceived(String directory)
          {
             installDialogPending_ = false;
-            new InstallRDialog(version, directory, offered, available,
+            new InstallRDialog(version, directory, check.offered, check.available,
                   (choice, indicator) -> installR(version, choice, indicator)).showModal();
          }
 
