@@ -128,6 +128,10 @@ public class PathBreadcrumbWidget
          eastFrame_.insert(projIcon, 0);
 
          frame_.setWidgetSize(eastFrame_, 2 * BUTTON_WIDTH);
+         // setWidgetSize only schedules the layout. Apply it now, so that
+         // setDirectory scrolls the path to its end in the narrower space left
+         // for it, and the current folder isn't hidden behind the buttons.
+         frame_.forceLayout();
          projectIconsAdded_ = true;
       }
    }
