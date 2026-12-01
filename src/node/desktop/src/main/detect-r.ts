@@ -1221,11 +1221,17 @@ export function isValidInstallation(rInstallPath: string, archDir: string): bool
     return true;
   }
 
-  const rExePath =
-    archDir === 'x64'
-      ? path.normalize(rExecutablePathWin32(rInstallPath))
-      : path.normalize(`${rInstallPath}/bin/${archDir}/${kWindowsRExe}`);
-  return isValidBinary(rExePath);
+  return isValidBinary(rExecutableForArchWin32(rInstallPath, archDir));
+}
+
+/**
+ * Rterm.exe of the R at `rInstallPath` for `archDir` ('x64' or 'i386'); an
+ * ARM64 R counts as 64-bit and keeps it in bin (see rExecutablePathWin32).
+ */
+export function rExecutableForArchWin32(rInstallPath: string, archDir: string): string {
+  return archDir === 'x64'
+    ? path.normalize(rExecutablePathWin32(rInstallPath))
+    : path.normalize(`${rInstallPath}/bin/${archDir}/${kWindowsRExe}`);
 }
 
 export function isValidBinary(rExePath: string): boolean {

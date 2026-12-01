@@ -37,6 +37,7 @@ import { GwtCallback } from '../../../src/main/gwt-callback';
 import * as DetectR from '../../../src/main/detect-r';
 import * as RChoice from '../../../src/main/r-choice';
 import * as UrlUtils from '../../../src/main/url-utils';
+import { setArm64SessionAvailableWin32 } from '../../../src/main/windows-r-installation';
 
 function getNewLauncher(): SessionLauncher {
   return new SessionLauncher(new FilePath(), new FilePath(), new FilePath(), new ApplicationLaunch(), null);
@@ -45,6 +46,7 @@ function getNewLauncher(): SessionLauncher {
 describe('SessionLauncher', () => {
   const saveVars: Record<string, string> = {
     RS_LOCAL_PEER: '',
+    RSTUDIO_ARM64_SESSION_AVAILABLE: '',
   };
 
   // some messages asserted on come from the translations
@@ -141,6 +143,29 @@ describe('SessionLauncher', () => {
       assert.isAbove(localPeer.indexOf(appState().port.toString()), -1);
     } else {
       assert.isEmpty(localPeer);
+    }
+  });
+  it('buildLaunchContext tells the session on Windows whether there is an ARM64 rsession', async () => {
+    const launcher = getNewLauncher();
+    try {
+      sinon.stub(process, 'platform').value('win32');
+      setArm64SessionAvailableWin32(false);
+      await launcher.buildLaunchContext();
+      assert.strictEqual(getenv('RSTUDIO_ARM64_SESSION_AVAILABLE'), '0');
+
+      setArm64SessionAvailableWin32(true);
+      await launcher.buildLaunchContext();
+      assert.strictEqual(getenv('RSTUDIO_ARM64_SESSION_AVAILABLE'), '1');
+
+      // elsewhere it isn't set
+      sinon.restore();
+      sinon.stub(process, 'platform').value('linux');
+      delete process.env.RSTUDIO_ARM64_SESSION_AVAILABLE;
+      await launcher.buildLaunchContext();
+      assert.strictEqual(getenv('RSTUDIO_ARM64_SESSION_AVAILABLE'), '');
+    } finally {
+      sinon.restore();
+      setArm64SessionAvailableWin32(true);
     }
   });
   it('buildLaunchContext reuses same port', async () => {

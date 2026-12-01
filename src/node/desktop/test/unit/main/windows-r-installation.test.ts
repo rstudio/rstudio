@@ -26,6 +26,7 @@ import {
   arm64SessionAvailableWin32,
   hasArm64SessionWin32,
   isArm64MachineWin32,
+  noteArm64SessionWin32,
   rArchitectureWin32,
   rExecutablePathWin32,
   rTermInBinFolderWin32,
@@ -67,6 +68,27 @@ describe('windows-r-installation', () => {
 
     // a session that can't be read has none
     assert.isFalse(hasArm64SessionWin32(join(rHome, 'missing', 'rsession.exe')));
+  });
+
+  it('notes at startup, on Windows only, whether there is an ARM64 rsession', () => {
+    const bin = join(rHome, 'bin');
+    mkdirSync(bin);
+    const session = join(bin, 'rsession.exe');
+    writeFileSync(session, fakePeImage(kX64));
+
+    // elsewhere nothing is hidden
+    noteArm64SessionWin32(session, 'linux');
+    assert.isTrue(arm64SessionAvailableWin32());
+
+    // a build made without arm64
+    noteArm64SessionWin32(session, 'win32');
+    assert.isFalse(arm64SessionAvailableWin32());
+
+    // a build made with arm64
+    mkdirSync(join(bin, 'arm64'));
+    writeFileSync(join(bin, 'arm64', 'rsession.exe'), fakePeImage(kArm64));
+    noteArm64SessionWin32(session, 'win32');
+    assert.isTrue(arm64SessionAvailableWin32());
   });
 
   it('never runs an ARM64 R from bin when there is no ARM64 rsession', () => {

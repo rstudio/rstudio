@@ -15,7 +15,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { getDesktopLoggerBridge, logString } from '../../../renderer/logger-bridge';
 import { exposeDesktopLanguage } from '../../../renderer/language-bridge';
-import { arm64First, normalizeSeparatorsNative, kWindowsRExe } from '../../utils';
+import { arm64First, chooserSelection, normalizeSeparatorsNative, kWindowsRExe } from '../../utils';
 
 export interface CallbackData {
   useDefault32BitR?: boolean;
@@ -182,14 +182,11 @@ ipcRenderer.on('initialize', (_event, data) => {
   if (data.preferArm64 as boolean) {
     void Promise.all(listed)
       .then(() => {
-        for (const option of arm64First(Array.from(selectEl.options), (option) => option.dataset.arch)) {
+        const ordered = arm64First(Array.from(selectEl.options), (option) => option.dataset.arch);
+        for (const option of ordered) {
           selectEl.appendChild(option);
         }
-        if (preselectedOption !== undefined) {
-          preselectedOption.selected = true;
-        } else {
-          selectEl.selectedIndex = 0;
-        }
+        selectEl.selectedIndex = chooserSelection(ordered, preselectedOption);
       })
       .catch((error: unknown) => {
         logString('err', `Could not list the ARM64 R installations first: ${String(error)}`);
