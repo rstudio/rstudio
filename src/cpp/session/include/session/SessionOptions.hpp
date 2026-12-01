@@ -46,7 +46,12 @@ namespace session {
 // singleton
 class Options;
 Options& options();
-   
+
+// The folder holding RStudio's resources, given the folder above the rsession
+// executable's: a session in a macOS bundle, or on Windows in bin\x86 or
+// bin\arm64 beside the main one, finds them further up.
+core::FilePath sessionResourcePath(const core::FilePath& installPath);
+
 class Options : public GeneratedOptions,
                 boost::noncopyable
 {

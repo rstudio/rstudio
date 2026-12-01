@@ -97,9 +97,12 @@ FilePath compilerDatabaseDirImpl()
 {
    FilePath path = module_context::scopedScratchPath().completeChildPath("compilation-database");
 
-   // on Windows, use different compilation databases for different architectures
+   // on Windows, use different compilation databases for different architectures,
+   // as each generates its own compiler definitions (the ARM64 rsession for ARM64 R)
 #ifdef _WIN32
-# ifdef _WIN64
+# if defined(_M_ARM64)
+   path = path.completeChildPath("aarch64");
+# elif defined(_WIN64)
    path = path.completeChildPath("mingw64");
 # else
    path = path.completeChildPath("mingw32");
