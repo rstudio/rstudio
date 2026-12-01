@@ -37,6 +37,7 @@ import { GwtCallback } from '../../../src/main/gwt-callback';
 import * as DetectR from '../../../src/main/detect-r';
 import * as RChoice from '../../../src/main/r-choice';
 import * as UrlUtils from '../../../src/main/url-utils';
+import { buildInfo } from '../../../src/main/build-info';
 
 function getNewLauncher(): SessionLauncher {
   return new SessionLauncher(new FilePath(), new FilePath(), new FilePath(), new ApplicationLaunch(), null);
@@ -87,6 +88,24 @@ describe('SessionLauncher', () => {
     });
     it('falls back to a placeholder when there is nothing to report', () => {
       assert.strictEqual(launchFailedDetail(null, []), '[No error available]');
+    });
+  });
+  describe('showLaunchErrorPage', () => {
+    afterEach(() => {
+      sinon.restore();
+    });
+
+    it('quotes the release name in the version line without a stray space', async () => {
+      const launcher = getNewLauncher();
+      sinon.stub(launcher, 'getRecentSessionLogs').resolves(['Log File', '[No logs available]']);
+      const setErrorPageInfo = sinon.stub();
+      appState().gwtCallback = { setErrorPageInfo } as unknown as GwtCallback;
+
+      // with no window open, no page loads
+      await launcher.showLaunchErrorPage();
+
+      const version = (setErrorPageInfo.firstCall.args[0] as Map<string, string>).get('version') ?? '';
+      assert.include(version, `"${buildInfo().RSTUDIO_RELEASE_NAME}" (`);
     });
   });
   it('buildLaunchContext sets RS_LOCAL_PEER on Win32', async () => {
