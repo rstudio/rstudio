@@ -28,7 +28,9 @@
 
 #include <algorithm>
 
+#include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/find.hpp>
+#include <boost/algorithm/string/split.hpp>
 #include <boost/current_function.hpp>
 #include <boost/scope_exit.hpp>
 
@@ -437,9 +439,17 @@ bool isSensitivePath(const FilePath& documentPath)
    if (name == "Renviron.site" || name == "Rprofile.site")
       return true;
 
-   // Files within hidden folders (like .ssh)
-   std::string path = documentPath.getAbsolutePath();
-   return path.find("/.") != std::string::npos;
+   // Files within hidden folders (like .ssh), but not paths that merely go
+   // through "." or ".."
+   std::vector<std::string> components;
+   boost::algorithm::split(components, documentPath.getAbsolutePath(), boost::is_any_of("/"));
+   for (const std::string& component : components)
+   {
+      if (component.size() > 1 && component[0] == '.' && component != "..")
+         return true;
+   }
+
+   return false;
 }
 
 bool isIndexableFile(const FilePath& documentPath)
@@ -2003,7 +2013,11 @@ bool isSensitiveUri(const std::string& uri)
    if (!boost::algorithm::starts_with(uri, filePrefix))
       return false;
 
-   return isSensitivePath(FilePath(uri.substr(filePrefix.size())));
+   // Aliased to the home directory, as the document paths checked by
+   // isIndexableDocument() are, so a hidden folder above it doesn't count here
+   // either.
+   FilePath path(uri.substr(filePrefix.size()));
+   return isSensitivePath(FilePath(module_context::createAliasedPath(path)));
 }
 
 void forwardDocChange(const lsp::DidChangeTextDocumentParams& params)

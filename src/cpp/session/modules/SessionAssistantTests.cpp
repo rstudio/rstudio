@@ -990,6 +990,17 @@ TEST_F(FocusedDocumentTest, NewAgentIsNotSentOpenQuartoDocumentInHiddenFolder)
    EXPECT_EQ(didOpenFor(writesAfterInitialization(), uri(id)), "");
 }
 
+TEST_F(FocusedDocumentTest, NewAgentIsSentFocusOfRDocumentReachedThroughDotFolders)
+{
+   // As file.edit("./sub/../analysis.R") opens it
+   std::string id = openDocument("./sub/../analysis.R");
+   focusDocumentForTesting(id);
+
+   resetForNewAgentForTesting();
+   resendFocusForTesting();
+   EXPECT_TRUE(containsFocus(writesAfterInitialization(), uri(id)));
+}
+
 TEST_F(FocusedDocumentTest, NewAgentIsSentFocusOfRDocumentWithoutExtension)
 {
    std::string id = openDocument("Rprofile");
