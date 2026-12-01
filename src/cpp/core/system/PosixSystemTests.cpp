@@ -141,6 +141,8 @@ TEST(PosixTests, CreationTimeParsesCommandNameWithSpaces)
    ASSERT_EQ(1, ::write(done[1], "x", 1));
    int status;
    ASSERT_EQ(child, ::waitpid(child, &status, 0));
+   ASSERT_TRUE(WIFEXITED(status));
+   EXPECT_EQ(0, WEXITSTATUS(status));
 }
 
 #endif
