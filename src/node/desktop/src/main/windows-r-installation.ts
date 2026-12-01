@@ -44,7 +44,7 @@ export function rArchitectureWin32(binDir: string): string | undefined {
 
 /**
  * True on ARM64 Windows, even in an x64 process under emulation, where
- * process.arch, os.arch() and os.machine() all report x64: reads the machine
+ * process.arch, os.arch() and os.machine() all report an x64 machine: reads the machine
  * type of System32's kernel32.dll.
  */
 export function isArm64MachineWin32(): boolean {

@@ -175,7 +175,8 @@ ipcRenderer.on('initialize', (_event, data) => {
     }
   });
 
-  // on an ARM64 machine, list the native (ARM64) installations first, in their order
+  // on an ARM64 machine, list the native (ARM64) installations first, in their
+  // order, and with no saved choice, select the first of them
   if (data.preferArm64 as boolean) {
     void Promise.all(listed)
       .then(() => {

@@ -132,9 +132,10 @@ export function rChooserLikely(): boolean {
 }
 
 /**
- * Resolves an R home directory to the R executable it holds (bin/x64/Rterm.exe,
- * then bin/i386/Rterm.exe, on Windows, or bin/Rterm.exe for an ARM64 R, which
- * has no architecture subfolder; bin/R elsewhere). Any other path -- an
+ * Resolves an R home directory to the R executable it holds: on Windows,
+ * bin/Rterm.exe when the R keeps it there (an ARM64 R, which has no
+ * architecture subfolder; see rTermInBinFolderWin32), otherwise
+ * bin/x64/Rterm.exe, then bin/i386/Rterm.exe; bin/R elsewhere. Any other path -- an
  * executable, a directory holding no R, or a path that doesn't exist -- is
  * returned as it is, so that validation reports it.
  */
@@ -1184,9 +1185,10 @@ export function findRInstallationsWin32(): string[] {
     `${getenv('ProgramFiles')}/R`,
     `${getenv('ProgramFiles(x86)')}/R`,
     `${getenv('LOCALAPPDATA')}/Programs/R`,
-    // ARM64 R: CRAN's installer (admin, then per-user) and rig's user mode
+    // ARM64 R from CRAN's installer (admin, then per-user)
     `${getenv('ProgramFiles')}/R-aarch64`,
     `${getenv('LOCALAPPDATA')}/Programs/R-aarch64`,
+    // R installed by rig in user mode, of either architecture
     `${getenv('APPDATA')}/rig/data/r`,
   ];
 

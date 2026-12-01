@@ -1277,7 +1277,8 @@
 #' rows. 'current' marks the one in use, which is offered even when it was
 #' found nowhere else (e.g. an R the user browsed to). 'emulated' marks an
 #' installation that would not run natively here (an x86_64 R on an Apple
-#' silicon Mac), and 'orthogonal' is as for findInstalledRVersion().
+#' silicon Mac or on ARM64 Windows), and 'orthogonal' is as for
+#' findInstalledRVersion().
 #'
 #' @param minimum The oldest version of R this build of RStudio supports.
 #' @param installed The R installations, as from rInstallations.list().
@@ -1474,8 +1475,9 @@
    if (!file.exists(binary))
       return("")
 
-   # Windows' Rterm.exe and Rgui.exe (in bin/x64 or bin/i386, the executable
-   # the desktop keeps) don't take R's subcommands: asked for RHOME, they
+   # Windows' Rterm.exe and Rgui.exe (in bin/x64 or bin/i386, or in bin itself
+   # for an ARM64 R; the executable the desktop keeps) don't take R's
+   # subcommands: asked for RHOME, they
    # start R instead. Their home is the directory holding 'bin'.
    if (windows && tolower(basename(binary)) %in% c("rterm.exe", "rgui.exe"))
    {
