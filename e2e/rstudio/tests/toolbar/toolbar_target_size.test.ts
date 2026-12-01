@@ -36,7 +36,11 @@ const EXPECTED_MAIN_TARGETS = ['#rstudio_tb_opensourcedoc', '#rstudio_open_mru_m
 // Search boxes in the main toolbar and in a pane toolbar. Typing shows a
 // clear button, whose 11px icon sits in a 24px target that reaches past the
 // 18px box. While that button was 11x11, axe failed it and the input under it.
-const SEARCH_WIDGETS = ['#rstudio_code_search_widget', '#rstudio_sw_environment'];
+// A rebuilt Environment pane's search box has an id that only starts with this.
+const SEARCH_WIDGETS = [
+  '#rstudio_code_search_widget',
+  `${ENVIRONMENT_PANEL} [id^="rstudio_sw_environment"]`,
+];
 // Text no file, function or object matches, so no suggestion list opens
 const NO_MATCH_TEXT = 'zqxjzqxj';
 
@@ -110,22 +114,29 @@ test.describe('Toolbar target size (#19786)', () => {
         .map((node) => node.html);
       expect(scanned.filter((html) => html.startsWith('<input')), 'inputs scanned')
         .toHaveLength(SEARCH_WIDGETS.length);
-      expect(scanned.filter((html) => html.includes('rstudio-ImageButton')), 'clear buttons scanned')
-        .toHaveLength(SEARCH_WIDGETS.length);
+      expect(
+        scanned.filter((html) => html.includes('rstudio-ImageButton')),
+        'clear buttons scanned',
+      ).toHaveLength(SEARCH_WIDGETS.length);
       expectNoFindings(results);
 
-      // A click 2px above the box, in line with the icon, lands on the target
+      // The target's top row is above the visible box, and a click there clears it
       for (const widget of SEARCH_WIDGETS) {
         const box = await page.locator(`${widget} .search`).boundingBox();
-        const icon = await page.locator(`${widget} button img`).boundingBox();
+        const target = await page.locator(`${widget} button`).boundingBox();
         expect(box, `${widget} box`).not.toBeNull();
-        expect(icon, `${widget} icon`).not.toBeNull();
-        await page.mouse.click(icon!.x + icon!.width / 2, box!.y - 2);
+        expect(target, `${widget} clear button`).not.toBeNull();
+        const y = target!.y + 1;
+        expect(y, `${widget} click point is above the box`).toBeLessThan(box!.y);
+        await page.mouse.click(target!.x + target!.width / 2, y);
         await expect(page.locator(`${widget} input`), `${widget} cleared`).toHaveValue('');
       }
     } finally {
-      for (const widget of SEARCH_WIDGETS)
-        await page.locator(`${widget} input`).fill('');
+      // Logged only, so a cleanup problem can't hide the original error
+      for (const widget of SEARCH_WIDGETS) {
+        await page.locator(`${widget} input`).fill('').catch((err: Error) =>
+          console.warn(`${widget} search box not emptied: ${err.message}`));
+      }
       await page.keyboard.press('Escape');
     }
   });
