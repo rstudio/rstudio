@@ -331,11 +331,13 @@ to the DMG. The site itself names each platform in a per-branch `_index.md`
 (in the `rstudio/latest-builds` repository), so a new platform needs one there
 before it is displayed.
 
-Administrators can keep the update notification but send users to the download
-page instead with the `RSTUDIO_DISABLE_IN_APP_UPDATES` environment variable
-(packaged Desktop builds do not read an `rsession.conf`, so there is no option
-for it); the existing `RSTUDIO_DISABLE_CHECK_FOR_UPDATES` still turns update
-checks off entirely.
+Administrators can turn the builds-site check off with the
+`RSTUDIO_DISABLE_IN_APP_UPDATES` environment variable (packaged Desktop builds
+do not read an `rsession.conf`, so there is no option for it). Only the
+session's check then runs: it still announces new releases, with "Quit and
+Download" sending users to the download page, but daily and preview builds are
+no longer told about newer builds, on any platform. The existing
+`RSTUDIO_DISABLE_CHECK_FOR_UPDATES` still turns update checks off entirely.
 
 For testing a build against another channel or copy of the API, the desktop
 honours `RSTUDIO_UPDATE_API_URL`, `RSTUDIO_UPDATE_CHANNEL` (also enables

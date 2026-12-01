@@ -993,6 +993,38 @@ describe('updater', () => {
     });
   }
 
+  it('follows dailies to the branch now receiving them after a release cut, on Linux too', async () => {
+    const releaseIndexUrl = 'https://api.test/api/v1/release/index.json';
+    const newBranchUrl = 'https://api.test/rstudio/quince-tree/index.json';
+    const newDaily = '2027.01.0-daily+3';
+
+    delete process.env.RSTUDIO_UPDATE_BRANCH;
+    try {
+      const { host, updater } = setup('linux', { format: 'deb', packaged: true });
+      host.responses.set(
+        releaseIndexUrl,
+        JSON.stringify({
+          released: [],
+          in_development: [
+            { branch: 'parrot-balsam', latest_build: { build: '2026.12.0+205' } },
+            { branch: 'quince-tree', latest_build: { build: newDaily } },
+          ],
+        }),
+      );
+      host.responses.set(newBranchUrl, indexFor(newDaily));
+      // the build's own branch, which now gets only release candidates
+      host.index = indexFor('2026.12.0+205');
+
+      const result = await updater.checkForUpdates(true);
+      assert.deepEqual(host.requests, [releaseIndexUrl, newBranchUrl]);
+      assert.equal(result.status, 'available');
+      assert.equal(result['update-version'], newDaily);
+      assert.equal(result['update-url'], 'https://dl.test/RStudio-2027.01.0-daily-3.deb');
+    } finally {
+      process.env.RSTUDIO_UPDATE_BRANCH = 'parrot-balsam';
+    }
+  });
+
   it('links the tarball for a Linux copy unpacked from one', async () => {
     const { updater } = setup('linux', { format: 'deb', packaged: false });
     const result = await updater.checkForUpdates(true);
