@@ -15,10 +15,12 @@
 
 import { describe } from 'mocha';
 import { assert } from 'chai';
-import { mkdtempSync, rmSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import sinon from 'sinon';
 
+import { logger } from '../../../src/core/logger';
 import { readPeMachine } from '../../../src/core/pe';
 import {
   isArm64MachineWin32,
@@ -74,8 +76,29 @@ describe('windows-r-installation', () => {
     assert.strictEqual(rArchitectureWin32(join(rHome, 'bin', 'x64')), 'x64');
   });
 
-  it('reports no architecture when R.dll is missing', () => {
-    assert.isUndefined(rArchitectureWin32(join(rHome, 'bin')));
+  it('reports no architecture when R.dll is missing, logging it at debug level', () => {
+    const debug = sinon.stub(logger(), 'logDebug');
+    const warning = sinon.stub(logger(), 'logWarning');
+    try {
+      assert.isUndefined(rArchitectureWin32(join(rHome, 'bin')));
+      assert.isTrue(debug.calledOnce);
+      assert.isTrue(warning.notCalled);
+    } finally {
+      debug.restore();
+      warning.restore();
+    }
+  });
+
+  it('warns when R.dll is there but cannot be read', () => {
+    // a folder in place of the file can't be read as one
+    mkdirSync(join(rHome, 'bin', 'R.dll'), { recursive: true });
+    const warning = sinon.stub(logger(), 'logWarning');
+    try {
+      assert.isUndefined(rArchitectureWin32(join(rHome, 'bin')));
+      assert.isTrue(warning.calledOnce);
+    } finally {
+      warning.restore();
+    }
   });
 
   it('tells an ARM64 machine from kernel32.dll on Windows, and is false elsewhere', () => {

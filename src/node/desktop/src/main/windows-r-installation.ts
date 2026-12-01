@@ -31,7 +31,13 @@ export function rArchitectureWin32(binDir: string): string | undefined {
     logger().logDebug(`R architecture from ${rDll}: ${machine ?? 'not a PE image'}`);
     return machine;
   } catch (error: unknown) {
-    logger().logDebug(`Could not read R architecture from ${rDll}: ${String(error)}`);
+    // an x64 or 32-bit R has no bin\R.dll, so only a missing file is expected
+    const message = `Could not read R architecture from ${rDll}: ${String(error)}`;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      logger().logDebug(message);
+    } else {
+      logger().logWarning(message);
+    }
     return undefined;
   }
 }
