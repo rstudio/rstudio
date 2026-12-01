@@ -205,13 +205,26 @@ describe('update feed', () => {
       assert.deepEqual(platformKeys('win32', 'arm64'), { download: 'windows-arm64', install: 'windows-arm64' });
     });
 
-    it('names only the package for Linux, by format and architecture', () => {
-      assert.deepEqual(platformKeys('linux', 'x64', 'deb'), { download: 'jammy-amd64', install: null });
-      assert.deepEqual(platformKeys('linux', 'arm64', 'deb'), { download: 'jammy-arm64', install: null });
-      assert.deepEqual(platformKeys('linux', 'x64', 'rpm'), { download: 'rhel9-x86_64', install: null });
-      assert.deepEqual(platformKeys('linux', 'arm64', 'rpm'), { download: 'rhel9-arm64', install: null });
+    it('names only the download for Linux, by format, architecture, and how it was installed', () => {
+      const deb = { format: 'deb', packaged: true } as const;
+      const rpm = { format: 'rpm', packaged: true } as const;
+      assert.deepEqual(platformKeys('linux', 'x64', deb), { download: 'jammy-amd64', install: null });
+      assert.deepEqual(platformKeys('linux', 'arm64', deb), { download: 'jammy-arm64', install: null });
+      assert.deepEqual(platformKeys('linux', 'x64', rpm), { download: 'rhel9-x86_64', install: null });
+      assert.deepEqual(platformKeys('linux', 'arm64', rpm), { download: 'rhel9-arm64', install: null });
+
+      // an unpacked copy is offered the tarball, which installing the package would not update
+      assert.deepEqual(platformKeys('linux', 'x64', { ...deb, packaged: false }), {
+        download: 'jammy-amd64-xcopy',
+        install: null,
+      });
+      assert.deepEqual(platformKeys('linux', 'arm64', { ...rpm, packaged: false }), {
+        download: 'rhel9-arm64-xcopy',
+        install: null,
+      });
+
       assert.isNull(platformKeys('linux', 'x64'));
-      assert.isNull(platformKeys('linux', 'ppc64', 'deb'));
+      assert.isNull(platformKeys('linux', 'ppc64', deb));
     });
   });
 

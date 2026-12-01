@@ -25,8 +25,15 @@ import {
   takeRelaunchProject,
 } from '../../../src/main/relaunch-project';
 import { FileStamp } from '../../../src/main/installer-staging';
-import { BuildArtifact, LinuxPackageFormat } from '../../../src/main/update-feed';
-import { InstallFailure, installerEnvironment, UpdateHook, Updater, UpdaterHost } from '../../../src/main/updater';
+import { BuildArtifact, LinuxInstall } from '../../../src/main/update-feed';
+import {
+  InstallFailure,
+  installerEnvironment,
+  readLinuxInstall,
+  UpdateHook,
+  Updater,
+  UpdaterHost,
+} from '../../../src/main/updater';
 import { WindowsInstallMode } from '../../../src/main/windows-install-mode';
 import { restore, saveAndClear } from '../unit-utils';
 
@@ -75,6 +82,7 @@ function indexFor(version: string): string {
     'macos-zip': artifact(version, 'zip'),
     windows: artifact(version, 'exe'),
     'jammy-amd64': artifact(version, 'deb'),
+    'jammy-amd64-xcopy': artifact(version, 'tar.gz'),
     'rhel9-x86_64': artifact(version, 'rpm'),
   };
   return JSON.stringify({ products: { electron: { platforms } } });
@@ -116,7 +124,7 @@ class FakeHost implements UpdaterHost {
   constructor(
     readonly platform: NodeJS.Platform,
     readonly dir: string,
-    readonly linuxPackageFormat: LinuxPackageFormat | null = null,
+    readonly linuxInstall: LinuxInstall | null = null,
   ) {
     this.execPath =
       platform === 'win32' ? 'C:\\RStudio\\rstudio.exe' : '/Applications/RStudio.app/Contents/MacOS/RStudio';
@@ -256,8 +264,8 @@ describe('updater', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  function setup(platform: NodeJS.Platform = 'darwin', linuxFormat: LinuxPackageFormat | null = null) {
-    const host = new FakeHost(platform, dir, linuxFormat);
+  function setup(platform: NodeJS.Platform = 'darwin', linux: LinuxInstall | null = null) {
+    const host = new FakeHost(platform, dir, linux);
     return { host, updater: new Updater(host) };
   }
 
@@ -967,12 +975,14 @@ describe('updater', () => {
     ['rpm', 'rpm'],
   ] as const) {
     it(`announces a newer build on Linux (${format}) and links its package, but never installs it`, async () => {
-      const { host, updater } = setup('linux', format);
+      const { host, updater } = setup('linux', { format, packaged: true });
       const result = await updater.checkForUpdates(true);
       assert.equal(result.status, 'available');
       assert.equal(result['update-version'], A);
       assert.equal(result['update-url'], `https://dl.test/RStudio-2026.12.0-daily-11.${ext}`);
       assert.isFalse(result['can-install']);
+      // rstudio.org answers nothing for a daily build, so its answer must not overrule this one
+      assert.isFalse(result['confirm-with-session']);
 
       await updater.downloadUpdate(A);
       assert.deepEqual(host.lastNotification(), [
@@ -983,17 +993,69 @@ describe('updater', () => {
     });
   }
 
+  it('links the tarball for a Linux copy unpacked from one', async () => {
+    const { updater } = setup('linux', { format: 'deb', packaged: false });
+    const result = await updater.checkForUpdates(true);
+    assert.equal(result.status, 'available');
+    assert.equal(result['update-url'], 'https://dl.test/RStudio-2026.12.0-daily-11.tar.gz');
+    assert.isFalse(result['can-install']);
+  });
+
   it('says when a Linux build is up to date', async () => {
-    const { host, updater } = setup('linux', 'deb');
+    const { host, updater } = setup('linux', { format: 'deb', packaged: true });
     host.index = indexFor(current);
     assert.equal((await updater.checkForUpdates(true)).status, 'up-to-date');
+  });
+
+  describe('readLinuxInstall', () => {
+    const ubuntu = 'ID=ubuntu\nID_LIKE=debian\n';
+    const rocky = 'ID="rocky"\nID_LIKE="rhel centos fedora"\n';
+
+    /** a reader that answers `files` and fails for any other file, recording what was read */
+    function reader(files: Record<string, string>) {
+      const read: string[] = [];
+      const readFile = (file: string): string => {
+        read.push(file);
+        if (!(file in files)) {
+          throw new Error(`ENOENT: ${file}`);
+        }
+        return files[file];
+      };
+      return { read, readFile };
+    }
+
+    it('prefers /etc/os-release', () => {
+      const { read, readFile } = reader({ '/etc/os-release': ubuntu, '/usr/lib/os-release': rocky });
+      assert.deepEqual(readLinuxInstall('/usr/lib/rstudio/rstudio', readFile), { format: 'deb', packaged: true });
+      assert.deepEqual(read, ['/etc/os-release']);
+    });
+
+    it('falls back to /usr/lib/os-release when /etc/os-release cannot be read', () => {
+      const { read, readFile } = reader({ '/usr/lib/os-release': rocky });
+      assert.deepEqual(readLinuxInstall('/usr/lib/rstudio/rstudio', readFile), { format: 'rpm', packaged: true });
+      assert.deepEqual(read, ['/etc/os-release', '/usr/lib/os-release']);
+    });
+
+    it('knows nothing when neither file can be read, or the format is unknown', () => {
+      assert.isNull(readLinuxInstall('/usr/lib/rstudio/rstudio', reader({}).readFile));
+      assert.isNull(readLinuxInstall('/usr/lib/rstudio/rstudio', reader({ '/etc/os-release': 'ID=arch\n' }).readFile));
+    });
+
+    it('tells a copy unpacked elsewhere from one the packages installed', () => {
+      const { readFile } = reader({ '/etc/os-release': ubuntu });
+      assert.deepEqual(readLinuxInstall('/home/me/rstudio-2026.12.0-daily-240/rstudio', readFile), {
+        format: 'deb',
+        packaged: false,
+      });
+    });
   });
 
   it('is unsupported when disabled, on a Linux of unknown format, and for a version never offered', async () => {
     process.env.RSTUDIO_DISABLE_IN_APP_UPDATES = '1';
     try {
       assert.equal((await setup('darwin').updater.checkForUpdates(true)).status, 'unsupported');
-      assert.equal((await setup('linux', 'deb').updater.checkForUpdates(true)).status, 'unsupported');
+      const linux = setup('linux', { format: 'deb', packaged: true });
+      assert.equal((await linux.updater.checkForUpdates(true)).status, 'unsupported');
     } finally {
       delete process.env.RSTUDIO_DISABLE_IN_APP_UPDATES;
     }

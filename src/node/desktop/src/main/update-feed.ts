@@ -74,6 +74,13 @@ export interface PlatformKeys {
 /** The package format of a Linux distribution, which picks the package it is offered. */
 export type LinuxPackageFormat = 'deb' | 'rpm';
 
+/** How a Linux copy of RStudio was installed, which picks the download it is offered. */
+export interface LinuxInstall {
+  format: LinuxPackageFormat;
+  /** installed from the .deb or .rpm, rather than unpacked from the tarball */
+  packaged: boolean;
+}
+
 /**
  * Parse an RStudio version string: <YYYY>.<MM>.<patch>[-<tag>]+<build>[.pro<n>].
  * Returns null when the string does not look like one.
@@ -179,13 +186,15 @@ export function updateIndexUrl(baseUrl: string, channel: UpdateChannel, branch: 
 /**
  * The platform entries to read, or null when the builds site has nothing
  * for this platform. Linux is told about an update but never installs one
- * (#4186 tracks package repositories), so it reads only the package for
- * `linuxFormat`, and gets nothing when that is unknown.
+ * (#4186 tracks package repositories), so it reads only what `linux` should
+ * download: the package for its format, or that format's tarball for a copy
+ * that was unpacked rather than installed, which installing the package
+ * would leave as it is. It gets nothing when the format is unknown.
  */
 export function platformKeys(
   platform: NodeJS.Platform,
   arch: string,
-  linuxFormat: LinuxPackageFormat | null = null,
+  linux: LinuxInstall | null = null,
 ): PlatformKeys | null {
   switch (platform) {
     case 'darwin':
@@ -199,16 +208,16 @@ export function platformKeys(
       // each format is built once, the .deb on jammy and the .rpm on rhel9;
       // the site's other Ubuntu and RHEL entries link those same files, and
       // the release API's build indexes list only these two
-      if (arch !== 'x64' && arch !== 'arm64') {
+      if (!linux || (arch !== 'x64' && arch !== 'arm64')) {
         return null;
       }
-      if (linuxFormat === 'deb') {
-        return { download: arch === 'x64' ? 'jammy-amd64' : 'jammy-arm64', install: null };
+      let key: string;
+      if (linux.format === 'deb') {
+        key = arch === 'x64' ? 'jammy-amd64' : 'jammy-arm64';
+      } else {
+        key = arch === 'x64' ? 'rhel9-x86_64' : 'rhel9-arm64';
       }
-      if (linuxFormat === 'rpm') {
-        return { download: arch === 'x64' ? 'rhel9-x86_64' : 'rhel9-arm64', install: null };
-      }
-      return null;
+      return { download: linux.packaged ? key : `${key}-xcopy`, install: null };
     }
     default:
       return null;

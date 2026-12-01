@@ -256,7 +256,9 @@ The channel comes from the version's pre-release tag (`release` when there is
 none) and the entry from
 `products.electron.platforms`: `macos` and `macos-zip` on macOS, `windows` on
 Windows, and on Linux `jammy-<arch>` (the `.deb`) or `rhel9-<arch>` (the
-`.rpm`), chosen by the `ID` and `ID_LIKE` of `/etc/os-release`. Each Linux
+`.rpm`), chosen by the `ID` and `ID_LIKE` of `/etc/os-release` (or
+`/usr/lib/os-release`), with `-xcopy` appended (the tarball) for a copy that
+does not run from `/usr/lib/rstudio`, where the packages install it. Each Linux
 package is built once, and the site's other Ubuntu and RHEL entries link those
 same files; the release API's build indexes list only these two. Linux is never
 offered "Install and Restart" (#4186 tracks package repositories), but reading
