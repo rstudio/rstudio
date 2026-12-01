@@ -1416,7 +1416,7 @@ FilePath ProjectContext::resolvePackageDirectoryInProject() const
 
    // Root-level exclusions can filter package contents without filtering the
    // registered root itself. Both metadata files and R sources need coverage.
-   for (const std::string& name : {"DESCRIPTION", "NAMESPACE", "R"})
+   for (const std::string name : {"DESCRIPTION", "NAMESPACE", "R"})
    {
       FilePath path = indexedDir.completeChildPath(name);
       FileInfo info(path.getAbsolutePath(), name == "R");

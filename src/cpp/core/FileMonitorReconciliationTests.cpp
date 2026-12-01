@@ -112,7 +112,9 @@ TEST_F(FileMonitorReconciliationTests, RecursiveRescanReportsFailureAndRecovery)
    {
       SCOPED_TRACE(empty);
       if (!empty)
+      {
          ASSERT_FALSE(writeStringToFile(source_, "x <- 1\n"));
+      }
       files_.clear();
       ASSERT_FALSE(system::scanFiles(FileInfo(root_), options_, &files_));
 

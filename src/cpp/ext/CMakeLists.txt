@@ -359,8 +359,13 @@ set(STATIC_CRT OFF CACHE BOOL "" FORCE)
 # (CMP0067: CMake's check functions take the policies of whoever includes them
 # first, which is us), and without _GNU_SOURCE glibc then hides what they look
 # for (e.g. struct stat's st_mtim), so define it for the checks too
+#
+# libgit2 also inherits the diagnostics we enable for src/cpp as a whole (e.g.
+# -Wnull-dereference, -Wlogical-op), and reports dozens of warnings under them
+# that we cannot act on. Those flags land after CMAKE_C_FLAGS on the command
+# line, so a -Wno-<warning> here would lose to them; -w wins wherever it is
 if(NOT MSVC)
-   set(LIBGIT2_CFLAGS "-D_GNU_SOURCE")
+   set(LIBGIT2_CFLAGS "-D_GNU_SOURCE -w")
 endif()
 
 # Choose libgit2's regex backend. On Windows we use the bundled PCRE ("builtin"),
@@ -658,7 +663,11 @@ if(WIN32)
    target_compile_options(rstudio-hunspell PRIVATE /wd4244 /wd4267)
    target_compile_options(rstudio-hunspell INTERFACE /wd4996)
 else()
-   target_compile_options(rstudio-hunspell PRIVATE -Wno-deprecated-declarations -Wno-sign-compare -Wno-unused-but-set-variable)
+   target_compile_options(rstudio-hunspell PRIVATE
+      -Wno-deprecated-declarations
+      -Wno-null-dereference
+      -Wno-sign-compare
+      -Wno-unused-but-set-variable)
 endif()
 
 
