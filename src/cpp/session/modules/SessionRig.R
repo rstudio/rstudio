@@ -1440,10 +1440,16 @@
 
 #' The builds of R to choose between when installing R, the native one first:
 #' only where an x86_64 build also runs (ARM64 Windows, Apple silicon Macs).
-.rs.addFunction("rig.installArchitectures", function(machine = .rs.rig.machine())
+#' On ARM64 Windows without an ARM64 rsession, only the x86_64 build, which
+#' is the one this RStudio can run (rig's default there would be ARM64).
+.rs.addFunction("rig.installArchitectures", function(machine = .rs.rig.machine(),
+                                                    arm64Session = .rs.rInstallations.arm64SessionAvailable())
 {
-   preferred <- .rs.rInstallations.preferredArchitecture(machine)
-   if (is.null(preferred)) character() else c(preferred, "x86_64")
+   preferred <- .rs.rInstallations.preferredArchitecture(machine, arm64Session)
+   if (!is.null(preferred))
+      return(c(preferred, "x86_64"))
+
+   if (.rs.platform.isWindows && identical(machine, "arm64")) "x86_64" else character()
 })
 
 #' Run rig, returning its output (stdout and stderr together) with any exit

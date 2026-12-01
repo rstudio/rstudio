@@ -1976,12 +1976,21 @@ test_that("the architectures of a Windows R build are read from R.dll", {
 test_that("installing R offers a choice of build only where both builds run", {
 
    if (.rs.platform.isMacos || .rs.platform.isWindows)
-      expect_identical(.rs.rig.installArchitectures("arm64"), c("arm64", "x86_64"))
+      expect_identical(.rs.rig.installArchitectures("arm64", arm64Session = TRUE), c("arm64", "x86_64"))
    else
-      expect_identical(.rs.rig.installArchitectures("arm64"), character())
+      expect_identical(.rs.rig.installArchitectures("arm64", arm64Session = TRUE), character())
 
-   expect_identical(.rs.rig.installArchitectures("x86-64"), character())
-   expect_identical(.rs.rig.installArchitectures("x86_64"), character())
+   # an RStudio without an ARM64 rsession installs only the x64 build on ARM64
+   # Windows (rig would otherwise pick ARM64); macOS is unaffected
+   if (.rs.platform.isWindows)
+      expect_identical(.rs.rig.installArchitectures("arm64", arm64Session = FALSE), "x86_64")
+   else if (.rs.platform.isMacos)
+      expect_identical(.rs.rig.installArchitectures("arm64", arm64Session = FALSE), c("arm64", "x86_64"))
+   else
+      expect_identical(.rs.rig.installArchitectures("arm64", arm64Session = FALSE), character())
+
+   expect_identical(.rs.rig.installArchitectures("x86-64", arm64Session = TRUE), character())
+   expect_identical(.rs.rig.installArchitectures("x86_64", arm64Session = FALSE), character())
 
 })
 
