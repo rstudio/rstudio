@@ -351,19 +351,16 @@ describe('fixWindowsRExecutablePath', () => {
   let bin = '';
 
   // it rewrites only on Windows, and inserts x64 only in an x64 process
-  beforeEach(function () {
-    if (process.platform !== 'win32' || process.arch !== 'x64') {
-      this.skip();
-    }
+  beforeEach(() => {
+    sinon.stub(process, 'platform').value('win32');
+    sinon.stub(process, 'arch').value('x64');
     rHome = mkdtempSync(join(tmpdir(), 'fix-r-path-test-'));
     bin = join(rHome, 'bin');
   });
 
   afterEach(() => {
-    if (rHome !== '') {
-      rmSync(rHome, { recursive: true, force: true });
-      rHome = '';
-    }
+    sinon.restore();
+    rmSync(rHome, { recursive: true, force: true });
   });
 
   function pickRExe(): string {

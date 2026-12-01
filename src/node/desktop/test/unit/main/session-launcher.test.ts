@@ -102,6 +102,36 @@ describe('SessionLauncher', () => {
       assert.strictEqual(withMissingArm64SessionNote('session aborted', 3), 'session aborted');
     });
   });
+  describe('showLaunchErrorPage', () => {
+    // the failure detail handed to the launch error page; with no window open, no page loads
+    async function launchFailedText(missingArm64Session: boolean, exitCode: number): Promise<string> {
+      const launcher = getNewLauncher();
+      launcher.missingArm64Session = missingArm64Session;
+      launcher.sessionProcess = { exitCode } as never;
+      sinon.stub(launcher, 'getRecentSessionLogs').resolves(['Log File', '[No logs available]']);
+      const setErrorPageInfo = sinon.stub();
+      appState().gwtCallback = { setErrorPageInfo } as unknown as GwtCallback;
+      await launcher.showLaunchErrorPage();
+      return (setErrorPageInfo.firstCall.args[0] as Map<string, string>).get('launch_failed') ?? '';
+    }
+
+    afterEach(() => {
+      sinon.restore();
+    });
+
+    it('explains a missing ARM64 session when the session could not load', async () => {
+      const note = i18next.t('sessionLauncherTs.noArm64Session');
+      assert.isTrue((await launchFailedText(true, 0xc000007b)).startsWith(note));
+    });
+    it('adds no note when an ARM64 session was found', async () => {
+      const note = i18next.t('sessionLauncherTs.noArm64Session');
+      assert.notInclude(await launchFailedText(false, 0xc000007b), note);
+    });
+    it('adds no note when the session failed for another reason', async () => {
+      const note = i18next.t('sessionLauncherTs.noArm64Session');
+      assert.notInclude(await launchFailedText(true, 1), note);
+    });
+  });
   it('buildLaunchContext sets RS_LOCAL_PEER on Win32', async () => {
     const launcher = getNewLauncher();
     await launcher.buildLaunchContext();
@@ -715,14 +745,17 @@ describe('SessionLauncher', () => {
       R_HOME: '',
     };
 
-    // a session folder with the given subfolders, each holding both session builds
-    function launcherWithSessions(...subdirs: string[]): SessionLauncher {
-      const dir = mkdtempSync(join(tmpdir(), 'rsession-'));
-      for (const subdir of ['', ...subdirs]) {
-        mkdirSync(join(dir, subdir), { recursive: true });
-        writeFileSync(join(dir, subdir, 'rsession.exe'), '');
-        writeFileSync(join(dir, subdir, 'rsession-utf8.exe'), '');
-      }
+    const kArm64 = 0xaa64;
+    const kX64 = 0x8664;
+    let temps: string[] = [];
+
+    function tempDir(prefix: string): string {
+      const dir = mkdtempSync(join(tmpdir(), prefix));
+      temps.push(dir);
+      return dir;
+    }
+
+    function launcherIn(dir: string): SessionLauncher {
       return new SessionLauncher(
         new FilePath(join(dir, 'rsession.exe')),
         new FilePath(),
@@ -732,39 +765,43 @@ describe('SessionLauncher', () => {
       );
     }
 
-    // a fake R of the given machine type: ARM64 in bin, anything else in bin\x64
+    // a session folder with the given subfolders, each holding both session builds
+    function launcherWithSessions(...subdirs: string[]): SessionLauncher {
+      const dir = tempDir('rsession-');
+      for (const subdir of ['', ...subdirs]) {
+        mkdirSync(join(dir, subdir), { recursive: true });
+        writeFileSync(join(dir, subdir, 'rsession.exe'), '');
+        writeFileSync(join(dir, subdir, 'rsession-utf8.exe'), '');
+      }
+      return launcherIn(dir);
+    }
+
+    // a fake UCRT R of the given machine type: ARM64 in bin, anything else in bin\x64
     function useR(machine: number): void {
-      const rHome = mkdtempSync(join(tmpdir(), 'r-home-'));
-      fakeRInstallWin32(rHome, machine === 0xaa64 ? { bin: machine } : { x64: machine });
+      const rHome = tempDir('r-home-');
+      fakeRInstallWin32(rHome, machine === kArm64 ? { bin: machine } : { x64: machine });
       process.env.R_HOME = rHome;
-      process.env.R_ARCH = machine === 0xaa64 ? '' : 'x64';
+      process.env.R_ARCH = machine === kArm64 ? '' : 'x64';
       process.env.R_RUNTIME = 'ucrt';
     }
 
+    // the Windows rules, run on every platform
     beforeEach(() => {
       saveAndClear(vars);
+      sinon.stub(process, 'platform').value('win32');
     });
 
     afterEach(() => {
+      sinon.restore();
       restore(vars);
+      for (const dir of temps) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+      temps = [];
     });
 
-    it('picks the build for the R in use on every launch', function () {
-      if (process.platform !== 'win32') {
-        this.skip();
-      }
-
-      const dir = mkdtempSync(join(tmpdir(), 'rsession-'));
-      writeFileSync(join(dir, 'rsession.exe'), '');
-      writeFileSync(join(dir, 'rsession-utf8.exe'), '');
-
-      const launcher = new SessionLauncher(
-        new FilePath(join(dir, 'rsession.exe')),
-        new FilePath(),
-        new FilePath(),
-        new ApplicationLaunch(),
-        null,
-      );
+    it('picks the build for the R in use on every launch', () => {
+      const launcher = launcherWithSessions();
 
       // a UCRT R needs the UTF-8 build, and switching back to an older R
       // returns to the regular one
@@ -775,50 +812,78 @@ describe('SessionLauncher', () => {
       assert.equal(launcher.sessionBinaryForR().getFilename(), 'rsession.exe');
     });
 
-    it('picks the ARM64 build for an ARM64 R', function () {
-      if (process.platform !== 'win32') {
-        this.skip();
-      }
-
+    it('picks the ARM64 build for an ARM64 R', () => {
       const launcher = launcherWithSessions('arm64');
-      useR(0xaa64);
+      useR(kArm64);
       const sessionPath = launcher.sessionBinaryForR();
       assert.equal(sessionPath.getFilename(), 'rsession-utf8.exe');
       assert.equal(sessionPath.getParent().getFilename(), 'arm64');
       assert.isFalse(launcher.missingArm64Session);
     });
 
-    it('keeps the regular build for an ARM64 R when no ARM64 build is installed', function () {
-      if (process.platform !== 'win32') {
-        this.skip();
-      }
+    it('picks the ARM64 build of the regular session for an ARM64 R that is not UCRT', () => {
+      const launcher = launcherWithSessions('arm64');
+      useR(kArm64);
+      process.env.R_RUNTIME = '';
+      const sessionPath = launcher.sessionBinaryForR();
+      assert.equal(sessionPath.getFilename(), 'rsession.exe');
+      assert.equal(sessionPath.getParent().getFilename(), 'arm64');
+    });
 
+    it('keeps the regular build for an ARM64 R when no ARM64 build is installed', () => {
       const launcher = launcherWithSessions();
-      useR(0xaa64);
+      useR(kArm64);
       const sessionPath = launcher.sessionBinaryForR();
       assert.equal(sessionPath.getFilename(), 'rsession-utf8.exe');
       assert.notEqual(sessionPath.getParent().getFilename(), 'arm64');
       assert.isTrue(launcher.missingArm64Session);
     });
 
-    it('keeps the regular build for an x64 R even when an ARM64 build is installed', function () {
-      if (process.platform !== 'win32') {
-        this.skip();
-      }
+    it('reports the ARM64 build missing when arm64 holds only the other build', () => {
+      const dir = tempDir('rsession-');
+      mkdirSync(join(dir, 'arm64'));
+      writeFileSync(join(dir, 'rsession.exe'), '');
+      writeFileSync(join(dir, 'rsession-utf8.exe'), '');
+      writeFileSync(join(dir, 'arm64', 'rsession.exe'), '');
+      const launcher = launcherIn(dir);
+      useR(kArm64);
+      const sessionPath = launcher.sessionBinaryForR();
+      assert.equal(sessionPath.getFilename(), 'rsession-utf8.exe');
+      assert.notEqual(sessionPath.getParent().getFilename(), 'arm64');
+      assert.isTrue(launcher.missingArm64Session);
+    });
 
+    it('clears the missing ARM64 build once the R in use is x64', () => {
+      const launcher = launcherWithSessions();
+      useR(kArm64);
+      launcher.sessionBinaryForR();
+      assert.isTrue(launcher.missingArm64Session);
+
+      useR(kX64);
+      launcher.sessionBinaryForR();
+      assert.isFalse(launcher.missingArm64Session);
+    });
+
+    it('treats an R whose R.dll cannot be read as not ARM64', () => {
       const launcher = launcherWithSessions('arm64');
-      useR(0x8664);
+      process.env.R_HOME = tempDir('r-home-');
+      process.env.R_ARCH = 'x64';
+      process.env.R_RUNTIME = 'ucrt';
+      const sessionPath = launcher.sessionBinaryForR();
+      assert.notEqual(sessionPath.getParent().getFilename(), 'arm64');
+      assert.isFalse(launcher.missingArm64Session);
+    });
+
+    it('keeps the regular build for an x64 R even when an ARM64 build is installed', () => {
+      const launcher = launcherWithSessions('arm64');
+      useR(kX64);
       const sessionPath = launcher.sessionBinaryForR();
       assert.equal(sessionPath.getFilename(), 'rsession-utf8.exe');
       assert.notEqual(sessionPath.getParent().getFilename(), 'arm64');
       assert.isFalse(launcher.missingArm64Session);
     });
 
-    it('still picks the 32-bit build for a 32-bit R', function () {
-      if (process.platform !== 'win32') {
-        this.skip();
-      }
-
+    it('still picks the 32-bit build for a 32-bit R', () => {
       const launcher = launcherWithSessions('x86', 'arm64');
       process.env.R_ARCH = 'i386';
       const sessionPath = launcher.sessionBinaryForR();
