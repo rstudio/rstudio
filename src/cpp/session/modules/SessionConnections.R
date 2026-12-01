@@ -436,12 +436,15 @@ options(
    )
 })
 
-.rs.addFunction("connectionReadInstallers", function() {
-   if (!.rs.isDesktop()) return(list())
+.rs.addFunction("connectionReadInstallers", function(arch = R.version$arch,
+                                                     windows = .rs.platform.isWindows,
+                                                     desktop = .rs.isDesktop(),
+                                                     installerPath = .rs.connectionOdbcInstallerPath()) {
+   if (!desktop) return(list())
    # offer no Posit Pro driver installers to ARM64 R on Windows, which can't load their x64 drivers
-   if (.rs.platform.isWindows && identical(R.version$arch, "aarch64")) return(list())
-   
-   installerPaths <- .rs.connectionFiles("\\.dcf$", .rs.connectionOdbcInstallerPath())
+   if (windows && identical(arch, "aarch64")) return(list())
+
+   installerPaths <- .rs.connectionFiles("\\.dcf$", installerPath)
 
    installers <- lapply(installerPaths, function(fullPath) {
       read.dcf(fullPath)
