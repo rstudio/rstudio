@@ -24,6 +24,7 @@ import {
   parseRelaunchMarker,
   takeRelaunchProject,
 } from '../../../src/main/relaunch-project';
+import { changeLanguage, initI18n } from '../../../src/main/i18n-manager';
 import { FileStamp } from '../../../src/main/installer-staging';
 import { BuildArtifact, LinuxInstall } from '../../../src/main/update-feed';
 import {
@@ -1022,6 +1023,22 @@ describe('updater', () => {
       assert.equal(result['update-url'], 'https://dl.test/RStudio-2027.01.0-daily-3.deb');
     } finally {
       process.env.RSTUDIO_UPDATE_BRANCH = 'parrot-balsam';
+    }
+  });
+
+  it("announces an update in the UI's language", async () => {
+    initI18n();
+    await changeLanguage('en');
+    try {
+      const { updater } = setup('linux', { format: 'deb', packaged: true });
+      let result = await updater.checkForUpdates(true);
+      assert.equal(result['update-message'], `RStudio ${A} is now available (you're using ${current})`);
+
+      await changeLanguage('fr');
+      result = await updater.checkForUpdates(true);
+      assert.equal(result['update-message'], `RStudio ${A} est maintenant disponible (vous utilisez ${current})`);
+    } finally {
+      await changeLanguage('en');
     }
   });
 

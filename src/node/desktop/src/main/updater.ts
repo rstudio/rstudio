@@ -314,7 +314,12 @@ export class Updater {
       status: 'available',
       'update-version': update.download.version,
       'update-url': update.download.url,
-      'update-message': `RStudio ${update.download.version} is now available (you're using ${this.currentVersion})`,
+      // GWT shows it as text, so the versions are not HTML-escaped
+      'update-message': i18next.t('updaterTs.updateAvailable', {
+        version: update.download.version,
+        current: this.currentVersion,
+        interpolation: { escapeValue: false },
+      }),
       'update-urgent': '0',
       'can-install': canInstall,
       'confirm-with-session': confirm,
