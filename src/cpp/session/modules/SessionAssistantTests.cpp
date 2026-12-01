@@ -818,8 +818,15 @@ protected:
 
    void TearDown() override
    {
+      // As closing a document does; the event clears the database's record
+      // of the document's path, which remove() leaves.
       for (const std::string& id : ids_)
+      {
+         std::string path;
+         source_database::getPath(id, &path);
          source_database::remove(id);
+         source_database::events().onDocRemoved(id, path);
+      }
       dir_.removeIfExists();
    }
 
