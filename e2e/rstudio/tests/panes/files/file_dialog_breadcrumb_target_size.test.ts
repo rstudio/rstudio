@@ -23,6 +23,10 @@ import { rPathLiteral } from '@utils/r';
 import { useSuiteSandbox } from '@utils/sandbox';
 
 const PROJECT_NAME = 'FileDialogBreadcrumbTargetSize';
+// Folders above the project, so the path overflows the dialog's 452px of
+// breadcrumb whatever the sandbox path is (it can be as short as /tmp on an
+// external server). With the project folder they take about 670px.
+const OVERFLOW_PARENTS = 'breadcrumb-overflow-parent-folder-one/breadcrumb-overflow-parent-folder-two';
 
 function scannedNodes(results: AxeResults): string[] {
   return [...results.passes, ...results.violations, ...results.incomplete]
@@ -51,7 +55,7 @@ test.describe('File dialog breadcrumb target size (#19786)', () => {
     test.setTimeout(180_000);
 
     // The "Go to project directory" button shows only while a project is open.
-    const projectDir = `${sandbox.dir}/${PROJECT_NAME}`.replace(/\\/g, '/');
+    const projectDir = `${sandbox.dir}/${OVERFLOW_PARENTS}/${PROJECT_NAME}`.replace(/\\/g, '/');
     const rprojPath = `${projectDir}/${PROJECT_NAME}.Rproj`;
     await executeInConsole(
       page,
@@ -88,7 +92,7 @@ test.describe('File dialog breadcrumb target size (#19786)', () => {
       await expect(dialog).toHaveCount(0, { timeout: TIMEOUTS.fileOpen });
     }
 
-    // The sandbox path is long enough that the breadcrumb scrolls.
+    // The breadcrumb scrolls, so the end of the path has to be scrolled into view.
     expect(crumbs.overflow, 'breadcrumb overflows').toBeGreaterThan(0);
     expect(crumbs.hiddenPx, 'current folder hidden behind the buttons (px)').toBeLessThanOrEqual(0.5);
 
