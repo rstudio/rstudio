@@ -9,6 +9,11 @@
 #   s3://rstudio-buildtools/Boost/boost-<version>-win-msvc<toolset>.zip
 #   s3://rstudio-buildtools/soci-msvc<toolset>-<soci-version>.zip
 #
+# With 'arm64', it also builds ARM64 Boost into an archive of its own; with
+# 'upload_arm64', it uploads that archive alone, never replacing one there:
+#
+#   s3://rstudio-buildtools/Boost/boost-<version>-win-msvc<toolset>-arm64.zip
+#
 # Prerequisites:
 #
 # - The Boost source archive Boost/boost_<X_Y_Z>.7z must already exist in
@@ -40,6 +45,14 @@ on:
         default: "4.0.3"
       upload:
         description: "Upload the built archives to s3://rstudio-buildtools"
+        type: boolean
+        default: false
+      arm64:
+        description: "Also build ARM64 Boost, in an archive of its own"
+        type: boolean
+        default: false
+      upload_arm64:
+        description: "Upload the ARM64 Boost archive alone (needs arm64; never replaces one already there)"
         type: boolean
         default: false
 
@@ -105,6 +118,41 @@ jobs:
             soci-msvc%MSVC_TOOLSET_VERSION%-%SOCI_VERSION%.zip ^
             .\install-soci\soci-msvc%MSVC_TOOLSET_VERSION%-%SOCI_VERSION%
 
+      # ARM64 Boost, cross-compiled on this x64 runner into boostarm64 folders
+      # beside the x64 boost32 and boost64 ones. It must come after
+      # install-boost.cmd has made the x64 archive, which zips the whole -static
+      # folders and would otherwise take in boostarm64. It has an archive of its
+      # own because install-dependencies.cmd skips a Boost folder that already
+      # exists, so ARM64 added to the x64 archive would never reach machines
+      # that have x64's.
+      - name: Build Boost (ARM64)
+        if: ${{ inputs.arm64 }}
+        working-directory: dependencies/windows/install-boost
+        shell: cmd
+        env:
+          BOOST_ARCH: arm64
+        run: |
+          set PATH=%CD%\..\tools;%PATH%
+          R --vanilla -s -f install-boost.R --args debug static || exit /b 1
+          R --vanilla -s -f install-boost.R --args release static || exit /b 1
+
+      # the build makes the boostarm64 folders before b2 runs, so check for libraries
+      - name: Package Boost (ARM64)
+        if: ${{ inputs.arm64 }}
+        working-directory: dependencies/windows
+        shell: cmd
+        run: |
+          set BOOST_PREFIX=boost-%BOOST_VERSION%-win-msvc%MSVC_TOOLSET_VERSION%
+          for %%V in (debug release) do (
+            if not exist "%BOOST_PREFIX%-%%V-static\boostarm64\lib\*.lib" (
+              echo No ARM64 Boost %%V libraries were built
+              exit /b 1
+            )
+          )
+          7z a -mmt8 -mx9 %BOOST_PREFIX%-arm64.zip ^
+            %BOOST_PREFIX%-debug-static\boostarm64 ^
+            %BOOST_PREFIX%-release-static\boostarm64 || exit /b 1
+
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -115,7 +163,7 @@ jobs:
           if-no-files-found: error
 
       - name: Configure AWS credentials
-        if: ${{ inputs.upload }}
+        if: ${{ inputs.upload || inputs.upload_arm64 }}
         uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
         with:
           role-to-assume: ${{ secrets.AWS_BUILDTOOLS_UPLOAD_ROLE_ARN }}
@@ -132,3 +180,20 @@ jobs:
           $sociZip = "soci-msvc$env:MSVC_TOOLSET_VERSION-$env:SOCI_VERSION.zip"
           aws s3 cp $sociZip "s3://rstudio-buildtools/$sociZip" --acl public-read
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # --if-none-match makes S3 refuse to replace an archive already there, as
+      # upload-openssl.sh does: builders that downloaded it would keep the old one
+      - name: Upload ARM64 Boost to rstudio-buildtools
+        if: ${{ inputs.upload_arm64 }}
+        working-directory: dependencies/windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = "boost-$env:BOOST_VERSION-win-msvc$env:MSVC_TOOLSET_VERSION-arm64.zip"
+          if (-not (Test-Path $zip)) {
+            Write-Error "$zip was not built; run with 'arm64' to build it"
+            exit 1
+          }
+          aws s3api put-object --bucket rstudio-buildtools --key "Boost/$zip" --body $zip `
+            --acl public-read --if-none-match '*'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host "Uploaded s3://rstudio-buildtools/Boost/$zip"

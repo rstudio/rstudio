@@ -2,7 +2,8 @@
 
 # This script copies OpenSSL archives built by dependencies/osx/build-openssl
 # (openssl-<version>-macos-<arch>.tar.gz) or
-# dependencies/windows/install-openssl (openssl-<version>.zip) into the
+# dependencies/windows/install-openssl (openssl-<version>.zip, and
+# openssl-<version>-arm64.zip for ARM64) into the
 # RStudio Build Tools (rstudio-buildtools) S3 bucket, at the paths the
 # dependency scripts download from. Presumes you've got the AWS command line
 # tools (awscli) installed, and configured with a valid AWS account.
@@ -23,13 +24,13 @@ fi
 AWS_BUCKET="rstudio-buildtools"
 
 # Check every archive before uploading any
-ARCHIVE_PATTERN='^openssl-[0-9]+\.[0-9]+\.[0-9]+(-macos-(arm64|x86_64)\.tar\.gz|\.zip)$'
+ARCHIVE_PATTERN='^openssl-[0-9]+\.[0-9]+\.[0-9]+(-macos-(arm64|x86_64)\.tar\.gz|(-arm64)?\.zip)$'
 NAMES=""
 for FILE in "$@"; do
     NAME=$(basename "${FILE}")
     if ! [[ "${NAME}" =~ ${ARCHIVE_PATTERN} ]]; then
         echo "error: '${FILE}' is not an OpenSSL archive name the dependency scripts download" >&2
-        echo "expected openssl-<version>-macos-<arm64|x86_64>.tar.gz or openssl-<version>.zip" >&2
+        echo "expected openssl-<version>-macos-<arm64|x86_64>.tar.gz or openssl-<version>[-arm64].zip" >&2
         exit 1
     fi
     if ! [ -f "${FILE}" ]; then
