@@ -177,10 +177,15 @@
             # as in the Julia REPL, an interrupt at the prompt drops the
             # input buffered so far
             .rs.julia.state$buffer <- character()
+            if (!is.null(.rs.julia.state$pid))
+               return("interrupted")
 
             # one that cut a call to Julia short stopped Julia (see
-            # .rs.julia.call), which leaves no REPL to return to
-            if (is.null(.rs.julia.state$pid)) "quit" else "interrupted"
+            # .rs.julia.call), which leaves no REPL to return to. The input
+            # still queued for the REPL (the rest of a selection, say) is
+            # Julia code, and mustn't reach R
+            .Call("rs_juliaDiscardQueuedInput", PACKAGE = "(embedding)")
+            "quit"
          }
       )
 
@@ -906,8 +911,9 @@
 #' Julia's output keeps its ANSI escapes.
 #'
 #' An interrupt must not cut a message short, which would leave the
-#' connection unusable. So interrupts are suspended for the whole call, and
-#' one requested meanwhile is taken between messages, and passed on to Julia
+#' connection unusable. So interrupts are suspended for the whole call, but
+#' for the R code Julia calls back into (see .rs.julia.runCallback), and one
+#' requested meanwhile is taken between messages, and passed on to Julia
 #' (see .rs.julia.callImpl). Suspending them isn't enough on Unix, where R
 #' raises a pending interrupt whenever a socket read waits for data: one
 #' raised there is passed on to Julia too, and the read resumed (see
@@ -945,28 +951,32 @@
       {
          .rs.julia.debug("call to %s cut short; stopping Julia", name)
 
-         # said here, as an interrupt that cut the call short says nothing;
          # a Julia that is gone already has been reported
-         if (!is.null(state$pid))
-            message("Julia was stopped: a call to it was cut short, and its connection to R can't be used any more.")
-
+         running <- !is.null(state$pid)
          .rs.julia.stop()
+
+         # said here, as an interrupt that cut the call short says nothing;
+         # and last, as a handler for the message can end this block
+         if (running)
+            message("Julia was stopped: a call to it was cut short, and its connection to R can't be used any more.")
       }
    }, add = TRUE)
 
-   reply <- suspendInterrupts({
+   suspendInterrupts({
       reply <- withCallingHandlers(
          .rs.julia.callImpl(con, name, list(...)),
          interrupt = .rs.julia.onInterrupt
       )
 
+      # while interrupts are still suspended: one raised once they are
+      # allowed again cuts nothing short
+      completed <- TRUE
+
       # an interrupt requested too late to act on was meant for this call:
       # left pending, R would raise it in whatever runs next
       .Call("rs_juliaTakeInterrupt", PACKAGE = "(embedding)")
-      reply
    })
 
-   completed <- TRUE
    if (identical(reply$type, "fail"))
    {
       .rs.julia.debug("call to %s failed", name)
@@ -1071,11 +1081,30 @@
    {
       call <- jc$readCall()
       callback <- get(call$name, envir = jc$pkgLocal$callbacks)
-      jc$answerCallback(callback, call$args)
+      jc$answerCallback(.rs.julia.runCallback, list(callback, call$args))
       return(list(type = "callback"))
    }
 
    .rs.julia.onConnectionLost(sprintf("unexpected message type 0x%s", format(type)))
+})
+
+#' Run a Callback from Julia
+#'
+#' A callback can run R code of any length (a hook of grid.newpage(), say,
+#' under .rs.julia.showPlot), and Julia defers its own interrupts until R
+#' replies. No interrupt is taken between messages meanwhile (see
+#' .rs.julia.callImpl), so interrupts are allowed for the callback itself: one
+#' raised here is passed on to Julia and the callback resumed (see
+#' .rs.julia.onInterrupt), and the third stops Julia, which ends the callback
+#' (see .rs.julia.interrupt).
+#'
+#' @param callback The R function Julia called.
+#' @param args Its arguments, as a list.
+#'
+#' @return The callback's result.
+.rs.addFunction("julia.runCallback", function(callback, args)
+{
+   allowInterrupts(do.call(callback, args))
 })
 
 #' Read Bytes from Julia's Connection

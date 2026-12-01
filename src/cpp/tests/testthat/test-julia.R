@@ -362,9 +362,10 @@ test_that("an interrupt requested while another is passed on to Julia doesn't cu
       }
    }, envir = rsEnv)
 
-   # Julia requests the first, once it is running
+   # Julia requests the first, once it is running; code that isn't interrupted
+   # ends by itself, and the test fails for want of an InterruptException
    code <- sprintf(
-      'ccall(:kill, Cint, (Cint, Cint), %d, 2); while true; println("tick"); sleep(0.001); end',
+      'ccall(:kill, Cint, (Cint, Cint), %d, 2); t = time(); while time() - t < 30; println("tick"); sleep(0.001); end',
       Sys.getpid()
    )
 
@@ -390,6 +391,125 @@ test_that("an interrupt requested while another is passed on to Julia doesn't cu
    expect_identical(capture.output(.rs.julia.evaluate("40 + 2")), "42")
 })
 
+test_that("an interrupt raised while another is handled waits for the call to be resumed", {
+   # R is interrupted with a signal here, which Windows doesn't have
+   skip_on_os("windows")
+
+   rsEnv <- as.environment("tools:rstudio")
+   original <- get(".rs.julia.interrupt", envir = rsEnv)
+   on.exit(assign(".rs.julia.interrupt", original, envir = rsEnv), add = TRUE)
+
+   # a second request arrives while the first is handled, and the loop after
+   # it has R look for interrupts to raise
+   requests <- 0L
+   assign(".rs.julia.interrupt", function() {
+      requests <<- requests + 1L
+      if (requests == 1L)
+      {
+         tools::pskill(Sys.getpid(), tools::SIGINT)
+         for (i in seq_len(1e5))
+            NULL
+      }
+   }, envir = rsEnv)
+
+   # the handler alone, as .rs.julia.call installs it: R raises the first
+   # interrupt in the loop, which the handler resumes
+   cutShort <- tryCatch(
+      withCallingHandlers(
+         allowInterrupts({
+            tools::pskill(Sys.getpid(), tools::SIGINT)
+            for (i in seq_len(1e5))
+               NULL
+            FALSE
+         }),
+         interrupt = .rs.julia.onInterrupt
+      ),
+      interrupt = function(cnd) TRUE
+   )
+
+   expect_false(cutShort)
+   expect_identical(requests, 2L)
+})
+
+test_that("an interrupt requested between messages is passed on to Julia", {
+   # R is interrupted with a signal here, which Windows doesn't have
+   skip_on_os("windows")
+   skipUnlessJulia()
+
+   on.exit(.rs.julia.stop(), add = TRUE)
+   .rs.julia.start()
+
+   # requested while output is written, where interrupts are suspended and no
+   # read waits for data; the loop gives the signal time to arrive before the
+   # next read
+   rsEnv <- as.environment("tools:rstudio")
+   writeOutput <- get(".rs.julia.writeOutput", envir = rsEnv)
+   on.exit(assign(".rs.julia.writeOutput", writeOutput, envir = rsEnv), add = TRUE)
+
+   requested <- FALSE
+   assign(".rs.julia.writeOutput", function(bytes, stream) {
+      if (!requested)
+      {
+         requested <<- TRUE
+         tools::pskill(Sys.getpid(), tools::SIGINT)
+         for (i in seq_len(1e5))
+            NULL
+      }
+
+      writeOutput(bytes, stream)
+   }, envir = rsEnv)
+
+   # R raises none of its own
+   onInterrupt <- get(".rs.julia.onInterrupt", envir = rsEnv)
+   on.exit(assign(".rs.julia.onInterrupt", onInterrupt, envir = rsEnv), add = TRUE)
+
+   raised <- 0L
+   assign(".rs.julia.onInterrupt", function(cnd) {
+      raised <<- raised + 1L
+      onInterrupt(cnd)
+   }, envir = rsEnv)
+
+   # code that isn't interrupted ends by itself
+   code <- 't = time(); while time() - t < 30; println("tick"); sleep(0.001); end'
+   capture.output(
+      errors <- capture.output(.rs.julia.evaluate(code), type = "message")
+   )
+
+   expect_true(requested)
+   expect_identical(raised, 0L)
+   expect_match(paste(errors, collapse = "\n"), "InterruptException", fixed = TRUE)
+
+   # and Julia carries on
+   expect_identical(capture.output(.rs.julia.evaluate("40 + 2")), "42")
+})
+
+test_that("R code that Julia calls can be interrupted, and the third interrupt stops Julia", {
+   # R is interrupted with a signal here, which Windows doesn't have
+   skip_on_os("windows")
+   skipUnlessJulia()
+
+   on.exit(.rs.julia.stop(), add = TRUE)
+   .rs.julia.start()
+
+   # requests are spaced so that each one counts (see .rs.julia.interrupt); a
+   # callback that isn't interrupted returns, and the test fails
+   callback <- function() {
+      for (i in seq_len(10L))
+      {
+         tools::pskill(Sys.getpid(), tools::SIGINT)
+
+         resumeAt <- proc.time()[["elapsed"]] + 0.3
+         while (proc.time()[["elapsed"]] < resumeAt)
+            NULL
+      }
+
+      "returned"
+   }
+
+   expect_error(.rs.julia.call("f -> f()", callback), "Julia did not respond to the interrupt")
+   expect_null(.rs.julia.state$pid)
+})
+
 test_that("a call that is cut short stops Julia, and says so", {
    skipUnlessJulia()
 
@@ -404,16 +524,16 @@ test_that("a call that is cut short stops Julia, and says so", {
       signalCondition(structure(class = c("interrupt", "condition"), list()))
    }, envir = rsEnv)
 
-   expect_message(
-      outcome <- tryCatch(
+   # the message is caught as it is signaled, which mustn't leave Julia running
+   said <- tryCatch(
+      tryCatch(
          .rs.julia.call("RStudio.input_status", "1 + 1"),
          interrupt = function(cnd) "cut short"
       ),
-      "Julia was stopped",
-      fixed = TRUE
+      message = function(cnd) conditionMessage(cnd)
    )
 
-   expect_identical(outcome, "cut short")
+   expect_match(said, "Julia was stopped", fixed = TRUE)
    expect_null(.rs.julia.state$pid)
    expect_error(.rs.julia.call("RStudio.input_status", "1 + 1"), "Julia is not running")
 })
