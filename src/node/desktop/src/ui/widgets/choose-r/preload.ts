@@ -13,7 +13,7 @@
  *
  */
 import { contextBridge, ipcRenderer } from 'electron';
-import { getDesktopLoggerBridge } from '../../../renderer/logger-bridge';
+import { getDesktopLoggerBridge, logString } from '../../../renderer/logger-bridge';
 import { exposeDesktopLanguage } from '../../../renderer/language-bridge';
 import { normalizeSeparatorsNative, kWindowsRExe } from '../../utils';
 
@@ -177,17 +177,21 @@ ipcRenderer.on('initialize', (_event, data) => {
 
   // on an ARM64 machine, list the native (ARM64) installations first, in their order
   if (data.preferArm64 as boolean) {
-    void Promise.all(listed).then(() => {
-      const arm64Options = Array.from(selectEl.options).filter((option) => option.dataset.arch === 'arm64');
-      for (const option of arm64Options.reverse()) {
-        selectEl.insertBefore(option, selectEl.firstChild);
-      }
-      if (preselectedOption !== undefined) {
-        preselectedOption.selected = true;
-      } else {
-        selectEl.selectedIndex = 0;
-      }
-    });
+    void Promise.all(listed)
+      .then(() => {
+        const arm64Options = Array.from(selectEl.options).filter((option) => option.dataset.arch === 'arm64');
+        for (const option of arm64Options.reverse()) {
+          selectEl.insertBefore(option, selectEl.firstChild);
+        }
+        if (preselectedOption !== undefined) {
+          preselectedOption.selected = true;
+        } else {
+          selectEl.selectedIndex = 0;
+        }
+      })
+      .catch((error: unknown) => {
+        logString('err', `Could not list the ARM64 R installations first: ${String(error)}`);
+      });
   }
 
   useCustomEl.checked = !default32BitPath && !default64BitPath && rInstalls.length > 0;
