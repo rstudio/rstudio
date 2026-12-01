@@ -7,6 +7,7 @@
 
 import AxeBuilder from '@axe-core/playwright';
 import type { AxeResults } from 'axe-core';
+import type { Page } from '@playwright/test';
 
 import { test, expect } from '@fixtures/rstudio.fixture';
 
@@ -51,6 +52,29 @@ function expectScanned(results: AxeResults, targets: string[]): void {
   for (const target of targets) {
     expect(scanned.filter((node) => node.includes(target)), `${target} scanned`).toHaveLength(1);
   }
+}
+
+function scannedHtml(results: AxeResults): string[] {
+  return [...results.passes, ...results.violations, ...results.incomplete]
+    .flatMap((rule) => rule.nodes)
+    .map((node) => node.html);
+}
+
+// Corners of a search box's clear button that a click doesn't reach, as when
+// a toolbar clips the button. axe goes by the button's box, so it misses this.
+async function unclickableCorners(page: Page, widget: string): Promise<string[]> {
+  return page.locator(`${widget} button`).evaluate((button) => {
+    const r = button.getBoundingClientRect();
+    const corners: [string, number, number][] = [
+      ['top left', r.left + 0.5, r.top + 0.5],
+      ['top right', r.right - 0.5, r.top + 0.5],
+      ['bottom left', r.left + 0.5, r.bottom - 0.5],
+      ['bottom right', r.right - 0.5, r.bottom - 0.5],
+    ];
+    return corners
+      .filter(([, x, y]) => !button.contains(document.elementFromPoint(x, y)))
+      .map(([name]) => name);
+  });
 }
 
 test.describe('Toolbar target size (#19786)', () => {
@@ -109,9 +133,7 @@ test.describe('Toolbar target size (#19786)', () => {
         .include(SEARCH_WIDGETS[1])
         .withRules(['target-size'])
         .analyze();
-      const scanned = [...results.passes, ...results.violations, ...results.incomplete]
-        .flatMap((rule) => rule.nodes)
-        .map((node) => node.html);
+      const scanned = scannedHtml(results);
       expect(scanned.filter((html) => html.startsWith('<input')), 'inputs scanned')
         .toHaveLength(SEARCH_WIDGETS.length);
       expect(
@@ -119,6 +141,28 @@ test.describe('Toolbar target size (#19786)', () => {
         'clear buttons scanned',
       ).toHaveLength(SEARCH_WIDGETS.length);
       expectNoFindings(results);
+      for (const widget of SEARCH_WIDGETS)
+        expect(await unclickableCorners(page, widget), `${widget} corners`).toEqual([]);
+
+      // Windows lifts search boxes 1px, and the clear buttons are moved back down
+      // so the 24px main toolbar doesn't clip them. Only the buttons are scanned:
+      // the lift also leaves an input short of spacing, a separate item on #19786.
+      await page.evaluate(() => document.body.classList.add('windows'));
+      const windowsResults = await new AxeBuilder({ page })
+        .include(`${SEARCH_WIDGETS[0]} button`)
+        .include(`${SEARCH_WIDGETS[1]} button`)
+        .withRules(['target-size'])
+        .analyze();
+      expect(
+        scannedHtml(windowsResults).filter((html) => html.includes('rstudio-ImageButton')),
+        'clear buttons scanned with the windows class',
+      ).toHaveLength(SEARCH_WIDGETS.length);
+      expectNoFindings(windowsResults);
+      for (const widget of SEARCH_WIDGETS) {
+        expect(await unclickableCorners(page, widget), `${widget} corners, windows class`)
+          .toEqual([]);
+      }
+      await page.evaluate(() => document.body.classList.remove('windows'));
 
       // The target's top row is above the visible box, and a click there clears it
       for (const widget of SEARCH_WIDGETS) {
@@ -134,6 +178,8 @@ test.describe('Toolbar target size (#19786)', () => {
     } finally {
       // Logged only, so a cleanup problem can't hide the original error
       const warn = (what: string) => (err: Error) => console.warn(`${what}: ${err.message}`);
+      await page.evaluate(() => document.body.classList.remove('windows'))
+        .catch(warn('windows class not removed'));
       for (const widget of SEARCH_WIDGETS) {
         await page.locator(`${widget} input`).fill('')
           .catch(warn(`${widget} search box not emptied`));
