@@ -50,6 +50,33 @@ public interface RSConnectResources extends ClientBundle
    @Source("connectCloudAccountIconLarge_2x.png")
    ImageResource connectCloudAccountIconLarge2x();
 
+   @Source("localAccountIconSmallDark_2x.png")
+   ImageResource localAccountIconSmallDark2x();
+
+   @Source("localAccountIconDark_2x.png")
+   ImageResource localAccountIconDark2x();
+
+   @Source("localAccountIconLargeDark_2x.png")
+   ImageResource localAccountIconLargeDark2x();
+
+   @Source("cloudAccountIconSmallDark_2x.png")
+   ImageResource cloudAccountIconSmallDark2x();
+
+   @Source("cloudAccountIconDark_2x.png")
+   ImageResource cloudAccountIconDark2x();
+
+   @Source("cloudAccountIconLargeDark_2x.png")
+   ImageResource cloudAccountIconLargeDark2x();
+
+   @Source("connectCloudAccountIconSmallDark_2x.png")
+   ImageResource connectCloudAccountIconSmallDark2x();
+
+   @Source("connectCloudAccountIconDark_2x.png")
+   ImageResource connectCloudAccountIconDark2x();
+
+   @Source("connectCloudAccountIconLargeDark_2x.png")
+   ImageResource connectCloudAccountIconLargeDark2x();
+
    @Source("publishIcon_2x.png")
    ImageResource publishIcon2x();
 

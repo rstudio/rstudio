@@ -14,7 +14,6 @@
  */
 package org.rstudio.studio.client.rsconnect.ui;
 
-import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.DecorativeImage;
 import org.rstudio.studio.client.rsconnect.RsconnectConstants;
 import org.rstudio.studio.client.rsconnect.model.RSConnectAccount;
@@ -58,12 +57,12 @@ public class RSConnectAccountEntry extends Composite
       
       ImageResource iconResource;
       if (account.isConnectCloudAccount())
-         iconResource = RSConnectResources.INSTANCE.connectCloudAccountIconSmall2x();
+         iconResource = RSConnectServiceIcons.connectCloudSmall();
       else if (account.isShinyAppsAccount())
-         iconResource = RSConnectResources.INSTANCE.cloudAccountIconSmall2x();
+         iconResource = RSConnectServiceIcons.shinyAppsSmall();
       else
-         iconResource = RSConnectResources.INSTANCE.localAccountIconSmall2x();
-      DecorativeImage icon = new DecorativeImage(new ImageResource2x(iconResource));
+         iconResource = RSConnectServiceIcons.connectSmall();
+      DecorativeImage icon = new DecorativeImage(iconResource);
       icon.getElement().getStyle().setMarginRight(2, Unit.PX);
       panel_.add(icon);
 
