@@ -42,9 +42,15 @@
 
 #define R_NO_REMAP
 #include <Rinternals.h>
+#include <R_ext/libextern.h>
 
 // R's console read, as R's own REPL calls it (reticulate's REPL reads the same way)
 extern "C" int R_ReadConsole(const char*, unsigned char*, int, int);
+
+// an interrupt R has yet to raise (not in R's headers on Windows)
+extern "C" {
+LibExtern int R_interrupts_pending;
+}
 
 using namespace rstudio::core;
 
@@ -101,6 +107,21 @@ SEXP rs_juliaInterrupt(SEXP pidSEXP)
       ::kill(pid, SIGINT);
 #endif
    return R_NilValue;
+}
+
+// Whether an interrupt has been requested of R; the request is taken, so R
+// won't raise it. For code that runs with interrupts suspended, and acts on
+// one where it is safe to (see .rs.julia.callImpl).
+SEXP rs_juliaTakeInterrupt()
+{
+   // on Windows a request starts out in UserBreak, and R moves one it meets
+   // while interrupts are suspended to R_interrupts_pending
+   bool requested = r::exec::interruptsPending() || R_interrupts_pending != 0;
+
+   r::exec::setInterruptsPending(false);
+   R_interrupts_pending = 0;
+
+   return Rf_ScalarLogical(requested);
 }
 
 // Kill Julia; on Unix, with its process group (see rs_juliaInterrupt), which
@@ -206,6 +227,7 @@ Error initialize()
    RS_REGISTER_CALL_METHOD(rs_juliaReadConsole, 1);
    RS_REGISTER_CALL_METHOD(rs_juliaNextQueuedLine, 0);
    RS_REGISTER_CALL_METHOD(rs_juliaInterrupt, 1);
+   RS_REGISTER_CALL_METHOD(rs_juliaTakeInterrupt, 0);
    RS_REGISTER_CALL_METHOD(rs_juliaKill, 1);
    RS_REGISTER_CALL_METHOD(rs_juliaAllowed, 0);
    RS_REGISTER_CALL_METHOD(rs_juliaEnabled, 0);

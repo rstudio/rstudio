@@ -333,6 +333,91 @@ test_that("an interrupt that arrives while an error is reported doesn't cut the 
    expect_identical(capture.output(.rs.julia.evaluate("40 + 2")), "42")
 })
 
+test_that("an interrupt requested while another is passed on to Julia doesn't cut the call short", {
+   # R is interrupted with a signal here, which Windows doesn't have
+   skip_on_os("windows")
+   skipUnlessJulia()
+
+   on.exit(.rs.julia.stop(), add = TRUE)
+   .rs.julia.start()
+
+   # a second request arrives while the first is acted on (one request reaches
+   # R twice; see .rs.julia.interrupt), and the loop after it has R look for
+   # interrupts to raise. testthat can't mock bindings in the locked
+   # tools:rstudio environment
+   rsEnv <- as.environment("tools:rstudio")
+   original <- get(".rs.julia.interrupt", envir = rsEnv)
+   on.exit(assign(".rs.julia.interrupt", original, envir = rsEnv), add = TRUE)
+
+   requests <- 0L
+   assign(".rs.julia.interrupt", function() {
+      requests <<- requests + 1L
+      original()
+
+      if (requests == 1L)
+      {
+         tools::pskill(Sys.getpid(), tools::SIGINT)
+         for (i in seq_len(1e5))
+            NULL
+      }
+   }, envir = rsEnv)
+
+   # Julia requests the first, once it is running
+   code <- sprintf(
+      'ccall(:kill, Cint, (Cint, Cint), %d, 2); while true; println("tick"); sleep(0.001); end',
+      Sys.getpid()
+   )
+
+   cutShort <- TRUE
+   capture.output(
+      errors <- capture.output(
+         cutShort <- tryCatch(
+            {
+               .rs.julia.evaluate(code)
+               FALSE
+            },
+            interrupt = function(cnd) TRUE
+         ),
+         type = "message"
+      )
+   )
+
+   expect_false(cutShort)
+   expect_gte(requests, 2L)
+   expect_match(paste(errors, collapse = "\n"), "InterruptException", fixed = TRUE)
+
+   # and Julia carries on
+   expect_identical(capture.output(.rs.julia.evaluate("40 + 2")), "42")
+})
+
+test_that("a call that is cut short stops Julia, and says so", {
+   skipUnlessJulia()
+
+   on.exit(.rs.julia.stop(), add = TRUE)
+   .rs.julia.start()
+
+   # an interrupt that can't be resumed, raised in the middle of the call
+   rsEnv <- as.environment("tools:rstudio")
+   original <- get(".rs.julia.callImpl", envir = rsEnv)
+   on.exit(assign(".rs.julia.callImpl", original, envir = rsEnv), add = TRUE)
+   assign(".rs.julia.callImpl", function(con, name, args) {
+      signalCondition(structure(class = c("interrupt", "condition"), list()))
+   }, envir = rsEnv)
+
+   expect_message(
+      outcome <- tryCatch(
+         .rs.julia.call("RStudio.input_status", "1 + 1"),
+         interrupt = function(cnd) "cut short"
+      ),
+      "Julia was stopped",
+      fixed = TRUE
+   )
+
+   expect_identical(outcome, "cut short")
+   expect_null(.rs.julia.state$pid)
+   expect_error(.rs.julia.call("RStudio.input_status", "1 + 1"), "Julia is not running")
+})
+
 test_that("ans holds the last value, also once it has been read", {
    skipUnlessJulia()
 
