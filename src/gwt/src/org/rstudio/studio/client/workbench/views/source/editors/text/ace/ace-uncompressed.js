@@ -48363,16 +48363,16 @@ var GutterKeyboardHandler = /** @class */ (function () {
                 return;
             }
             e.preventDefault();
-            var row = this.editor.getCursorPosition().row;
+            var row = this.editor.session.getRowFoldStart(this.editor.getCursorPosition().row);
             if (!this.editor.isRowFullyVisible(row))
                 this.editor.scrollToLine(row, true, false);
             setTimeout(
             function () {
-                if (document.activeElement !== this.element)
+                var root = this.element.getRootNode ? this.element.getRootNode() : this.element.ownerDocument;
+                if (root.activeElement !== this.element)
                     return;
                 this.editor.renderer.updateFull(true);
-                var foldLine = this.editor.session.getFoldLine(row);
-                var index = this.$rowToRowIndex(foldLine ? foldLine.start.row : row);
+                var index = this.$rowToRowIndex(row);
                 if (index === null)
                     return;
                 var nearestFoldLaneWidgetIndex = this.$findNearestFoldLaneWidget(index);
@@ -48497,6 +48497,7 @@ var GutterKeyboardHandler = /** @class */ (function () {
     GutterKeyboardHandler.prototype.$activateEndFoldWidget = function (row, e) {
         var session = this.editor.session;
         var range = session.getFoldWidgetRange(row, true);
+        var widget = this.$getFoldWidget(this.activeRowIndex);
         this.$blurFoldWidget(this.activeRowIndex);
         var fold = this.$getFoldWithRange(range);
         var folded = false;
@@ -48508,6 +48509,7 @@ var GutterKeyboardHandler = /** @class */ (function () {
             fold = this.$getFoldWithRange(range);
             folded = !!fold;
         }
+        var invalid = /\bace_invalid\b/.test(widget.className);
         var widgetRow = folded ? range.start.row : row;
         this.editor.renderer.updateFull(true);
         if (!this.editor.isRowFullyVisible(widgetRow)) {
@@ -48524,8 +48526,12 @@ var GutterKeyboardHandler = /** @class */ (function () {
         if (takesFocus) {
             this.activeRowIndex = widgetIndex;
             this.$focusFoldWidget(widgetIndex);
+            if (invalid)
+                this.$getFoldWidget(widgetIndex).classList.add("ace_invalid");
         }
         else {
+            this.activeRowIndex = null;
+            this.activeLane = null;
             this.element.focus();
         }
     };
