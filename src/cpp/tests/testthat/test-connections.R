@@ -99,6 +99,38 @@ test_that("connection list filter removes duplicates appropriately", {
    expect_false(any(duplicates_reject %in% connectionList))
 })
 
+test_that("Posit Pro driver installers are offered to every R but ARM64 R on Windows", {
+   # an installer folder holding one driver installer
+   installers <- tempfile("odbc-installers-")
+   dir.create(installers)
+   on.exit(unlink(installers, recursive = TRUE), add = TRUE)
+   writeLines(
+      c("Name: Test Driver", "Version: 1.0", "Download: https://example.invalid/test-driver.zip"),
+      file.path(installers, "Test.dcf"))
+
+   readFor <- function(arch, windows, desktop = TRUE) {
+      .rs.connectionReadInstallers(arch = arch, windows = windows, desktop = desktop, installerPath = installers)
+   }
+   nameOf <- function(entries) vapply(entries, function(entry) as.character(entry$name), character(1))
+
+   # an x64 R on Windows gets the installer
+   expect_identical(nameOf(readFor("x86_64", TRUE)), "Test")
+
+   # an ARM64 R on Windows can't load the x64 drivers, so it gets none
+   expect_length(readFor("aarch64", TRUE), 0L)
+
+   # an ARM64 R elsewhere (macOS, Linux) gets them unchanged
+   expect_identical(readFor("aarch64", FALSE), readFor("x86_64", TRUE))
+
+   # outside the desktop there are no installers at all
+   expect_length(readFor("x86_64", TRUE, desktop = FALSE), 0L)
+
+   # by default, the R and platform running the test
+   expect_identical(
+      .rs.connectionReadInstallers(desktop = TRUE, installerPath = installers),
+      readFor(R.version$arch, .rs.platform.isWindows))
+})
+
 test_that("connection_add_package registers only packages that ship connections.dcf", {
    # Run the RPC handler with .Call and system.file stubbed, recording the
    # paths it would hand to the native registry.

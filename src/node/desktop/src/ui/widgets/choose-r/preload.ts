@@ -13,7 +13,7 @@
  *
  */
 import { contextBridge, ipcRenderer } from 'electron';
-import { getDesktopLoggerBridge } from '../../../renderer/logger-bridge';
+import { getDesktopLoggerBridge, logString } from '../../../renderer/logger-bridge';
 import { exposeDesktopLanguage } from '../../../renderer/language-bridge';
 import { normalizeSeparatorsNative, kWindowsRExe } from '../../utils';
 
@@ -108,9 +108,11 @@ ipcRenderer.on('initialize', (_event, data) => {
     // check for an executable in bin itself (ARM64 R has no architecture subfolder)
     const rBin = `${rInstall}/bin/${kWindowsRExe}`;
 
-    // eslint-disable-next-line @typescript-eslint/strict-boolean-expressions
-    if (await ipcRenderer.invoke('fs_existsSync', rBin)) {
-      const arch = (await ipcRenderer.invoke('r_architecture', `${rInstall}/bin`)) as string;
+    const rBinExists = (await ipcRenderer.invoke('fs_existsSync', rBin)) as boolean;
+    const arch = rBinExists ? ((await ipcRenderer.invoke('r_architecture', `${rInstall}/bin`)) as string) : '';
+
+    // an ARM64 R needs an ARM64 rsession, which this RStudio may not have
+    if (rBinExists && (arch !== 'arm64' || (data.arm64Supported as boolean))) {
       const label = new Map([
         ['arm64', '[ARM64]'],
         ['x64', '[64-bit]'],
@@ -175,19 +177,24 @@ ipcRenderer.on('initialize', (_event, data) => {
     }
   });
 
-  // on an ARM64 machine, list the native (ARM64) installations first, in their order
+  // on an ARM64 machine, list the native (ARM64) installations first, in their
+  // order, and with no saved choice, select the first of them
   if (data.preferArm64 as boolean) {
-    void Promise.all(listed).then(() => {
-      const arm64Options = Array.from(selectEl.options).filter((option) => option.dataset.arch === 'arm64');
-      for (const option of arm64Options.reverse()) {
-        selectEl.insertBefore(option, selectEl.firstChild);
-      }
-      if (preselectedOption !== undefined) {
-        preselectedOption.selected = true;
-      } else {
-        selectEl.selectedIndex = 0;
-      }
-    });
+    void Promise.all(listed)
+      .then(() => {
+        const arm64Options = Array.from(selectEl.options).filter((option) => option.dataset.arch === 'arm64');
+        for (const option of arm64Options.reverse()) {
+          selectEl.insertBefore(option, selectEl.firstChild);
+        }
+        if (preselectedOption !== undefined) {
+          preselectedOption.selected = true;
+        } else {
+          selectEl.selectedIndex = 0;
+        }
+      })
+      .catch((error: unknown) => {
+        logString('err', `Could not list the ARM64 R installations first: ${String(error)}`);
+      });
   }
 
   useCustomEl.checked = !default32BitPath && !default64BitPath && rInstalls.length > 0;

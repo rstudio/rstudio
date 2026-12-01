@@ -48,7 +48,7 @@ import {
   UnusableRChoice,
 } from './detect-r';
 import { clearRChoice, rChoiceApplies, sameRExecutable, savedRChoice } from './r-choice';
-import { rArchitectureWin32 } from './windows-r-installation';
+import { arm64SessionAvailableWin32, rArchitectureWin32 } from './windows-r-installation';
 import { EXIT_FAILURE } from './program-status';
 import { waitForUrlWithTimeout } from './url-utils';
 import { createStandaloneErrorDialog, getCurrentlyUniqueFolderName, isAutomated, showWindowForAutomation, userLogPath } from './utils';
@@ -1189,6 +1189,9 @@ export class SessionLauncher {
     // rsession and it's children can use it
     if (process.platform === 'win32') {
       setenv('RS_LOCAL_PEER', localPeer(appState().port));
+
+      // tell the session whether ARM64 R can run here (SessionRig.R)
+      setenv('RSTUDIO_ARM64_SESSION_AVAILABLE', arm64SessionAvailableWin32() ? '1' : '0');
     }
 
     if (appState().runDiagnostics) {

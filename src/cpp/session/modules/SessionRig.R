@@ -188,12 +188,18 @@
 #' The architecture of this machine. On macOS, an x86_64 build of R running
 #' on Apple silicon (under Rosetta) reports the emulated architecture, so the
 #' hardware is asked instead. On Windows, an x64 build of R on an ARM64
-#' machine does the same, so the system's own kernel32.dll is read instead.
+#' machine does the same, so the system's own kernel32.dll is read instead;
+#' an ARM64 R itself reports "aarch64".
+#'
+#' @param kernel32 The DLL whose PE header tells the Windows machine (for tests).
 .rs.addFunction("rig.machine", function(machine = Sys.info()[["machine"]],
                                         kernel32 = file.path(Sys.getenv("SystemRoot", unset = "C:/Windows"), "System32", "kernel32.dll"))
 {
    if (.rs.platform.isWindows)
-      return(if (identical(.rs.rInstallations.peMachine(kernel32), "arm64")) "arm64" else machine)
+   {
+      arm64 <- identical(machine, "aarch64") || identical(.rs.rInstallations.peMachine(kernel32), "arm64")
+      return(if (arm64) "arm64" else machine)
+   }
 
    if (!.rs.platform.isMacos || identical(machine, "arm64"))
       return(machine)
@@ -1295,7 +1301,31 @@
    installed <- rbind(.rs.rig.list(rig), .rs.rInstallations.scan(),
                       .rs.rInstallations.scanRoots(.rs.rig.installDirs()))
    key <- ifelse(nzchar(installed$home), installed$home, installed$binary)
-   installed[!duplicated(key), , drop = FALSE]
+   .rs.rInstallations.usable(installed[!duplicated(key), , drop = FALSE])
+})
+
+#' Whether this RStudio can start an ARM64 rsession on Windows: a session
+#' running under ARM64 R is one, and for the rest the desktop says so in
+#' RSTUDIO_ARM64_SESSION_AVAILABLE (only a build made with arm64 has one).
+.rs.addFunction("rInstallations.arm64SessionAvailable", function(arch = R.version$arch,
+                                                                available = Sys.getenv("RSTUDIO_ARM64_SESSION_AVAILABLE"))
+{
+   identical(arch, "aarch64") || identical(available, "1")
+})
+
+#' The installations this RStudio can start a session for: on Windows, an R
+#' built only for ARM64 needs an ARM64 rsession, so it's left out without one.
+.rs.addFunction("rInstallations.usable", function(installed,
+                                                  windows = .rs.platform.isWindows,
+                                                  arm64Session = .rs.rInstallations.arm64SessionAvailable())
+{
+   if (!windows || arm64Session || nrow(installed) == 0L)
+      return(installed)
+
+   arm64Only <- vapply(installed$home, function(home) {
+      identical(.rs.rInstallations.architectures(home, windows = TRUE), "arm64")
+   }, logical(1), USE.NAMES = FALSE)
+   installed[!arm64Only, , drop = FALSE]
 })
 
 .rs.setVar("rInstallationsCache", new.env(parent = emptyenv()))
@@ -1351,9 +1381,9 @@
 #' The architectures an R installation was built for ("arm64", "x86_64",
 #' "i386"): on macOS from its libR.dylib's Mach-O header, on Windows from the
 #' PE header of each R.dll it has. Empty when unreadable.
-.rs.addFunction("rInstallations.architectures", function(home)
+.rs.addFunction("rInstallations.architectures", function(home, windows = .rs.platform.isWindows)
 {
-   if (.rs.platform.isWindows)
+   if (windows)
    {
       # an ARM64 R keeps R.dll in bin itself, an x64 or 32-bit R in a subfolder
       dlls <- file.path(home, c("bin", "bin/x64", "bin/i386"), "R.dll")
@@ -1397,10 +1427,15 @@
 
 #' The architecture an installation of R should be built for to run
 #' natively here, when that is a choice: on Apple silicon Macs and ARM64
-#' Windows, where x86_64 builds also run (emulated). NULL otherwise.
-.rs.addFunction("rInstallations.preferredArchitecture", function(machine = .rs.rig.machine())
+#' Windows, where x86_64 builds also run (emulated); on Windows only when
+#' this RStudio has an ARM64 rsession to run it with. NULL otherwise.
+.rs.addFunction("rInstallations.preferredArchitecture", function(machine = .rs.rig.machine(),
+                                                                 arm64Session = .rs.rInstallations.arm64SessionAvailable())
 {
-   if ((.rs.platform.isMacos || .rs.platform.isWindows) && identical(machine, "arm64")) "arm64"
+   if (!identical(machine, "arm64"))
+      return(NULL)
+
+   if (.rs.platform.isMacos || (.rs.platform.isWindows && arm64Session)) "arm64"
 })
 
 #' The builds of R to choose between when installing R, the native one first:
@@ -1557,7 +1592,8 @@
 #' rows. 'current' marks the one in use, which is offered even when it was
 #' found nowhere else (e.g. an R the user browsed to). 'emulated' marks an
 #' installation that would not run natively here (an x86_64 R on an Apple
-#' silicon Mac), and 'orthogonal' is as for findInstalledRVersion().
+#' silicon Mac or on ARM64 Windows), and 'orthogonal' is as for
+#' findInstalledRVersion().
 #'
 #' @param minimum The oldest version of R this build of RStudio supports.
 #' @param installed The R installations, as from rInstallations.list().
@@ -1754,8 +1790,9 @@
    if (!file.exists(binary))
       return("")
 
-   # Windows' Rterm.exe and Rgui.exe (in bin/x64 or bin/i386, the executable
-   # the desktop keeps) don't take R's subcommands: asked for RHOME, they
+   # Windows' Rterm.exe and Rgui.exe (in bin/x64 or bin/i386, or in bin itself
+   # for an ARM64 R; the executable the desktop keeps) don't take R's
+   # subcommands: asked for RHOME, they
    # start R instead. Their home is the directory holding 'bin'.
    if (windows && tolower(basename(binary)) %in% c("rterm.exe", "rgui.exe"))
    {

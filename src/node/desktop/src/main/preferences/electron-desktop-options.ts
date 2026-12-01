@@ -488,7 +488,7 @@ if (process.platform === 'darwin') {
 /**
  * If user manually chooses bin\R.exe, sessions won't load, so insert the
  * architecture folder (i386 if they are on a 32-bit machine, otherwise x64).
- * An R with Rterm.exe in bin itself (ARM64 R) keeps bin\Rterm.exe.
+ * An R with Rterm.exe in bin itself (ARM64 R) gets bin\Rterm.exe instead.
  *
  * If they want to use 32-bit R on a 64-bit machine they will need to
  * choose it directly from the i386 folder.
@@ -497,7 +497,7 @@ if (process.platform === 'darwin') {
  * chosen; we can't prevent them from choosing arbitrary files).
  *
  * @param rExePath Full path to Rterm.exe
- * @returns Full path to Rterm.exe including arch folder
+ * @returns Full path to Rterm.exe, including the arch folder when the R has one
  */
 export function fixWindowsRExecutablePath(rExePath: string): string {
   // skip on other platforms

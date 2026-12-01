@@ -1945,9 +1945,10 @@ test_that("the architectures of a Windows R build are read from R.dll", {
    expect_identical(.rs.rInstallations.architectures(file.path(root, "multiarch")), c("x86_64", "i386"))
    expect_identical(.rs.rInstallations.architectures(file.path(root, "missing")), character())
 
-   # the R running these tests
+   # the R running these tests (one built for both x64 and 32-bit, R 4.1 or
+   # older, reports both)
    expected <- c(aarch64 = "arm64", x86_64 = "x86_64")[[R.version$arch]]
-   expect_identical(.rs.rInstallations.architectures(R.home()), expected)
+   expect_true(expected %in% .rs.rInstallations.architectures(R.home()))
 
    # the ARM64 build wins over an x64 build of the same version, whichever is listed first
    installed <- data.frame(
@@ -1958,6 +1959,8 @@ test_that("the architectures of a Windows R build are read from R.dll", {
       stringsAsFactors = FALSE
    )
    match <- .rs.findInstalledRVersion("4.6.1", installed, architecture = "arm64")
+   expect_equal(match$home, .rs.scalar(file.path(root, "arm64")))
+   match <- .rs.findInstalledRVersion("4.6.1", installed[2:1, ], architecture = "arm64")
    expect_equal(match$home, .rs.scalar(file.path(root, "arm64")))
 
    # an x64 build is still used when it is the only one
@@ -2119,6 +2122,42 @@ test_that("on ARM64 Windows, R older than each build's minimum isn't offered", {
 
 })
 
+test_that("an R built only for ARM64 is left out on Windows when there's no ARM64 rsession", {
+
+   root <- tempfile("r-builds-")
+   on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+   # an ARM64 R, an x64 R, and an R with both builds
+   writePe(file.path(root, "arm64", "bin", "R.dll"), as.raw(c(0x64, 0xaa)))
+   writePe(file.path(root, "x86_64", "bin", "x64", "R.dll"), as.raw(c(0x64, 0x86)))
+   writePe(file.path(root, "both", "bin", "R.dll"), as.raw(c(0x64, 0xaa)))
+   writePe(file.path(root, "both", "bin", "x64", "R.dll"), as.raw(c(0x64, 0x86)))
+   homes <- file.path(root, c("arm64", "x86_64", "both"))
+   installed <- data.frame(
+      version = "4.6.1",
+      path    = homes,
+      binary  = file.path(homes, "bin", "R.exe"),
+      home    = homes,
+      stringsAsFactors = FALSE
+   )
+
+   # without an ARM64 rsession, only the R built for ARM64 alone goes
+   usable <- .rs.rInstallations.usable(installed, windows = TRUE, arm64Session = FALSE)
+   expect_identical(usable$home, file.path(root, c("x86_64", "both")))
+
+   # with one, or off Windows, all stay
+   expect_identical(.rs.rInstallations.usable(installed, windows = TRUE, arm64Session = TRUE), installed)
+   expect_identical(.rs.rInstallations.usable(installed, windows = FALSE, arm64Session = FALSE), installed)
+   expect_identical(.rs.rInstallations.usable(installed[0L, ], windows = TRUE, arm64Session = FALSE), installed[0L, ])
+
+   # a session under ARM64 R is an ARM64 rsession; otherwise the desktop says
+   expect_true(.rs.rInstallations.arm64SessionAvailable("aarch64", ""))
+   expect_true(.rs.rInstallations.arm64SessionAvailable("x86_64", "1"))
+   expect_false(.rs.rInstallations.arm64SessionAvailable("x86_64", ""))
+   expect_false(.rs.rInstallations.arm64SessionAvailable("x86_64", "0"))
+
+})
+
 test_that("an ARM64 Windows machine is recognized even from an emulated R", {
 
    skip_if_not(.rs.platform.isWindows, "not Windows")
@@ -2135,8 +2174,13 @@ test_that("an ARM64 Windows machine is recognized even from an emulated R", {
    expect_identical(.rs.rig.machine("x86-64", file.path(root, "x64", "kernel32.dll")), "x86-64")
    expect_identical(.rs.rig.machine("x86-64", file.path(root, "missing.dll")), "x86-64")
 
-   # only an ARM64 machine prefers a build
-   expect_identical(.rs.rInstallations.preferredArchitecture("arm64"), "arm64")
-   expect_null(.rs.rInstallations.preferredArchitecture("x86-64"))
+   # an ARM64 R reports "aarch64", which counts as ARM64 even when kernel32 can't be read
+   expect_identical(.rs.rig.machine("aarch64", file.path(root, "missing.dll")), "arm64")
+
+   # only an ARM64 machine prefers a build, and only when this RStudio has an
+   # ARM64 rsession to run it with
+   expect_identical(.rs.rInstallations.preferredArchitecture("arm64", arm64Session = TRUE), "arm64")
+   expect_null(.rs.rInstallations.preferredArchitecture("arm64", arm64Session = FALSE))
+   expect_null(.rs.rInstallations.preferredArchitecture("x86-64", arm64Session = TRUE))
 
 })

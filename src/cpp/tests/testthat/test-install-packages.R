@@ -66,12 +66,15 @@
    }
    tools::write_PACKAGES(contrib, type = "source")
 
+   # a file URL on every platform (file:///C:/... on Windows), as in test-dependencies.R
+   reposUrl <- paste0("file:///", sub("^/+", "", normalizePath(file.path(base, "repo"), winslash = "/")))
+
    list(
       base     = base,
       pkgName  = pkgNames[[1L]],   # first package, for single-package tests
       pkgNames = pkgNames,
       tarballs = tarballs,
-      reposUrl = paste0("file://", file.path(base, "repo"))
+      reposUrl = reposUrl
    )
 }
 

@@ -15,18 +15,23 @@
 
 import { describe } from 'mocha';
 import { assert } from 'chai';
-import { mkdtempSync, rmSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import sinon from 'sinon';
 
+import { logger } from '../../../src/core/logger';
 import { readPeMachine } from '../../../src/core/pe';
 import {
+  arm64SessionAvailableWin32,
+  hasArm64SessionWin32,
   isArm64MachineWin32,
   rArchitectureWin32,
   rExecutablePathWin32,
   rTermInBinFolderWin32,
+  setArm64SessionAvailableWin32,
 } from '../../../src/main/windows-r-installation';
-import { fakeRInstallWin32 } from '../unit-utils';
+import { fakePeImage, fakeRInstallWin32 } from '../unit-utils';
 
 const kArm64 = 0xaa64;
 const kX64 = 0x8664;
@@ -40,6 +45,39 @@ describe('windows-r-installation', () => {
 
   afterEach(() => {
     rmSync(rHome, { recursive: true, force: true });
+    setArm64SessionAvailableWin32(true);
+  });
+
+  it('finds an ARM64 rsession beside the session, or as the session itself', () => {
+    const bin = join(rHome, 'bin');
+    mkdirSync(join(bin, 'arm64'), { recursive: true });
+    const session = join(bin, 'rsession.exe');
+    writeFileSync(session, fakePeImage(kX64));
+    assert.isFalse(hasArm64SessionWin32(session));
+
+    // a package built with arm64 has it in bin\arm64
+    writeFileSync(join(bin, 'arm64', 'rsession.exe'), fakePeImage(kArm64));
+    assert.isTrue(hasArm64SessionWin32(session));
+
+    // a native ARM64 build's own session is ARM64
+    const native = join(rHome, 'native', 'rsession.exe');
+    mkdirSync(join(rHome, 'native'));
+    writeFileSync(native, fakePeImage(kArm64));
+    assert.isTrue(hasArm64SessionWin32(native));
+
+    // a session that can't be read has none
+    assert.isFalse(hasArm64SessionWin32(join(rHome, 'missing', 'rsession.exe')));
+  });
+
+  it('never runs an ARM64 R from bin when there is no ARM64 rsession', () => {
+    fakeRInstallWin32(rHome, { bin: kArm64 });
+    assert.isTrue(arm64SessionAvailableWin32());
+    assert.isTrue(rTermInBinFolderWin32(rHome));
+
+    setArm64SessionAvailableWin32(false);
+    assert.isFalse(arm64SessionAvailableWin32());
+    assert.isFalse(rTermInBinFolderWin32(rHome));
+    assert.strictEqual(rExecutablePathWin32(rHome), `${rHome}/bin/x64/Rterm.exe`);
   });
 
   it('uses bin\\x64 for an x64 R', () => {
@@ -74,8 +112,29 @@ describe('windows-r-installation', () => {
     assert.strictEqual(rArchitectureWin32(join(rHome, 'bin', 'x64')), 'x64');
   });
 
-  it('reports no architecture when R.dll is missing', () => {
-    assert.isUndefined(rArchitectureWin32(join(rHome, 'bin')));
+  it('reports no architecture when R.dll is missing, logging it at debug level', () => {
+    const debug = sinon.stub(logger(), 'logDebug');
+    const warning = sinon.stub(logger(), 'logWarning');
+    try {
+      assert.isUndefined(rArchitectureWin32(join(rHome, 'bin')));
+      assert.isTrue(debug.calledOnce);
+      assert.isTrue(warning.notCalled);
+    } finally {
+      debug.restore();
+      warning.restore();
+    }
+  });
+
+  it('warns when R.dll is there but cannot be read', () => {
+    // a folder in place of the file can't be read as one
+    mkdirSync(join(rHome, 'bin', 'R.dll'), { recursive: true });
+    const warning = sinon.stub(logger(), 'logWarning');
+    try {
+      assert.isUndefined(rArchitectureWin32(join(rHome, 'bin')));
+      assert.isTrue(warning.calledOnce);
+    } finally {
+      warning.restore();
+    }
   });
 
   it('tells an ARM64 machine from kernel32.dll on Windows, and is false elsewhere', () => {

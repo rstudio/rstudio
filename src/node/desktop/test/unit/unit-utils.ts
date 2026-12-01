@@ -84,7 +84,7 @@ export function tempDirectory(label = ''): FilePath {
 }
 
 /**
- * Smallest PE image header that reads as the given machine type
+ * A minimal PE image header that reads as the given machine type
  */
 export function fakePeImage(machine: number, peOffset = 0x80): Buffer {
   const buffer = Buffer.alloc(peOffset + 24);
