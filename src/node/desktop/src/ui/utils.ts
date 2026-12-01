@@ -77,3 +77,10 @@ export function normalizeSeparatorsNative(path: string) {
 
 // executable to use on Windows when spawning R to query path information
 export const kWindowsRExe = 'Rterm.exe';
+
+/**
+ * The R chooser's entries with the ARM64 ones first, each group kept in its order.
+ */
+export function arm64First<T>(entries: T[], arch: (entry: T) => string | undefined): T[] {
+  return [...entries.filter((entry) => arch(entry) === 'arm64'), ...entries.filter((entry) => arch(entry) !== 'arm64')];
+}

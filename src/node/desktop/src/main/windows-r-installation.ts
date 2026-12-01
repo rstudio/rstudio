@@ -78,10 +78,11 @@ export function rArchitectureWin32(binDir: string): string | undefined {
 /**
  * True on ARM64 Windows, even in an x64 process under emulation, where
  * process.arch, os.arch() and os.machine() all report an x64 machine: reads the machine
- * type of System32's kernel32.dll.
+ * type of System32's kernel32.dll (or of `kernel32`, for tests).
  */
-export function isArm64MachineWin32(): boolean {
-  const kernel32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'kernel32.dll');
+export function isArm64MachineWin32(
+  kernel32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'kernel32.dll'),
+): boolean {
   try {
     return readPeMachine(kernel32) === 'arm64';
   } catch (error: unknown) {

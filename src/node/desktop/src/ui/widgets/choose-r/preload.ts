@@ -15,7 +15,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { getDesktopLoggerBridge, logString } from '../../../renderer/logger-bridge';
 import { exposeDesktopLanguage } from '../../../renderer/language-bridge';
-import { normalizeSeparatorsNative, kWindowsRExe } from '../../utils';
+import { arm64First, normalizeSeparatorsNative, kWindowsRExe } from '../../utils';
 
 export interface CallbackData {
   useDefault32BitR?: boolean;
@@ -182,9 +182,8 @@ ipcRenderer.on('initialize', (_event, data) => {
   if (data.preferArm64 as boolean) {
     void Promise.all(listed)
       .then(() => {
-        const arm64Options = Array.from(selectEl.options).filter((option) => option.dataset.arch === 'arm64');
-        for (const option of arm64Options.reverse()) {
-          selectEl.insertBefore(option, selectEl.firstChild);
+        for (const option of arm64First(Array.from(selectEl.options), (option) => option.dataset.arch)) {
+          selectEl.appendChild(option);
         }
         if (preselectedOption !== undefined) {
           preselectedOption.selected = true;
