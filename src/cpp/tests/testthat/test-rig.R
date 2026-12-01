@@ -1732,6 +1732,9 @@ test_that("an ARM64 Windows machine is recognized even from an emulated R", {
    expect_identical(.rs.rig.machine("x86-64", file.path(root, "x64", "kernel32.dll")), "x86-64")
    expect_identical(.rs.rig.machine("x86-64", file.path(root, "missing.dll")), "x86-64")
 
+   # an ARM64 R reports "aarch64", which counts as ARM64 even when kernel32 can't be read
+   expect_identical(.rs.rig.machine("aarch64", file.path(root, "missing.dll")), "arm64")
+
    # only an ARM64 machine prefers a build
    expect_identical(.rs.rInstallations.preferredArchitecture("arm64"), "arm64")
    expect_null(.rs.rInstallations.preferredArchitecture("x86-64"))

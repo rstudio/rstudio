@@ -183,12 +183,18 @@
 #' The architecture of this machine. On macOS, an x86_64 build of R running
 #' on Apple silicon (under Rosetta) reports the emulated architecture, so the
 #' hardware is asked instead. On Windows, an x64 build of R on an ARM64
-#' machine does the same, so the system's own kernel32.dll is read instead.
+#' machine does the same, so the system's own kernel32.dll is read instead;
+#' an ARM64 R itself reports "aarch64".
+#'
+#' @param kernel32 The DLL whose PE header tells the Windows machine (for tests).
 .rs.addFunction("rig.machine", function(machine = Sys.info()[["machine"]],
                                         kernel32 = file.path(Sys.getenv("SystemRoot", unset = "C:/Windows"), "System32", "kernel32.dll"))
 {
    if (.rs.platform.isWindows)
-      return(if (identical(.rs.rInstallations.peMachine(kernel32), "arm64")) "arm64" else machine)
+   {
+      arm64 <- identical(machine, "aarch64") || identical(.rs.rInstallations.peMachine(kernel32), "arm64")
+      return(if (arm64) "arm64" else machine)
+   }
 
    if (!.rs.platform.isMacos || identical(machine, "arm64"))
       return(machine)
