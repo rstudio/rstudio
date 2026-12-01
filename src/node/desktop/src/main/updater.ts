@@ -15,7 +15,7 @@
 
 import { spawn } from 'child_process';
 import { app, autoUpdater, dialog, net } from 'electron';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { rm } from 'fs/promises';
 import i18next from 'i18next';
 import path from 'path';
@@ -35,6 +35,8 @@ import {
   isProVersion,
   isUpdateAvailable,
   kDefaultUpdateApiBaseUrl,
+  LinuxPackageFormat,
+  linuxPackageFormat,
   parseBuildIndex,
   parseDevelopmentBranch,
   parseReleaseIndex,
@@ -103,9 +105,11 @@ const kLaunchEnvironment: NodeJS.ProcessEnv = { ...process.env };
  * only by a restart from here.
  *
  * Any failure to read the API answers `unsupported` or `error`, and GWT
- * falls back to the session's check and today's "Quit and Download" dialog.
- * Linux always answers `unsupported` (#4186 tracks package repos), as does
- * any build with RSTUDIO_DISABLE_IN_APP_UPDATES set.
+ * falls back to the session's check and today's "Quit and Download" dialog,
+ * as does any build with RSTUDIO_DISABLE_IN_APP_UPDATES set. Linux reads the
+ * API too, since rstudio.org knows nothing of daily and preview builds, but
+ * only to announce an update: it is never `can-install`, and "Quit and
+ * Download" links the .deb or .rpm (#4186 tracks package repositories).
  *
  * For release builds the answer is marked `confirm-with-session`: the
  * builds site says what is published, but rstudio.org's check_for_update
@@ -166,6 +170,8 @@ export type UpdateHook = 'onUpdateDownloaded' | 'onUpdateDownloadFailed' | 'onUp
 export interface UpdaterHost {
   readonly platform: NodeJS.Platform;
   readonly arch: string;
+  /** on Linux, the distribution's package format; null elsewhere, or when it is unknown */
+  readonly linuxPackageFormat: LinuxPackageFormat | null;
   /** the running executable; its directory identifies this installation */
   readonly execPath: string;
   fetchText(url: string): Promise<string>;
@@ -262,7 +268,7 @@ export class Updater {
     const disabled = getenv('RSTUDIO_DISABLE_IN_APP_UPDATES').length > 0;
     const indexed = updateIndexUrl(this.baseUrl, this.channel, this.branch) !== null;
     const supported = !disabled && indexed && !isProVersion(this.currentVersion);
-    this.keys = supported ? platformKeys(host.platform, host.arch) : null;
+    this.keys = supported ? platformKeys(host.platform, host.arch, host.linuxPackageFormat) : null;
 
     if (this.keys && host.platform === 'win32') {
       void pruneStagedInstallers(host.stagingDir(), this.currentVersion, Date.now(), (file, error) =>
@@ -655,7 +661,10 @@ export class Updater {
     // the site is rebuilt a few minutes after each artifact lands, so a
     // branch index can briefly mix two builds; only install from an artifact
     // of the same build as the one being offered
-    let install = keys.install === keys.download ? download : parseBuildIndex(buildIndex, keys.install);
+    let install: BuildArtifact | null = null;
+    if (keys.install !== null) {
+      install = keys.install === keys.download ? download : parseBuildIndex(buildIndex, keys.install);
+    }
     if (install && install.version !== download.version) {
       logger().logDebug(
         `${keys.install} is at ${install.version} while ${keys.download} is at ${download.version}; not installable yet`,
@@ -804,6 +813,18 @@ export function installerEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv 
   return clean;
 }
 
+/** This Linux distribution's package format, from os-release(5); null when it cannot be told. */
+function readLinuxPackageFormat(): LinuxPackageFormat | null {
+  for (const file of ['/etc/os-release', '/usr/lib/os-release']) {
+    try {
+      return linuxPackageFormat(readFileSync(file, 'utf8'));
+    } catch (error: unknown) {
+      logger().logDebug(`could not read ${file}: ${safeError(error).message}`);
+    }
+  }
+  return null;
+}
+
 /** The updater's surroundings in the running application. */
 export function electronUpdaterHost(mainWindow: MainWindow): UpdaterHost {
   /** the version quitAndInstall() was asked to install, until it has */
@@ -857,6 +878,7 @@ export function electronUpdaterHost(mainWindow: MainWindow): UpdaterHost {
   return {
     platform: process.platform,
     arch: process.arch,
+    linuxPackageFormat: process.platform === 'linux' ? readLinuxPackageFormat() : null,
     execPath: process.execPath,
 
     async fetchText(url: string): Promise<string> {

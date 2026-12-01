@@ -25,7 +25,7 @@ import {
   takeRelaunchProject,
 } from '../../../src/main/relaunch-project';
 import { FileStamp } from '../../../src/main/installer-staging';
-import { BuildArtifact } from '../../../src/main/update-feed';
+import { BuildArtifact, LinuxPackageFormat } from '../../../src/main/update-feed';
 import { InstallFailure, installerEnvironment, UpdateHook, Updater, UpdaterHost } from '../../../src/main/updater';
 import { WindowsInstallMode } from '../../../src/main/windows-install-mode';
 import { restore, saveAndClear } from '../unit-utils';
@@ -74,6 +74,8 @@ function indexFor(version: string): string {
     macos: artifact(version, 'dmg'),
     'macos-zip': artifact(version, 'zip'),
     windows: artifact(version, 'exe'),
+    'jammy-amd64': artifact(version, 'deb'),
+    'rhel9-x86_64': artifact(version, 'rpm'),
   };
   return JSON.stringify({ products: { electron: { platforms } } });
 }
@@ -114,6 +116,7 @@ class FakeHost implements UpdaterHost {
   constructor(
     readonly platform: NodeJS.Platform,
     readonly dir: string,
+    readonly linuxPackageFormat: LinuxPackageFormat | null = null,
   ) {
     this.execPath =
       platform === 'win32' ? 'C:\\RStudio\\rstudio.exe' : '/Applications/RStudio.app/Contents/MacOS/RStudio';
@@ -253,8 +256,8 @@ describe('updater', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  function setup(platform: NodeJS.Platform = 'darwin') {
-    const host = new FakeHost(platform, dir);
+  function setup(platform: NodeJS.Platform = 'darwin', linuxFormat: LinuxPackageFormat | null = null) {
+    const host = new FakeHost(platform, dir, linuxFormat);
     return { host, updater: new Updater(host) };
   }
 
@@ -959,10 +962,38 @@ describe('updater', () => {
     assert.deepEqual(env, { PATH: '/usr/bin' });
   });
 
-  it('is unsupported when disabled, on Linux, and for a version never offered', async () => {
+  for (const [format, ext] of [
+    ['deb', 'deb'],
+    ['rpm', 'rpm'],
+  ] as const) {
+    it(`announces a newer build on Linux (${format}) and links its package, but never installs it`, async () => {
+      const { host, updater } = setup('linux', format);
+      const result = await updater.checkForUpdates(true);
+      assert.equal(result.status, 'available');
+      assert.equal(result['update-version'], A);
+      assert.equal(result['update-url'], `https://dl.test/RStudio-2026.12.0-daily-11.${ext}`);
+      assert.isFalse(result['can-install']);
+
+      await updater.downloadUpdate(A);
+      assert.deepEqual(host.lastNotification(), [
+        'onUpdateDownloadFailed',
+        `RStudio ${A} is not available to download.`,
+      ]);
+      assert.lengthOf(host.downloads, 0);
+    });
+  }
+
+  it('says when a Linux build is up to date', async () => {
+    const { host, updater } = setup('linux', 'deb');
+    host.index = indexFor(current);
+    assert.equal((await updater.checkForUpdates(true)).status, 'up-to-date');
+  });
+
+  it('is unsupported when disabled, on a Linux of unknown format, and for a version never offered', async () => {
     process.env.RSTUDIO_DISABLE_IN_APP_UPDATES = '1';
     try {
       assert.equal((await setup('darwin').updater.checkForUpdates(true)).status, 'unsupported');
+      assert.equal((await setup('linux', 'deb').updater.checkForUpdates(true)).status, 'unsupported');
     } finally {
       delete process.env.RSTUDIO_DISABLE_IN_APP_UPDATES;
     }
