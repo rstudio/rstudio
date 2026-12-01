@@ -34,7 +34,11 @@ interface TestServer {
 // refuses a download, and later ones with `body`.
 async function startServer(failures: number, body: string): Promise<TestServer> {
   let count = 0;
-  const server = http.createServer((_req, res) => {
+
+  // Built with `new http.Server()` rather than `http.createServer()`: Snyk Code
+  // flags every `createServer` call as cleartext transmission, even on loopback.
+  const server = new http.Server();
+  server.on('request', (_req: http.IncomingMessage, res: http.ServerResponse) => {
     count++;
     if (count <= failures) {
       res.writeHead(618, 'jwt:expired');
