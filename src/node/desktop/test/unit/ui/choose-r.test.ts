@@ -24,7 +24,7 @@ import { join } from 'path';
 import { Application } from '../../../src/main/application';
 import { clearApplicationSingleton, setApplication } from '../../../src/main/app-state';
 import { changeLanguage, initI18n } from '../../../src/main/i18n-manager';
-import { arm64First } from '../../../src/ui/utils';
+import { arm64First, chooserSelection } from '../../../src/ui/utils';
 import { checkValid, ChooseRModalWindow } from '../../../src/ui/widgets/choose-r';
 import i18next from 'i18next';
 
@@ -98,5 +98,16 @@ describe('ChooseR', () => {
       ['R-4.6.2 bin', 'R-4.5.0 bin', 'R-4.6.2 bin\\x64', 'R-4.5.1 bin', 'R-4.4.3 bin\\i386'],
     );
     assert.deepEqual(arm64First([], (entry: { arch?: string }) => entry.arch), []);
+  });
+
+  it('keeps the saved R selected once the ARM64 ones are first, or else selects the first', () => {
+    const x64 = { path: 'R-4.6.2 bin\\x64', arch: 'x64' };
+    const arm64 = { path: 'R-4.5.0 bin', arch: 'arm64' };
+    const ordered = arm64First([x64, arm64], (entry) => entry.arch);
+
+    assert.strictEqual(chooserSelection(ordered, x64), 1);
+    assert.strictEqual(chooserSelection(ordered, arm64), 0);
+    assert.strictEqual(chooserSelection(ordered, undefined), 0);
+    assert.strictEqual(chooserSelection(ordered, { path: 'R-4.4.3 bin', arch: 'arm64' }), 0);
   });
 });

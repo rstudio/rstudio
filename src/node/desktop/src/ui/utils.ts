@@ -84,3 +84,11 @@ export const kWindowsRExe = 'Rterm.exe';
 export function arm64First<T>(entries: T[], arch: (entry: T) => string | undefined): T[] {
   return [...entries.filter((entry) => arch(entry) === 'arm64'), ...entries.filter((entry) => arch(entry) !== 'arm64')];
 }
+
+/**
+ * Where the R chooser's selection goes among its entries: the saved choice, or else the first.
+ */
+export function chooserSelection<T>(entries: T[], saved: T | undefined): number {
+  const index = saved === undefined ? -1 : entries.indexOf(saved);
+  return Math.max(index, 0);
+}

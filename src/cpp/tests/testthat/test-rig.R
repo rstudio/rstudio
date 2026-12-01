@@ -1717,6 +1717,18 @@ test_that("the architectures of a Windows R build are read from R.dll", {
    match <- .rs.findInstalledRVersion("4.6.1", installed[1L, ], architecture = "arm64")
    expect_equal(match$home, .rs.scalar(file.path(root, "x86_64")))
 
+   # the chooser marks the x64 build "runs emulated", and not the ARM64 one
+   emulatedHomes <- function(architecture) {
+      offered <- .rs.rInstallations.forChooser("3.6.0", installed, current = file.path(root, "arm64"),
+                                               architecture = architecture, arch = "")
+      homes <- vapply(offered, function(entry) as.character(entry$home), character(1))
+      homes[vapply(offered, function(entry) isTRUE(entry$emulated), logical(1))]
+   }
+   expect_identical(emulatedHomes("arm64"), file.path(root, "x86_64"))
+
+   # with no build preferred (an x64 machine, or no ARM64 rsession), none is marked
+   expect_identical(emulatedHomes(NULL), character())
+
 })
 
 test_that("an R built only for ARM64 is left out on Windows when there's no ARM64 rsession", {
