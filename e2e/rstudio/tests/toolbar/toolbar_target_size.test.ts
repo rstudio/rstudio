@@ -133,11 +133,12 @@ test.describe('Toolbar target size (#19786)', () => {
       }
     } finally {
       // Logged only, so a cleanup problem can't hide the original error
+      const warn = (what: string) => (err: Error) => console.warn(`${what}: ${err.message}`);
       for (const widget of SEARCH_WIDGETS) {
-        await page.locator(`${widget} input`).fill('').catch((err: Error) =>
-          console.warn(`${widget} search box not emptied: ${err.message}`));
+        await page.locator(`${widget} input`).fill('')
+          .catch(warn(`${widget} search box not emptied`));
       }
-      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape').catch(warn('Escape not pressed'));
     }
   });
 });
