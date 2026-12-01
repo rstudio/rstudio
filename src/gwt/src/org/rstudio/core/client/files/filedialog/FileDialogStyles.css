@@ -107,9 +107,11 @@
    border-bottom: none;
 }
 
+/* The breadcrumb, its links, and its buttons are 24px tall, so each is a
+   WCAG 2.5.8 24px target, in the Files pane and in file dialogs. */
 .breadcrumbFrame {
    margin-top: 1px;
-   height: 20px;
+   height: 24px;
 }
 
 .breadcrumb {
@@ -121,7 +123,7 @@
    font-size: 11px;
 }
 .breadcrumb, .breadcrumb table, .breadcrumb td {
-   height: 20px;
+   height: 24px;
 }
 .breadcrumb table.path .rstudio-HyperlinkLabel,
 .breadcrumb table.path span
@@ -130,7 +132,9 @@
    text-decoration: none;
    margin: 0;
    padding: 4px 6px 0 11px;
-   height: 18px;
+   box-sizing: border-box;
+   min-width: 24px;
+   height: 24px;
    background: DIRSEPARATOR center left no-repeat;
    background-size: 6px 9px;
 }
@@ -171,27 +175,11 @@ body.windows .breadcrumb table.path span {
    justify-content: center;
    float: left;
    width: 24px;
-   height: 20px;
+   height: 24px;
 }
 
 .breadcrumb table.path .last {
    padding-right: 8px;
-}
-
-/* In the Files pane, the breadcrumb and its links fill the toolbar's 24px
-   of visible height, so each link is a WCAG 2.5.8 24px target. */
-.breadcrumbFrame.filePane,
-.filePane .breadcrumb,
-.filePane .breadcrumb table,
-.filePane .breadcrumb td {
-   height: 24px;
-}
-
-.filePane .breadcrumb table.path .rstudio-HyperlinkLabel,
-.filePane .breadcrumb table.path span {
-   box-sizing: border-box;
-   min-width: 24px;
-   height: 24px;
 }
 
 .breadcrumb .fade {
@@ -235,16 +223,9 @@ body.windows .breadcrumb table.path span {
    border-left: solid 1px #c2c7cb;
    background: none;
    width: 24px;
-   height: 20px;
+   height: 24px;
    overflow: hidden;
    margin-top: 0px;
-}
-
-/* In the Files pane, both buttons fill the breadcrumb's 24px of height, so
-   each is a WCAG 2.5.8 24px target. */
-.filePane .projectButton,
-.filePane .browse {
-   height: 24px;
 }
 
 button.browse:focus {
