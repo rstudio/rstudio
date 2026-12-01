@@ -131,13 +131,15 @@ public:
                        const Handler& onRequestParsed,
                        const ClosedHandler& onClosed,
                        const RequestFilter& requestFilter = RequestFilter(),
-                       const ResponseFilter& responseFilter = ResponseFilter())
+                       const ResponseFilter& responseFilter = ResponseFilter(),
+                       const HeadersParsedHandler& admissionHandler = HeadersParsedHandler())
       : ioContext_(ioContext),
         onHeadersParsed_(onHeadersParsed),
         onRequestParsed_(onRequestParsed),
         onClosed_(onClosed),
         requestFilter_(requestFilter),
         responseFilter_(responseFilter),
+        admissionHandler_(admissionHandler),
         closed_(false),
         requestSequence_(requestSequence),
         bytesTransferred_(0),
@@ -708,8 +710,17 @@ private:
             // headers parsed - body parsing has not yet begun
             else if (status == RequestParser::headers_parsed)
             {
-               // record the original request
+               // Preserve the headers for response filters, including a rejected request.
                originalRequest_.assign(request_);
+
+               // Admission precedes filters, which may route the request elsewhere,
+               // as well as both buffered and streaming body handlers.
+               if (admissionHandler_ && !admissionHandler_(
+                     AsyncConnectionImpl<SocketType>::shared_from_this(), &request_))
+               {
+                  writeResponse();
+                  return;
+               }
 
                // call the request filter if we have one
                if (requestFilter_)
@@ -1012,6 +1023,7 @@ private:
    FormHandler formHandler_;
    RequestFilter requestFilter_;
    ResponseFilter responseFilter_;
+   HeadersParsedHandler admissionHandler_;
    boost::array<char, 8192> buffer_;
    RequestParser requestParser_;
    Request originalRequest_;

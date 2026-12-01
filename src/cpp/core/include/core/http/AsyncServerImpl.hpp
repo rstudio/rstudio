@@ -662,7 +662,14 @@ private:
 
          // response filter
          boost::bind(&AsyncServerImpl<ProtocolType>::connectionResponseFilter,
-                     this, _1, _2)
+                     this, _1, _2),
+
+         // admission before request filters and body parsing
+         [this](boost::shared_ptr<AsyncConnectionImpl<typename ProtocolType::socket>> connection,
+                http::Request* request)
+         {
+            return validateRequest(&connection->socket(), *request, &connection->response());
+         }
       ));
 
       // wait for next connection
@@ -1028,7 +1035,16 @@ private:
       CATCH_UNEXPECTED_EXCEPTION
    }
 
-protected: 
+protected:
+   // Opt-in admission once headers are available, before routing filters or
+   // body parsing. On rejection, set the response and return false.
+   virtual bool validateRequest(typename ProtocolType::socket* /*socket*/,
+                                const http::Request& /*request*/,
+                                http::Response* /*response*/)
+   {
+      return true;
+   }
+
    SocketAcceptorService<ProtocolType>& acceptorService()
    {
       return acceptorService_;
