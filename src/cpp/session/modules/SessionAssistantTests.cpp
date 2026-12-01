@@ -23,6 +23,7 @@
 #include <core/FileSerializer.hpp>
 #include <core/system/Process.hpp>
 
+#include <session/SessionModuleContext.hpp>
 #include <session/SessionSourceDatabase.hpp>
 #include <session/prefs/UserPrefValues.hpp>
 
@@ -859,7 +860,7 @@ protected:
       FilePath path = dir_.completeChildPath(fileName);
       EXPECT_FALSE(path.getParent().ensureDirectory());
       core::writeStringToFile(path, "x <- 1\n");
-      EXPECT_FALSE(pDoc->setPathAndContents(path.getAbsolutePath()));
+      EXPECT_FALSE(pDoc->setPathAndContents(module_context::createAliasedPath(path)));
       source_database::events().onDocRenamed(oldPath, pDoc);
       return modules::lsp::uriFromDocument(pDoc);
    }
@@ -872,13 +873,15 @@ protected:
    }
 
 private:
+   // Document paths are aliased to the home directory, as the session stores
+   // them; source_database::getId() looks documents up by that form.
    void moveTo(boost::shared_ptr<source_database::SourceDocument> pDoc,
                const std::string& fileName)
    {
       FilePath path = dir_.completeChildPath(fileName);
       EXPECT_FALSE(path.getParent().ensureDirectory());
       core::writeStringToFile(path, "x <- 1\n");
-      EXPECT_FALSE(pDoc->setPathAndContents(path.getAbsolutePath()));
+      EXPECT_FALSE(pDoc->setPathAndContents(module_context::createAliasedPath(path)));
       EXPECT_FALSE(source_database::put(pDoc));
    }
 
