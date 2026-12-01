@@ -359,13 +359,8 @@ set(STATIC_CRT OFF CACHE BOOL "" FORCE)
 # (CMP0067: CMake's check functions take the policies of whoever includes them
 # first, which is us), and without _GNU_SOURCE glibc then hides what they look
 # for (e.g. struct stat's st_mtim), so define it for the checks too
-#
-# libgit2 also inherits the diagnostics we enable for src/cpp as a whole (e.g.
-# -Wnull-dereference, -Wlogical-op), and reports dozens of warnings under them
-# that we cannot act on. Those flags land after CMAKE_C_FLAGS on the command
-# line, so a -Wno-<warning> here would lose to them; -w wins wherever it is
 if(NOT MSVC)
-   set(LIBGIT2_CFLAGS "-D_GNU_SOURCE -w")
+   set(LIBGIT2_CFLAGS "-D_GNU_SOURCE")
 endif()
 
 # Choose libgit2's regex backend. On Windows we use the bundled PCRE ("builtin"),
@@ -616,6 +611,19 @@ if(LIBGIT2_FETCHED)
    target_include_directories(libgit2package INTERFACE
       "$<BUILD_INTERFACE:${LIBGIT2_SOURCE_DIR}/include>")
    add_library(libgit2::libgit2package ALIAS libgit2package)
+
+   # libgit2 inherits the diagnostics we enable for src/cpp as a whole, and
+   # reports dozens of warnings under them (and one under its own -Wall) that
+   # we cannot act on. Set on the target, so that these land after the options
+   # they turn off. Named one by one instead of a blanket -w, which would also
+   # hide an implicit function declaration: only a warning in the C90 that
+   # libgit2 builds as, and -w wins over -Werror=<warning> too
+   if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+      target_compile_options(libgit2 PRIVATE
+         -Wno-logical-op
+         -Wno-maybe-uninitialized
+         -Wno-null-dereference)
+   endif()
 endif()
 
 if(RSTUDIO_UNIT_TESTS_ENABLED)
