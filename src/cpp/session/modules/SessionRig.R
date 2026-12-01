@@ -1124,7 +1124,31 @@
    installed <- rbind(.rs.rig.list(rig), .rs.rInstallations.scan(),
                       .rs.rInstallations.scanRoots(.rs.rig.installDirs()))
    key <- ifelse(nzchar(installed$home), installed$home, installed$binary)
-   installed[!duplicated(key), , drop = FALSE]
+   .rs.rInstallations.usable(installed[!duplicated(key), , drop = FALSE])
+})
+
+#' Whether this RStudio can start an ARM64 rsession on Windows: a session
+#' running under ARM64 R is one, and for the rest the desktop says so in
+#' RSTUDIO_ARM64_SESSION_AVAILABLE (only a build made with arm64 has one).
+.rs.addFunction("rInstallations.arm64SessionAvailable", function(arch = R.version$arch,
+                                                                available = Sys.getenv("RSTUDIO_ARM64_SESSION_AVAILABLE"))
+{
+   identical(arch, "aarch64") || identical(available, "1")
+})
+
+#' The installations this RStudio can start a session for: on Windows, an R
+#' built only for ARM64 needs an ARM64 rsession, so it's left out without one.
+.rs.addFunction("rInstallations.usable", function(installed,
+                                                  windows = .rs.platform.isWindows,
+                                                  arm64Session = .rs.rInstallations.arm64SessionAvailable())
+{
+   if (!windows || arm64Session || nrow(installed) == 0L)
+      return(installed)
+
+   arm64Only <- vapply(installed$home, function(home) {
+      identical(.rs.rInstallations.architectures(home, windows = TRUE), "arm64")
+   }, logical(1), USE.NAMES = FALSE)
+   installed[!arm64Only, , drop = FALSE]
 })
 
 .rs.setVar("rInstallationsCache", new.env(parent = emptyenv()))
@@ -1180,9 +1204,9 @@
 #' The architectures an R installation was built for ("arm64", "x86_64",
 #' "i386"): on macOS from its libR.dylib's Mach-O header, on Windows from the
 #' PE header of each R.dll it has. Empty when unreadable.
-.rs.addFunction("rInstallations.architectures", function(home)
+.rs.addFunction("rInstallations.architectures", function(home, windows = .rs.platform.isWindows)
 {
-   if (.rs.platform.isWindows)
+   if (windows)
    {
       # an ARM64 R keeps R.dll in bin itself, an x64 or 32-bit R in a subfolder
       dlls <- file.path(home, c("bin", "bin/x64", "bin/i386"), "R.dll")
@@ -1226,10 +1250,15 @@
 
 #' The architecture an installation of R should be built for to run
 #' natively here, when that is a choice: on Apple silicon Macs and ARM64
-#' Windows, where x86_64 builds also run (emulated). NULL otherwise.
-.rs.addFunction("rInstallations.preferredArchitecture", function(machine = .rs.rig.machine())
+#' Windows, where x86_64 builds also run (emulated); on Windows only when
+#' this RStudio has an ARM64 rsession to run it with. NULL otherwise.
+.rs.addFunction("rInstallations.preferredArchitecture", function(machine = .rs.rig.machine(),
+                                                                 arm64Session = .rs.rInstallations.arm64SessionAvailable())
 {
-   if ((.rs.platform.isMacos || .rs.platform.isWindows) && identical(machine, "arm64")) "arm64"
+   if (!identical(machine, "arm64"))
+      return(NULL)
+
+   if (.rs.platform.isMacos || (.rs.platform.isWindows && arm64Session)) "arm64"
 })
 
 #' Whether an installation of R runs as itself when it isn't the default.

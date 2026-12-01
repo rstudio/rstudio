@@ -63,6 +63,7 @@ import {
 } from './utils';
 import { WindowTracker } from './window-tracker';
 import { configureSatelliteWindow, configureSecondaryWindow } from './window-utils';
+import { hasArm64SessionWin32, setArm64SessionAvailableWin32 } from './windows-r-installation';
 import { Client, Server } from 'net-ipc';
 import { LoggerCallback } from './logger-callback';
 import { registerLanguageChannel, trackLocaleCookie } from './page-language';
@@ -467,6 +468,11 @@ export class Application implements AppState {
     const [installPath, confPath, sessionPath, scriptsPath] = findComponents();
     this.sessionPath = sessionPath;
     this.scriptsPath = scriptsPath;
+
+    // without an ARM64 rsession (a build made without arm64), ARM64 R can't run
+    if (process.platform === 'win32') {
+      setArm64SessionAvailableWin32(hasArm64SessionWin32(sessionPath.getAbsolutePath()));
+    }
 
     if (!app.isPackaged) {
       // sanity checking for dev config

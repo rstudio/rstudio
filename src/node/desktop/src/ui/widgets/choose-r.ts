@@ -27,7 +27,12 @@ import { normalize } from 'path';
 import { kWindowsRExe } from '../utils';
 import { appState } from '../../main/app-state';
 import { loadRWebsite } from '../../main/utils';
-import { isArm64MachineWin32, rArchitectureWin32, rExecutablePathWin32 } from '../../main/windows-r-installation';
+import {
+  arm64SessionAvailableWin32,
+  isArm64MachineWin32,
+  rArchitectureWin32,
+  rExecutablePathWin32,
+} from '../../main/windows-r-installation';
 
 declare const CHOOSE_R_WEBPACK_ENTRY: string;
 declare const CHOOSE_R_PRELOAD_WEBPACK_ENTRY: string;
@@ -110,7 +115,10 @@ export class ChooseRModalWindow extends ModalDialog<CallbackData | null> {
       rInstalls: this.rInstalls,
       renderingEngine: options.renderingEngine(),
       selectedRVersion: options.rExecutablePath(),
-      preferArm64: isArm64MachineWin32(),
+      // ARM64 R is listed, and listed first on an ARM64 machine, only when
+      // this RStudio has an ARM64 rsession to run it with
+      arm64Supported: arm64SessionAvailableWin32(),
+      preferArm64: isArm64MachineWin32() && arm64SessionAvailableWin32(),
     };
 
     this.webContents.send('initialize', initData);

@@ -108,9 +108,11 @@ ipcRenderer.on('initialize', (_event, data) => {
     // check for an executable in bin itself (ARM64 R has no architecture subfolder)
     const rBin = `${rInstall}/bin/${kWindowsRExe}`;
 
-    // eslint-disable-next-line @typescript-eslint/strict-boolean-expressions
-    if (await ipcRenderer.invoke('fs_existsSync', rBin)) {
-      const arch = (await ipcRenderer.invoke('r_architecture', `${rInstall}/bin`)) as string;
+    const rBinExists = (await ipcRenderer.invoke('fs_existsSync', rBin)) as boolean;
+    const arch = rBinExists ? ((await ipcRenderer.invoke('r_architecture', `${rInstall}/bin`)) as string) : '';
+
+    // an ARM64 R needs an ARM64 rsession, which this RStudio may not have
+    if (rBinExists && (arch !== 'arm64' || (data.arm64Supported as boolean))) {
       const label = new Map([
         ['arm64', '[ARM64]'],
         ['x64', '[64-bit]'],
