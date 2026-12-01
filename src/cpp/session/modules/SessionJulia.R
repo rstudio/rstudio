@@ -914,7 +914,9 @@
 #' connection unusable. So interrupts are suspended for the whole call, but
 #' for the R code Julia calls back into (see .rs.julia.runCallback), and one
 #' requested meanwhile is taken between messages, and passed on to Julia
-#' (see .rs.julia.callImpl). Suspending them isn't enough on Unix, where R
+#' (see .rs.julia.callImpl); as is one requested while a read waits for the
+#' rest of a message (see .rs.julia.readBytes), though passing it on doesn't
+#' touch the message. Suspending them isn't enough on Unix, where R
 #' raises a pending interrupt whenever a socket read waits for data: one
 #' raised there is passed on to Julia too, and the read resumed (see
 #' .rs.julia.onInterrupt).
@@ -945,22 +947,34 @@
    completed <- FALSE
    state$calling <- TRUE
    state$interrupts <- 0L
-   on.exit({
-      state$calling <- FALSE
-      if (!completed)
+
+   # R allows interrupts again before it runs this (suspendInterrupts() below
+   # has exited by then): one raised while Julia is stopped would leave it
+   # running, with nothing left to stop it by. So an interrupt requested here
+   # is dropped; on Unix R raises it all the same, as the connection is closed
+   on.exit(suspendInterrupts(withCallingHandlers(
       {
-         .rs.julia.debug("call to %s cut short; stopping Julia", name)
+         state$calling <- FALSE
+         if (!completed)
+         {
+            .rs.julia.debug("call to %s cut short; stopping Julia", name)
 
-         # a Julia that is gone already has been reported
-         running <- !is.null(state$pid)
-         .rs.julia.stop()
+            # a Julia that is gone already has been reported. By its
+            # connection: a Julia that is still starting has no process ID yet
+            running <- !is.null(jc$pkgLocal$con)
+            .rs.julia.stop()
 
-         # said here, as an interrupt that cut the call short says nothing;
-         # and last, as a handler for the message can end this block
-         if (running)
-            message("Julia was stopped: a call to it was cut short, and its connection to R can't be used any more.")
-      }
-   }, add = TRUE)
+            # left pending, R would raise it in whatever runs next
+            .Call("rs_juliaTakeInterrupt", PACKAGE = "(embedding)")
+
+            # said here, as an interrupt that cut the call short says nothing;
+            # and last, as a handler for the message can end this block
+            if (running)
+               message("Julia was stopped: a call to it was cut short, and its connection to R can't be used any more.")
+         }
+      },
+      interrupt = .rs.julia.dropInterrupt
+   )), add = TRUE)
 
    suspendInterrupts({
       reply <- withCallingHandlers(
@@ -1044,6 +1058,19 @@
    })
 })
 
+#' Drop an Interrupt
+#'
+#' A calling handler, for code that has to run to its end: the code is
+#' resumed where it was interrupted.
+#'
+#' @param cnd The interrupt condition.
+.rs.addFunction("julia.dropInterrupt", function(cnd)
+{
+   # by name: R's own 'resume' restart has no names to match on otherwise
+   if (!is.null(findRestart("resume")))
+      invokeRestart("resume")
+})
+
 #' Read One Message from Julia
 #'
 #' Output is written to the console as it arrives, and callbacks into R are
@@ -1113,6 +1140,11 @@
 #' so a short read is retried until the bytes arrive -- unless the connection
 #' turned out to be closed.
 #'
+#' A Julia that is held up part-way through a message keeps R waiting here,
+#' where no interrupt is taken between messages (see .rs.julia.callImpl). So
+#' one is taken here too, for the third to stop Julia; passing it on only
+#' signals Julia, which leaves the message as it is.
+#'
 #' @param con JuliaConnectoR's connection.
 #' @param n The number of bytes to read.
 .rs.addFunction("julia.readBytes", function(con, n)
@@ -1120,7 +1152,10 @@
    bytes <- readBin(con, "raw", n)
    while (length(bytes) < n)
    {
-      if (!socketSelect(list(con), timeout = 1))
+      if (.Call("rs_juliaTakeInterrupt", PACKAGE = "(embedding)"))
+         .rs.julia.interrupt()
+
+      if (!socketSelect(list(con), timeout = 0.1))
          next
 
       more <- readBin(con, "raw", n - length(bytes))
