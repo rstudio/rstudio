@@ -1695,9 +1695,10 @@ test_that("the architectures of a Windows R build are read from R.dll", {
    expect_identical(.rs.rInstallations.architectures(file.path(root, "multiarch")), c("x86_64", "i386"))
    expect_identical(.rs.rInstallations.architectures(file.path(root, "missing")), character())
 
-   # the R running these tests
+   # the R running these tests (one built for both x64 and 32-bit, R 4.1 or
+   # older, reports both)
    expected <- c(aarch64 = "arm64", x86_64 = "x86_64")[[R.version$arch]]
-   expect_identical(.rs.rInstallations.architectures(R.home()), expected)
+   expect_true(expected %in% .rs.rInstallations.architectures(R.home()))
 
    # the ARM64 build wins over an x64 build of the same version, whichever is listed first
    installed <- data.frame(
@@ -1708,6 +1709,8 @@ test_that("the architectures of a Windows R build are read from R.dll", {
       stringsAsFactors = FALSE
    )
    match <- .rs.findInstalledRVersion("4.6.1", installed, architecture = "arm64")
+   expect_equal(match$home, .rs.scalar(file.path(root, "arm64")))
+   match <- .rs.findInstalledRVersion("4.6.1", installed[2:1, ], architecture = "arm64")
    expect_equal(match$home, .rs.scalar(file.path(root, "arm64")))
 
    # an x64 build is still used when it is the only one
