@@ -131,6 +131,9 @@
    float: left;
    text-decoration: none;
    margin: 0;
+   /* With Lucida Sans (macOS), this top padding centers the letters on the
+      24px height, level with the separator. Its ascent is much taller than its
+      descent, so centering the line box with line-height set them ~1.5px low. */
    padding: 4px 6px 0 11px;
    box-sizing: border-box;
    min-width: 24px;
@@ -157,13 +160,13 @@ body.windows .breadcrumb table.path span {
 
 .breadcrumb table.path .home {
    padding-left: 28px;
-   background: HOME 0 1px no-repeat;
+   background: HOME left center no-repeat;
    background-size: 24px 18px;
 }
 
 .breadcrumb table.path .cloudHome {
    padding-left: 28px;
-   background: CLOUDHOME 0 1px no-repeat;
+   background: CLOUDHOME left center no-repeat;
    background-size: 24px 18px;
 }
 
