@@ -851,6 +851,7 @@ private:
                const std::string& fileName)
    {
       FilePath path = dir_.completeChildPath(fileName);
+      EXPECT_FALSE(path.getParent().ensureDirectory());
       core::writeStringToFile(path, "x <- 1\n");
       EXPECT_FALSE(pDoc->setPathAndContents(path.getAbsolutePath()));
       EXPECT_FALSE(source_database::put(pDoc));
@@ -928,16 +929,57 @@ TEST_F(FocusedDocumentTest, NewAgentIsSentRDocumentWithDockerfileNameAsR)
    EXPECT_NE(didOpen.find("\"languageId\":\"r\""), std::string::npos) << didOpen;
 }
 
-TEST_F(FocusedDocumentTest, NewAgentIsNotSentOpenRprofile)
+// R documents that are not sent while open: hidden ones, such as .Rprofile,
+// often hold tokens, as other hidden files do.
+class UnsentRDocumentTest : public FocusedDocumentTest,
+                            public ::testing::WithParamInterface<const char*>
 {
-   // R documents skip isIndexableFile()'s hidden-file checks, and .Rprofile
-   // often holds tokens, so the sync must not fall back to the R language ID
-   // for an extension it doesn't know.
-   std::string id = openDocument(".Rprofile");
+};
+
+INSTANTIATE_TEST_SUITE_P(SessionAssistant,
+                         UnsentRDocumentTest,
+                         ::testing::Values(".Rprofile",
+                                           ".secrets.R",
+                                           ".config/setup.R",
+                                           ".config/nested/setup.R",
+                                           "Rprofile.site"));
+
+TEST_P(UnsentRDocumentTest, NewAgentIsNotSentOpenDocument)
+{
+   std::string id = openDocument(GetParam());
 
    resetForNewAgentForTesting();
    syncOpenDocumentsForTesting();
    EXPECT_EQ(didOpenFor(writesAfterInitialization(), uri(id)), "");
+}
+
+TEST_P(UnsentRDocumentTest, NewAgentIsNotSentFocus)
+{
+   std::string id = openDocument(GetParam());
+   focusDocumentForTesting(id);
+
+   resetForNewAgentForTesting();
+   resendFocusForTesting();
+   EXPECT_FALSE(containsFocus(writesAfterInitialization(), uri(id)));
+}
+
+TEST_F(FocusedDocumentTest, NewAgentIsNotSentOpenQuartoDocumentInHiddenFolder)
+{
+   std::string id = openDocument(".config/notes.qmd", kSourceDocumentTypeQuartoMarkdown);
+
+   resetForNewAgentForTesting();
+   syncOpenDocumentsForTesting();
+   EXPECT_EQ(didOpenFor(writesAfterInitialization(), uri(id)), "");
+}
+
+TEST_F(FocusedDocumentTest, NewAgentIsSentFocusOfRDocumentWithoutExtension)
+{
+   std::string id = openDocument("Rprofile");
+   focusDocumentForTesting(id);
+
+   resetForNewAgentForTesting();
+   resendFocusForTesting();
+   EXPECT_TRUE(containsFocus(writesAfterInitialization(), uri(id)));
 }
 
 TEST(SessionAssistant, InitializeOutlastsRequestTimeout)

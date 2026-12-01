@@ -425,22 +425,28 @@ json::Array getVariablesContext(const std::vector<std::string>& variablesInScope
    return variablesContext;
 }
 
+// Whether a file's name or location marks it as one that might hold secrets.
+bool isSensitivePath(const FilePath& documentPath)
+{
+   // Hidden files.
+   if (documentPath.isHidden())
+      return true;
+
+   // R startup files, which might set tokens.
+   std::string name = documentPath.getFilename();
+   if (name == "Renviron.site" || name == "Rprofile.site")
+      return true;
+
+   // Files within hidden folders (like .ssh)
+   std::string path = documentPath.getAbsolutePath();
+   return path.find("/.") != std::string::npos;
+}
+
 bool isIndexableFile(const FilePath& documentPath)
 {
-   // Don't index hidden files.
-   if (documentPath.isHidden())
+   if (isSensitivePath(documentPath))
       return false;
-   
-   // Don't index R files which might contain secrets.
-   std::string name = documentPath.getFilename();
-   if (name == "Renviron.site")
-      return false;
-   
-   // Don't index files within hidden folders (like .ssh)
-   std::string path = documentPath.getAbsolutePath();
-   if (path.find("/.") != std::string::npos)
-      return false;
-   
+
    // Don't index .Rproj files
    std::string ext = documentPath.getExtensionLowerCase();
    if (ext == ".rproj")
@@ -453,6 +459,7 @@ bool isIndexableFile(const FilePath& documentPath)
       return true;
 
    // Handle extensionless Makefile / makefile
+   std::string name = documentPath.getFilename();
    if (name == "Makefile" || name == "makefile")
       return true;
 
@@ -472,19 +479,26 @@ bool isIndexableDocument(const boost::shared_ptr<source_database::SourceDocument
 
    // Our source database uses non-standard names for certain R file types,
    // so explicitly check for those and allow them to be indexed.
-   if (pDoc->isRFile() || pDoc->isRMarkdownDocument())
-      return true;
-   
+   bool isR = pDoc->isRFile() || pDoc->isRMarkdownDocument();
+
    // Allow indexing of Untitled documents if they have a known type.
    if (pDoc->isUntitled())
    {
+      if (isR)
+         return true;
+
       std::string type = pDoc->languageId();
       std::string ext = lsp::extensionFromLanguageId(type);
       return !ext.empty();
    }
-   
-   // Otherwise, check for known files / extensions.
+
+   // R documents are indexable whatever their extension, but not hidden ones
+   // (like ~/.Rprofile, which often holds tokens).
    FilePath docPath(pDoc->path());
+   if (isR)
+      return !isSensitivePath(docPath);
+
+   // Otherwise, check for known files / extensions.
    return isIndexableFile(docPath);
 }
 
@@ -1900,10 +1914,8 @@ void syncOpenDocuments()
       }
       else
       {
-         // Ordered as in the didOpen sent while the agent runs: R documents
-         // first, then files known by name, such as Dockerfile, then the
-         // extension. But R documents only by extension, unlike
-         // languageIdFromDocument(), which would send hidden ones (~/.Rprofile).
+         // Files known by name, such as Dockerfile, then the extension. R
+         // documents only by extension, so a Quarto document is sent as such.
          FilePath docPath(pDoc->path());
          bool isR = pDoc->isRFile() || pDoc->isRMarkdownDocument();
          if (!isR)
