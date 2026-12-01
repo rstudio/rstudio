@@ -53,22 +53,29 @@ if defined CLEANBUILD (
 
 REM Prepare the build directory.
 if not exist %ARM64_BUILD_PATH% (
-    mkdir %ARM64_BUILD_PATH%
+    mkdir %ARM64_BUILD_PATH% || goto :error
 )
 
-cd %ARM64_BUILD_PATH%
+cd %ARM64_BUILD_PATH% || goto :error
 
 REM Native compiler on an ARM64 machine; elsewhere (or with RSTUDIO_ARM64_CROSS=1)
-REM the x64-hosted cross compiler, which can't run the ARM64 R or the ARM64 programs.
+REM the x64-hosted cross compiler, and the build treats the ARM64 R and what it builds as unable to run.
 set VCVARS_ARCH=x64_arm64
 if /I "%PROCESSOR_ARCHITECTURE%" == "ARM64" set VCVARS_ARCH=arm64
 if /I "%PROCESSOR_ARCHITEW6432%" == "ARM64" set VCVARS_ARCH=arm64
 if "%RSTUDIO_ARM64_CROSS%" == "1" set VCVARS_ARCH=x64_arm64
-set CROSS_COMPILE_ARG=
+REM Passed OFF too: CMake would otherwise keep an earlier cross build's ON in this folder.
+set CROSS_COMPILE_ARG=-DRSTUDIO_CROSS_COMPILE=OFF
 if "%VCVARS_ARCH%" == "x64_arm64" set CROSS_COMPILE_ARG=-DRSTUDIO_CROSS_COMPILE=ON
 
-REM Configure for an ARM64 session-only build.
+REM Configure for an ARM64 session-only build. vcvarsall.bat returns success even
+REM when it fails, so check the target it set up (make-package.bat set up x64 first).
+set VSCMD_ARG_TGT_ARCH=
 call vcvarsall.bat %VCVARS_ARCH%
+if /I not "%VSCMD_ARG_TGT_ARCH%" == "arm64" (
+    echo vcvarsall.bat %VCVARS_ARCH% did not set up the ARM64 compiler
+    exit /b 1
+)
 cmake -G Ninja ^
       -DCMAKE_BUILD_TYPE=%CMAKE_BUILD_TYPE% ^
       -DCMAKE_INSTALL_PREFIX=%INSTALL_PATH% ^

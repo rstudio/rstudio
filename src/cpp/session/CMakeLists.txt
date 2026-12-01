@@ -153,8 +153,9 @@ if(WIN32)
    if(NOT EXISTS "${LIBCLANG_DIR}")
       message(FATAL_ERROR "libclang ${LIBCLANG_VERSION} not found  (re-run install-dependencies script to install)")
    endif()
-   if(RSTUDIO_PACKAGE_ARM64_SESSION AND NOT EXISTS "${LIBCLANG_ARM64_DIR}")
-      message(FATAL_ERROR "ARM64 libclang ${LIBCLANG_ARM64_VERSION} not found in ${LIBCLANG_ARM64_DIR}")
+   # the file, not the folder: install-dependencies.cmd makes the folder before extracting into it
+   if(RSTUDIO_PACKAGE_ARM64_SESSION AND NOT EXISTS "${LIBCLANG_ARM64_DIR}/libclang.dll")
+      message(FATAL_ERROR "ARM64 libclang ${LIBCLANG_ARM64_VERSION} not found: no libclang.dll in ${LIBCLANG_ARM64_DIR} (re-run install-dependencies.cmd arm64)")
    endif()
 endif()
 
@@ -753,10 +754,10 @@ if(WIN32 AND CMAKE_BUILD_TYPE STREQUAL Debug)
 endif()
 
 # rpostback must exist as an arm64 slice for the universal diagnostics/rpostback
-# packaging step, so build it in the alternate (arm64) build too. The session
+# packaging step, so build it in the macOS alternate (arm64) build too. The session
 # resources and R scripts below stay gated to the primary build; postback's own
 # install rules are harmless in the alternate build, which only runs the build
-# (never the install) target.
+# (never the install) target. Windows session-only builds (x86, ARM64) skip it.
 if(NOT RSTUDIO_SESSION_SUBBUILD)
    add_subdirectory(postback)
 endif()

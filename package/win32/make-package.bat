@@ -29,7 +29,8 @@ if exist "%RSTUDIO_TOOLS_ROOT%\dependencies\windows" (
 )
 
 %RUN% normalize-path "%PACKAGE_DIR%\..\..\src\node\desktop" ELECTRON_SOURCE_DIR
-REM CMake names the Electron build folder after PROCESSOR_ARCHITECTURE (cmake/globals.cmake)
+REM src/node/desktop/CMakeLists.txt names the Electron build folder after UNAME_M,
+REM which cmake/globals.cmake sets from PROCESSOR_ARCHITECTURE
 %RUN% normalize-path "%ELECTRON_SOURCE_DIR%\..\desktop-build-%PROCESSOR_ARCHITECTURE%" ELECTRON_BINARY_DIR
 %RUN% normalize-path "%RSTUDIO_DEPENDENCIES%" RSTUDIO_DEPENDENCIES
 
@@ -42,7 +43,8 @@ set PACKAGE_VERSION_SET=
 set DEBUG_BUILD=
 set ARM64=
 
-REM The x64 R the main build links against; it also runs build scripts for the ARM64 build.
+REM The x64 R the main build links against; when the ARM64 build is cross-compiled,
+REM it also runs dll2lib.R for it.
 set LIBR_HOME_X64=C:\R\R-3.6.3
 
 REM Produce multiarch builds by default on Jenkins.
@@ -101,10 +103,23 @@ if defined DEBUG_BUILD (
 )
 
 REM The ARM64 session needs an ARM64 R; check before the long main build.
-set ARM64_CMAKE_ARGS=
+REM Without arm64 the setting is passed OFF: CMake would otherwise keep the ON
+REM of an earlier arm64 build in the same folder and package its old session.
+set ARM64_CMAKE_ARGS=-DRSTUDIO_PACKAGE_ARM64_SESSION=OFF
 if defined ARM64 (
     if not defined LIBR_HOME_ARM64 (
         echo LIBR_HOME_ARM64 is not set; it is required with arm64; exiting
+        endlocal
+        exit /b 1
+    )
+    REM An ARM64 R keeps R.dll directly in bin; an x64 R keeps it in bin\x64.
+    if not exist "%LIBR_HOME_ARM64%\bin\R.dll" (
+        echo LIBR_HOME_ARM64 has no bin\R.dll; set it to the home folder of an ARM64 R; exiting
+        endlocal
+        exit /b 1
+    )
+    if exist "%LIBR_HOME_ARM64%\bin\x64" (
+        echo LIBR_HOME_ARM64 has a bin\x64 folder, so it is an x64 R; set it to an ARM64 R; exiting
         endlocal
         exit /b 1
     )

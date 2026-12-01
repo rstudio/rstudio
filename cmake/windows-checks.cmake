@@ -58,8 +58,9 @@ if(NOT MSVC_TOOLSET_VERSION EQUAL 145)
 endif()
 
 # 3. Compiler architecture must match the target. The default target is 64-bit
-#    (we add -D_WIN64 / -D_AMD64_ and link boost64); the SessionWin32 target is
-#    32-bit. A mismatch produces errors like
+#    (we add -D_WIN64, plus -D_AMD64_ and boost64 for x64 or -D_ARM64_ and
+#    boostarm64 for ARM64); the SessionWin32 target is 32-bit. A mismatch
+#    produces errors like
 #    "'size_t': redefinition; different basic types".
 if(RSTUDIO_SESSION_WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
    message(FATAL_ERROR
@@ -72,7 +73,8 @@ elseif(NOT RSTUDIO_SESSION_WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
       "${CMAKE_SIZEOF_VOID_P}-pointer-byte compiler was detected.\n"
       "Use the 'x64 Native Tools Command Prompt for VS 2026', or run "
       "src/cpp/tools/windows-dev.cmd (which sets -arch=amd64). For ARM64, "
-      "use VsDevCmd.bat -arch=arm64 -host_arch=arm64.")
+      "use VsDevCmd.bat -arch=arm64 -host_arch=arm64 on an ARM64 machine, "
+      "or -arch=arm64 -host_arch=amd64 on an x64 machine.")
 endif()
 
 # The SessionWinARM64 target needs an ARM64 compiler; the 64-bit check above
@@ -80,7 +82,8 @@ endif()
 if(RSTUDIO_TARGET STREQUAL "SessionWinARM64" AND NOT RSTUDIO_WINDOWS_ARM64)
    message(FATAL_ERROR
       "The SessionWinARM64 target needs an ARM64 MSVC compiler.\n"
-      "Use VsDevCmd.bat -arch=arm64 -host_arch=arm64.")
+      "Use VsDevCmd.bat -arch=arm64 -host_arch=arm64 on an ARM64 machine, "
+      "or -arch=arm64 -host_arch=amd64 on an x64 machine.")
 endif()
 
 # 4. Ninja is the supported, CI-tested generator. The Visual Studio multi-config
