@@ -103,6 +103,28 @@ SEXP rs_juliaInterrupt(SEXP pidSEXP)
    return R_NilValue;
 }
 
+// Whether an interrupt has been requested of R; the request is taken, so R
+// won't raise it (see .rs.julia.callImpl).
+SEXP rs_juliaTakeInterrupt()
+{
+   bool requested = r::exec::takeInterrupt();
+
+   // a request R raised itself (see .rs.julia.onInterrupt) was passed on to
+   // Julia too, so R reports none of them (see RWriteConsoleEx)
+   r::exec::setWasInterrupted(false);
+
+   return Rf_ScalarLogical(requested);
+}
+
+// Drop the console input queued for the Julia REPL (the rest of a selection
+// or chunk, say), for a REPL that ends without having read it: R would run
+// it as R code.
+SEXP rs_juliaDiscardQueuedInput()
+{
+   console_input::clearConsoleInputBuffer();
+   return R_NilValue;
+}
+
 // Kill Julia; on Unix, with its process group (see rs_juliaInterrupt), which
 // takes the commands it runs and its watchdog (RStudio.start_watchdog) too
 SEXP rs_juliaKill(SEXP pidSEXP)
@@ -206,6 +228,8 @@ Error initialize()
    RS_REGISTER_CALL_METHOD(rs_juliaReadConsole, 1);
    RS_REGISTER_CALL_METHOD(rs_juliaNextQueuedLine, 0);
    RS_REGISTER_CALL_METHOD(rs_juliaInterrupt, 1);
+   RS_REGISTER_CALL_METHOD(rs_juliaTakeInterrupt, 0);
+   RS_REGISTER_CALL_METHOD(rs_juliaDiscardQueuedInput, 0);
    RS_REGISTER_CALL_METHOD(rs_juliaKill, 1);
    RS_REGISTER_CALL_METHOD(rs_juliaAllowed, 0);
    RS_REGISTER_CALL_METHOD(rs_juliaEnabled, 0);
