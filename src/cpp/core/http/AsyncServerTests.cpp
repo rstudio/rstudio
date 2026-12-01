@@ -23,12 +23,19 @@
 // the backoff branch -- to compile and confirms ordinary request handling was
 // not broken by the refactor.
 
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <string>
 
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/read.hpp>
 #include <boost/asio/system_timer.hpp>
+#include <boost/asio/write.hpp>
 #include <boost/make_shared.hpp>
+
+#include <core/http/AsyncConnection.hpp>
 
 #include <core/http/Request.hpp>
 #include <core/http/Response.hpp>
@@ -50,6 +57,33 @@ void handlePing(const http::Request& request, http::Response* pResponse)
    pResponse->setContentType("text/plain");
    pResponse->setBody("pong");
 }
+
+const char* const kRefuseHeader = "X-Test-Refuse";
+
+// Refuses any request that carries kRefuseHeader.
+class AdmissionTestServer : public TcpIpAsyncServer
+{
+public:
+   using TcpIpAsyncServer::TcpIpAsyncServer;
+
+protected:
+   bool validateRequest(boost::asio::ip::tcp::socket* pSocket,
+                        const http::Request& request,
+                        http::Response* pResponse) override
+   {
+      if (!request.containsHeader(kRefuseHeader))
+         return true;
+
+      pResponse->setStatusCode(http::status::Forbidden);
+      return false;
+   }
+};
+
+struct RawResponse
+{
+   std::string text;
+   bool timedOut = false;
+};
 
 } // anonymous namespace
 
@@ -139,6 +173,158 @@ TEST(AsyncServerSmoke, ServesABasicRequest)
    EXPECT_FALSE(gotError);
    EXPECT_EQ(statusCode, 200);
    EXPECT_EQ(body, "pong");
+}
+
+class AsyncServerAdmission : public ::testing::Test
+{
+protected:
+   void SetUp() override
+   {
+      Error error = server_.init("127.0.0.1", "0");
+      ASSERT_FALSE(error) << error.getSummary();
+
+      server_.setRequestFilter(
+         [this](boost::asio::io_context&,
+                http::Request*,
+                http::RequestFilterContinuation next)
+         {
+            ++filterCalls_;
+            next(boost::shared_ptr<http::Response>());
+         });
+
+      server_.setBlockingDefaultHandler(
+         [this](const http::Request& request, http::Response* pResponse)
+         {
+            ++handlerCalls_;
+            pResponse->setStatusCode(http::status::Ok);
+            pResponse->setBody("served " + request.body());
+         });
+
+      server_.addUploadHandler(
+         "/upload",
+         [this](boost::shared_ptr<http::AsyncConnection> pConnection,
+                const std::string&,
+                bool)
+         {
+            ++uploadCalls_;
+            pConnection->response().setStatusCode(http::status::Ok);
+            pConnection->writeResponse();
+            return false;
+         });
+
+      error = server_.run(1);
+      ASSERT_FALSE(error) << error.getSummary();
+   }
+
+   void TearDown() override
+   {
+      server_.stop();
+      server_.waitUntilStopped();
+   }
+
+   // Sends a POST that declares declaredLength bytes of body but sends only
+   // `body`, then reads until the server closes the connection.
+   RawResponse post(const std::string& uri,
+                    const std::string& extraHeaders,
+                    const std::string& body,
+                    std::size_t declaredLength)
+   {
+      using boost::asio::ip::tcp;
+
+      boost::asio::io_context ioc;
+      tcp::socket socket(ioc);
+      boost::system::error_code ec;
+      socket.connect(
+         tcp::endpoint(
+            boost::asio::ip::make_address("127.0.0.1"),
+            server_.localEndpoint().port()),
+         ec);
+      EXPECT_FALSE(ec) << ec.message();
+      if (ec)
+         return RawResponse();
+
+      std::string request =
+         "POST " + uri + " HTTP/1.1\r\n"
+         "Host: localhost\r\n"
+         "Content-Type: text/plain\r\n"
+         "Content-Length: " + std::to_string(declaredLength) + "\r\n" +
+         extraHeaders +
+         "\r\n" +
+         body;
+      boost::asio::write(socket, boost::asio::buffer(request), ec);
+      EXPECT_FALSE(ec) << ec.message();
+
+      RawResponse response;
+      std::array<char, 8192> buffer;
+
+      // backstop so a server still waiting for the body can't hang the suite
+      boost::asio::system_timer deadline(ioc, std::chrono::seconds(5));
+      deadline.async_wait([&](const boost::system::error_code& timerEc) {
+         if (timerEc == boost::asio::error::operation_aborted)
+            return;
+         response.timedOut = true;
+         boost::system::error_code ignored;
+         socket.close(ignored);
+      });
+
+      boost::asio::async_read(
+         socket,
+         boost::asio::buffer(buffer),
+         [&](const boost::system::error_code&, std::size_t size) {
+            response.text.assign(buffer.data(), size);
+            deadline.cancel();
+         });
+
+      ioc.run();
+      return response;
+   }
+
+   void expectRefused(const RawResponse& response)
+   {
+      EXPECT_FALSE(response.timedOut);
+      EXPECT_EQ(0u, response.text.find("HTTP/1.1 403 ")) << response.text;
+      EXPECT_EQ(0, filterCalls_.load());
+      EXPECT_EQ(0, handlerCalls_.load());
+      EXPECT_EQ(0, uploadCalls_.load());
+   }
+
+   static std::string refuseHeader()
+   {
+      return std::string(kRefuseHeader) + ": 1\r\n";
+   }
+
+   AdmissionTestServer server_{"test-server"};
+   std::atomic<int> filterCalls_{0};
+   std::atomic<int> handlerCalls_{0};
+   std::atomic<int> uploadCalls_{0};
+};
+
+TEST_F(AsyncServerAdmission, AdmittedRequestReachesFilterAndHandler)
+{
+   RawResponse response = post("/", "", "hello", 5);
+
+   EXPECT_FALSE(response.timedOut);
+   EXPECT_EQ(0u, response.text.find("HTTP/1.1 200 ")) << response.text;
+   EXPECT_NE(std::string::npos, response.text.find("served hello")) << response.text;
+   EXPECT_EQ(1, filterCalls_.load());
+   EXPECT_EQ(1, handlerCalls_.load());
+}
+
+TEST_F(AsyncServerAdmission, RefusedRequestSkipsFilterAndHandler)
+{
+   expectRefused(post("/", refuseHeader(), "", 0));
+}
+
+// The declared megabyte never arrives. A server that buffered the body before
+// deciding would wait for it until the deadline.
+TEST_F(AsyncServerAdmission, RefusedRequestIsAnsweredBeforeItsBodyArrives)
+{
+   expectRefused(post("/", refuseHeader(), "", 1024 * 1024));
+}
+
+TEST_F(AsyncServerAdmission, RefusedRequestSkipsUploadHandler)
+{
+   expectRefused(post("/upload", refuseHeader(), "", 1024 * 1024));
 }
 
 } // namespace tests
