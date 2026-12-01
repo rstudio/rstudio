@@ -18,7 +18,7 @@ import { assert } from 'chai';
 import sinon from 'sinon';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
+import { dirname, join, normalize } from 'path';
 import { fakeRInstallWin32, restore, saveAndClear } from '../unit-utils';
 import i18next from 'i18next';
 import { initI18n } from '../../../src/main/i18n-manager';
@@ -27,6 +27,7 @@ import {
   defaultR,
   detectREnvironment,
   detectREnvironmentAsync,
+  findRInstallationsWin32,
   firstRunningR,
   frameworkVersionHome,
   parseRQueryResult,
@@ -39,6 +40,7 @@ import {
   rNotFoundDialog,
   rQueryCommand,
   resolveRHome,
+  rExecutableForArchWin32,
   scanForRPosix,
   startRDetection,
   storeChosenR,
@@ -845,6 +847,55 @@ describe('DetectR on Windows with an R chosen in RStudio', () => {
     setArm64SessionAvailableWin32(false);
 
     assert.deepEqual(storedRCandidatesWin32(), []);
+  });
+
+  it('tries the registry default 64-bit R from bin when it is an ARM64 R', () => {
+    sinon.stub(process, 'arch').value('x64');
+    sinon.stub(desktop, 'searchRegistryForDefaultInstallationOfR').returns(dir);
+    fakeRInstallWin32(dir, { bin: 0xaa64 });
+    fakeROptions({ path: kStoredR, rstudioWhichR: `${launchRStudioWhichR()}-before` });
+
+    assert.include(
+      storedRCandidatesWin32().map((candidate) => candidate.path),
+      `${dir}/bin/${kWindowsRExe}`,
+    );
+  });
+
+  it("checks an R's 64-bit Rterm.exe where its build keeps it", () => {
+    const arm64 = join(dir, 'arm64');
+    const x64 = join(dir, 'x64');
+    fakeRInstallWin32(arm64, { bin: 0xaa64 });
+    fakeRInstallWin32(x64, { x64: 0x8664 });
+
+    assert.strictEqual(rExecutableForArchWin32(arm64, 'x64'), normalize(`${arm64}/bin/${kWindowsRExe}`));
+    assert.strictEqual(rExecutableForArchWin32(x64, 'x64'), normalize(`${x64}/bin/x64/${kWindowsRExe}`));
+    assert.strictEqual(rExecutableForArchWin32(x64, 'i386'), normalize(`${x64}/bin/i386/${kWindowsRExe}`));
+  });
+
+  it('finds ARM64 R from CRAN, and R that rig installed in user mode, in their own folders', () => {
+    const vars = { ProgramFiles: '', 'ProgramFiles(x86)': '', LOCALAPPDATA: '', APPDATA: '' };
+    saveAndClear(vars);
+    try {
+      process.env.ProgramFiles = join(dir, 'Program Files');
+      process.env.LOCALAPPDATA = join(dir, 'Local');
+      process.env.APPDATA = join(dir, 'Roaming');
+      const homes = [
+        join(dir, 'Program Files', 'R-aarch64', 'R-4.6.2'),
+        join(dir, 'Local', 'Programs', 'R-aarch64', 'R-4.5.0'),
+        join(dir, 'Roaming', 'rig', 'data', 'r', '4.6.2-arm64'),
+      ];
+      for (const home of homes) {
+        mkdirSync(home, { recursive: true });
+      }
+      sinon.stub(desktop, 'searchRegistryForInstallationsOfR').returns([]);
+
+      const found = findRInstallationsWin32();
+      for (const home of homes) {
+        assert.include(found, home);
+      }
+    } finally {
+      restore(vars);
+    }
   });
 
   it('expects no chooser when RSTUDIO_WHICH_R has superseded the chosen R', () => {

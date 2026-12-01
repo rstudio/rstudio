@@ -15,6 +15,19 @@
 
 context("rig")
 
+# Runs 'expr' with RStudio's platform flags saying Windows, so the Windows rules
+# are tested on every platform; tools:rstudio can't be mocked with
+# local_mocked_bindings(), so the flags are set and put back by hand
+withWindows <- function(expr)
+{
+   rsEnv <- as.environment("tools:rstudio")
+   saved <- mget(c(".rs.platform.isWindows", ".rs.platform.isMacos"), envir = rsEnv)
+   on.exit(for (name in names(saved)) assign(name, saved[[name]], envir = rsEnv), add = TRUE)
+   assign(".rs.platform.isWindows", TRUE, envir = rsEnv)
+   assign(".rs.platform.isMacos", FALSE, envir = rsEnv)
+   force(expr)
+}
+
 test_that("R installation paths are checked before starting an installation", {
 
    root <- tempfile("r-install-path-")
@@ -616,6 +629,39 @@ test_that("R installations found without rig are well-formed", {
    expect_true(all(file.exists(installed$binary)))
 
 })
+
+test_that("ARM64 R from CRAN's installer is found without rig on Windows", withWindows({
+
+   root <- tempfile("r-roots-")
+   on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+   # an R home with what the scan reads: base, Rversion.h and R.exe
+   makeHome <- function(home, major, minor) {
+      dir.create(file.path(home, "library", "base"), recursive = TRUE)
+      dir.create(file.path(home, "include"))
+      dir.create(file.path(home, "bin"))
+      file.create(file.path(home, "bin", "R.exe"))
+      writeLines(
+         c(sprintf("#define R_MAJOR  \"%s\"", major), sprintf("#define R_MINOR  \"%s\"", minor), "#define R_STATUS \"\""),
+         file.path(home, "include", "Rversion.h")
+      )
+   }
+
+   # CRAN's ARM64 installer uses R-aarch64 in place of R, for all users and per user
+   homes <- file.path(root, c("Program Files/R-aarch64/R-4.6.2", "Local/Programs/R-aarch64/R-4.5.0"))
+   makeHome(homes[[1L]], "4", "6.2")
+   makeHome(homes[[2L]], "4", "5.0")
+
+   saved <- Sys.getenv(c("ProgramFiles", "LOCALAPPDATA"))
+   on.exit(do.call(Sys.setenv, as.list(saved)), add = TRUE)
+   Sys.setenv(ProgramFiles = file.path(root, "Program Files"), LOCALAPPDATA = file.path(root, "Local"))
+
+   installed <- .rs.rInstallations.scan()
+   found <- match(normalizePath(homes, winslash = "/"), installed$home)
+   expect_false(anyNA(found))
+   expect_identical(installed$version[found], c("4.6.2", "4.5.0"))
+
+}))
 
 test_that("listing installed R versions without rig gives an empty table", {
 
@@ -1678,9 +1724,7 @@ test_that("the architecture of a Windows program is read from its PE header", {
 
 })
 
-test_that("the architectures of a Windows R build are read from R.dll", {
-
-   skip_if_not(.rs.platform.isWindows, "not Windows")
+test_that("the architectures of a Windows R build are read from R.dll", withWindows({
 
    root <- tempfile("r-builds-")
    on.exit(unlink(root, recursive = TRUE), add = TRUE)
@@ -1695,10 +1739,13 @@ test_that("the architectures of a Windows R build are read from R.dll", {
    expect_identical(.rs.rInstallations.architectures(file.path(root, "multiarch")), c("x86_64", "i386"))
    expect_identical(.rs.rInstallations.architectures(file.path(root, "missing")), character())
 
-   # the R running these tests (one built for both x64 and 32-bit, R 4.1 or
-   # older, reports both)
-   expected <- c(aarch64 = "arm64", x86_64 = "x86_64")[[R.version$arch]]
-   expect_true(expected %in% .rs.rInstallations.architectures(R.home()))
+   # the R running these tests, on Windows (one built for both x64 and 32-bit,
+   # R 4.1 or older, reports both)
+   if (identical(.Platform$OS.type, "windows"))
+   {
+      expected <- c(aarch64 = "arm64", x86_64 = "x86_64")[[R.version$arch]]
+      expect_true(expected %in% .rs.rInstallations.architectures(R.home()))
+   }
 
    # the ARM64 build wins over an x64 build of the same version, whichever is listed first
    installed <- data.frame(
@@ -1729,7 +1776,7 @@ test_that("the architectures of a Windows R build are read from R.dll", {
    # with no build preferred (an x64 machine, or no ARM64 rsession), none is marked
    expect_identical(emulatedHomes(NULL), character())
 
-})
+}))
 
 test_that("an R built only for ARM64 is left out on Windows when there's no ARM64 rsession", {
 
@@ -1767,9 +1814,7 @@ test_that("an R built only for ARM64 is left out on Windows when there's no ARM6
 
 })
 
-test_that("an ARM64 Windows machine is recognized even from an emulated R", {
-
-   skip_if_not(.rs.platform.isWindows, "not Windows")
+test_that("an ARM64 Windows machine is recognized even from an emulated R", withWindows({
 
    root <- tempfile("kernel32-")
    on.exit(unlink(root, recursive = TRUE), add = TRUE)
@@ -1792,4 +1837,4 @@ test_that("an ARM64 Windows machine is recognized even from an emulated R", {
    expect_null(.rs.rInstallations.preferredArchitecture("arm64", arm64Session = FALSE))
    expect_null(.rs.rInstallations.preferredArchitecture("x86-64", arm64Session = TRUE))
 
-})
+}))

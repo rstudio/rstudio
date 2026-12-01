@@ -46,6 +46,16 @@ export function setArm64SessionAvailableWin32(available: boolean): void {
 }
 
 /**
+ * At startup, on Windows: records whether this RStudio, whose rsession is
+ * `sessionPath`, has an ARM64 rsession. A build made without arm64 has none.
+ */
+export function noteArm64SessionWin32(sessionPath: string, platform = process.platform): void {
+  if (platform === 'win32') {
+    setArm64SessionAvailableWin32(hasArm64SessionWin32(sessionPath));
+  }
+}
+
+/**
  * Whether this RStudio can start an ARM64 rsession. Without one, an R built
  * only for ARM64 is neither offered nor picked: its session couldn't start.
  */
