@@ -207,15 +207,18 @@ test_that("folders not created yet keep their names after the real path of what 
 
 test_that("rig is given the real R install directory when it's reached through a junction", {
 
-   skip_if_not(.rs.platform.isWindows, "junctions are Windows only")
-
    # rig 0.11 fails on its R links when the folder goes through a junction (#19468)
    root <- tempfile("rig-junction-")
    target <- file.path(root, "real")
    junction <- file.path(root, "junction")
    dir.create(target, recursive = TRUE)
    on.exit(unlink(root, recursive = TRUE), add = TRUE)
-   expect_true(Sys.junction(target, junction))
+
+   # junctions are Windows only; elsewhere a symbolic link resolves the same way
+   if (identical(.Platform$OS.type, "windows"))
+      expect_true(Sys.junction(target, junction))
+   else
+      expect_true(file.symlink(target, junction))
 
    expected <- chartr("/", "\\", normalizePath(target, winslash = "/"))
    expect_identical(.rs.rig.installDirForRig(junction, windows = TRUE), expected)
@@ -2029,6 +2032,30 @@ test_that("the architectures of a Windows R build are read from R.dll", withWind
 
    # with no build preferred (an x64 machine, or no ARM64 rsession), none is marked
    expect_identical(emulatedHomes(NULL), character())
+
+}))
+
+test_that("the build of R that was installed is the one found after installing", withWindows({
+
+   root <- tempfile("r-installs-")
+   on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+   # rig installs each build of a version in a folder of its own
+   for (build in c("4.5.2-arm64", "4.5.2"))
+   {
+      home <- file.path(root, build)
+      dir.create(file.path(home, "library", "base"), recursive = TRUE)
+      dir.create(file.path(home, "include"))
+      writeLines(c('#define R_MAJOR "4"', '#define R_MINOR "5.2"'), file.path(home, "include", "Rversion.h"))
+      dir.create(file.path(home, "bin"))
+      file.create(file.path(home, "bin", "R.exe"))
+   }
+   writePe(file.path(root, "4.5.2-arm64", "bin", "R.dll"), as.raw(c(0x64, 0xaa)))
+   writePe(file.path(root, "4.5.2", "bin", "x64", "R.dll"), as.raw(c(0x64, 0x86)))
+
+   found <- function(architecture) basename(.rs.rig.installedRVersion("4.5.2", root, architecture)$path)
+   expect_identical(found("x86_64"), "4.5.2")
+   expect_identical(found("arm64"), "4.5.2-arm64")
 
 }))
 

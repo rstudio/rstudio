@@ -46,6 +46,27 @@ namespace session {
 namespace modules {
 namespace rig {
 
+bool isRequestedRVersion(const std::string& version)
+{
+   return boost::regex_match(version, boost::regex("\\d+\\.\\d+(\\.\\d+)?"));
+}
+
+bool isRequestedArchitecture(const std::string& architecture)
+{
+   return architecture.empty() || architecture == "arm64" || architecture == "x86_64";
+}
+
+std::vector<std::string> rigAddArgs(const std::string& version, const std::string& architecture)
+{
+   std::vector<std::string> args = { "add", version, "--user" };
+   if (!architecture.empty())
+   {
+      args.push_back("--arch");
+      args.push_back(architecture);
+   }
+   return args;
+}
+
 namespace {
 
 SEXP rs_rigPath()
@@ -180,12 +201,7 @@ private:
       if (directoryError)
          LOG_ERROR(directoryError);
 
-      std::vector<std::string> args = { "add", version_, "--user" };
-      if (!architecture_.empty())
-      {
-         args.push_back("--arch");
-         args.push_back(architecture_);
-      }
+      std::vector<std::string> args = rigAddArgs(version_, architecture_);
       log("Installing into " + rigDirectory + "\n");
       log("$ " + rigPath + " " + core::algorithm::join(args, " ") + "\n");
 
@@ -455,7 +471,7 @@ Error rigInstallRVersion(const json::JsonRpcRequest& request,
    if (error)
       return error;
 
-   if (!boost::regex_match(version, boost::regex("\\d+\\.\\d+(\\.\\d+)?")))
+   if (!isRequestedRVersion(version))
       return Error(json::errc::ParamInvalid, ERROR_LOCATION);
 
    // the build of R to install where there's a choice; empty for rig's default
@@ -466,7 +482,7 @@ Error rigInstallRVersion(const json::JsonRpcRequest& request,
          return Error(json::errc::ParamTypeMismatch, ERROR_LOCATION);
       architecture = request.params[2].getString();
    }
-   if (!architecture.empty() && architecture != "arm64" && architecture != "x86_64")
+   if (!isRequestedArchitecture(architecture))
       return Error(json::errc::ParamInvalid, ERROR_LOCATION);
 
    if (s_pInstallJob && s_pInstallJob->running())
@@ -505,7 +521,7 @@ Error rigCheckRVersion(const json::JsonRpcRequest& request,
    if (error)
       return error;
 
-   if (!boost::regex_match(version, boost::regex("\\d+\\.\\d+(\\.\\d+)?")))
+   if (!isRequestedRVersion(version))
       return Error(json::errc::ParamInvalid, ERROR_LOCATION);
 
    json::Value builds;

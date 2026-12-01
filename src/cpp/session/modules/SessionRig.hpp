@@ -17,6 +17,7 @@
 #define SESSION_RIG_HPP
 
 #include <string>
+#include <vector>
 
 #include <shared_core/json/Json.hpp>
 
@@ -33,6 +34,15 @@ namespace rig {
 
 // The version of R being installed, or "" when no installation is running.
 std::string installInProgress();
+
+// Whether the Install R dialog may ask for this version: major.minor or major.minor.patch.
+bool isRequestedRVersion(const std::string& version);
+
+// Whether the Install R dialog may ask for this build: "arm64", "x86_64", or "" for rig's default.
+bool isRequestedArchitecture(const std::string& architecture);
+
+// The arguments 'rig add' is run with to install R in user mode.
+std::vector<std::string> rigAddArgs(const std::string& version, const std::string& architecture);
 
 core::Error initialize();
 
