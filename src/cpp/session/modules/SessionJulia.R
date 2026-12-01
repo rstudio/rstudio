@@ -373,9 +373,11 @@
 #' @param line The console input up to the cursor.
 .rs.addFunction("julia.getCompletions", function(line)
 {
-   # Julia can only be asked while it is idle at the prompt
+   # Julia can only be asked while it is idle at the prompt. Nothing is said
+   # of a call that was cut short either (see .rs.julia.call): it would be
+   # printed over the prompt
    result <- tryCatch(
-      .rs.julia.call("RStudio.completions", line),
+      suppressMessages(.rs.julia.call("RStudio.completions", line)),
       error = function(e) NULL
    )
 
@@ -428,9 +430,10 @@
    if (!identical(type, "completion") || !nzchar(source))
       return(NULL)
 
-   # Julia can only be asked while it is idle at the prompt
+   # Julia can only be asked while it is idle at the prompt; and as for
+   # completions, nothing is said of a call that was cut short
    result <- tryCatch(
-      .rs.julia.call("RStudio.documentation", topic, source),
+      suppressMessages(.rs.julia.call("RStudio.documentation", topic, source)),
       error = function(e) NULL
    )
 

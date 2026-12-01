@@ -622,6 +622,43 @@ test_that("a call that is cut short while Julia starts says that Julia was stopp
    expect_null(asNamespace("JuliaConnectoR")$pkgLocal$con)
 })
 
+test_that("a completion or help request that is cut short says nothing", {
+   skipUnlessJulia()
+
+   on.exit(.rs.julia.stop(), add = TRUE)
+
+   rsEnv <- as.environment("tools:rstudio")
+   original <- get(".rs.julia.callImpl", envir = rsEnv)
+   on.exit(assign(".rs.julia.callImpl", original, envir = rsEnv), add = TRUE)
+
+   requests <- list(
+      completions = quote(.rs.julia.getCompletions("pri")),
+      help        = quote(.rs.julia.helpHandler("completion", "println", "Base"))
+   )
+
+   for (request in requests)
+   {
+      # an R error in the middle of the call, which the request catches
+      assign(".rs.julia.callImpl", original, envir = rsEnv)
+      .rs.julia.start()
+      assign(".rs.julia.callImpl", function(con, name, args) {
+         stop("an error in the middle of the call")
+      }, envir = rsEnv)
+
+      said <- character()
+      withCallingHandlers(
+         eval(request),
+         message = function(cnd) {
+            said <<- c(said, conditionMessage(cnd))
+            invokeRestart("muffleMessage")
+         }
+      )
+
+      expect_identical(said, character())
+      expect_null(.rs.julia.state$pid)
+   }
+})
+
 test_that("an interrupt requested while a call that was cut short stops Julia doesn't keep Julia running", {
    # R is interrupted with a signal here, which Windows doesn't have
    skip_on_os("windows")
