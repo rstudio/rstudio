@@ -47,6 +47,7 @@ import {
   windowsSessionPath,
 } from '../../../src/main/detect-r';
 import { launchRStudioWhichR } from '../../../src/main/r-choice';
+import { setArm64SessionAvailableWin32 } from '../../../src/main/windows-r-installation';
 import desktop from '../../../src/native/desktop.node';
 import { kWindowsRExe } from '../../../src/ui/utils';
 import { fakeROptions } from './fake-r-options';
@@ -756,6 +757,7 @@ describe('DetectR on Windows with an R chosen in RStudio', () => {
     sinon.restore();
     restore(vars);
     rmSync(dir, { recursive: true, force: true });
+    setArm64SessionAvailableWin32(true);
   });
 
   // the registry's default installation (32-bit, which is looked for on any
@@ -823,6 +825,26 @@ describe('DetectR on Windows with an R chosen in RStudio', () => {
     await storeChosenR(registryR, true, 'win32');
 
     assert.isTrue(options.useDefault64BitR());
+  });
+
+  it('starts an ARM64 default 64-bit R from bin, which has no architecture subfolder', () => {
+    sinon.stub(desktop, 'searchRegistryForDefaultInstallationOfR').returns(dir);
+    fakeRInstallWin32(dir, { bin: 0xaa64 });
+    fakeROptions({ useDefault64BitR: true });
+
+    assert.deepEqual(
+      storedRCandidatesWin32().map((candidate) => candidate.path),
+      [`${dir}/bin/${kWindowsRExe}`],
+    );
+  });
+
+  it('passes over an ARM64 default 64-bit R when there is no ARM64 rsession', () => {
+    sinon.stub(desktop, 'searchRegistryForDefaultInstallationOfR').returns(dir);
+    fakeRInstallWin32(dir, { bin: 0xaa64 });
+    fakeROptions({ useDefault64BitR: true });
+    setArm64SessionAvailableWin32(false);
+
+    assert.deepEqual(storedRCandidatesWin32(), []);
   });
 
   it('expects no chooser when RSTUDIO_WHICH_R has superseded the chosen R', () => {

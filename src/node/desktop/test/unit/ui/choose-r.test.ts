@@ -24,6 +24,7 @@ import { join } from 'path';
 import { Application } from '../../../src/main/application';
 import { clearApplicationSingleton, setApplication } from '../../../src/main/app-state';
 import { changeLanguage, initI18n } from '../../../src/main/i18n-manager';
+import { arm64First } from '../../../src/ui/utils';
 import { checkValid, ChooseRModalWindow } from '../../../src/ui/widgets/choose-r';
 import i18next from 'i18next';
 
@@ -82,5 +83,20 @@ describe('ChooseR', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('lists the ARM64 installations first, each group in its order', () => {
+    const entries = [
+      { path: 'R-4.6.2 bin', arch: 'arm64' },
+      { path: 'R-4.6.2 bin\\x64', arch: undefined },
+      { path: 'R-4.5.1 bin', arch: 'x64' },
+      { path: 'R-4.5.0 bin', arch: 'arm64' },
+      { path: 'R-4.4.3 bin\\i386', arch: undefined },
+    ];
+    assert.deepEqual(
+      arm64First(entries, (entry) => entry.arch).map((entry) => entry.path),
+      ['R-4.6.2 bin', 'R-4.5.0 bin', 'R-4.6.2 bin\\x64', 'R-4.5.1 bin', 'R-4.4.3 bin\\i386'],
+    );
+    assert.deepEqual(arm64First([], (entry: { arch?: string }) => entry.arch), []);
   });
 });
