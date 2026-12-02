@@ -78,6 +78,22 @@ const kOneLaunchSwitches = [kRunDiagnosticsOption, kAfterFailedUpdateOption, kDe
 );
 
 /**
+ * Whether Chromium has this '--name[=value]' argument in effect as given. It doesn't when a
+ * later argument set the switch again, perhaps in a spelling that isn't carried over ('-name',
+ * or another case on Windows), or when startup replaced its value from electron-flags.conf
+ * or RSTUDIO_CHROMIUM_ARGUMENTS. Nor does a name that isn't lower case, except on Windows:
+ * elsewhere Chromium matches names by case, and those of its switches are lower case.
+ */
+function isInEffect(arg: string): boolean {
+  const name = switchName(arg);
+  const equalsIndex = arg.indexOf('=');
+  const value = equalsIndex === -1 ? '' : arg.substring(equalsIndex + 1);
+
+  // Electron looks the name up in lower case
+  return app.commandLine.hasSwitch(name) && app.commandLine.getSwitchValue(name) === value;
+}
+
+/**
  * The switches to start another instance of RStudio with (a restart, or a new window), so
  * that what was set up on this instance's command line, such as a debugging port or a user
  * data directory, holds for that one too. `args` is this instance's command line after the
@@ -93,19 +109,14 @@ export function relaunchSwitches(args: readonly string[]): string[] {
 
   // the same test as setUnswitchedArgs(), so that nothing the new instance would take as a
   // file or project to open is passed on (Chromium also reads '-name' as a switch)
-  const switches = beforeTerminator.filter((arg) => arg.startsWith('--'));
+  const switches = beforeTerminator.filter((arg) => arg.startsWith('--') && isInEffect(arg));
 
-  // Chromium ignores the case of switch names on Windows only; elsewhere a name that
-  // differs from one of ours in case alone does nothing, so dropping it loses nothing
+  // in lower case, as the ones in effect are known to Chromium
   const names = switches.map((arg) => switchName(arg).toLowerCase());
 
   const ozoneFromConfig = names.includes(kOzonePlatformFromConfigSwitch);
 
-  // the last one given is the one in effect
-  const loggerType = switches.filter((_arg, index) => names[index] === kLoggerType).pop();
-  const logsToTerminal = loggerType?.substring(loggerType.indexOf('=') + 1) === 'stderr';
-
-  return switches.filter((_arg, index) => {
+  return switches.filter((arg, index) => {
     const name = names[index];
     if (kOneLaunchSwitches.includes(name)) {
       return false;
@@ -118,7 +129,7 @@ export function relaunchSwitches(args: readonly string[]): string[] {
 
     // the new instance is started without this one's output streams, so its log would be
     // lost; it uses the configured destination instead (rdesktop.log, by default)
-    if (logsToTerminal && name === kLoggerType) {
+    if (name === kLoggerType && arg.endsWith('=stderr')) {
       return false;
     }
 
