@@ -1496,7 +1496,7 @@ public class StringUtil
       SafeMap<Integer, Integer> indentMap = new SafeMap<>();
 
       // use the first 1000 lines in the document
-      int end = Math.min(lines.length() - 1, 1000);
+      int end = Math.min(lines.length(), 1000);
 
       // detect tab counts separately
       int indentedLineCount = 0;
@@ -1566,20 +1566,26 @@ public class StringUtil
       return detectedIndentSize;
    }
 
-   // The width of a tab character in a document found to use mixed indentation.
+   // The width of a tab character in a document found to use mixed
+   // indentation, unless tabs were given another width.
    public static final int MIXED_INDENT_TAB_WIDTH = 8;
 
    // Detect "mixed" indentation, the style of R's own sources: a tab character
    // is 8 columns wide but one level of indentation is narrower, so shallow
    // lines are indented with spaces and deeper ones with tabs, then spaces.
-   // Returns the indent size, or -1 if the document doesn't look like that.
-   public static int detectMixedIndent(JsArrayString lines)
+   // Returns the indent size, or -1 if the document doesn't look like that
+   // when its tabs are 'tabWidth' columns wide.
+   public static int detectMixedIndent(JsArrayString lines, int tabWidth)
    {
+      // no room for an indent narrower than the tab
+      if (tabWidth < 4)
+         return -1;
+
       // use the first 1000 lines in the document
-      int end = Math.min(lines.length() - 1, 1000);
+      int end = Math.min(lines.length(), 1000);
 
       // lines indented only with spaces, by indent size
-      int[] spaceIndentCounts = new int[MIXED_INDENT_TAB_WIDTH];
+      int[] spaceIndentCounts = new int[tabWidth];
       int wideSpaceIndentCount = 0;
       int tabIndentCount = 0;
 
@@ -1593,21 +1599,39 @@ public class StringUtil
             tabIndentCount++;
          else if (indent.indexOf('\t') != -1)
             continue;
-         else if (indent.length() < MIXED_INDENT_TAB_WIDTH)
+         else if (indent.length() < tabWidth)
             spaceIndentCounts[indent.length()]++;
          else
             wideSpaceIndentCount++;
       }
 
-      // one level of indentation is the most common space-only indent, since
-      // every deeper line needs a line at the first level around it
-      int indentSize = 2;
-      for (int size = 2; size < MIXED_INDENT_TAB_WIDTH; size++)
+      int commonIndent = 2;
+      for (int size = 2; size < tabWidth; size++)
       {
-         if (spaceIndentCounts[size] > spaceIndentCounts[indentSize])
-            indentSize = size;
+         if (spaceIndentCounts[size] > spaceIndentCounts[commonIndent])
+            commonIndent = size;
       }
-      int indentCount = spaceIndentCounts[indentSize];
+
+      // The most common indent is one level, unless a good share of lines sit
+      // at a fraction of it: then it is a deeper level, in a document that has
+      // more lines inside its nested blocks than around them.
+      int indentSize = commonIndent;
+      for (int size = 2; size < commonIndent; size++)
+      {
+         boolean isLevel =
+               commonIndent % size == 0 &&
+               spaceIndentCounts[size] * 4 >= spaceIndentCounts[commonIndent];
+
+         if (isLevel)
+         {
+            indentSize = size;
+            break;
+         }
+      }
+
+      int indentCount = 0;
+      for (int size = indentSize; size < tabWidth; size += indentSize)
+         indentCount += spaceIndentCounts[size];
 
       // need a reasonable number of both kinds of line to go on
       if (indentCount < 5 || tabIndentCount < 5)

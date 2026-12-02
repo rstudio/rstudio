@@ -99,7 +99,8 @@ TEST(RProjectFileTests, TabCharacterWidthRoundTrips)
    ASSERT_FALSE(writeProjectFile(projPath, RProjectBuildDefaults(), config));
 
    std::string contents;
-   ASSERT_FALSE(readStringFromFile(projPath, &contents));
+   // the file is written with the platform's line endings
+   ASSERT_FALSE(readStringFromFile(projPath, &contents, string_utils::LineEndingPosix));
    EXPECT_NE(contents.find("TabCharacterWidth: 8\n"), std::string::npos);
 
    RProjectConfig readConfig;

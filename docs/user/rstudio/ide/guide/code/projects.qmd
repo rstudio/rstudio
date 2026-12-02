@@ -111,7 +111,7 @@ Note that the General project options are all overrides of existing global optio
 
 -   **Insert spaces for tab** --- Determine whether the tab key inserts multiple spaces rather than a tab character (soft tabs). Configure the number of spaces per soft-tab.
 
--   **Width of a tab character** --- Set how wide a tab character is drawn when that differs from the tab width, or 0 to use the tab width. When the two differ and spaces are not inserted for tab, the editor indents by the tab width and writes indentation as tab characters followed by spaces. For example, a tab width of 4 with a tab character width of 8 is the style of R's own sources: one level of indentation is four spaces, and two levels are one tab.
+-   **Width of a tab character** --- Set how wide a tab character is drawn when that differs from the tab width, or 0 to use the tab width. When the two differ and spaces are not inserted for tab, the editor indents by the tab width and writes indentation as tab characters followed by spaces. For example, a tab width of 4 with a tab character width of 8 is the style of R's own sources: one level of indentation is four spaces, and two levels are one tab. YAML, Python, Markdown and plain text are still indented with spaces only, since a tab there would change what the text means, and a Makefile is still indented with one tab per level.
 
 -   **Text encoding** --- Specify the default text encoding for source files. Note that source files which don't match the default encoding can still be opened correctly using the **File : Reopen with Encoding** menu command.
 

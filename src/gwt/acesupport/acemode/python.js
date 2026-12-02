@@ -71,6 +71,11 @@ oop.inherits(Mode, TextMode);
       return "Python";
    };
 
+   // Python raises TabError for a block indented with tabs under spaces
+   this.allowsMixedIndent = function(state) {
+      return false;
+   };
+
    this.getNextLineIndent = function(state, line, tab, row) {
 
       var indent = this.$getIndent(line);

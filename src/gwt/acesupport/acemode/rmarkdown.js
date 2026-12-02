@@ -156,6 +156,12 @@ oop.inherits(Mode, MarkdownMode);
          return "Markdown";
    };
 
+   this.allowsMixedIndent = function(state)
+   {
+      var mode = activeMode(state);
+      return mode !== "markdown" && mode !== "yaml" && mode !== "python";
+   };
+
    this.$getNextLineIndent = this.getNextLineIndent;
    this.getNextLineIndent = function(state, line, tab, row, dontSubset)
    {

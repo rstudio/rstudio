@@ -3139,12 +3139,29 @@ public class AceEditor implements DocDisplay
       applyTabSizes();
    }
 
+   // The text of one level of indentation.
+   public String getTabString()
+   {
+      return getSession().getTabString();
+   }
+
    // For files where a leading tab is syntax (e.g. a Makefile): one level of
    // indentation is always one tab character, whatever the tab settings are.
    public void enforceHardTabs()
    {
       enforceHardTabs_ = true;
       setUseSoftTabs(false);
+      applyTabSizes();
+   }
+
+   // For a file renamed to one that isn't indented with tabs.
+   public void stopEnforcingHardTabs(boolean useSoftTabs)
+   {
+      if (!enforceHardTabs_)
+         return;
+
+      enforceHardTabs_ = false;
+      setUseSoftTabs(useSoftTabs);
       applyTabSizes();
    }
 
@@ -3165,11 +3182,16 @@ public class AceEditor implements DocDisplay
       if (lines.length() < 5)
          return;
 
-      int mixedIndentSize = StringUtil.detectMixedIndent(lines);
+      // a tab that was given a width is read at that width
+      int tabWidth = tabCharacterWidth_ > 0
+            ? tabCharacterWidth_
+            : StringUtil.MIXED_INDENT_TAB_WIDTH;
+
+      int mixedIndentSize = StringUtil.detectMixedIndent(lines, tabWidth);
       if (mixedIndentSize > 0)
       {
          setUseSoftTabs(false);
-         setTabCharacterWidth(StringUtil.MIXED_INDENT_TAB_WIDTH);
+         setTabCharacterWidth(tabWidth);
          setTabSize(mixedIndentSize);
          return;
       }
@@ -3412,11 +3434,23 @@ public class AceEditor implements DocDisplay
             0, cursorPosition.getColumn());
       String tab = session.getTabString();
 
-      return session.normalizeIndent(session.getMode().getNextLineIndent(
+      return session.getMode().getNextLineIndent(
             state,
             line,
             tab,
-            row));
+            row);
+   }
+
+   @Override
+   public void insertNewLine(String indent)
+   {
+      insertCode("\n" + indent);
+
+      // Only once the row exists: the session leaves the whitespace alone
+      // where it belongs to a multi-line string or to a language that is
+      // indented with spaces, which the indent alone doesn't say.
+      int row = getCursorPosition().getRow();
+      getSession().normalizeRowIndents(row, row);
    }
 
    @Override

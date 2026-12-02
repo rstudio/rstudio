@@ -519,7 +519,25 @@ oop.inherits(RStudioEditSession, EditSession);
    this.applyIndent = function(lineNum, indent) {
       var line = this.getLine(lineNum);
       var matchLen = line.match(/^\s*/g)[0].length;
-      this.replace(new Range(lineNum, 0, lineNum, matchLen), this.normalizeIndent(indent));
+      this.replace(new Range(lineNum, 0, lineNum, matchLen), this.normalizeIndent(indent, lineNum));
+   };
+
+   // Modes from Ace itself can't say that their leading whitespace is part of
+   // the text, the way the ones in acemode do with allowsMixedIndent().
+   var kSpaceIndentedModes = {
+      "ace/mode/coffee": true,
+      "ace/mode/fortran": true,
+      "ace/mode/haskell": true,
+      "ace/mode/sass": true
+   };
+
+   this.getUseMixedIndent = function(row) {
+      var mode = this.getMode();
+      var isPlainText = mode.constructor === TextMode;
+      if (isPlainText || kSpaceIndentedModes.hasOwnProperty(mode.$id))
+         return false;
+
+      return EditSession.prototype.getUseMixedIndent.call(this, row);
    };
 
    this.setDisableOverwrite = function(disableOverwrite) {

@@ -132,8 +132,8 @@ public class EditSession extends JavaScriptObject
       this.setIndentSize(indentSize);
    }-*/;
 
-   public native final String normalizeIndent(String indent) /*-{
-      return this.normalizeIndent(indent);
+   public native final void normalizeRowIndents(int startRow, int endRow) /*-{
+      this.normalizeRowIndents(startRow, endRow);
    }-*/;
 
    /**

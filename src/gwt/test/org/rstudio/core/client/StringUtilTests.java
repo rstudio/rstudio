@@ -519,7 +519,7 @@ public class StringUtilTests extends GWTTestCase
          "    }\n" +
          "}\n";
 
-      assertEquals(4, StringUtil.detectMixedIndent(repeatLines(block, 5)));
+      assertEquals(4, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
    }
 
    public void testDetectMixedIndentWithNarrowIndent()
@@ -535,7 +535,7 @@ public class StringUtilTests extends GWTTestCase
          "  }\n" +
          "}\n";
 
-      assertEquals(2, StringUtil.detectMixedIndent(repeatLines(block, 5)));
+      assertEquals(2, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
    }
 
    public void testDetectMixedIndentRejectsSpaceIndentedSource()
@@ -549,7 +549,7 @@ public class StringUtilTests extends GWTTestCase
          "    }\n" +
          "}\n";
 
-      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 5)));
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
    }
 
    public void testDetectMixedIndentRejectsTabIndentedSource()
@@ -572,11 +572,53 @@ public class StringUtilTests extends GWTTestCase
          "\treturn;\n" +
          "}\n";
 
-      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 5)));
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
    }
 
    public void testDetectMixedIndentNeedsEvidence()
    {
-      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines("    a\n\tb\n", 2)));
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines("    a\n\tb\n", 2), 8));
+   }
+
+   public void testDetectMixedIndentWithMoreLinesAtSecondLevel()
+   {
+      String block =
+         "f <- function(n) {\n" +
+         "  for (i in n) {\n" +
+         "    g(i)\n" +
+         "    h(i)\n" +
+         "    while (TRUE) {\n" +
+         "      if (i) {\n" +
+         "\tg(i)\n" +
+         "      }\n" +
+         "    }\n" +
+         "  }\n" +
+         "}\n";
+
+      assertEquals(2, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
+   }
+
+   public void testDetectMixedIndentUsesTheGivenTabWidth()
+   {
+      String block =
+         "f <- function(n) {\n" +
+         "  for (i in n) {\n" +
+         "\tg(i)\n" +
+         "  }\n" +
+         "}\n";
+
+      // a tab is the second level at a width of four; at eight it would be the
+      // fourth, with nothing at the levels between
+      assertEquals(2, StringUtil.detectMixedIndent(repeatLines(block, 5), 4));
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 5), 2));
+   }
+
+   public void testDetectIndentReadsTheLastLine()
+   {
+      JsArrayString lines = JsArrayString.createArray().cast();
+      for (String line : "a\n  b\n  c\n  d\n  e\n  f".split("\n"))
+         lines.push(line);
+
+      assertEquals(2, StringUtil.detectIndent(lines));
    }
 }

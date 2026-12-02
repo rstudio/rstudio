@@ -12,8 +12,24 @@ import { writeAndOpenFile, closeAndDeleteSandboxFiles } from '@utils/files';
 // from the tab width.
 test.describe('Mixed indentation', () => {
   const sandbox = useSuiteSandbox();
-  const prefs = ['use_spaces_for_tab', 'num_spaces_for_tab', 'tab_character_width', 'reindent_on_paste'];
-  const files = ['mixed_indent.R', 'mixed_reindent.R', 'mixed_paste.R', 'mixed_snippet.R', 'Makefile'];
+  const prefs = [
+    'use_spaces_for_tab',
+    'num_spaces_for_tab',
+    'tab_character_width',
+    'reindent_on_paste',
+    'continue_comments_on_newline',
+  ];
+  const files = [
+    'mixed_indent.R',
+    'mixed_reindent.R',
+    'mixed_paste.R',
+    'mixed_snippet.R',
+    'mixed_shift_return.R',
+    'mixed_languages.Rmd',
+    'mixed_text.txt',
+    'Makefile',
+    'GNUmakefile',
+  ];
 
   test.beforeAll(async ({ rstudioPage: page }) => {
     const consoleActions = new ConsolePaneActions(page);
@@ -162,25 +178,147 @@ z
 `);
   });
 
-  test('a Makefile still indents with one tab per level', async ({ rstudioPage: page }) => {
-    const content = `all:
+  test('Shift+Return indents with tabs then spaces, except inside a string', async ({ rstudioPage: page }) => {
+    const content = `f <- function() {
+    if (x) {
+\ty <- "a
+        b
+        c"
+    }
+}
+`;
+
+    // Shift+Return only has an indentation of its own to work out with this on
+    await setPref(page, 'continue_comments_on_newline', true);
+    await writeAndOpenFile(page, sandbox.dir, 'mixed_shift_return.R', content);
+
+    const editor = new AceEditor(page, '');
+    await expect.poll(() => editor.getValue()).toContain('if (x)');
+    await expect.poll(() => editor.getTabString()).toBe('    ');
+
+    // after '    if (x) {' (line 2): two levels, a tab
+    await editor.gotoLine(2, 12);
+    await editor.focus();
+    await page.keyboard.press('Shift+Enter');
+    await expect.poll(() => editor.getLine(2)).toBe('\t');
+
+    // the new line and its indentation are one step to undo
+    await editor.execCommand('undo');
+    await expect.poll(() => editor.getValue()).toBe(content);
+
+    // after '        b' (line 4), inside the string: the new line takes the
+    // same eight spaces, and they are the string's content
+    await editor.gotoLine(4, 9);
+    await page.keyboard.press('Shift+Enter');
+    await expect.poll(() => editor.getValue()).toBe(`f <- function() {
+    if (x) {
+\ty <- "a
+        b
+        ${''}
+        c"
+    }
+}
+`);
+  });
+
+  test('YAML and Python keep the spaces they are indented with', async ({ rstudioPage: page }) => {
+    const content = `---
+output:
+    html_document:
+        toc: true
+---
+
+\`\`\`{python}
+def f(x):
+    if x:
+        y = 1
+\`\`\`
+
+\`\`\`{r}
+f <- function() {
+    if (x) {
+        y
+    }
+}
+\`\`\`
+`;
+
+    await setPref(page, 'reindent_on_paste', false);
+    await writeAndOpenFile(page, sandbox.dir, 'mixed_languages.Rmd', content);
+
+    const editor = new AceEditor(page, '');
+    await expect.poll(() => editor.getValue()).toContain('html_document');
+    await expect.poll(() => editor.getTabString()).toBe('    ');
+
+    // R, after '    if (x) {' (line 15): two levels are a tab, as elsewhere
+    await editor.gotoLine(15, 12);
+    await editor.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => editor.getLine(15)).toBe('\t');
+
+    // Python, after '        y = 1' (line 10): a tab under spaces is a TabError
+    await editor.gotoLine(10, 13);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => editor.getLine(10)).toBe('        ');
+    await page.keyboard.press('Tab');
+    await expect.poll(() => editor.getLine(10)).toBe('            ');
+    await page.keyboard.press('Backspace');
+    await expect.poll(() => editor.getLine(10)).toBe('        ');
+
+    // YAML, after '        toc: true' (line 4): a tab is not valid indentation
+    await editor.gotoLine(4, 17);
+    await editor.paste('\n        toc_depth: 2');
+    await expect.poll(() => editor.getLine(4)).toBe('        toc_depth: 2');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect.poll(() => editor.getLine(5)).toMatch(/^ +$/);
+  });
+
+  test('plain text keeps the spaces it is given', async ({ rstudioPage: page }) => {
+    const content = `record
+
+`;
+
+    await setPref(page, 'reindent_on_paste', false);
+    await writeAndOpenFile(page, sandbox.dir, 'mixed_text.txt', content);
+
+    const editor = new AceEditor(page, '');
+    await expect.poll(() => editor.getValue()).toContain('record');
+    await expect.poll(() => editor.getTabString()).toBe('    ');
+
+    // columns of a fixed-width record are counted in characters
+    await editor.gotoLine(2, 0);
+    await editor.focus();
+    await editor.paste('        fixed  width');
+    await expect.poll(() => editor.getLine(1)).toBe('        fixed  width');
+
+    await editor.gotoLine(3, 0);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect.poll(() => editor.getLine(2)).toBe('        ');
+  });
+
+  // 'Makefile' is one of the names RStudio forces tabs for; 'GNUmakefile' only
+  // has the editor mode to say that its recipe lines start with a tab
+  for (const makefile of ['Makefile', 'GNUmakefile']) {
+    test(`a ${makefile} still indents with one tab per level`, async ({ rstudioPage: page }) => {
+      const content = `all:
 \techo hello
 
 `;
 
-    await writeAndOpenFile(page, sandbox.dir, 'Makefile', content);
+      await writeAndOpenFile(page, sandbox.dir, makefile, content);
 
-    const editor = new AceEditor(page, '');
-    await expect.poll(() => editor.getValue()).toContain('echo hello');
+      const editor = new AceEditor(page, '');
+      await expect.poll(() => editor.getValue()).toContain('echo hello');
+      await expect.poll(() => editor.getTabString()).toBe('\t');
 
-    // a recipe line has to start with a tab, so one level is one tab here
-    await expect.poll(() => editor.getTabString()).toBe('\t');
-
-    await editor.gotoLine(3, 0);
-    await editor.focus();
-    await page.keyboard.press('Tab');
-    await expect.poll(() => editor.getLine(2)).toBe('\t');
-  });
+      await editor.gotoLine(3, 0);
+      await editor.focus();
+      await page.keyboard.press('Tab');
+      await expect.poll(() => editor.getLine(2)).toBe('\t');
+    });
+  }
 });
 
 test.describe('Mixed indentation detection', () => {

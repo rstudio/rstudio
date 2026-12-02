@@ -1665,8 +1665,7 @@ public class TextEditingTarget implements
       {
          event.preventDefault();
          event.stopPropagation();
-         String indent = display.getNextLineIndent();
-         display.insertCode("\n" + indent);
+         display.insertNewLine(display.getNextLineIndent());
          display.scrollCursorIntoView();
       }
       events_.fireEvent(new EditingTargetSelectedEvent(this));
@@ -2162,7 +2161,17 @@ public class TextEditingTarget implements
             view_.setAccessibleName(name_.getValue());
             FileSystemItem item = FileSystemItem.createFile(event.getValue());
             if (shouldEnforceHardTabs(item))
+            {
                primaryDisplay_.enforceHardTabs();
+            }
+            else
+            {
+               // the file may have been one that needs tabs until now
+               boolean useSoftTabs = projConfig_ != null
+                     ? projConfig_.useSoftTabs()
+                     : prefs_.useSpacesForTab().getValue();
+               primaryDisplay_.stopEnforcingHardTabs(useSoftTabs);
+            }
          }
       }));
 

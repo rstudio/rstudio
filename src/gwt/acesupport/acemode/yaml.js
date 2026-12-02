@@ -48,6 +48,11 @@ oop.inherits(Mode, TextMode);
 
     this.lineCommentStart = "#";
     
+    // YAML rejects a tab in its indentation
+    this.allowsMixedIndent = function(state) {
+        return false;
+    };
+
     this.getNextLineIndent = function(state, line, tab) {
         var indent = this.$getIndent(line);
 

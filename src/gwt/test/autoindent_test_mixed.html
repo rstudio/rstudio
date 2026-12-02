@@ -23,6 +23,9 @@
   <script type="text/javascript" src="../acesupport/acemode/c_cpp_matching_brace_outdent.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/c_cpp_highlight_rules.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/c_cpp.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/yaml.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/python_highlight_rules.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/python.js"></script>
   <style type="text/css">
   pre {
     margin-bottom: 30px;
@@ -49,6 +52,8 @@
 <script type="text/javascript">
 var RMode = require("mode/r").Mode;
 var CppMode = require("mode/c_cpp").Mode;
+var YamlMode = require("mode/yaml").Mode;
+var PythonMode = require("mode/python").Mode;
 var RCodeModel = require("mode/r_code_model");
 require("mode/auto_brace_insert").setInsertMatching(true);
 
@@ -95,7 +100,13 @@ var tests = [
 
   // C++: leaving a continued #define removes one level, not one character
   { mode: "cpp", lines: ["    #define A \\", T + "b"], expected: "    " },
-  { mode: "cpp", lines: [T + "#define A \\", T + "    b"], expected: T }
+  { mode: "cpp", lines: [T + "#define A \\", T + "    b"], expected: T },
+
+  // YAML and Python: a tab is not valid there, so the levels stay spaces
+  { mode: "yaml", lines: ["a:", "    b:", "        c:"], expected: "        " },
+  { mode: "yaml", lines: ["a:", "    b: ["], expected: "        " },
+  { mode: "python", lines: ["def f(x):", "    if x:"], expected: "        " },
+  { mode: "python", lines: ["def f(x):", "    if x:", "        y = 1"], expected: "        " }
 
 ];
 
@@ -115,6 +126,10 @@ function runTest(test) {
   session.setOptions({ useSoftTabs: false, tabSize: 8, indentSize: 4 });
   if (test.mode === "r") {
     session.setMode(new RMode(false, session));
+  } else if (test.mode === "yaml") {
+    session.setMode(new YamlMode());
+  } else if (test.mode === "python") {
+    session.setMode(new PythonMode());
   } else {
     // as in autoindent_test_cpp.html: behaviours insert text of their own
     editor.setBehavioursEnabled(false);
