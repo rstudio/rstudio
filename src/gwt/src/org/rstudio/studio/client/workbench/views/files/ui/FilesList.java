@@ -547,10 +547,12 @@ public class FilesList extends Composite
       return active != null && DomUtils.isDescendant(active, getElement());
    }
 
-   // focuses the list's keyboard-selected cell
+   // Focuses the list's keyboard-selected cell as rendered now. Setting the
+   // selected row instead would make the grid hold that row's position across
+   // a listing of the same folder, rather than keep focus on the same file.
    public void focus()
    {
-      filesDataGrid_.setKeyboardSelectedRow(filesDataGrid_.getKeyboardSelectedRow(), true);
+      filesDataGrid_.setFocus(true);
    }
 
    public void selectNone()

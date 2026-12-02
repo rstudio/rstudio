@@ -162,7 +162,10 @@ public class FilesPane extends WorkbenchPane implements Files.Display
             filesList_.displayFiles(directory, response.getFiles());
             Element active = DomUtils.getActiveElement();
             if (listHadFocus && (active == null || active == Document.get().getBody()))
-               filesList_.focus();
+            {
+               // once the new listing has rendered
+               Scheduler.get().scheduleDeferred(() -> filesList_.focus());
+            }
          }
          public void onError(ServerError error)
          {
@@ -293,8 +296,8 @@ public class FilesPane extends WorkbenchPane implements Files.Display
    // Shows a file's menu of ways to open it where the click on its name was.
    // Enter on the name has no pointer position, so the menu then shows below
    // the focused name and takes focus, which it gives back when it closes. It
-   // gives it back at once, not through the list, since a chosen item can
-   // open a dialog right away, which returns focus where it found it.
+   // gives it back at once, to the list's selected cell, since a chosen item
+   // can open a dialog right away, which returns focus where it found it.
    private void showFileChoice(final ToolbarPopupMenu menu)
    {
       Event event = Event.getCurrentEvent();
@@ -309,7 +312,7 @@ public class FilesPane extends WorkbenchPane implements Files.Display
       menu.addCloseHandler(closeEvent ->
       {
          if (ToolbarPopupMenu.focusLostOnClose(closeEvent))
-            name.focus();
+            filesList_.focus();
       });
       menu.setPopupPositionAndShow((offsetWidth, offsetHeight) ->
          PopupPositioner.setPopupPosition(menu, name.getAbsoluteLeft(), name.getAbsoluteBottom()));
