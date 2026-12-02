@@ -14,6 +14,7 @@ import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { documentCloseAllNoSave, executeCommand } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { holdListFiles } from '@utils/file-dialogs';
+import { sortFilesByNameAscending } from '@utils/files-pane';
 
 const FILES_PANEL = '#rstudio_workbench_panel_files';
 const NAME_COLUMN = 2;
@@ -75,14 +76,6 @@ async function pressAndExpectFocus(
 ): Promise<void> {
   await page.keyboard.press(key);
   await expect.poll(() => focusedCell(page)).toEqual(expect.objectContaining(expected));
-}
-
-// Sorts the list by name, ascending.
-async function sortByNameAscending(filesPanel: Locator): Promise<void> {
-  const header = filesPanel.getByRole('columnheader', { name: 'Name', exact: true });
-  for (let i = 0; i < 2 && (await header.getAttribute('aria-sort')) !== 'ascending'; i++)
-    await header.getByRole('button', { name: 'Name', exact: true }).click();
-  await expect(header).toHaveAttribute('aria-sort', 'ascending');
 }
 
 // Moves keyboard focus down the Name column to the named row.
@@ -307,7 +300,7 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
       // shows the folder as its listing does, rather than on a file.
       await expect(filesPanel.getByRole('navigation', { name: 'Selected path breadcrumb' })
         .locator('[aria-current="location"]')).toHaveText('files-keyboard-long');
-      await sortByNameAscending(filesPanel);
+      await sortFilesByNameAscending(filesPanel);
       await expect(filesPanel.locator('div[title="file-001.txt"]')).toBeAttached();
 
       // zzz.html sorts last; scroll the list to its end.

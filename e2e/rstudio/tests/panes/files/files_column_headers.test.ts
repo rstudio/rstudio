@@ -12,6 +12,7 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { executeCommand } from '@utils/commands';
+import { sortFilesByNameAscending } from '@utils/files-pane';
 
 const FILES_PANEL = '#rstudio_workbench_panel_files';
 
@@ -165,13 +166,6 @@ test.describe('Files pane column labels and values (#19858)', () => {
   const MODIFIED_COLUMN = 4;
   const NARROW_WIDTH = 32;
 
-  async function sortByNameAscending(filesPanel: Locator): Promise<void> {
-    const header = columnHeader(filesPanel, 'Name');
-    for (let i = 0; i < 2 && (await header.getAttribute('aria-sort')) !== 'ascending'; i++)
-      await sortBy(filesPanel, 'Name');
-    await expect(header).toHaveAttribute('aria-sort', 'ascending');
-  }
-
   async function expectEllipsis(container: Locator, text: string, state: string): Promise<void> {
     const layout = await textLayout(container, text);
     expect(layout.overflows, `"${text}" is too long for its column, ${state}`).toBe(true);
@@ -190,12 +184,12 @@ test.describe('Files pane column labels and values (#19858)', () => {
     const typeHeader = columnHeader(filesPanel, 'Type');
 
     try {
-      await sortByNameAscending(filesPanel);
+      await sortFilesByNameAscending(filesPanel);
       expect((await textLayout(typeHeader, 'Type')).overflows, 'unsorted').toBe(false);
       await sortBy(filesPanel, 'Type');
       expect((await textLayout(typeHeader, 'Type')).overflows, 'sorted').toBe(false);
     } finally {
-      await sortByNameAscending(filesPanel);
+      await sortFilesByNameAscending(filesPanel);
     }
   });
 
@@ -290,7 +284,7 @@ test.describe('Files pane column labels and values (#19858)', () => {
       );
       // Refresh restores the default column widths.
       await executeCommand(page, 'refreshFiles');
-      await sortByNameAscending(filesPanel);
+      await sortFilesByNameAscending(filesPanel);
     }
   });
 });
