@@ -12,6 +12,7 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { documentCloseAllNoSave, executeCommand } from '@utils/commands';
+import { TIMEOUTS } from '@utils/constants';
 
 const FILES_PANEL = '#rstudio_workbench_panel_files';
 const NAME_COLUMN = 2;
@@ -38,13 +39,14 @@ async function focusedCell(page: Page): Promise<FocusedCell | null> {
   }, [FILES_PANEL, NAME_COLUMN] as const);
 }
 
-// A folder holding a subfolder, a text file, and an HTML file, shown in the
+// A folder holding a subfolder and text, HTML, and CSV files, shown in the
 // Files pane.
 async function showTestFolder(page: Page, consoleActions: ConsolePaneActions): Promise<Locator> {
   await consoleActions.executeInConsole(
     `local({ d <- ${DIR}; dir.create(file.path(d, "sub"), recursive = TRUE, showWarnings = FALSE); ` +
     'writeLines("inner", file.path(d, "sub", "inner.txt")); ' +
     'writeLines("<p>page</p>", file.path(d, "page.html")); ' +
+    'writeLines(c("a,b", "1,2"), file.path(d, "data.csv")); ' +
     'writeLines("notes", file.path(d, "notes.txt")); .rs.api.filesPaneNavigate(d) })',
     { wait: true },
   );
@@ -200,6 +202,38 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
         .toMatch(/\/files-keyboard\/page\.html$/);
     } finally {
       await documentCloseAllNoSave(page);
+      await consoleActions.executeInConsole(
+        `unlink(${DIR}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
+        { wait: true },
+      );
+    }
+  });
+
+  // A dialog opened from a keyboard-opened menu gives focus back to the name
+  // when it closes. Its dependencies checked once, Import Dataset opens its
+  // dialog at once, so focus has to be back on the name before then.
+  test('a dialog opened from the menu returns focus to the name', async ({ rstudioPage: page }) => {
+    const consoleActions = new ConsolePaneActions(page);
+    expect(await consoleActions.ensurePackages(['readr'])).toEqual([]);
+
+    try {
+      const filesPanel = await showTestFolder(page, consoleActions);
+      const dialog = page.locator('.gwt-DialogBox[aria-label="Import Text Data"]');
+      for (const pass of ['first', 'with dependencies checked']) {
+        await tabIntoList(page, filesPanel);
+        await arrowDownTo(page, 'data.csv');
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('menuitem', { name: 'Import Dataset...' })).toBeVisible();
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Enter');
+        await expect(dialog, pass).toBeVisible({ timeout: TIMEOUTS.fileOpen });
+
+        await page.keyboard.press('Escape');
+        await expect(dialog, pass).toHaveCount(0);
+        await expect.poll(() => focusedCell(page), pass)
+          .toEqual(expect.objectContaining({ name: 'data.csv', column: NAME_COLUMN }));
+      }
+    } finally {
       await consoleActions.executeInConsole(
         `unlink(${DIR}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
         { wait: true },

@@ -292,7 +292,9 @@ public class FilesPane extends WorkbenchPane implements Files.Display
 
    // Shows a file's menu of ways to open it where the click on its name was.
    // Enter on the name has no pointer position, so the menu then shows below
-   // the focused name and takes focus, which it gives back when it closes.
+   // the focused name and takes focus, which it gives back when it closes. It
+   // gives it back at once, not through the list, since a chosen item can
+   // open a dialog right away, which returns focus where it found it.
    private void showFileChoice(final ToolbarPopupMenu menu)
    {
       Event event = Event.getCurrentEvent();
@@ -307,7 +309,7 @@ public class FilesPane extends WorkbenchPane implements Files.Display
       menu.addCloseHandler(closeEvent ->
       {
          if (ToolbarPopupMenu.focusLostOnClose(closeEvent))
-            filesList_.focus();
+            name.focus();
       });
       menu.setPopupPositionAndShow((offsetWidth, offsetHeight) ->
          PopupPositioner.setPopupPosition(menu, name.getAbsoluteLeft(), name.getAbsoluteBottom()));
