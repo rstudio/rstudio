@@ -100,6 +100,12 @@ test.describe.serial('publishing a plumber api', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.locator(ACCOUNT_LIST)).toContainText('No accounts connected.');
 
+    // The dialog's buttons are disabled while it lists the API's files, and
+    // enabled together once it has: all but Publish, which has no account to
+    // publish from (#19870).
+    await expect(dialog.locator(CANCEL_BTN)).toBeEnabled({ timeout: 30000 });
+    await expect(page.locator(DEPLOY_BTN)).toBeDisabled();
+
     await dialog.locator(CANCEL_BTN).click();
     await expect(dialog).toBeHidden();
   });

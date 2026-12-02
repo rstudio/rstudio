@@ -660,6 +660,14 @@ public class RSConnectDeploy extends Composite
    {
       appName_.setFocus(true);
    }
+
+   /**
+    * Whether an account to publish to is selected.
+    */
+   public boolean hasAccount()
+   {
+      return getSelectedAccount() != null;
+   }
    
    public RSConnectPublishResult getResult() 
    {

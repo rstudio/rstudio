@@ -134,13 +134,26 @@ public class RSConnectDeployDialog
          @Override
          public void execute()
          {
-            deployButton_.setEnabled(true);
+            setDeployEnabled(true);
          }
       });
       
       contents_.onActivate(addProgressIndicator());
    }
    
+   @Override
+   protected void onEnableControls(boolean enabled)
+   {
+      // a progress operation enables every button when it finishes (e.g. once
+      // the file list has loaded), whether or not there's an account yet
+      setDeployEnabled(enabled);
+   }
+
+   private void setDeployEnabled(boolean enabled)
+   {
+      deployButton_.setEnabled(enabled && contents_.hasAccount());
+   }
+
    private void onDeploy()
    {
       final ProgressIndicator indicator = addProgressIndicator();
