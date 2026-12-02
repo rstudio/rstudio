@@ -68,7 +68,7 @@ var Mode = function(suppressHighlighting, session) {
    );
    this.$cpp_outdent = new CppMatchingBraceOutdent(this.cpp_codeModel);
 
-   this.$python = new PythonMode();
+   this.$python = new PythonMode(false, session);
    this.$julia = new JuliaMode(false, session);
 
    var rMarkdownFoldingRules = new RMarkdownFoldMode();

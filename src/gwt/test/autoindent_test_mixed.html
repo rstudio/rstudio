@@ -72,6 +72,7 @@ var tests = [
 
   // R: a closing brace takes the indentation of the line it matches
   { mode: "r", lines: ["f <- function() {", "    if (x) {", T + "y"], then: "}", expected: "    " },
+  { mode: "r", lines: ["f <- function() {", "        if (x) {", T + "    y"], then: "}", expected: T },
 
   // R: arguments either one level in, or aligned to the first argument
   { mode: "r", lines: ["f <- function() {", "    if (x) {", T + "plot(x,"], expected: T + "    " },
@@ -110,7 +111,10 @@ var tests = [
 
   // Python: a file that is indented with tabs loses one of them after 'return'
   { mode: "python", lines: ["def f(x):", T + "if x:", T + T + "return 1"], expected: T },
-  { mode: "python", lines: ["def f(x):", T + "if x:"], expected: T + T }
+  { mode: "python", lines: ["def f(x):", T + "if x:"], expected: T + T },
+
+  // Python: with spaces for the Tab key, a level is those spaces as before
+  { mode: "python", softTabs: true, lines: ["def f(x):", T + "if x:"], expected: T + "    " }
 
 ];
 
@@ -128,12 +132,15 @@ function runTest(test) {
   var editor = ace.edit(host);
   var session = editor.getSession();
   session.setOptions({ useSoftTabs: false, tabSize: 8, indentSize: 4 });
+  if (test.softTabs)
+    session.setOptions({ useSoftTabs: true, tabSize: 4, indentSize: 0 });
+
   if (test.mode === "r") {
     session.setMode(new RMode(false, session));
   } else if (test.mode === "yaml") {
     session.setMode(new YamlMode());
   } else if (test.mode === "python") {
-    session.setMode(new PythonMode());
+    session.setMode(new PythonMode(false, session));
   } else {
     // as in autoindent_test_cpp.html: behaviours insert text of their own
     editor.setBehavioursEnabled(false);

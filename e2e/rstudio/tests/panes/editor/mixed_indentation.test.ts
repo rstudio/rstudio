@@ -30,6 +30,8 @@ test.describe('Mixed indentation', () => {
     'mixed_languages.Rmd',
     'mixed_text.txt',
     'mixed_braces.R',
+    'mixed_braces_string.R',
+    'mixed_fence.Rmd',
     '.gitignore',
     'Makefile',
     'GNUmakefile',
@@ -185,8 +187,10 @@ z
         echo a
         cat <<EOF
         one
-        two
+
+two
 EOF
+echo b
 \`\`\`
 `;
 
@@ -196,13 +200,14 @@ EOF
     await expect.poll(() => editor.getValue()).toContain('cat <<EOF');
     await expect.poll(() => editor.getTabString()).toBe('    ');
 
-    // the command (line 3) with the first two lines of what it prints: the
-    // command is indented like the one above it, written as a tab, and the
-    // text keeps the eight spaces that cat prints
+    // from the command (line 3) through the one after its text: the command
+    // is indented like the one above it, written as a tab, and the text and
+    // the line that ends it stay what the shell is to read
     await editor.gotoLine(3, 0);
     await editor.focus();
-    await page.keyboard.press('Shift+ArrowDown');
-    await page.keyboard.press('Shift+ArrowDown');
+    for (let i = 0; i < 5; i++)
+      await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+End');
     await executeCommand(page, 'reindent');
 
     await expect.poll(() => editor.getValue()).toBe(content.replace('        cat', '\tcat'));
@@ -389,6 +394,58 @@ f <- function() {
 \t}
 }
 `);
+
+    // braces in a string are text, and so are the spaces in front of them
+    const text = `x <- "a
+        b {}"
+`;
+
+    await writeAndOpenFile(page, sandbox.dir, 'mixed_braces_string.R', text);
+
+    const stringEditor = new AceEditor(page, '');
+    await expect.poll(() => stringEditor.getValue()).toContain('b {}');
+
+    await stringEditor.gotoLine(2, 11);
+    await stringEditor.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => stringEditor.getLine(3)).toBe('        }"');
+  });
+
+  test('Reindent Lines keeps the spaces in front of a chunk fence', async ({ rstudioPage: page }) => {
+    // a chunk in a list item: its fences are found after four spaces, and
+    // not after the tab that four columns are written as here
+    const content = `- item
+
+    \`\`\`{sh}
+    echo a
+    echo b
+    \`\`\`
+
+prose
+`;
+
+    await setPref(page, 'num_spaces_for_tab', 2);
+    await setPref(page, 'tab_character_width', 4);
+
+    try {
+      await writeAndOpenFile(page, sandbox.dir, 'mixed_fence.Rmd', content);
+
+      const editor = new AceEditor(page, '');
+      await expect.poll(() => editor.getValue()).toContain('echo b');
+      await expect.poll(() => editor.getTabString()).toBe('  ');
+
+      // the second command (line 5) and the fence under it
+      await editor.gotoLine(5, 0);
+      await editor.focus();
+      await page.keyboard.press('Shift+ArrowDown');
+      await page.keyboard.press('Shift+End');
+      await executeCommand(page, 'reindent');
+
+      await expect.poll(() => editor.getValue()).toBe(content.replace('    echo b', '\techo b'));
+    } finally {
+      await setPref(page, 'num_spaces_for_tab', 4);
+      await setPref(page, 'tab_character_width', 8);
+    }
   });
 
   // 'Makefile' is one of the names RStudio forces tabs for; 'GNUmakefile' only

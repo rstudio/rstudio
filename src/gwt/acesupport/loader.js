@@ -499,6 +499,10 @@ oop.inherits(RStudioEditSession, EditSession);
          if (Utils.endsWith(state, "qstring") || state === "rawstring")
             continue;
 
+         // the text of a here-document, and the line that ends it
+         if (/heredoc$/i.test(state))
+            continue;
+
          if (isMixedIndent && this.$startsInString(i))
             continue;
 
@@ -528,8 +532,21 @@ oop.inherits(RStudioEditSession, EditSession);
    };
    this.applyIndent = function(lineNum, indent) {
       var line = this.getLine(lineNum);
-      var matchLen = line.match(/^\s*/g)[0].length;
-      this.replace(new Range(lineNum, 0, lineNum, matchLen), this.normalizeIndent(indent, lineNum));
+      var existing = line.match(/^\s*/g)[0];
+
+      // A row that is kept out of mixed indentation keeps the whitespace it
+      // has when that is as wide as what is asked for. The row above may just
+      // have had its spaces written as a tab, which is not the same thing in
+      // front of a chunk fence.
+      if (this.getUseMixedIndent() &&
+          !this.getUseMixedIndent(lineNum) &&
+          /^[ \t]*$/.test(existing) &&
+          this.getIndentColumns(existing) === this.getIndentColumns(indent))
+      {
+         return;
+      }
+
+      this.replace(new Range(lineNum, 0, lineNum, existing.length), this.normalizeIndent(indent, lineNum));
    };
 
    // Modes from Ace itself can't say that their leading whitespace is part of

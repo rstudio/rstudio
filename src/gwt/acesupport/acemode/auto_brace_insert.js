@@ -122,9 +122,11 @@ define("mode/auto_brace_insert", ["require", "exports", "module"], function(requ
                else
                   indent = this.$getIndent(session.doc.getLine(endPos.row - 1));
 
-               // the row made for the closing brace is new indentation too
-               indent = session.normalizeIndent(indent, endPos.row);
                session.doc.insert(endPos, "\n" + indent);
+
+               // the row made for the closing brace is new indentation too,
+               // unless the braces are text in a string
+               session.normalizeRowIndents(endPos.row + 1, endPos.row + 1);
                session.selection.moveCursorTo(endPos.row, endPos.column, false);
             }
          }

@@ -49856,14 +49856,14 @@ var Editor = /** @class */ (function () {
         var cursor = this.getCursorPosition();
         if (!session.getUseMixedIndent())
             return false;
-        session.$tokenizeThrough(cursor.row);
-        if (!session.getUseMixedIndent(cursor.row))
-            return false;
         var line = session.getLine(cursor.row);
         var before = line.slice(0, cursor.column);
         if (!/^[ \t]*$/.test(before) || (!forward && !before))
             return false;
-        if (session.$continuesString(cursor.row))
+        session.$tokenizeThrough(cursor.row);
+        if (!session.getUseMixedIndent(cursor.row))
+            return false;
+        if (session.$startsInString(cursor.row))
             return false;
         var size = session.getIndentSize();
         var column = session.getIndentColumns(before);
