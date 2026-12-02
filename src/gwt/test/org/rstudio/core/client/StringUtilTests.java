@@ -634,7 +634,32 @@ public class StringUtilTests extends GWTTestCase
       // a tab is the second level at a width of four; at eight it would be the
       // fourth, with nothing at the levels between
       assertEquals(2, StringUtil.detectMixedIndent(repeatLines(block, 5), 4));
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
       assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 5), 2));
+   }
+
+   public void testDetectMixedIndentRejectsTabsNextToShallowLines()
+   {
+      // indented by two spaces, and never deep enough to need a tab: the
+      // tabs are in a string
+      String block =
+         "f <- function(con, n) {\n" +
+         "  for (i in n) {\n" +
+         "    if (i) {\n" +
+         "      g(i)\n" +
+         "    }\n" +
+         "  }\n" +
+         "  query <- \"\n" +
+         "\tSELECT *\n" +
+         "\tFROM t\n" +
+         "\tWHERE x = 1\n" +
+         "\tAND y = 2\n" +
+         "\tORDER BY z\n" +
+         "  \"\n" +
+         "  dbGetQuery(con, query)\n" +
+         "}\n";
+
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 1), 8));
    }
 
    public void testDetectIndentReadsTheLastLine()

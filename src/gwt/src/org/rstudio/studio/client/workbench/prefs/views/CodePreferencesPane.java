@@ -699,7 +699,8 @@ public class CodePreferencesPane extends PreferencesPane
    @Override
    public boolean validate()
    {
-      return (!spacesForTab_.getValue() || tabWidth_.validate()) &&
+      // with spaces off, the tab width is still the width of a level
+      return tabWidth_.validate() &&
              tabCharacterWidth_.validate() &&
              (!showMargin_.getValue() || marginCol_.validate()) &&
              alwaysCompleteChars_.validate() &&

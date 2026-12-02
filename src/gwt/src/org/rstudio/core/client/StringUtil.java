@@ -1598,9 +1598,26 @@ public class StringUtil
       int wideSpaceIndentCount = 0;
       int tabIndentCount = 0;
 
+      // lines indented with spaces right before or after a line indented with
+      // one tab, by indent size
+      int[] nextToTabCounts = new int[tabWidth];
+      String previousIndent = "";
+
       for (int i = 0; i < end; i++)
       {
-         String indent = StringUtil.getIndent(lines.get(i));
+         String line = lines.get(i);
+         String indent = StringUtil.getIndent(line);
+
+         if (!line.trim().isEmpty())
+         {
+            if (indent.equals("\t") && isNarrowSpaceIndent(previousIndent, tabWidth))
+               nextToTabCounts[previousIndent.length()]++;
+            else if (previousIndent.equals("\t") && isNarrowSpaceIndent(indent, tabWidth))
+               nextToTabCounts[indent.length()]++;
+
+            previousIndent = indent;
+         }
+
          if (indent.isEmpty())
             continue;
 
@@ -1661,7 +1678,18 @@ public class StringUtil
       if (indentCount * 10 < tabIndentCount)
          return -1;
 
+      // A tab has to be seen standing for the level after the last one that
+      // is written in spaces. Tabs that only ever sit next to shallower lines
+      // are something else, such as the lines of a string.
+      if (nextToTabCounts[tabWidth - indentSize] < 2)
+         return -1;
+
       return indentSize;
+   }
+
+   private static boolean isNarrowSpaceIndent(String indent, int tabWidth)
+   {
+      return indent.indexOf('\t') == -1 && indent.length() < tabWidth;
    }
 
    /**
