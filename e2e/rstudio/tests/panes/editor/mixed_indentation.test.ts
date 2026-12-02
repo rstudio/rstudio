@@ -212,6 +212,16 @@ echo b
     await executeCommand(page, 'reindent');
 
     await expect.poll(() => editor.getValue()).toBe(content.replace('        cat', '\tcat'));
+
+    // Tab on the command through the line that ends its text: the command
+    // moves a level in, and the here-document stays where it is
+    await editor.gotoLine(3, 0);
+    for (let i = 0; i < 4; i++)
+      await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+End');
+    await page.keyboard.press('Tab');
+
+    await expect.poll(() => editor.getValue()).toBe(content.replace('        cat', '\t    cat'));
   });
 
   test('a snippet is indented with tabs then spaces', async ({ rstudioPage: page }) => {
@@ -504,11 +514,16 @@ test.describe('Mixed indentation detection', () => {
     const consoleActions = new ConsolePaneActions(page);
     await consoleActions.resetSourcePane();
 
+    // what detection is to override, or to leave in effect
+    await setPref(page, 'use_spaces_for_tab', true);
+    await setPref(page, 'num_spaces_for_tab', 2);
+    await setPref(page, 'tab_character_width', 0);
     await setPref(page, 'auto_detect_indentation', true);
   });
 
   test.afterAll(async ({ rstudioPage: page }) => {
-    await clearPref(page, 'auto_detect_indentation');
+    for (const pref of ['use_spaces_for_tab', 'num_spaces_for_tab', 'tab_character_width', 'auto_detect_indentation'])
+      await clearPref(page, pref);
   });
 
   test.afterEach(async ({ rstudioPage: page }) => {

@@ -565,6 +565,10 @@ oop.inherits(RStudioEditSession, EditSession);
       if (isPlainText || kSpaceIndentedModes.hasOwnProperty(mode.$id))
          return false;
 
+      // a makefile, or a snippets file: a level there is one tab
+      if (mode.$indentWithTabs)
+         return false;
+
       return !mode.allowsMixedIndent || !!mode.allowsMixedIndent();
    };
 
