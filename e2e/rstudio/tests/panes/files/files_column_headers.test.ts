@@ -193,6 +193,22 @@ test.describe('Files pane header labels (#19858)', () => {
     }
   });
 
+  // The column is wider than its icons now that it has a label to fit.
+  test('file icons are centered in the Type column', async ({ rstudioPage: page }) => {
+    const filesPanel = await showHomeInFiles(page);
+    const rows = filesPanel.locator('tbody tr[__gwt_row]');
+    await expect(rows.first().locator('img').first()).toBeVisible();
+
+    const typeColumn = 1;
+    const offsets = await rows.evaluateAll((trs, column) => trs.map((tr) => {
+      const cell = tr.children[column].getBoundingClientRect();
+      const icon = tr.children[column].querySelector('img')!.getBoundingClientRect();
+      return (icon.left + icon.width / 2) - (cell.left + cell.width / 2);
+    }), typeColumn);
+    for (const offset of offsets)
+      expect(Math.abs(offset), 'icon center from cell center, px').toBeLessThanOrEqual(1);
+  });
+
   test('labels too long for their column end in an ellipsis', async ({ rstudioPage: page }) => {
     const filesPanel = await showHomeInFiles(page);
     const nameHeader = columnHeader(filesPanel, 'Name');

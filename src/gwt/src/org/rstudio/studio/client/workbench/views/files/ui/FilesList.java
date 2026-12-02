@@ -55,6 +55,7 @@ import com.google.gwt.user.cellview.client.ColumnSortList;
 import com.google.gwt.user.cellview.client.TextColumn;
 import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.ui.Composite;
+import com.google.gwt.user.client.ui.HasHorizontalAlignment;
 import com.google.gwt.user.client.ui.ResizeLayoutPanel;
 import com.google.gwt.view.client.CellPreviewEvent;
 import com.google.gwt.view.client.DefaultSelectionEventManager;
@@ -239,6 +240,8 @@ public class FilesList extends Composite
             }
          };
       iconColumn.setSortable(true);
+      // the column is sized to fit its header, so it is wider than its icons
+      iconColumn.setHorizontalAlignment(HasHorizontalAlignment.ALIGN_CENTER);
       filesDataGrid_.addColumn(iconColumn, constants_.fileTypeHeaderText());
       filesDataGrid_.setColumnWidth(iconColumn, ICON_COLUMN_WIDTH_PIXELS, Unit.PX);
 
