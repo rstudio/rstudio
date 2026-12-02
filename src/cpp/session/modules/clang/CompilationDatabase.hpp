@@ -173,6 +173,9 @@ std::vector<std::string> resolveCompileFlagPaths(const std::vector<std::string>&
                                                  const core::FilePath& dir);
 std::vector<std::string> compileFlagsForSource(const core::FilePath& srcFile);
 std::vector<std::string> systemIncludeArgs(const std::vector<std::string>& includes);
+#if defined(_M_ARM64)
+void deduplicateSystemIncludeArgs(std::vector<std::string>& args);
+#endif
 void removeOrphanedUserFlagsPchs(const core::FilePath& platformPath,
                                  const std::string& pkgName);
 
