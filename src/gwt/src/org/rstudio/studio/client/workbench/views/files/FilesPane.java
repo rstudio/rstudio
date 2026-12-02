@@ -160,11 +160,15 @@ public class FilesPane extends WorkbenchPane implements Files.Display
                
             filePathToolbar_.setPath(directory.getPath(), lastBrowseable);
             filesList_.displayFiles(directory, response.getFiles());
-            Element active = DomUtils.getActiveElement();
-            if (listHadFocus && (active == null || active == Document.get().getBody()))
+            if (listHadFocus)
             {
                // once the new listing has rendered
-               Scheduler.get().scheduleDeferred(() -> filesList_.focus());
+               Scheduler.get().scheduleDeferred(() ->
+               {
+                  Element active = DomUtils.getActiveElement();
+                  if (active == null || active == Document.get().getBody())
+                     filesList_.focus();
+               });
             }
          }
          public void onError(ServerError error)
