@@ -490,6 +490,17 @@ public class FilesList extends Composite
       // clear the selection
       selectNone();
 
+      // A folder's keyboard focus starts on its first row's name, not in the
+      // checkbox column, which the ".." row leaves empty. Showing the same
+      // folder again, as a refresh does, keeps the focused cell.
+      if (containingPath_ == null ||
+          !containingPath_.getPath().equals(containingPath.getPath()))
+      {
+         filesDataGrid_.setKeyboardSelectedColumn(
+               filesDataGrid_.getColumnIndex(nameColumn_), false);
+         filesDataGrid_.setKeyboardSelectedRow(0, false);
+      }
+
       // set containing path
       containingPath_ = containingPath;
       parentPath_ = containingPath_.getParentPath();
