@@ -107,9 +107,11 @@
    border-bottom: none;
 }
 
+/* The breadcrumb, its links, and its buttons are 24px tall, so each is a
+   WCAG 2.5.8 24px target, in the Files pane and in file dialogs. */
 .breadcrumbFrame {
    margin-top: 1px;
-   height: 20px;
+   height: 24px;
 }
 
 .breadcrumb {
@@ -121,7 +123,7 @@
    font-size: 11px;
 }
 .breadcrumb, .breadcrumb table, .breadcrumb td {
-   height: 20px;
+   height: 24px;
 }
 .breadcrumb table.path .rstudio-HyperlinkLabel,
 .breadcrumb table.path span
@@ -129,8 +131,13 @@
    float: left;
    text-decoration: none;
    margin: 0;
+   /* With Lucida Sans (macOS), this top padding centers the letters on the
+      24px height, level with the separator. Its ascent is much taller than its
+      descent, so centering the line box with line-height set them ~1.5px low. */
    padding: 4px 6px 0 11px;
-   height: 18px;
+   box-sizing: border-box;
+   min-width: 24px;
+   height: 24px;
    background: DIRSEPARATOR center left no-repeat;
    background-size: 6px 9px;
 }
@@ -153,13 +160,13 @@ body.windows .breadcrumb table.path span {
 
 .breadcrumb table.path .home {
    padding-left: 28px;
-   background: HOME 0 1px no-repeat;
+   background: HOME left center no-repeat;
    background-size: 24px 18px;
 }
 
 .breadcrumb table.path .cloudHome {
    padding-left: 28px;
-   background: CLOUDHOME 0 1px no-repeat;
+   background: CLOUDHOME left center no-repeat;
    background-size: 24px 18px;
 }
 
@@ -171,27 +178,11 @@ body.windows .breadcrumb table.path span {
    justify-content: center;
    float: left;
    width: 24px;
-   height: 20px;
+   height: 24px;
 }
 
 .breadcrumb table.path .last {
    padding-right: 8px;
-}
-
-/* In the Files pane, the breadcrumb and its links fill the toolbar's 24px
-   of visible height, so each link is a WCAG 2.5.8 24px target. */
-.breadcrumbFrame.filePane,
-.filePane .breadcrumb,
-.filePane .breadcrumb table,
-.filePane .breadcrumb td {
-   height: 24px;
-}
-
-.filePane .breadcrumb table.path .rstudio-HyperlinkLabel,
-.filePane .breadcrumb table.path span {
-   box-sizing: border-box;
-   min-width: 24px;
-   height: 24px;
 }
 
 .breadcrumb .fade {
@@ -235,16 +226,9 @@ body.windows .breadcrumb table.path span {
    border-left: solid 1px #c2c7cb;
    background: none;
    width: 24px;
-   height: 20px;
+   height: 24px;
    overflow: hidden;
    margin-top: 0px;
-}
-
-/* In the Files pane, both buttons fill the breadcrumb's 24px of height, so
-   each is a WCAG 2.5.8 24px target. */
-.filePane .projectButton,
-.filePane .browse {
-   height: 24px;
 }
 
 button.browse:focus {

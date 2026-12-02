@@ -160,6 +160,7 @@ void addPendingAgentRequestForTesting(const std::string& requestId,
 void queueAgentReplyForTesting(const std::string& reply);
 void queueAgentNotificationForTesting(const std::string& method);
 void focusDocumentForTesting(const std::string& documentId);
+void forwardDocChangeForTesting(const std::string& uri, const std::string& text);
 void resendFocusForTesting();
 void syncOpenDocumentsForTesting();
 void resetForNewAgentForTesting();
