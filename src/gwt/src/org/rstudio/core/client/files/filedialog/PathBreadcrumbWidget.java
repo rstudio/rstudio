@@ -158,24 +158,37 @@ public class PathBreadcrumbWidget
          A11y.setARIACurrent(lastAnchor, "location");
       }
 
+      pathWidthSnapped_ = false;
       onWidthsChanged();
    }
 
    private void onWidthsChanged()
    {
-      // The path's natural width is fractional, but the bar scrolls by whole
-      // pixels, so a width rounded down left up to 0.5px of the current
-      // folder past the bar's edge, under the buttons. Round it up instead.
-      Style pathStyle = pathPanel_.getElement().getStyle();
-      pathStyle.clearWidth();
-      double pathWidth = Math.ceil(getSubpixelWidth(pathPanel_.getElement()));
-      if (pathWidth > 0)
-         pathStyle.setWidth(pathWidth, Unit.PX);
+      if (!pathWidthSnapped_)
+         snapPathWidth();
 
       outer_.getElement().setPropertyInt(
             "scrollLeft",
             outer_.getElement().getPropertyInt("scrollWidth"));
       updateFade();
+   }
+
+   /**
+    * The path's natural width is fractional, but the bar's scroll range is in
+    * whole CSS pixels at any display scale, so a width rounded down left up
+    * to 0.5px of the current folder past the bar's edge, under the buttons.
+    * Round it up instead. A hidden bar measures as 0; a resize retries.
+    */
+   private void snapPathWidth()
+   {
+      Style pathStyle = pathPanel_.getElement().getStyle();
+      pathStyle.clearWidth();
+      double pathWidth = Math.ceil(getSubpixelWidth(pathPanel_.getElement()));
+      if (pathWidth > 0)
+      {
+         pathStyle.setWidth(pathWidth, Unit.PX);
+         pathWidthSnapped_ = true;
+      }
    }
 
    // DOMRect's accessors return int, so they can't carry the fraction.
@@ -300,6 +313,8 @@ public class PathBreadcrumbWidget
    // The width FileDialogStyles.css gives the project and browse buttons
    private static final int BUTTON_WIDTH = 24;
    private boolean projectIconsAdded_ = false;
+   // Whether the path's width has been rounded up since the path last changed
+   private boolean pathWidthSnapped_ = false;
    private final DockLayoutPanel frame_;
    private HTMLPanel fadeWrapper_;
 
