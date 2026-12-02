@@ -8,15 +8,19 @@ What gets installed, and what does not:
 
   psqlodbc     PostgreSQL ODBC driver. Not present on any runner image; the
                only ODBC drivers those ship are Microsoft's SQL Server ones.
-               Installed from the x64 MSI on the project's GitHub release,
-               not Chocolatey: the community feed fails intermittently (406
-               and 503 responses in CI, 2026-11), and choco can exit 0 after
-               installing nothing. The x64 MSI alone registers every driver
-               name utils/db-targets.ts describes.
+               Installed from the project's x64 release MSI, not Chocolatey:
+               the community feed fails intermittently (406 and 503 responses
+               in CI, 2026-11), and choco can exit 0 after installing
+               nothing. The x64 MSI alone registers every driver name
+               utils/db-targets.ts describes.
   sqliteodbc   SQLite ODBC driver. SQLite needs no server: the driver opens a
                database file directly, so this is the whole requirement for
-               that target. Downloaded from the author's site and installed
-               silently.
+               that target. The author's installer, run silently.
+
+Both installers are downloaded from the rstudio-buildtools S3 bucket, which
+holds byte-identical copies of the upstream files. The author's site for
+sqliteodbc let its TLS certificate expire (2026-11-30), which failed every
+run until the downloads moved to the bucket.
   PostgreSQL   NOT installed. The windows-2025 image already carries a full
                PostgreSQL 17 server (stopped and disabled) with PGBIN set, and
                scripts/db/postgres/windows.ps1 starts its own throwaway
@@ -90,11 +94,15 @@ function Save-VerifiedDownload {
     }
 }
 
-# psqlODBC. To update, change the release tag and take the new
-# psqlodbc_x64.msi digest from the release's asset list (`gh api
-# repos/postgresql-interfaces/psqlodbc/releases`); use the plain build, not
-# the -mimalloc one.
-$psqlOdbcUrl = 'https://github.com/postgresql-interfaces/psqlodbc/releases/download/REL-18_00_0005/psqlodbc_x64.msi'
+$buildtoolsOdbc = 'https://rstudio-buildtools.s3.amazonaws.com/odbc'
+
+# psqlODBC, mirrored from the project's GitHub release of the same tag. To
+# update, take psqlodbc_x64.msi and its digest from the new release (`gh api
+# repos/postgresql-interfaces/psqlodbc/releases`; the plain build, not the
+# -mimalloc one), upload it with
+# `aws s3 cp psqlodbc_x64.msi s3://rstudio-buildtools/odbc/psqlodbc/<tag>/ --acl public-read`,
+# then change the tag and digest here.
+$psqlOdbcUrl = "$buildtoolsOdbc/psqlodbc/REL-18_00_0005/psqlodbc_x64.msi"
 $psqlOdbcSha256 = '56345B91E41302271A7ECFC4F4819F49B0FE9FC061BD2B0D72338D81D30597A9'
 
 # Keyed on the driver the tests select (windowsInstalledDriverPattern in
@@ -136,12 +144,15 @@ if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\ODBC\ODBCINST.INI\PostgreSQL Unicode(
 # is NSIS's standard silent switch; the author's page documents the installer
 # as NSIS but does not document the switch, so the verification block below is
 # what actually confirms the install worked.
-$sqliteOdbcUrl = 'https://ch-werner.hier-im-netz.de/sqliteodbc/sqliteodbc_w64.exe'
+#
+# Mirrored from https://ch-werner.hier-im-netz.de/sqliteodbc/sqliteodbc_w64.exe,
+# which carries no version in its name; the copy sits beside the source
+# tarball that scripts/db/install-deps/linux.sh builds, under that version. To
+# update, upload the new installer under its version with
+# `aws s3 cp sqliteodbc_w64.exe s3://rstudio-buildtools/odbc/sqliteodbc/<version>/ --acl public-read`,
+# then change the version and digest here.
+$sqliteOdbcUrl = "$buildtoolsOdbc/sqliteodbc/0.99991/sqliteodbc_w64.exe"
 $sqliteOdbcExe = Join-Path $env:TEMP 'sqliteodbc_w64.exe'
-# There is no versioned filename for this file upstream (unlike the Linux
-# tarball's sqliteodbc-0.99991.tar.gz), so this hash IS the version pin:
-# computed from a fresh download at the time this was written, re-verify and
-# update together if the author ever ships a new build under the same name.
 $sqliteOdbcSha256 = 'A4804E4F54F42C721DF1323C5FCAC101A8C7A577E7F20979227324CEAB572D51'
 
 Write-Output "[db-deps] downloading SQLite ODBC driver from $sqliteOdbcUrl"
