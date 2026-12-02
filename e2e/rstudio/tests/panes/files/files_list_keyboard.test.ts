@@ -283,7 +283,6 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
   // dialog at once, so focus has to be back on the name before then.
   test('a dialog opened from the menu returns focus to the name', async ({ rstudioPage: page }) => {
     const consoleActions = new ConsolePaneActions(page);
-    expect(await consoleActions.ensurePackages(['readr'])).toEqual([]);
 
     try {
       const filesPanel = await showTestFolder(page, consoleActions);
