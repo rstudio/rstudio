@@ -86,34 +86,30 @@ test.describe('Source toolbar breakpoints', () => {
 
     const home = await splitterCenter(page);
     const startWidth = await toolbarWidth(page);
-    const startControls: Record<string, string[]> = {};
-    for (const file of [R_FILE, QMD_FILE]) {
-      await selectTab(page, file);
-      startControls[file] = (await toolbarControls(page)).map((control) => control.name);
-    }
 
     try {
-      for (const width of TARGET_WIDTHS) {
-        // The splitter is the right edge of the column the Source pane is in.
-        await dragSplitterTo(page, await splitterCenter(page), home.x + (width - startWidth));
-        await expect.poll(async () => Math.abs((await toolbarWidth(page)) - width))
-          .toBeLessThanOrEqual(1);
+      // Each document's tab is selected once, before its toolbar is resized:
+      // activating a tab fits its toolbar too, which would hide a toolbar
+      // that resizing left clipped.
+      for (const file of [R_FILE, QMD_FILE]) {
+        await selectTab(page, file);
+        const startControls = (await toolbarControls(page)).map((control) => control.name);
 
-        for (const file of [R_FILE, QMD_FILE]) {
-          await selectTab(page, file);
+        for (const width of TARGET_WIDTHS) {
+          // The splitter is the right edge of the column the Source pane is in.
+          await dragSplitterTo(page, await splitterCenter(page), home.x + (width - startWidth));
+          await expect.poll(async () => Math.abs((await toolbarWidth(page)) - width))
+            .toBeLessThanOrEqual(1);
           await expect.poll(async () => (await toolbarControls(page))
             .filter((control) => control.clipped)
             .map((control) => control.name), { message: `${file} at ${width}px` })
             .toEqual([]);
         }
-      }
 
-      await dragSplitterTo(page, await splitterCenter(page), home.x);
-      for (const file of [R_FILE, QMD_FILE]) {
-        await selectTab(page, file);
+        await dragSplitterTo(page, await splitterCenter(page), home.x);
         await expect.poll(async () => (await toolbarControls(page)).map((control) => control.name),
           { message: `${file} back at its starting width` })
-          .toEqual(startControls[file]);
+          .toEqual(startControls);
       }
     } finally {
       // A custom layout outlives the test, so put the splitter back. Checking
