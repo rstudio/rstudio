@@ -55,7 +55,6 @@ import com.google.gwt.user.cellview.client.ColumnSortList;
 import com.google.gwt.user.cellview.client.TextColumn;
 import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.ui.Composite;
-import com.google.gwt.user.client.ui.HasVerticalAlignment;
 import com.google.gwt.user.client.ui.ResizeLayoutPanel;
 import com.google.gwt.view.client.CellPreviewEvent;
 import com.google.gwt.view.client.DefaultSelectionEventManager;
@@ -90,7 +89,8 @@ public class FilesList extends Composite
          @Override
          public double getRowHeight()
          {
-            return 22.5;
+            // FilesListDataGridStyle.css sizes rows to 24px for WCAG 2.5.8
+            return 24;
          }
 
          @Override
@@ -210,7 +210,6 @@ public class FilesList extends Composite
 
 
          };
-      checkColumn.setVerticalAlignment(HasVerticalAlignment.ALIGN_TOP);
       // the column is too narrow for visible header text, so give its header
       // cell hidden text; an empty <th> leaves the column header unnamed
       filesDataGrid_.addColumn(checkColumn,
@@ -242,7 +241,8 @@ public class FilesList extends Composite
       iconColumn.setSortable(true);
       SafeHtmlBuilder iconHeader = new SafeHtmlBuilder();
       iconHeader.append(SafeHtmlUtil.visuallyHiddenText(constants_.fileTypeHeaderText()));
-      // The <br> gives the sort button a line of height; the hidden span takes up none.
+      // The hidden span takes up no space. When the column is sorted, the
+      // <br> gives the sort arrow's wrapper a line to center the arrow in.
       iconHeader.appendHtmlConstant("<br/>");
       filesDataGrid_.addColumn(iconColumn, iconHeader.toSafeHtml());
       filesDataGrid_.setColumnWidth(iconColumn, ICON_COLUMN_WIDTH_PIXELS, Unit.PX);
@@ -691,9 +691,15 @@ public class FilesList extends Composite
          return;
 
       state_ = newState;
+
+      // The name column takes the width the other columns leave. The widths
+      // below are recomputed a frame after the pane resizes, so a name column
+      // sized in pixels would leave the table wider than a pane that had just
+      // narrowed, and the grid would flash a horizontal scrollbar (#19593).
+      filesDataGrid_.setColumnWidth(nameColumn_, "auto");
+
       if (state_ == STATE_LARGE)
       {
-         filesDataGrid_.setColumnWidth(nameColumn_, "auto");
          filesDataGrid_.setColumnWidth(sizeColumn_, SIZE_COLUMN_WIDTH_PIXELS, Unit.PX);
          filesDataGrid_.setColumnWidth(modifiedColumn_, MODIFIED_COLUMN_WIDTH_PIXELS, Unit.PX);
          return;
@@ -712,22 +718,16 @@ public class FilesList extends Composite
       {
          filesDataGrid_.setColumnWidth(sizeColumn_, 0, Unit.PX);
          filesDataGrid_.setColumnWidth(modifiedColumn_, 0, Unit.PX);
-
-         // Adjust the name column width
-         int nameWidth = width - CHECK_COLUMN_WIDTH_PIXELS - ICON_COLUMN_WIDTH_PIXELS;
-         filesDataGrid_.setColumnWidth(nameColumn_, nameWidth < 0 ? 0 : nameWidth, Unit.PX);
       }
       else if (leftoverWidth < SIZE_COLUMN_WIDTH_PIXELS)
       {
          filesDataGrid_.setColumnWidth(sizeColumn_, leftoverWidth, Unit.PX);
          filesDataGrid_.setColumnWidth(modifiedColumn_, 0, Unit.PX);
-         filesDataGrid_.setColumnWidth(nameColumn_, MINIMUM_NAME_COLUMN_WIDTH_PIXELS, Unit.PX);
       }
       else if (leftoverWidth < SIZE_COLUMN_WIDTH_PIXELS + MODIFIED_COLUMN_WIDTH_PIXELS)
       {
          filesDataGrid_.setColumnWidth(sizeColumn_, SIZE_COLUMN_WIDTH_PIXELS, Unit.PX);
          filesDataGrid_.setColumnWidth(modifiedColumn_, leftoverWidth - SIZE_COLUMN_WIDTH_PIXELS, Unit.PX);
-         filesDataGrid_.setColumnWidth(nameColumn_, MINIMUM_NAME_COLUMN_WIDTH_PIXELS, Unit.PX);
       }
 
    }
@@ -827,7 +827,8 @@ public class FilesList extends Composite
    private final Timer redrawTimer_;
 
    private static final int REDRAW_DELAY_MS = 100;
-   private static final int CHECK_COLUMN_WIDTH_PIXELS = 30;
+   // FilePathToolbar sizes its select-all checkbox layer to this column
+   static final int CHECK_COLUMN_WIDTH_PIXELS = 30;
    private static final int ICON_COLUMN_WIDTH_PIXELS = 26;
    private static final int SIZE_COLUMN_WIDTH_PIXELS = 80;
    private static final int MODIFIED_COLUMN_WIDTH_PIXELS = 160;

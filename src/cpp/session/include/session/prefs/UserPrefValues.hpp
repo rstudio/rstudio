@@ -336,6 +336,7 @@ namespace prefs {
 #define kShowUserHomePageNever "never"
 #define kShowUserHomePageSessions "sessions"
 #define kReuseSessionsForProjectLinks "reuse_sessions_for_project_links"
+#define kRVersionQuickPick "r_version_quick_pick"
 #define kVcsEnabled "vcs_enabled"
 #define kVcsAutorefresh "vcs_autorefresh"
 #define kGitExePath "git_exe_path"
@@ -359,7 +360,6 @@ namespace prefs {
 #define kLatexShellEscape "latex_shell_escape"
 #define kRestoreProjectRVersion "restore_project_r_version"
 #define kClangVerbose "clang_verbose"
-#define kEnableSplashScreen "enable_splash_screen"
 #define kDefaultRVersion "default_r_version"
 #define kDefaultRVersionVersion "version"
 #define kDefaultRVersionRHome "r_home"
@@ -519,6 +519,7 @@ namespace prefs {
 #define kConsoleHighlightConditionsErrorsWarnings "errors_warnings"
 #define kConsoleHighlightConditionsErrors "errors"
 #define kConsoleHighlightConditionsNone "none"
+#define kJuliaConsoleEnabled "julia_console_enabled"
 
 class UserPrefValues: public Preferences
 {
@@ -1702,6 +1703,12 @@ public:
    core::Error setReuseSessionsForProjectLinks(bool val);
 
    /**
+    * Whether the R version selector groups R installations by version and offers a type-down search, instead of a single flat menu. Applies to RStudio Pro and RStudio Workbench sessions that show the R version selector; ignored elsewhere.
+    */
+   bool rVersionQuickPick();
+   core::Error setRVersionQuickPick(bool val);
+
+   /**
     * Whether to enable RStudio's version control system interface.
     */
    bool vcsEnabled();
@@ -1826,12 +1833,6 @@ public:
     */
    int clangVerbose();
    core::Error setClangVerbose(int val);
-
-   /**
-    * Whether to show the splash screen when RStudio is starting.
-    */
-   bool enableSplashScreen();
-   core::Error setEnableSplashScreen(bool val);
 
    /**
     * The R version to use by default.
@@ -2396,6 +2397,12 @@ public:
     */
    std::string consoleHighlightConditions();
    core::Error setConsoleHighlightConditions(std::string val);
+
+   /**
+    * Whether the Console can run Julia, through the JuliaConnectoR package. When set, Julia scripts and Julia chunks run in the Console's Julia.
+    */
+   bool juliaConsoleEnabled();
+   core::Error setJuliaConsoleEnabled(bool val);
 
 };
 

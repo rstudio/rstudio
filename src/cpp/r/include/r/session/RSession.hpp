@@ -33,6 +33,7 @@ typedef struct SEXPREC* SEXP;
 #define kConsoleInputCancel 1
 #define kConsoleInputEof    2
 #define kConsoleInputNoEcho 4
+#define kConsoleInputNoHistory 8
 
 #define EX_CONTINUE                         100
 #define EX_FORCE                            101
@@ -162,6 +163,11 @@ struct RConsoleInput
    {
       return (flags & kConsoleInputNoEcho) != 0;
    }
+
+   bool isNoHistory()
+   {
+      return (flags & kConsoleInputNoHistory) != 0;
+   }
    
    // typically used for hand-constructed RPC requests
    core::json::Array toJsonArray()
@@ -280,6 +286,12 @@ bool imageIsDirty();
 // browse prompts, readline(), scan(), or other sub-prompts.
 void setAtTopLevelPrompt(bool atPrompt);
 bool atTopLevelPrompt();
+
+// whether R's input handlers (a later callback, say) are running from the
+// session's idle loop -- set around that dispatch, during which
+// atTopLevelPrompt() stays true
+void setInputHandlersRunning(bool running);
+bool inputHandlersRunning();
 
 // browser context state -- set from RReadConsole based on the prompt
 void setBrowserActive(bool active);

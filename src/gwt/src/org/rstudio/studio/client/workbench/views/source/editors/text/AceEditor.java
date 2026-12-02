@@ -2098,6 +2098,11 @@ public class AceEditor implements DocDisplay
       widget_.getEditor().setInsertMatching(value);
    }
 
+   public void setPairSingleQuotes(boolean value)
+   {
+      widget_.getEditor().setPairSingleQuotes(value);
+   }
+
    @Override
    public void setSurroundSelectionPref(String value)
    {
@@ -2458,6 +2463,20 @@ public class AceEditor implements DocDisplay
             widget_.getAbsoluteTop(),
             widget_.getOffsetWidth(),
             widget_.getOffsetHeight());
+   }
+
+   @Override
+   public Rectangle getViewportBounds()
+   {
+      Element scroller = DomUtils.findScrollingAncestor(widget_.getElement());
+      if (scroller == null)
+         return getBounds();
+
+      return new Rectangle(
+            scroller.getAbsoluteLeft(),
+            scroller.getAbsoluteTop(),
+            scroller.getOffsetWidth(),
+            scroller.getOffsetHeight());
    }
 
    public void setFocus(boolean focused)

@@ -239,7 +239,7 @@ public class PaneLayoutPreferencesPane extends PreferencesPane
 
       columnToolbar_ = new Toolbar(constants_.columnToolbarLabel());
       columnToolbar_.setStyleName(res_.styles().newSection());
-      columnToolbar_.setHeight("20px");
+      columnToolbar_.setHeight("24px");
 
       ToolbarButton addButton = new ToolbarButton(
          constants_.addButtonText(),
@@ -285,7 +285,7 @@ public class PaneLayoutPreferencesPane extends PreferencesPane
       // Create a wrapper panel for the toolbar row
       FlowPanel toolbarWrapper = new FlowPanel();
       toolbarWrapper.getElement().getStyle().setProperty("position", "relative");
-      toolbarWrapper.getElement().getStyle().setProperty("height", "20px");
+      toolbarWrapper.getElement().getStyle().setProperty("height", "24px");
 
       toolbarWrapper.add(columnToolbar_);
 
@@ -1075,7 +1075,7 @@ public class PaneLayoutPreferencesPane extends PreferencesPane
    // which take about NON_GRID_HEIGHT. Each row gets half of the height that
    // leaves in the dialog, capped by the window height as the dialog is, so
    // the pane fits short windows too.
-   private final static int NON_GRID_HEIGHT = 150;
+   private final static int NON_GRID_HEIGHT = 154;
    private final static int ROW_CHROME_HEIGHT = 40;
 
    // Grid cells are at least 160px tall (.paneLayoutTable in PreferencesDialog.css),

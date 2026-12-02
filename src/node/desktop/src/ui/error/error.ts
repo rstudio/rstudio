@@ -14,8 +14,8 @@
  */
 
 import { changeLanguage, initI18n } from '../../main/i18n-manager';
+import { kMissingTemplateValue } from '../../core/template-filter';
 import i18next from 'i18next';
-import { checkForNewLanguage } from '../utils';
 
 const loadPageLocalization = () => {
   initI18n();
@@ -28,7 +28,12 @@ const loadPageLocalization = () => {
       'sessionPath',
       'rSessionFailedToStart',
       'rstudioVersion',
+      'errorMessage',
+      'processOutput',
+      'rSessionExitedWithCode',
+      'errors',
       'output',
+      'recentLog',
       'nextSteps',
       'rCanFailToStartupForManyReasons',
       'investigateAnyErrorsAbove',
@@ -39,6 +44,12 @@ const loadPageLocalization = () => {
       'furtherTroubleshootingHelpCanBeFound',
       'troubleshootingRstudioStartup',
       'copyProblemReport',
+      'previousRHeading',
+      'previousRMessage',
+      'restartWithPreviousR',
+      'defaultRHeading',
+      'defaultRMessage',
+      'restartWithDefaultR',
     ].map((id) => 'i18n-' + id);
 
     try {
@@ -59,8 +70,15 @@ const loadPageLocalization = () => {
               element.innerHTML = i18next.t('uiFolder.' + reducedId, {
                 exitCode: '<strong><span id="exit_code"></span></strong>',
               });
+              // the span only exists from here on, so fill it here rather than on page load
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              (window as any).desktop.getStartupErrorInfo('!exit_code', (exitCode: string) => {
+                (document.getElementById('exit_code') as HTMLElement).textContent = exitCode;
+              });
               break;
             case 'copyProblemReport':
+            case 'restartWithPreviousR':
+            case 'restartWithDefaultR':
               (document.getElementById(id) as HTMLInputElement).value = i18next.t('uiFolder.' + reducedId);
               break;
             default:
@@ -75,17 +93,7 @@ const loadPageLocalization = () => {
   };
 
   window.addEventListener('load', () => {
-    checkForNewLanguage()
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .then(async (newLanguage: any) =>
-        changeLanguage('' + newLanguage).then(() => {
-          updateLabels();
-        }),
-      )
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .catch((err: any) => {
-        console.error('An error happened when trying to fetch a new locale: ', err);
-      });
+    void changeLanguage(window.desktopLanguage).then(updateLabels);
   });
 };
 
@@ -147,5 +155,54 @@ const addProblemReportEventListener = () => {
   });
 };
 
+// Restart with another R from the error page: a failure is reported below
+// the button, which can then be used again.
+const addRestartButtonListener = (buttonId: string, errorId: string) => {
+  const restartButton = document.getElementById(buttonId) as HTMLButtonElement;
+  const errorElement = document.getElementById(errorId) as HTMLElement;
+  restartButton.addEventListener('click', () => {
+    restartButton.disabled = true;
+    errorElement.hidden = true;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).desktop.restartWithPreviousR((error: string) => {
+      if (!error) {
+        return;
+      }
+
+      errorElement.textContent = error;
+      errorElement.hidden = false;
+      restartButton.disabled = false;
+    });
+  });
+};
+
+// A session that failed to start with an R just switched to can go back to
+// the R in use before, and a first session started with the R chosen in
+// RStudio to the default R; the sections stay hidden otherwise.
+const addPreviousREventListener = () => {
+  window.addEventListener('load', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).desktop.getStartupErrorInfo('!previous_r', (rPath: string) => {
+      if (!rPath || rPath === kMissingTemplateValue) {
+        return;
+      }
+
+      (document.getElementById('previous_r') as HTMLElement).textContent = rPath;
+      (document.getElementById('previous_r_section') as HTMLElement).hidden = false;
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).desktop.getStartupErrorInfo('!default_r_fallback', (fallback: string) => {
+      if (fallback === 'true') {
+        (document.getElementById('default_r_section') as HTMLElement).hidden = false;
+      }
+    });
+
+    addRestartButtonListener('i18n-restartWithPreviousR', 'previous_r_error');
+    addRestartButtonListener('i18n-restartWithDefaultR', 'default_r_error');
+  });
+};
+
 loadPageLocalization();
 addProblemReportEventListener();
+addPreviousREventListener();

@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { AxeResults, NodeResult, Result } from 'axe-core';
-import type { Page, TestInfo } from '@playwright/test';
+import { expect, type Page, type TestInfo } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { envChoice, envFlag } from './env';
@@ -95,6 +95,23 @@ export function violationSummary(results: AxeResults): string[] {
   return results.violations.map(violationLine);
 }
 
+/** A node's HTML and its checks' messages, one line per node for assertion output. */
+function describeNode(node: NodeResult): string {
+  const messages = [...node.any, ...node.all, ...node.none].map((check) => check.message);
+  return `${node.html.replace(/\s+/g, ' ').slice(0, 120)}: ${messages.join(' | ')}`;
+}
+
+/**
+ * Fails on violations and Needs Review results alike. axe reports targets with
+ * tabindex=-1 as Needs Review, though target size is a pointer criterion.
+ */
+export function expectNoFindings(results: AxeResults): void {
+  const failing = [...results.violations, ...results.incomplete]
+    .flatMap((rule) => rule.nodes)
+    .map(describeNode);
+  expect(failing, 'targets axe reports as violations or Needs Review').toEqual([]);
+}
+
 function trimSnippet(html: string): string {
   const flat = html.replace(/\s+/g, ' ').trim();
   return flat.length > SNIPPET_MAX ? `${flat.slice(0, SNIPPET_MAX)}...` : flat;
@@ -141,28 +158,107 @@ export function writeStateMarker(testInfo: TestInfo): void {
   fs.writeFileSync(testInfo.outputPath(STATE_MARKER), JSON.stringify({ state: a11yStateName(testInfo.file) }));
 }
 
+// Sub-state names become directory names and HTML ids in the report.
+const SUB_STATE_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/**
+ * Turn a test that scans one state into one that scans several: each
+ * sub-state gets its own output subdirectory, marked as the state
+ * "<file state>-<sub-state>", in place of the fixture's marker. Declare every
+ * sub-state before scanning any, so one the test never reaches is reported
+ * as not scanned rather than missing.
+ */
+export function declareStates(testInfo: TestInfo, subStates: string[]): void {
+  if (subStates.length === 0)
+    throw new Error('declareStates: no sub-states given; a single-state test needs no declaration');
+  const bad = subStates.filter((s) => !SUB_STATE_NAME.test(s));
+  if (bad.length > 0) {
+    throw new Error(`declareStates: invalid sub-state name(s) ${JSON.stringify(bad)}; ` +
+      'use lowercase words joined by -');
+  }
+  const dupes = subStates.filter((s, i) => subStates.indexOf(s) !== i);
+  if (dupes.length > 0)
+    throw new Error(`declareStates: sub-state(s) ${JSON.stringify(dupes)} declared more than once`);
+  const parent = a11yStateName(testInfo.file);
+  for (const sub of subStates) {
+    fs.mkdirSync(testInfo.outputPath(sub), { recursive: true });
+    const marker = JSON.stringify({ state: `${parent}-${sub}` });
+    fs.writeFileSync(testInfo.outputPath(sub, STATE_MARKER), marker);
+  }
+  fs.rmSync(testInfo.outputPath(STATE_MARKER), { force: true });
+}
+
+/**
+ * Where a scan of `subState` (or of the test's one state) writes its files.
+ * The directory must be marked, or the report would never read them.
+ */
+function scanOutput(testInfo: TestInfo, subState: string | undefined): (file: string) => string {
+  if (subState === undefined) {
+    if (!fs.existsSync(testInfo.outputPath(STATE_MARKER)))
+      throw new Error('scanA11y: the test declared sub-states; pass the one being scanned');
+    return (file) => testInfo.outputPath(file);
+  }
+  if (!SUB_STATE_NAME.test(subState) || !fs.existsSync(testInfo.outputPath(subState, STATE_MARKER)))
+    throw new Error(`scanA11y: sub-state "${subState}" was not declared; call declareStates first`);
+  return (file) => testInfo.outputPath(subState, file);
+}
+
+/**
+ * Fail if html or body would hide the page from axe. axe-core counts an
+ * element outside an `overflow: hidden` ancestor's box as off screen and skips
+ * it, so a root element shorter than the window (e.g. 0px tall above an
+ * absolutely positioned layout) makes rules like color-contrast check almost nothing.
+ */
+export async function assertRootsCoverWindow(page: Page): Promise<void> {
+  const clipping = await page.evaluate(() => [document.documentElement, document.body]
+    .filter((el) => getComputedStyle(el).overflow === 'hidden')
+    .map((el) => ({ tag: el.tagName.toLowerCase(), rect: el.getBoundingClientRect() }))
+    // innerWidth/innerHeight are rounded, but at fractional display scaling a
+    // root that fills the window can end a fraction of a pixel short of them.
+    .filter(({ rect }) => rect.left > 0 || rect.top > 0 ||
+      rect.right < window.innerWidth - 1 || rect.bottom < window.innerHeight - 1)
+    .map(({ tag, rect }) => `<${tag}> is ${Math.round(rect.width)}x${Math.round(rect.height)}px ` +
+      `at (${Math.round(rect.left)}, ${Math.round(rect.top)}) in a ` +
+      `${window.innerWidth}x${window.innerHeight}px window`));
+  if (clipping.length > 0) {
+    throw new Error(`scanA11y: ${clipping.join('; ')}, with overflow: hidden. axe-core would ` +
+      'treat content outside it as hidden and skip it. Make html and body fill the window ' +
+      '(see html, body in src/gwt/src/org/rstudio/core/client/theme/res/themeStyles.css).');
+  }
+}
+
 /**
  * Scan the page as it is now and report the results on the test: a
  * screenshot of what was scanned, rule-set and incomplete-count annotations,
  * the raw results, and a readable violations list. Files go to the test's
- * output dir, where CI's merge job reads them for the cross-state report.
+ * output dir, or to `subState`'s subdirectory (see declareStates), where CI's
+ * merge job reads them for the cross-state report.
  */
-export async function scanA11y(page: Page, testInfo: TestInfo): Promise<AxeResults> {
+export async function scanA11y(
+  page: Page,
+  testInfo: TestInfo,
+  subState?: string,
+): Promise<AxeResults> {
+  const out = scanOutput(testInfo, subState);
+  const attachment = (file: string) => (subState === undefined ? file : `${subState}/${file}`);
   const selected = ruleSetFromEnv();
   const ruleSet = ruleSetLabel(selected);
 
-  const screenshot = testInfo.outputPath(SCREENSHOT_FILE);
+  const screenshot = out(SCREENSHOT_FILE);
   await page.screenshot({ path: screenshot });
-  await testInfo.attach(SCREENSHOT_FILE, { path: screenshot, contentType: 'image/png' });
+  await testInfo.attach(attachment(SCREENSHOT_FILE),
+    { path: screenshot, contentType: 'image/png' });
 
+  await assertRootsCoverWindow(page);
   const results = await runAxe(page, selected);
 
-  testInfo.annotations.push(
-    { type: 'a11y-rules', description: ruleSet },
-    { type: 'a11y-incomplete', description: String(results.incomplete.length) },
-  );
+  if (!testInfo.annotations.some((a) => a.type === 'a11y-rules'))
+    testInfo.annotations.push({ type: 'a11y-rules', description: ruleSet });
+  const count = String(results.incomplete.length);
+  const incomplete = subState === undefined ? count : `${subState}: ${count}`;
+  testInfo.annotations.push({ type: 'a11y-incomplete', description: incomplete });
 
-  const json = testInfo.outputPath(RESULTS_FILE);
+  const json = out(RESULTS_FILE);
   fs.writeFileSync(json, JSON.stringify({
     ruleSet,
     url: results.url,
@@ -172,10 +268,11 @@ export async function scanA11y(page: Page, testInfo: TestInfo): Promise<AxeResul
     violations: results.violations,
     incomplete: results.incomplete,
   }, null, 2));
-  await testInfo.attach(RESULTS_FILE, { path: json, contentType: 'application/json' });
+  await testInfo.attach(attachment(RESULTS_FILE), { path: json, contentType: 'application/json' });
 
-  const text = testInfo.outputPath('axe-violations.txt');
+  const text = out('axe-violations.txt');
   fs.writeFileSync(text, formatViolations(results));
-  await testInfo.attach('axe-violations.txt', { path: text, contentType: 'text/plain' });
+  await testInfo.attach(attachment('axe-violations.txt'),
+    { path: text, contentType: 'text/plain' });
   return results;
 }

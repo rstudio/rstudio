@@ -1648,6 +1648,14 @@ public interface UserPrefsAccessorConstants extends Constants {
    String reuseSessionsForProjectLinksDescription();
 
    /**
+    * Whether the R version selector groups R installations by version and offers a type-down search, instead of a single flat menu. Applies to RStudio Pro and RStudio Workbench sessions that show the R version selector; ignored elsewhere.
+    */
+   @DefaultStringValue("Use searchable R version selector")
+   String rVersionQuickPickTitle();
+   @DefaultStringValue("Whether the R version selector groups R installations by version and offers a type-down search, instead of a single flat menu. Applies to RStudio Pro and RStudio Workbench sessions that show the R version selector; ignored elsewhere.")
+   String rVersionQuickPickDescription();
+
+   /**
     * Whether to enable RStudio's version control system interface.
     */
    @DefaultStringValue("Enable version control if available")
@@ -1818,14 +1826,6 @@ public interface UserPrefsAccessorConstants extends Constants {
    String clangVerboseTitle();
    @DefaultStringValue("The verbosity level to use with Clang (0 - 2)")
    String clangVerboseDescription();
-
-   /**
-    * Whether to show the splash screen when RStudio is starting.
-    */
-   @DefaultStringValue("Show splash screen when RStudio is starting")
-   String enableSplashScreenTitle();
-   @DefaultStringValue("Whether to show the splash screen when RStudio is starting.")
-   String enableSplashScreenDescription();
 
    /**
     * The R version to use by default.
@@ -2632,6 +2632,14 @@ public interface UserPrefsAccessorConstants extends Constants {
    String consoleHighlightConditionsEnum_errors();
    @DefaultStringValue("(None)")
    String consoleHighlightConditionsEnum_none();
+
+   /**
+    * Whether the Console can run Julia, through the JuliaConnectoR package. When set, Julia scripts and Julia chunks run in the Console's Julia.
+    */
+   @DefaultStringValue("Enable the Julia console (experimental)")
+   String juliaConsoleEnabledTitle();
+   @DefaultStringValue("Whether the Console can run Julia, through the JuliaConnectoR package. When set, Julia scripts and Julia chunks run in the Console's Julia.")
+   String juliaConsoleEnabledDescription();
 
 
 

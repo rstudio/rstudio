@@ -2572,6 +2572,19 @@ core::Error UserPrefValues::setReuseSessionsForProjectLinks(bool val)
 }
 
 /**
+ * Whether the R version selector groups R installations by version and offers a type-down search, instead of a single flat menu. Applies to RStudio Pro and RStudio Workbench sessions that show the R version selector; ignored elsewhere.
+ */
+bool UserPrefValues::rVersionQuickPick()
+{
+   return readPref<bool>("r_version_quick_pick");
+}
+
+core::Error UserPrefValues::setRVersionQuickPick(bool val)
+{
+   return writePref("r_version_quick_pick", val);
+}
+
+/**
  * Whether to enable RStudio's version control system interface.
  */
 bool UserPrefValues::vcsEnabled()
@@ -2842,19 +2855,6 @@ int UserPrefValues::clangVerbose()
 core::Error UserPrefValues::setClangVerbose(int val)
 {
    return writePref("clang_verbose", val);
-}
-
-/**
- * Whether to show the splash screen when RStudio is starting.
- */
-bool UserPrefValues::enableSplashScreen()
-{
-   return readPref<bool>("enable_splash_screen");
-}
-
-core::Error UserPrefValues::setEnableSplashScreen(bool val)
-{
-   return writePref("enable_splash_screen", val);
 }
 
 /**
@@ -4079,6 +4079,19 @@ core::Error UserPrefValues::setConsoleHighlightConditions(std::string val)
    return writePref("console_highlight_conditions", val);
 }
 
+/**
+ * Whether the Console can run Julia, through the JuliaConnectoR package. When set, Julia scripts and Julia chunks run in the Console's Julia.
+ */
+bool UserPrefValues::juliaConsoleEnabled()
+{
+   return readPref<bool>("julia_console_enabled");
+}
+
+core::Error UserPrefValues::setJuliaConsoleEnabled(bool val)
+{
+   return writePref("julia_console_enabled", val);
+}
+
 std::vector<std::string> UserPrefValues::allKeys()
 {
    return std::vector<std::string>({
@@ -4278,6 +4291,7 @@ std::vector<std::string> UserPrefValues::allKeys()
       kRootDocument,
       kShowUserHomePage,
       kReuseSessionsForProjectLinks,
+      kRVersionQuickPick,
       kVcsEnabled,
       kVcsAutorefresh,
       kGitExePath,
@@ -4299,7 +4313,6 @@ std::vector<std::string> UserPrefValues::allKeys()
       kLatexShellEscape,
       kRestoreProjectRVersion,
       kClangVerbose,
-      kEnableSplashScreen,
       kDefaultRVersion,
       kDataViewerMaxColumns,
       kDataViewerMaxCellSize,
@@ -4394,6 +4407,7 @@ std::vector<std::string> UserPrefValues::allKeys()
       kReformatOnSave,
       kProjectUserDataDirectory,
       kConsoleHighlightConditions,
+      kJuliaConsoleEnabled,
    });
 }
 

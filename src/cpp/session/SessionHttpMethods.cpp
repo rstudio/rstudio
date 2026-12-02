@@ -24,6 +24,7 @@
 #include "SessionUriHandlers.hpp"
 #include "SessionDirs.hpp"
 #include "SessionRpc.hpp"
+#include "SessionModuleContextInternal.hpp"
 #include "http/SessionTcpIpHttpConnectionListener.hpp"
 
 #include "session-config.h"
@@ -64,6 +65,7 @@
 #include <session/SessionScopes.hpp>
 #include <session/SessionSuspend.hpp>
 #include <session/projects/SessionProjects.hpp>
+#include <session/projects/SessionProjectsOverlay.hpp>
 #include <session/prefs/UserPrefs.hpp>
 
 #ifdef RSTUDIO_SERVER
@@ -164,6 +166,7 @@ void setIdleEvents(const IdleEventState& state)
 {
    s_idleEvents = state;
    s_idleEventsSince = state.active ? steadyNowNs() : 0;
+   r::session::setInputHandlersRunning(state.active);
 }
 
 // how long an input handler runs before the client is told R is busy: the
@@ -452,31 +455,61 @@ Error startHttpConnectionListener()
    if (error)
       return error;
 
+   // a session that listens on a tcp port (desktop and standalone sessions,
+   // and any session on Windows) is given one by the OS if www-port is 0.
+   // record the port we're bound to (see module_context::sessionPort), and in
+   // desktop and standalone modes publish it, so rpostback and others can
+   // connect back into the session. bind before start() so the environment
+   // changes before the listener's threads run
+   bool desktopMode = options().programMode() == kSessionProgramModeDesktop;
+   bool standalone = options().standalone();
+   auto* pTcpListener =
+         dynamic_cast<TcpIpHttpConnectionListener*>(&httpConnectionListener());
+   if (pTcpListener)
+   {
+      error = pTcpListener->bindEndpoint();
+      if (error)
+         return error;
+
+      std::string port = safe_convert::numberToString(pTcpListener->getLocalEndpoint().port());
+      module_context::setSessionPort(port);
+      auto rule = core::http::createNoProxyRule("127.0.0.1", port);
+      core::http::proxyUtils().addNoProxyRule(std::move(rule));
+      if (desktopMode)
+         core::system::setenv(kRSessionPortNumber, port);
+      if (standalone)
+         core::system::setenv(kRSessionStandalonePortNumber, port);
+   }
+   else if (desktopMode)
+   {
+      // a desktop session on a local stream (RS_LOCAL_PEER, never on Windows)
+      // has no port. sendSessionRequest tries RS_LOCAL_PEER only when no port
+      // and no server session stream is set, and any that is set was
+      // inherited (say, from an IDE session this one was started in). clear
+      // them, so requests back into the session reach it rather than that
+      // session, or a port this one isn't listening on
+      core::system::unsetenv(kRSessionStandalonePortNumber);
+      core::system::unsetenv(kRSessionPortNumber);
+      core::system::unsetenv(kRStudioSessionStream);
+   }
+
    error = httpConnectionListener().start();
    if (error)
       return error;
 
-   if (options().standalone())
+   if (pTcpListener && standalone)
    {
       // log the endpoint to which we have bound to so other services can discover us
-      TcpIpHttpConnectionListener& listener =
-            static_cast<TcpIpHttpConnectionListener&>(httpConnectionListener());
+      boost::asio::ip::tcp::endpoint endpoint = pTcpListener->getLocalEndpoint();
 
-      boost::asio::ip::tcp::endpoint endpoint = listener.getLocalEndpoint();
-
-      std::string protocol = listener.isSsl() ? " https" : "";
+      std::string protocol = pTcpListener->isSsl() ? " https" : "";
 
       std::cout << "Listener bound to address " << endpoint.address().to_string()
                 << " port " << endpoint.port() << protocol << std::endl;
 
-      // set the standalone port so rpostback and others know how to
-      // connect back into the session process
-      std::string port = safe_convert::numberToString(endpoint.port());
-      core::system::setenv(kRSessionStandalonePortNumber, port);
-
       // save the standalone port for possible session relaunches - launcher sessions
       // need to rebind to the same port
-      persistentState().setReusedStandalonePort(port);
+      persistentState().setReusedStandalonePort(safe_convert::numberToString(endpoint.port()));
    }
 
    return Success();
@@ -1278,6 +1311,12 @@ void handleConnection(boost::shared_ptr<HttpConnection> ptrConnection,
                      // extract the directory (aliased)
                      FilePath projFile = module_context::resolveAliasedPath(switchToProject);
                      std::string projDir = createAliasedPath(projFile.getParent());
+
+                     Error error =
+                        projects::overlay::ensureProjectIdForPath(projFile.getParent());
+                     if (error)
+                        LOG_ERROR(error);
+
                      scope = r_util::SessionScope::fromProject(
                               projDir,
                               options().sessionScope().id(),
@@ -1470,7 +1509,7 @@ WaitResult startHttpConnectionListenerWithTimeout()
    // available; therefore, retry connection, but only for address_in_use error
    if (!error)
        return WaitResult(WaitSuccess, Success());
-   else if (error != boost::system::error_code(boost::system::errc::address_in_use, boost::system::generic_category()))
+   else if (!error.matches(boost::system::errc::address_in_use))
       return WaitResult(WaitError, error);
    else
       return WaitResult(WaitContinue, error);

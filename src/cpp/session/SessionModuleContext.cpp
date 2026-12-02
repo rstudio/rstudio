@@ -101,6 +101,7 @@
 
 #include "modules/SessionBreakpoints.hpp"
 #include "modules/SessionFiles.hpp"
+#include "modules/SessionJulia.hpp"
 #include "modules/SessionReticulate.hpp"
 #include "modules/SessionVCS.hpp"
 
@@ -309,6 +310,8 @@ SEXP rs_enqueClientEvent(SEXP nameSEXP, SEXP dataSEXP)
          type = session::client_events::kTutorialLaunch;
       else if (name == "reticulate_event")
          type = session::client_events::kReticulateEvent;
+      else if (name == "julia_event")
+         type = session::client_events::kJuliaEvent;
       else if (name == "environment_assigned")
          type = session::client_events::kEnvironmentAssigned;
       else if (name == "environment_refresh")
@@ -1637,6 +1640,43 @@ shell_utils::ShellCommand rCmd(const core::FilePath& rBinDir)
 #endif
 }
 
+namespace {
+
+// set by startHttpConnectionListener, which also publishes it to child
+// processes (as RSTUDIO_SESSION_PORT or RSTUDIO_STANDALONE_PORT)
+std::string s_sessionPort;
+
+} // anonymous namespace
+
+void setSessionPort(const std::string& port)
+{
+   s_sessionPort = port;
+}
+
+std::string sessionPort()
+{
+   if (!s_sessionPort.empty())
+      return s_sessionPort;
+
+   return options().wwwPort();
+}
+
+std::string restartContextId()
+{
+   // a desktop session shares its scope with others on the same project, so
+   // it takes the port it bound: sessions started with www-port 0 then each
+   // get a context of their own, rather than sharing (and restoring) one
+   // named for port 0. a restart that keeps the client's page has to relaunch
+   // on the port that page is connected to, so the restarted session is
+   // given this port and finds the context
+   if (options().programMode() == kSessionProgramModeDesktop)
+      return sessionPort();
+
+   // a server session has a scope of its own, and may be relaunched with
+   // www-port 0 and bind another port, so it keeps the configured one
+   return options().wwwPort();
+}
+
 // get the R local help port
 std::string rLocalHelpPort()
 {
@@ -2052,7 +2092,7 @@ SEXP rs_htmlEscape(SEXP textSEXP, SEXP attributeSEXP)
 
 SEXP rs_resolveAliasedPath(SEXP pathSEXP)
 {
-   std::string path = r::sexp::asUtf8String(pathSEXP);
+   std::string path = r::sexp::asString(pathSEXP);
    FilePath resolved = module_context::resolveAliasedPath(path);
    r::sexp::Protect protect;
    return r::sexp::create(resolved.getAbsolutePath(), &protect);
@@ -2355,8 +2395,7 @@ std::string libPathsString()
       return std::string();
    }
 
-   // this is presumably system-encoded, so convert this to utf8 before return
-   return string_utils::systemToUtf8(libPaths);
+   return libPaths;
 }
 
 Error sourceModuleRFile(const std::string& rSourceFile)
@@ -2466,7 +2505,7 @@ SEXP rs_isRScriptInPackageBuildTarget(SEXP filePathSEXP)
 {
    r::sexp::Protect protect;
    FilePath filePath = module_context::resolveAliasedPath(
-      r::sexp::asUtf8String(filePathSEXP));
+      r::sexp::asString(filePathSEXP));
    return r::sexp::create(isRScriptInPackageBuildTarget(filePath), &protect);
 }
 
@@ -2587,12 +2626,15 @@ void enqueFileChangedEvents(const core::FilePath& vcsStatusRoot,
    module_context::enqueClientEvent(clientEvent);
 }
 
-Error enqueueConsoleInput(const std::string& consoleInput)
+namespace {
+
+// `flags` are RConsoleInput's, e.g. kConsoleInputNoEcho
+Error enqueueConsoleInputWithFlags(const std::string& consoleInput, int flags)
 {
    using namespace r::session;
 
    // construct our JSON RPC
-   json::Array jsonParams = RConsoleInput(consoleInput).toJsonArray();
+   json::Array jsonParams = RConsoleInput(consoleInput, "", flags).toJsonArray();
 
    json::Object jsonRpc;
    jsonRpc["method"] = "console_input";
@@ -2607,6 +2649,13 @@ Error enqueueConsoleInput(const std::string& consoleInput)
    consoleInputService().enqueue(oss.str());
 
    return Success();
+}
+
+} // anonymous namespace
+
+Error enqueueConsoleInput(const std::string& consoleInput)
+{
+   return enqueueConsoleInputWithFlags(consoleInput, 0);
 }
 
 // NOTE: we used to call explicitly back into r::session to write output
@@ -3022,7 +3071,7 @@ FilePath sourceDiagnostics()
          options().coreRSourcePath().completeChildPath("Diagnostics.R");
 
    Error error = r::exec::RFunction("source")
-         .addParam(string_utils::utf8ToSystem(diagnosticsPath.getAbsolutePath()))
+         .addParam(diagnosticsPath.getAbsolutePath())
          .addParam("chdir", true)
          .call();
 
@@ -3162,10 +3211,9 @@ shell_utils::ShellCommand RCommand::buildRCmd(const core::FilePath& rBinDir)
 core::Error recursiveCopyDirectory(const core::FilePath& fromDir,
                                    const core::FilePath& toDir)
 {
-   using namespace string_utils;
    r::exec::RFunction fileCopy("file.copy");
-   fileCopy.addParam("from", utf8ToSystem(fromDir.getAbsolutePath()));
-   fileCopy.addParam("to", utf8ToSystem(toDir.getAbsolutePath()));
+   fileCopy.addParam("from", fromDir.getAbsolutePath());
+   fileCopy.addParam("to", toDir.getAbsolutePath());
    fileCopy.addParam("recursive", true);
    return fileCopy.call();
 }
@@ -3350,10 +3398,10 @@ Error createSelfContainedHtml(const FilePath& sourceFilePath,
                               const FilePath& targetFilePath)
 {
    r::exec::RFunction func(".rs.pandocSelfContainedHtml");
-   func.addParam(string_utils::utf8ToSystem(sourceFilePath.getAbsolutePath()));
-   func.addParam(string_utils::utf8ToSystem(
-      session::options().rResourcesPath().completePath("pandoc_template.html").getAbsolutePath()));
-   func.addParam(string_utils::utf8ToSystem(targetFilePath.getAbsolutePath()));
+   func.addParam(sourceFilePath.getAbsolutePath());
+   func.addParam(
+      session::options().rResourcesPath().completePath("pandoc_template.html").getAbsolutePath());
+   func.addParam(targetFilePath.getAbsolutePath());
    return func.call();
 }
 
@@ -3602,6 +3650,10 @@ std::string getActiveLanguage()
    {
       return "Python";
    }
+   else if (modules::julia::isReplActive())
+   {
+      return "Julia";
+   }
    else
    {
       return "R";
@@ -3610,6 +3662,11 @@ std::string getActiveLanguage()
 
 Error adaptToLanguage(const std::string& language)
 {
+   // with the Julia console off (see modules::julia::isEnabled), there is no
+   // Julia console to switch to
+   if (language == "Julia" && !modules::julia::isEnabled())
+      return Success();
+
    // Work out the language the console will be in once everything already
    // queued has run, not the one it is in now: input queued behind a batch
    // that switches languages part-way (e.g. "Run All Chunks Above" over
@@ -3653,21 +3710,25 @@ Error adaptToLanguage(const std::string& language)
    if (language == activeLanguage)
       return Success();
 
-   Error error;
-   if (language == "Python")
-   {
-      // r -> python: activate the reticulate REPL
-      error = module_context::enqueueConsoleInput("reticulate::repl_python()");
-   }
-   else if (language == "R")
-   {
-      // python -> r: deactivate the reticulate REPL
-      error = module_context::enqueueConsoleInput("quit");
-   }
-   else
-   {
+   // start or leave the reticulate / Julia REPL, as necessary
+   std::string input = console_input::languageSwitchInput(activeLanguage, language);
+   if (input.empty())
       return Success();
-   }
+
+   // the REPLs aren't nested, so the switch leaves one by way of R and then
+   // enters the other. RStudio's own way into and out of the Julia console
+   // isn't echoed, nor kept in the history: the prompt shows where the
+   // console is. reticulate's is
+   std::string leave = console_input::languageSwitchInput(activeLanguage, "R");
+   std::string enter = console_input::languageSwitchInput("R", language);
+
+   const int juliaSwitchFlags = kConsoleInputNoEcho | kConsoleInputNoHistory;
+
+   Error error;
+   if (!leave.empty())
+      error = enqueueConsoleInputWithFlags(leave, activeLanguage == "Julia" ? juliaSwitchFlags : 0);
+   if (!error && !enter.empty())
+      error = enqueueConsoleInputWithFlags(enter, language == "Julia" ? juliaSwitchFlags : 0);
 
    if (error)
    {

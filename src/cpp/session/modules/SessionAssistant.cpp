@@ -28,7 +28,9 @@
 
 #include <algorithm>
 
+#include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/find.hpp>
+#include <boost/algorithm/string/split.hpp>
 #include <boost/current_function.hpp>
 #include <boost/scope_exit.hpp>
 
@@ -277,6 +279,11 @@ bool s_isSessionShuttingDown = false;
 // Project-specific assistant options.
 projects::RProjectAssistantOptions s_assistantProjectOptions;
 
+// Whether the Posit Assistant installation lacks NES, as of the last
+// synchronize(). Cached so the session and the client agree on it between
+// installs, and so resolving the assistant type stays off the filesystem.
+bool s_positNesMissing = false;
+
 // A queue of pending files to be indexed.
 std::vector<FileInfo> s_indexQueue;
 std::size_t s_indexBatchSize = 200;
@@ -346,7 +353,7 @@ std::vector<std::string> extractVariablesInScope(const std::string& contents,
    SEXP resultSEXP = R_NilValue;
 
    error = r::exec::RFunction(".rs.assistant.extractVariablesInScope")
-         .addUtf8Param(code)
+         .addParam(code)
          .addParam(R_GlobalEnv)
          .call(&resultSEXP, &protect);
 
@@ -420,33 +427,49 @@ json::Array getVariablesContext(const std::vector<std::string>& variablesInScope
    return variablesContext;
 }
 
+// Whether a file's name or location marks it as one that might hold secrets.
+bool isSensitivePath(const FilePath& documentPath)
+{
+   // Hidden files.
+   if (documentPath.isHidden())
+      return true;
+
+   // R startup files, which might set tokens.
+   std::string name = documentPath.getFilename();
+   if (name == "Renviron.site" || name == "Rprofile.site")
+      return true;
+
+   // Files within hidden folders (like .ssh), but not paths that merely go
+   // through "." or ".."
+   std::vector<std::string> components;
+   boost::algorithm::split(components, documentPath.getAbsolutePath(), boost::is_any_of("/"));
+   for (const std::string& component : components)
+   {
+      if (component.size() > 1 && component[0] == '.' && component != "..")
+         return true;
+   }
+
+   return false;
+}
+
 bool isIndexableFile(const FilePath& documentPath)
 {
-   // Don't index hidden files.
-   if (documentPath.isHidden())
+   if (isSensitivePath(documentPath))
       return false;
-   
-   // Don't index R files which might contain secrets.
-   std::string name = documentPath.getFilename();
-   if (name == "Renviron.site")
-      return false;
-   
-   // Don't index files within hidden folders (like .ssh)
-   std::string path = documentPath.getAbsolutePath();
-   if (path.find("/.") != std::string::npos)
-      return false;
-   
+
    // Don't index .Rproj files
    std::string ext = documentPath.getExtensionLowerCase();
    if (ext == ".rproj")
       return false;
 
-   // Handle Dockerfile with any extension (including none, the most common)
+   // Handle Dockerfile (or its Podman name, Containerfile) with any extension
+   // (including none, the most common)
    std::string stem = documentPath.getStem();
-   if (stem == "Dockerfile")
+   if (stem == "Dockerfile" || stem == "Containerfile")
       return true;
 
    // Handle extensionless Makefile / makefile
+   std::string name = documentPath.getFilename();
    if (name == "Makefile" || name == "makefile")
       return true;
 
@@ -466,19 +489,26 @@ bool isIndexableDocument(const boost::shared_ptr<source_database::SourceDocument
 
    // Our source database uses non-standard names for certain R file types,
    // so explicitly check for those and allow them to be indexed.
-   if (pDoc->isRFile() || pDoc->isRMarkdownDocument())
-      return true;
-   
+   bool isR = pDoc->isRFile() || pDoc->isRMarkdownDocument();
+
    // Allow indexing of Untitled documents if they have a known type.
    if (pDoc->isUntitled())
    {
+      if (isR)
+         return true;
+
       std::string type = pDoc->languageId();
       std::string ext = lsp::extensionFromLanguageId(type);
       return !ext.empty();
    }
-   
-   // Otherwise, check for known files / extensions.
+
+   // R documents are indexable whatever their extension, but not hidden ones
+   // (like ~/.Rprofile, which often holds tokens).
    FilePath docPath(pDoc->path());
+   if (isR)
+      return !isSensitivePath(docPath);
+
+   // Otherwise, check for known files / extensions.
    return isIndexableFile(docPath);
 }
 
@@ -506,6 +536,51 @@ FilePath paiLanguageServerPath()
    }
 
    return FilePath();
+}
+
+// The RSTUDIO_AGENT_PATH override to launch the given assistant's agent from,
+// or an empty path when there is none or it doesn't apply to that assistant.
+FilePath agentPathOverrideFor(const std::string& assistant)
+{
+   std::string value = core::system::getenv("RSTUDIO_AGENT_PATH");
+   bool overrideExists = !value.empty() && FilePath::exists(value);
+   if (!agentPathOverrideApplies(assistant,
+                                 overrideExists,
+                                 !session::options().positAssistantHelper().isEmpty(),
+                                 !session::options().copilotHelper().isEmpty()))
+   {
+      return FilePath();
+   }
+
+   return FilePath(value);
+}
+
+// Refresh s_positNesMissing, telling the client when it changes. An
+// RSTUDIO_AGENT_PATH override that Posit AI would launch from supplies its
+// own language server, so NES is never missing while one is in effect.
+void refreshPositNesMissing()
+{
+   // Where Posit Assistant can't be used, Posit AI isn't offered regardless,
+   // so skip scanning for an installation.
+   if (!isPositAssistantAllowedByAdmin())
+      return;
+
+   bool overrideInEffect = !agentPathOverrideFor(kAssistantPosit).isEmpty();
+   FilePath installPath = chat::installation::locatePositAssistantInstallation();
+   bool nesMissing = !overrideInEffect && isNesMissing(installPath);
+   if (nesMissing == s_positNesMissing)
+      return;
+
+   s_positNesMissing = nesMissing;
+   if (nesMissing)
+      DLOG("Posit Assistant installation '{}' doesn't include NES; "
+           "treating a Posit AI assistant selection as (None).",
+           installPath.getAbsolutePath());
+
+   json::Object dataJson;
+   dataJson["nes_missing"] = nesMissing;
+   ClientEvent event(client_events::kAssistantNesMissingChanged, dataJson);
+   module_context::enqueClientEvent(event);
 }
 
 FilePath copilotLanguageServerPath()
@@ -559,23 +634,25 @@ std::string getConfiguredAssistantType(const std::string& assistantType = "")
       return assistantType;
 
    // Check for project-level override
-   std::string projectAssistant = s_assistantProjectOptions.assistant;
-   if (!projectAssistant.empty() && projectAssistant != "default")
-      return projectAssistant;
+   std::string selectedAssistant = s_assistantProjectOptions.assistant;
+   if (selectedAssistant.empty() || selectedAssistant == "default")
+   {
+      // Fall back to global preference
+      selectedAssistant = prefs::userPrefs().assistant();
+   }
 
-   // Fall back to global preference
-   return prefs::userPrefs().assistant();
+   return effectiveAssistantType(selectedAssistant, s_positNesMissing);
 }
 
 FilePath assistantLanguageServerPath(const std::string& assistantType)
 {
-   // Allow override via environment variable
-   std::string rstudioAgentPath = core::system::getenv("RSTUDIO_AGENT_PATH");
-   if (!rstudioAgentPath.empty() && FilePath::exists(rstudioAgentPath))
-      return FilePath(rstudioAgentPath);
-
    // Get the configured assistant type
    std::string assistant = getConfiguredAssistantType(assistantType);
+
+   // Allow override via environment variable, as startAgent() launches it
+   FilePath agentPathOverride = agentPathOverrideFor(assistant);
+   if (!agentPathOverride.isEmpty())
+      return agentPathOverride;
 
    if (assistant == kAssistantPosit)
    {
@@ -819,7 +896,7 @@ void setCopilotConfiguration()
 
       // parse the URL into its associated components for logging
       Error error = r::exec::RFunction(".rs.copilot.parseNetworkProxyUrl")
-            .addUtf8Param(proxyUrl)
+            .addParam(proxyUrl)
             .call(&networkProxySEXP, &protect);
       if (error)
       {
@@ -968,7 +1045,7 @@ json::Array getVariablesWithAction(const std::string& action)
          .addParam(true)                     // variablesInScope
          .addParam(kAssistantMaxVariables)   // maxVariables
          .addParam(kAssistantMaxChildren)    // maxChildren
-         .addUtf8Param(action)               // action
+         .addParam(action)                   // action
          .call(&resultSEXP, &protect);
 
    if (error)
@@ -1407,39 +1484,22 @@ Error startAgent(const std::string& assistantType = "")
 
    node_tools::applySystemCaOption(&environment, nodePath);
 
-   // The RSTUDIO_AGENT_PATH override is pinned once here: the direct launch
-   // branch reuses the pinned path rather than re-reading the environment,
-   // so an override that disappears cannot silently fall back to a
-   // different source mid-start.
-   bool positHelperConfigured =
-      !session::options().positAssistantHelper().isEmpty();
-   FilePath agentPathOverride;
-   std::string agentPathOverrideValue =
-      core::system::getenv("RSTUDIO_AGENT_PATH");
-   if (!agentPathOverrideValue.empty() &&
-       FilePath::exists(agentPathOverrideValue))
-   {
-      agentPathOverride = FilePath(agentPathOverrideValue);
-   }
-   bool overrideInEffect = !agentPathOverride.isEmpty();
-
    uint64_t agentGeneration = ++s_agentGeneration;
    resetForNewAgent();
 
    // Resolve the agent executable once and reuse it in the launch branches
-   // below.
-   FilePath resolvedAgentPath;
-   if (assistant == kAssistantPosit && positHelperConfigured)
-      resolvedAgentPath = paiLanguageServerPath();
-   else if (assistant == kAssistantCopilot &&
-            !session::options().copilotHelper().isEmpty())
-      resolvedAgentPath = copilotLanguageServerPath();
-   else if (overrideInEffect)
-      resolvedAgentPath = agentPathOverride;
-   else if (assistant == kAssistantPosit)
-      resolvedAgentPath = paiLanguageServerPath();
-   else if (assistant == kAssistantCopilot)
-      resolvedAgentPath = copilotLanguageServerPath();
+   // below. The RSTUDIO_AGENT_PATH override is pinned here too: the direct
+   // launch branch reuses the pinned path rather than re-reading the
+   // environment, so an override that disappears cannot silently fall back
+   // to a different source mid-start.
+   FilePath resolvedAgentPath = agentPathOverrideFor(assistant);
+   if (resolvedAgentPath.isEmpty())
+   {
+      if (assistant == kAssistantPosit)
+         resolvedAgentPath = paiLanguageServerPath();
+      else if (assistant == kAssistantCopilot)
+         resolvedAgentPath = copilotLanguageServerPath();
+   }
 
    // Set up process callbacks
    core::system::ProcessCallbacks callbacks;
@@ -1864,9 +1924,14 @@ void syncOpenDocuments()
       }
       else
       {
+         // Files known by name, such as Dockerfile, then the extension. R
+         // documents only by extension, so a Quarto document is sent as such.
          FilePath docPath(pDoc->path());
-         std::string ext = docPath.getExtensionLowerCase();
-         languageId = lsp::languageIdFromExtension(ext);
+         bool isR = pDoc->isRFile() || pDoc->isRMarkdownDocument();
+         if (!isR)
+            languageId = lsp::languageIdFromFilename(docPath);
+         if (languageId.empty())
+            languageId = lsp::languageIdFromExtension(docPath.getExtensionLowerCase());
       }
 
       if (languageId.empty())
@@ -1941,14 +2006,26 @@ void didOpen(lsp::DidOpenTextDocumentParams params)
       params.textDocument.text);
 }
 
-void didChange(lsp::DidChangeTextDocumentParams params)
+// Whether a document's file URI names a path that might hold secrets.
+bool isSensitiveUri(const std::string& uri)
 {
-   if (!checkAgentRunning())
-      return;
+   const std::string filePrefix = "file://";
+   if (!boost::algorithm::starts_with(uri, filePrefix))
+      return false;
 
-   // Skip if agent isn't fully initialized yet; syncOpenDocuments()
-   // will send the current document state after initialization
-   if (!s_agentInitialized)
+   // Aliased to the home directory, as the document paths checked by
+   // isIndexableDocument() are, so a hidden folder above it doesn't count here
+   // either.
+   FilePath path(uri.substr(filePrefix.size()));
+   return isSensitivePath(FilePath(module_context::createAliasedPath(path)));
+}
+
+void forwardDocChange(const lsp::DidChangeTextDocumentParams& params)
+{
+   // A Save As reports its change under the new path before the source
+   // database has the document there, so the document loaded below can still
+   // have the old path. Check the new one, which may be hidden.
+   if (isSensitiveUri(params.textDocument.uri))
       return;
 
    boost::shared_ptr<source_database::SourceDocument> pDoc(new source_database::SourceDocument);
@@ -1967,6 +2044,19 @@ void didChange(lsp::DidChangeTextDocumentParams params)
          contentChange.range,
          contentChange.text);
    }
+}
+
+void didChange(lsp::DidChangeTextDocumentParams params)
+{
+   if (!checkAgentRunning())
+      return;
+
+   // Skip if agent isn't fully initialized yet; syncOpenDocuments()
+   // will send the current document state after initialization
+   if (!s_agentInitialized)
+      return;
+
+   forwardDocChange(params);
 }
 
 void didClose(lsp::DidCloseTextDocumentParams params)
@@ -2247,6 +2337,7 @@ void synchronize()
       return;
 
    // Update cached enabled state.
+   refreshPositNesMissing();
    s_assistantEnabled = isAssistantEnabled();
 
    // Start or stop the agent as appropriate.
@@ -2899,7 +2990,7 @@ void onEnvironmentVariablesChanged(const module_context::EnvironmentVariablesCha
             .addParam(R_NilValue)               // variablesInScope (ignored when names provided)
             .addParam(R_NilValue)               // maxVariables (ignored when names provided)
             .addParam(kAssistantMaxChildren)    // maxChildren
-            .addUtf8Param("create")             // action
+            .addParam("create")                 // action
             .call(&resultSEXP, &protect);
 
       if (!error)
@@ -2929,7 +3020,7 @@ void onEnvironmentVariablesChanged(const module_context::EnvironmentVariablesCha
             .addParam(R_NilValue)               // variablesInScope (ignored when names provided)
             .addParam(R_NilValue)               // maxVariables (ignored when names provided)
             .addParam(kAssistantMaxChildren)    // maxChildren
-            .addUtf8Param("modify")             // action
+            .addParam("modify")                 // action
             .call(&resultSEXP, &protect);
 
       if (!error)
@@ -3201,6 +3292,42 @@ FilePath nesLanguageServerPath(const FilePath& installPath)
    return FilePath();
 }
 
+bool isNesMissing(const FilePath& installPath)
+{
+   return !installPath.isEmpty() && nesLanguageServerPath(installPath).isEmpty();
+}
+
+std::string effectiveAssistantType(const std::string& selectedAssistant,
+                                   bool nesMissing)
+{
+   if (selectedAssistant == kAssistantPosit && nesMissing)
+      return kAssistantNone;
+
+   return selectedAssistant;
+}
+
+bool agentPathOverrideApplies(const std::string& assistant,
+                              bool overrideExists,
+                              bool positHelperConfigured,
+                              bool copilotHelperConfigured)
+{
+   if (!overrideExists)
+      return false;
+
+   if (assistant == kAssistantPosit)
+      return !positHelperConfigured;
+
+   if (assistant == kAssistantCopilot)
+      return !copilotHelperConfigured;
+
+   return true;
+}
+
+bool isPositAssistantNesMissing()
+{
+   return s_positNesMissing;
+}
+
 ServicedClock::ServicedClock(std::chrono::steady_clock::duration maxGap)
    : maxGap_(maxGap),
      elapsed_(std::chrono::steady_clock::duration::zero())
@@ -3271,9 +3398,28 @@ void focusDocumentForTesting(const std::string& documentId)
    didFocus(params, pDoc);
 }
 
+void forwardDocChangeForTesting(const std::string& uri, const std::string& text)
+{
+   lsp::DidChangeTextDocumentParams params = {
+      .textDocument = {
+         .uri = uri,
+         .version = 1,
+      },
+      .contentChanges = {
+         { .range = {}, .text = text },
+      },
+   };
+   forwardDocChange(params);
+}
+
 void resendFocusForTesting()
 {
    resendFocus();
+}
+
+void syncOpenDocumentsForTesting()
+{
+   syncOpenDocuments();
 }
 
 void resetForNewAgentForTesting()

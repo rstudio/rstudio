@@ -70,6 +70,7 @@ public class CompletionRequester
    private final SnippetHelper snippets_;
    
    private String cachedLinePrefix_;
+   private String cachedLanguage_;
    private HashMap<String, CompletionResult> cachedCompletions_ = new HashMap<>();
 
    // Injected ----
@@ -120,6 +121,15 @@ public class CompletionRequester
       if (token.toLowerCase().startsWith(cachedLinePrefix_.toLowerCase()))
       {
          String diff = StringUtil.substring(token, cachedLinePrefix_.length());
+
+         // in Python and Julia, a '.' starts a member of what precedes it
+         // (e.g. 'Base.Mat'), which the cached names don't include
+         if (diff.contains(".") &&
+             (StringUtil.equals(cachedLanguage_, ConsoleLanguageTracker.LANGUAGE_PYTHON) ||
+              StringUtil.equals(cachedLanguage_, ConsoleLanguageTracker.LANGUAGE_JULIA)))
+         {
+            return false;
+         }
 
          // if we already have a cached result for this diff, use it
          CompletionResult cached = cachedCompletions_.get(diff);
@@ -335,7 +345,11 @@ public class CompletionRequester
          @Override
          public void onResponseReceived(Completions response)
          {
+            // the cached narrowings are keyed by what was typed after the
+            // old prefix, so they don't carry over to a new one
             cachedLinePrefix_ = token;
+            cachedLanguage_ = response.getLanguage();
+            cachedCompletions_.clear();
             String token = response.getToken();
 
             JsArrayString comp = response.getCompletions();
@@ -765,6 +779,7 @@ public class CompletionRequester
    public void flushCache()
    {
       cachedLinePrefix_ = null;
+      cachedLanguage_ = null;
       cachedCompletions_.clear();
    }
 
@@ -891,7 +906,8 @@ public class CompletionRequester
             if (RCompletionType.isFileType(type))
                style = RES.styles().fileIcon();
 
-            // The item's text names it; an unlabeled icon would only add noise.
+            // The item's text names it, and its kind follows the name as
+            // hidden text (see addDisplayName), so the icon is decorative.
             SafeHtmlUtil.appendPresentationImage(
                   sb,
                   style,
@@ -925,6 +941,7 @@ public class CompletionRequester
                   sb,
                   RES.styles().completion(),
                   display);
+            CompletionListAria.appendKind(sb, RCompletionKind.label(this));
          }
          else
          {
@@ -946,6 +963,7 @@ public class CompletionRequester
                   sb,
                   RES.styles().completion(),
                   endName);
+            CompletionListAria.appendKind(sb, RCompletionKind.label(this));
 
             SafeHtmlUtil.appendSpan(
                   sb,
@@ -967,6 +985,7 @@ public class CompletionRequester
                : display;
          
          SafeHtmlUtil.appendSpan(sb, style, displayName);
+         CompletionListAria.appendKind(sb, RCompletionKind.label(this));
          
          // Display the source for functions and snippets (unless there
          // is a custom helpHandler provided, indicating that the "source"

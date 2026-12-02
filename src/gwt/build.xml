@@ -258,7 +258,7 @@
 
    <!-- panmirror typescript library -->
    <!-- ensure version matches RSTUDIO_NODE_VERSION -->
-   <property name="node.version" value="24.22.1"/>
+   <property name="node.version" value="24.22.3"/>
    <!-- Apple Silicon installs go in an -arm64 folder (see install-npm-dependencies); check it
         first so a native arm64 node wins over any x64 install of the same version -->
    <set-if-exists property="node.dir" value="${env.RSTUDIO_TOOLS_ROOT}/dependencies/common/node/${node.version}-arm64"/>
@@ -601,7 +601,19 @@
       </java-compile>
    </target>
 
-   <target name="unittest" description="Runs JUnit unit tests" depends="build-unittests">
+   <!-- Fully qualified, space-separated; see "GWT Tests" in .claude/CLAUDE.md. -->
+   <property name="test.classes" value="org.rstudio.studio.client.RStudioUnitTestSuite"/>
+
+   <target name="unittest" description="Runs JUnit unit tests (-Dtest.classes=... for specific classes)" depends="build-unittests">
+      <!-- JUnitCore given no classes runs nothing and still reports OK. -->
+      <fail message="test.classes is empty; name at least one fully qualified test class">
+         <condition>
+            <equals arg1="${test.classes}" arg2="" trim="true"/>
+         </condition>
+      </fail>
+      <!-- Ant ignores unknown properties, so a misspelled -Dtest.classes would
+           silently run the whole suite; echo what actually runs. -->
+      <echo message="Running: ${test.classes}"/>
       <java failonerror="true" fork="true" classname="org.junit.runner.JUnitCore">
          <classpath>
             <pathelement location="${test.dir}"/>
@@ -609,8 +621,10 @@
          </classpath>
          <classpath refid="project.class.path"/>
          <classpath refid="unittest.class.path"/>
-         <jvmarg value="-Dgwt.args=-sourceLevel ${javac.version}"/>
-         <arg value="org.rstudio.studio.client.RStudioUnitTestSuite"/>
+         <!-- The default 1-minute wait for HtmlUnit to contact JUnitShell is too short on
+              loaded CI agents; one timeout fails every remaining test in the suite. -->
+         <jvmarg value="-Dgwt.args=-sourceLevel ${javac.version} -testBeginTimeout 3"/>
+         <arg line="${test.classes}"/>
      </java>
    </target>
 

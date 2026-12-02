@@ -15,14 +15,9 @@
 package org.rstudio.core.client.widget;
 
 import org.rstudio.core.client.StringUtil;
-import org.rstudio.core.client.dom.DomUtils;
 
-import com.google.gwt.aria.client.AutocompleteValue;
-import com.google.gwt.aria.client.ComboboxRole;
-import com.google.gwt.aria.client.ExpandedValue;
 import com.google.gwt.aria.client.Id;
 import com.google.gwt.aria.client.Roles;
-import com.google.gwt.dom.client.Document;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.Style;
 import com.google.gwt.dom.client.Style.Unit;
@@ -32,7 +27,6 @@ import com.google.gwt.user.client.Command;
 import com.google.gwt.user.client.DOM;
 import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.ui.FlowPanel;
-import com.google.gwt.user.client.ui.MenuItem;
 import com.google.gwt.user.client.ui.Widget;
 
 import elemental2.dom.HTMLElement;
@@ -68,9 +62,8 @@ public class MenuSearchHeader
       searchWidget_.addKeyDownHandler(this::onSearchKeyDown);
 
       addToMenu();
-      initComboboxRole();
+      searchWidget_.controlMenu(menu_.getMenuBarElement(), menu_);
       nameMenuOnOpen();
-      restoreFocusOnClose();
       redirectMenuFocus();
    }
 
@@ -116,31 +109,6 @@ public class MenuSearchHeader
       menu_.setWidget(panel);
    }
 
-   // Focus stays in the search box while the arrow keys move the highlight, so the
-   // search box, not the menu, has to tell screen readers which item is highlighted.
-   private void initComboboxRole()
-   {
-      final Element input = searchWidget_.getInputElement();
-      Element menuEl = menu_.getMenuBarElement();
-      if (StringUtil.isNullOrEmpty(menuEl.getId()))
-         menuEl.setId(DOM.createUniqueId());
-
-      ComboboxRole role = Roles.getComboboxRole();
-      role.set(input);
-      role.setAriaExpandedState(input, ExpandedValue.TRUE);
-      role.setAriaAutocompleteProperty(input, AutocompleteValue.LIST);
-      role.setAriaControlsProperty(input, Id.of(menuEl));
-
-      menu_.addSelectionHandler(event ->
-      {
-         MenuItem item = event.getSelectedItem();
-         if (item == null)
-            role.removeAriaActivedescendantProperty(input);
-         else
-            role.setAriaActivedescendantProperty(input, Id.of(item.getElement()));
-      });
-   }
-
    // Names the menu after its button, as in the menu button pattern. Owners may
    // assign the button's id after constructing it, so read it as the menu opens.
    private void nameMenuOnOpen()
@@ -155,23 +123,6 @@ public class MenuSearchHeader
             buttonEl.setId(DOM.createUniqueId());
          Roles.getMenuRole().setAriaLabelledbyProperty(menu_.getMenuBarElement(),
                Id.of(buttonEl));
-      });
-   }
-
-   // Closing the menu removes the focused search box. Put focus back on the
-   // button rather than leave it on the page body; Tab's default action then
-   // moves on from there.
-   private void restoreFocusOnClose()
-   {
-      menu_.addCloseHandler(event ->
-      {
-         Element focused = DomUtils.getActiveElement();
-         if (focused == null ||
-             focused == Document.get().getBody() ||
-             menu_.getElement().isOrHasChild(focused))
-         {
-            button_.setFocus(true);
-         }
       });
    }
 

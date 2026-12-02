@@ -1847,6 +1847,17 @@
    clear = function() { .rs.clearUserPref("reuse_sessions_for_project_links") }
 )
 
+# Use searchable R version selector
+#
+# Whether the R version selector groups R installations by version and offers a
+# type-down search, instead of a single flat menu. Applies to RStudio Pro and
+# RStudio Workbench sessions that show the R version selector; ignored elsewhere.
+.rs.uiPrefs$rVersionQuickPick <- list(
+   get = function() { .rs.getUserPref("r_version_quick_pick") },
+   set = function(value) { .rs.setUserPref("r_version_quick_pick", value) },
+   clear = function() { .rs.clearUserPref("r_version_quick_pick") }
+)
+
 # Enable version control if available
 #
 # Whether to enable RStudio's version control system interface.
@@ -2037,15 +2048,6 @@
    get = function() { .rs.getUserPref("clang_verbose") },
    set = function(value) { .rs.setUserPref("clang_verbose", value) },
    clear = function() { .rs.clearUserPref("clang_verbose") }
-)
-
-# Show splash screen when RStudio is starting
-#
-# Whether to show the splash screen when RStudio is starting.
-.rs.uiPrefs$enableSplashScreen <- list(
-   get = function() { .rs.getUserPref("enable_splash_screen") },
-   set = function(value) { .rs.setUserPref("enable_splash_screen", value) },
-   clear = function() { .rs.clearUserPref("enable_splash_screen") }
 )
 
 # 
@@ -2940,4 +2942,14 @@
    get = function() { .rs.getUserPref("console_highlight_conditions") },
    set = function(value) { .rs.setUserPref("console_highlight_conditions", value) },
    clear = function() { .rs.clearUserPref("console_highlight_conditions") }
+)
+
+# Enable the Julia console (experimental)
+#
+# Whether the Console can run Julia, through the JuliaConnectoR package. When
+# set, Julia scripts and Julia chunks run in the Console's Julia.
+.rs.uiPrefs$juliaConsoleEnabled <- list(
+   get = function() { .rs.getUserPref("julia_console_enabled") },
+   set = function(value) { .rs.setUserPref("julia_console_enabled", value) },
+   clear = function() { .rs.clearUserPref("julia_console_enabled") }
 )

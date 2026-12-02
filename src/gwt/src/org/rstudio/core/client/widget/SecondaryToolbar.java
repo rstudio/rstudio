@@ -27,20 +27,11 @@ public class SecondaryToolbar extends Toolbar
 
       if (!appearAsPrimary)
          addStyleName(styles_.rstheme_secondaryToolbar());
-
-      // size the wrapper to fill the 24px layout slot reserved by getHeight()
-      getWrapper().addStyleName(styles_.tallerToolbarWrapper());
    }
    
    @Override
    public void manageSeparators()
    {
       super.manageSeparators();
-   }
-
-   @Override
-   public int getHeight()
-   {
-      return 24;
    }
 }

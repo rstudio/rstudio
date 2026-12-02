@@ -211,6 +211,7 @@ set(SESSION_SOURCE_FILES
    modules/SessionBreakpoints.cpp
    modules/SessionChat.cpp
    modules/chat/ChatBackendStdout.cpp
+   modules/chat/ChatExecutionDeadline.cpp
    modules/chat/ChatConstants.cpp
    modules/chat/ChatTypes.cpp
    modules/chat/ChatLogging.cpp
@@ -236,6 +237,7 @@ set(SESSION_SOURCE_FILES
    modules/SessionFiles.cpp
    modules/SessionFilesListingMonitor.cpp
    modules/SessionFilesQuotas.cpp
+   modules/SessionFilesUpload.cpp
    modules/SessionFind.cpp
    modules/SessionFonts.cpp
    modules/SessionGit.cpp
@@ -245,6 +247,7 @@ set(SESSION_SOURCE_FILES
    modules/SessionHistory.cpp
    modules/SessionHistoryArchive.cpp
    modules/SessionHTMLPreview.cpp
+   modules/SessionJulia.cpp
    modules/SessionLibGit2.cpp
    modules/SessionLibPathsIndexer.cpp
    modules/SessionLimits.cpp
@@ -783,6 +786,9 @@ if(NOT RSTUDIO_SESSION_WIN32 AND NOT RSESSION_ALTERNATE_BUILD)
            DESTINATION ${RSTUDIO_INSTALL_SUPPORTING}/resources)
    # panmirror scripts
    install(DIRECTORY "resources/panmirror-scripts"
+           DESTINATION ${RSTUDIO_INSTALL_SUPPORTING}/resources)
+   # Julia console support
+   install(DIRECTORY "resources/julia"
            DESTINATION ${RSTUDIO_INSTALL_SUPPORTING}/resources)
 
    # citation

@@ -156,10 +156,6 @@ public class UserStateAccessor extends Prefs
          return this && typeof this.disableRendererAccessibility === "boolean" ? this.disableRendererAccessibility : false;
       }-*/;
 
-      public final native boolean getEnableSplashScreen() /*-{
-         return this && typeof this.enableSplashScreen === "boolean" ? this.enableSplashScreen : true;
-      }-*/;
-
    }
 
    /**
@@ -209,11 +205,15 @@ public class UserStateAccessor extends Prefs
       protected Platform() {} 
 
       public final native JavaScriptObject getWindows() /*-{
-         return this && this.windows || {"useDefault32BitR":false,"useDefault64BitR":true,"rBinDir":"","preferR64":true,"rExecutablePath":""};
+         return this && this.windows || {"useDefault32BitR":false,"useDefault64BitR":true,"rBinDir":"","preferR64":true,"rExecutablePath":"","rstudioWhichRWhenChosen":""};
       }-*/;
 
       public final native JavaScriptObject getMacos() /*-{
-         return this && this.macos || {"defaultFileHandlerPrompted":false};
+         return this && this.macos || {"defaultFileHandlerPrompted":false,"rExecutablePath":"","rstudioWhichRWhenChosen":""};
+      }-*/;
+
+      public final native JavaScriptObject getLinux() /*-{
+         return this && this.linux || {"rExecutablePath":"","rstudioWhichRWhenChosen":""};
       }-*/;
 
    }

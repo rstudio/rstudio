@@ -14,7 +14,6 @@
  */
 package org.rstudio.studio.client.workbench.views.packages;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import org.rstudio.core.client.Debug;
@@ -40,6 +39,7 @@ import org.rstudio.studio.client.RStudioGinjector;
 import org.rstudio.studio.client.application.events.EventBus;
 import org.rstudio.studio.client.common.GlobalDisplay;
 import org.rstudio.studio.client.common.SuperDevMode;
+import org.rstudio.studio.client.common.icons.StandardIcons;
 import org.rstudio.studio.client.packrat.model.PackratContext;
 import org.rstudio.studio.client.server.ServerError;
 import org.rstudio.studio.client.server.ServerRequestCallback;
@@ -96,7 +96,6 @@ import com.google.gwt.user.cellview.client.SafeHtmlHeader;
 import com.google.gwt.user.cellview.client.TextHeader;
 import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.ui.LayoutPanel;
-import com.google.gwt.user.client.ui.SuggestOracle;
 import com.google.gwt.user.client.ui.Widget;
 import com.google.gwt.view.client.CellPreviewEvent;
 import com.google.gwt.view.client.HasData;
@@ -406,16 +405,7 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       toolbar.addLeftWidget(restoreButton_);
       restoreButton_.setVisible(false);
 
-      searchWidget_ = new SearchWidget(constants_.filterByPackageNameLabel(), new SuggestOracle() {
-         @Override
-         public void requestSuggestions(Request request, Callback callback)
-         {
-            // no suggestions
-            callback.onSuggestionsReady(
-                  request,
-                  new Response(new ArrayList<>()));
-         }
-      });
+      searchWidget_ = new SearchWidget(constants_.filterByPackageNameLabel());
       
       searchWidget_.addValueChangeHandler(new ValueChangeHandler<String>() {
          @Override
@@ -426,7 +416,6 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       });
       
       helpButton_ = commands_.renvHelp().createToolbarButton(false);
-      helpButton_.addStyleName(ThemeStyles.INSTANCE.packagesToolbarTextButton());
       toolbar.addRightWidget(helpButton_);
       helpButton_.setVisible(false);
       helpSeparator_ = toolbar.addRightSeparator();
@@ -446,7 +435,6 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
          });
 
       repositoryButton_.setVisible(false);
-      repositoryButton_.addStyleName(ThemeStyles.INSTANCE.packagesToolbarTextButton());
       ElementIds.assignElementId(repositoryButton_, "packages_pane_repository_button");
       toolbar.addRightWidget(repositoryButton_);
       toolbar.addRightSeparator();
@@ -454,10 +442,6 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       ElementIds.assignElementId(searchWidget_, ElementIds.SW_PACKAGES);
       toolbar.addRightWidget(searchWidget_);
       toolbar.addRightSeparator();
-
-      ToolbarButton refreshButton = commands_.refreshPackages().createToolbarButton();
-      refreshButton.addStyleName(ThemeStyles.INSTANCE.refreshToolbarButton());
-      toolbar.addRightWidget(refreshButton);
 
       ToolbarPopupMenu moreMenu = new ToolbarPopupMenu();
       UserPrefMenuItem<Boolean> srcMenuItem = new UserPrefMenuItem<>(
@@ -467,13 +451,20 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
          prefs_);
       moreMenu.addItem(srcMenuItem);
 
+      // A gear, as in the Files pane: a menu with no icon of its own would
+      // look like the menu half of a split Refresh button.
       ToolbarMenuButton moreButton = new ToolbarMenuButton(
-         ToolbarMenuButton.NoText,
+         ToolbarButton.NoText,
          constants_.paneOptionsTitle(),
+         new ImageResource2x(StandardIcons.INSTANCE.options2x()),
          moreMenu,
-         false);
-      
+         true);
       toolbar.addRightWidget(moreButton);
+      toolbar.addRightSeparator();
+
+      ToolbarButton refreshButton = commands_.refreshPackages().createToolbarButton();
+      refreshButton.addStyleName(ThemeStyles.INSTANCE.refreshToolbarButton());
+      toolbar.addRightWidget(refreshButton);
 
       return toolbar;
    }

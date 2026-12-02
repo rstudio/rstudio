@@ -240,6 +240,7 @@ public class UserPrefsAccessor extends Prefs
    public static final String ROOT_DOCUMENT = "root_document";
    public static final String SHOW_USER_HOME_PAGE = "show_user_home_page";
    public static final String REUSE_SESSIONS_FOR_PROJECT_LINKS = "reuse_sessions_for_project_links";
+   public static final String R_VERSION_QUICK_PICK = "r_version_quick_pick";
    public static final String VCS_ENABLED = "vcs_enabled";
    public static final String VCS_AUTOREFRESH = "vcs_autorefresh";
    public static final String GIT_EXE_PATH = "git_exe_path";
@@ -261,7 +262,6 @@ public class UserPrefsAccessor extends Prefs
    public static final String LATEX_SHELL_ESCAPE = "latex_shell_escape";
    public static final String RESTORE_PROJECT_R_VERSION = "restore_project_r_version";
    public static final String CLANG_VERBOSE = "clang_verbose";
-   public static final String ENABLE_SPLASH_SCREEN = "enable_splash_screen";
    public static final String DEFAULT_R_VERSION = "default_r_version";
    public static final String DATA_VIEWER_MAX_COLUMNS = "data_viewer_max_columns";
    public static final String DATA_VIEWER_MAX_CELL_SIZE = "data_viewer_max_cell_size";
@@ -356,6 +356,7 @@ public class UserPrefsAccessor extends Prefs
    public static final String REFORMAT_ON_SAVE = "reformat_on_save";
    public static final String PROJECT_USER_DATA_DIRECTORY = "project_user_data_directory";
    public static final String CONSOLE_HIGHLIGHT_CONDITIONS = "console_highlight_conditions";
+   public static final String JULIA_CONSOLE_ENABLED = "julia_console_enabled";
 
    /**
     * Whether to run .Rprofile again after resuming a suspended R session.
@@ -3115,6 +3116,18 @@ public class UserPrefsAccessor extends Prefs
    }
 
    /**
+    * Whether the R version selector groups R installations by version and offers a type-down search, instead of a single flat menu. Applies to RStudio Pro and RStudio Workbench sessions that show the R version selector; ignored elsewhere.
+    */
+   public PrefValue<Boolean> rVersionQuickPick()
+   {
+      return bool(
+         "r_version_quick_pick",
+         _constants.rVersionQuickPickTitle(), 
+         _constants.rVersionQuickPickDescription(), 
+         false);
+   }
+
+   /**
     * Whether to enable RStudio's version control system interface.
     */
    public PrefValue<Boolean> vcsEnabled()
@@ -3375,18 +3388,6 @@ public class UserPrefsAccessor extends Prefs
          _constants.clangVerboseTitle(), 
          _constants.clangVerboseDescription(), 
          0);
-   }
-
-   /**
-    * Whether to show the splash screen when RStudio is starting.
-    */
-   public PrefValue<Boolean> enableSplashScreen()
-   {
-      return bool(
-         "enable_splash_screen",
-         _constants.enableSplashScreenTitle(), 
-         _constants.enableSplashScreenDescription(), 
-         true);
    }
 
    /**
@@ -4773,6 +4774,18 @@ public class UserPrefsAccessor extends Prefs
    public final static String CONSOLE_HIGHLIGHT_CONDITIONS_ERRORS = "errors";
    public final static String CONSOLE_HIGHLIGHT_CONDITIONS_NONE = "none";
 
+   /**
+    * Whether the Console can run Julia, through the JuliaConnectoR package. When set, Julia scripts and Julia chunks run in the Console's Julia.
+    */
+   public PrefValue<Boolean> juliaConsoleEnabled()
+   {
+      return bool(
+         "julia_console_enabled",
+         _constants.juliaConsoleEnabledTitle(), 
+         _constants.juliaConsoleEnabledDescription(), 
+         true);
+   }
+
    public void syncPrefs(String layer, JsObject source)
    {
       if (source.hasKey("run_rprofile_on_resume"))
@@ -5167,6 +5180,8 @@ public class UserPrefsAccessor extends Prefs
          showUserHomePage().setValue(layer, source.getString("show_user_home_page"));
       if (source.hasKey("reuse_sessions_for_project_links"))
          reuseSessionsForProjectLinks().setValue(layer, source.getBool("reuse_sessions_for_project_links"));
+      if (source.hasKey("r_version_quick_pick"))
+         rVersionQuickPick().setValue(layer, source.getBool("r_version_quick_pick"));
       if (source.hasKey("vcs_enabled"))
          vcsEnabled().setValue(layer, source.getBool("vcs_enabled"));
       if (source.hasKey("vcs_autorefresh"))
@@ -5209,8 +5224,6 @@ public class UserPrefsAccessor extends Prefs
          restoreProjectRVersion().setValue(layer, source.getBool("restore_project_r_version"));
       if (source.hasKey("clang_verbose"))
          clangVerbose().setValue(layer, source.getInteger("clang_verbose"));
-      if (source.hasKey("enable_splash_screen"))
-         enableSplashScreen().setValue(layer, source.getBool("enable_splash_screen"));
       if (source.hasKey("default_r_version"))
          defaultRVersion().setValue(layer, source.getObject("default_r_version"));
       if (source.hasKey("data_viewer_max_columns"))
@@ -5399,6 +5412,8 @@ public class UserPrefsAccessor extends Prefs
          projectUserDataDirectory().setValue(layer, source.getString("project_user_data_directory"));
       if (source.hasKey("console_highlight_conditions"))
          consoleHighlightConditions().setValue(layer, source.getString("console_highlight_conditions"));
+      if (source.hasKey("julia_console_enabled"))
+         juliaConsoleEnabled().setValue(layer, source.getBool("julia_console_enabled"));
    }
    public List<PrefValue<?>> allPrefs()
    {
@@ -5599,6 +5614,7 @@ public class UserPrefsAccessor extends Prefs
       prefs.add(rootDocument());
       prefs.add(showUserHomePage());
       prefs.add(reuseSessionsForProjectLinks());
+      prefs.add(rVersionQuickPick());
       prefs.add(vcsEnabled());
       prefs.add(vcsAutorefresh());
       prefs.add(gitExePath());
@@ -5620,7 +5636,6 @@ public class UserPrefsAccessor extends Prefs
       prefs.add(latexShellEscape());
       prefs.add(restoreProjectRVersion());
       prefs.add(clangVerbose());
-      prefs.add(enableSplashScreen());
       prefs.add(defaultRVersion());
       prefs.add(dataViewerMaxColumns());
       prefs.add(dataViewerMaxCellSize());
@@ -5715,6 +5730,7 @@ public class UserPrefsAccessor extends Prefs
       prefs.add(reformatOnSave());
       prefs.add(projectUserDataDirectory());
       prefs.add(consoleHighlightConditions());
+      prefs.add(juliaConsoleEnabled());
       return prefs;
    }
    

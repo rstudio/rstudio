@@ -31,6 +31,8 @@
 
 #include <gtest/gtest.h>
 
+#include "RequestParserTestUtils.hpp"
+
 namespace rstudio {
 namespace core {
 namespace http {
@@ -213,6 +215,55 @@ TEST(HttpTest, SimpleFormParsingWorks)
    EXPECT_EQ(file.name, "example.txt");
    EXPECT_EQ(file.contentType, "text/plain");
    EXPECT_EQ(file.contents, "This is a simple text file");
+}
+
+TEST(HttpTest, FormParsingIgnoresTheMediaTypeCase)
+{
+   // media types are case-insensitive (RFC 9110 8.3.1), so this is streamed
+   // to the form handler like a lowercase one
+   FormTester form;
+   form.simpleRequest();
+   boost::algorithm::replace_first(form.requestStr, "multipart/form-data", "Multipart/Form-Data");
+
+   ASSERT_EQ(RequestParser::headers_parsed, form.parse());
+   ASSERT_EQ(RequestParser::form_complete, form.parse());
+   EXPECT_FALSE(form.validationError) << form.validationError;
+}
+
+TEST(HttpTest, AbortingAFormMidBodyEndsItWithAnEmptyCompleteCall)
+{
+   std::vector<std::pair<std::size_t, bool>> calls;
+   RequestParser parser;
+   parser.setFormHandler([&](const std::string& formData, bool complete)
+   {
+      calls.emplace_back(formData.size(), complete);
+      return true;
+   });
+
+   // half of a body large enough to be handed over before it ends
+   std::string sent(3 * 1024 * 1024 / 2, 'x');
+   std::string requestStr =
+         "POST /upload HTTP/1.1\r\n"
+         "Content-Type: multipart/form-data; boundary=b\r\n"
+         "Content-Length: " + std::to_string(2 * sent.size()) + "\r\n"
+         "\r\n" + sent;
+
+   Request request;
+   const char* begin = requestStr.c_str();
+   const char* end = begin + requestStr.size();
+   ASSERT_EQ(RequestParser::headers_parsed, parser.parse(request, begin, end));
+   ASSERT_EQ(RequestParser::incomplete, parser.parse(request, begin, end));
+   EXPECT_EQ(sent.size(), parser.formBytesRemaining());
+
+   parser.abortForm();
+   EXPECT_EQ(0u, parser.formBytesRemaining());
+   ASSERT_EQ(2u, calls.size());
+   EXPECT_EQ(std::make_pair(sent.size(), false), calls[0]);
+   EXPECT_EQ(std::make_pair(std::size_t(0), true), calls[1]);
+
+   // the handler is gone, so a second abort tells no one
+   parser.abortForm();
+   EXPECT_EQ(2u, calls.size());
 }
 
 TEST(HttpTest, SimpleFormParsingWorksOneByteAtATime)
@@ -696,6 +747,102 @@ TEST(HttpTest, FormParsingOuterBoundaryIsPrefixOfNested)
    EXPECT_FALSE(file.empty());
    EXPECT_EQ(file.name, "nested.dat");
    EXPECT_TRUE(file.contents == nested) << "nested multipart was split by the outer parser";
+}
+
+namespace {
+
+std::string postRequest(const std::string& contentType, std::size_t contentLength, std::size_t bodySent)
+{
+   return "POST /test HTTP/1.1\r\n"
+          "Host: example.com\r\n"
+          "Content-Type: " + contentType + "\r\n"
+          "Content-Length: " + std::to_string(contentLength) + "\r\n"
+          "\r\n" + std::string(bodySent, 'x');
+}
+
+RequestParser::status parseAfterHeaders(RequestParser& parser, Request& request, const std::string& requestStr)
+{
+   const char* begin = requestStr.c_str();
+   const char* end = begin + requestStr.size();
+   RequestParser::status status = parser.parse(request, begin, end);
+   if (status != RequestParser::headers_parsed)
+      return status;
+
+   return parser.parse(request, begin, end);
+}
+
+} // anonymous namespace
+
+TEST(HttpTest, BufferedBodiesAreUnlimitedByDefault)
+{
+   EXPECT_EQ(0u, RequestParser::maxBufferedBodySize());
+}
+
+TEST(HttpTest, BufferedBodyOverTheLimitIsRefusedBeforeItIsRead)
+{
+   ScopedMaxBufferedBodySize limit(1000);
+
+   // only the first bytes of a body declared too large have arrived
+   RequestParser parser;
+   Request request;
+   EXPECT_EQ(RequestParser::error, parseAfterHeaders(parser, request, postRequest("text/plain", 1001, 10)));
+   EXPECT_TRUE(parser.bodyTooLarge());
+   EXPECT_TRUE(request.body().empty());
+}
+
+TEST(HttpTest, BufferedBodyOverTheLimitIsRefusedBeforeAnyOfItArrives)
+{
+   // a client sending "Expect: 100-continue" holds its body back until it
+   // hears from us, so the refusal cannot wait for a body byte
+   ScopedMaxBufferedBodySize limit(1000);
+
+   RequestParser parser;
+   Request request;
+   EXPECT_EQ(RequestParser::error, parseAfterHeaders(parser, request, postRequest("text/plain", 1001, 0)));
+   EXPECT_TRUE(parser.bodyTooLarge());
+}
+
+TEST(HttpTest, BufferedBodyWithinTheLimitIsRead)
+{
+   ScopedMaxBufferedBodySize limit(1000);
+
+   RequestParser parser;
+   Request request;
+   EXPECT_EQ(RequestParser::complete, parseAfterHeaders(parser, request, postRequest("text/plain", 1000, 1000)));
+   EXPECT_FALSE(parser.bodyTooLarge());
+   EXPECT_EQ(1000u, request.body().size());
+}
+
+TEST(HttpTest, BodyNotStreamedToTheFormHandlerIsLimited)
+{
+   // an upload handler only streams multipart/form-data; any other body
+   // sent to it is buffered like a request with no form handler
+   ScopedMaxBufferedBodySize limit(1000);
+
+   int handlerCalls = 0;
+   RequestParser parser;
+   parser.setFormHandler([&](const std::string&, bool)
+   {
+      ++handlerCalls;
+      return true;
+   });
+
+   Request request;
+   EXPECT_EQ(RequestParser::error, parseAfterHeaders(parser, request, postRequest("text/plain", 5000, 10)));
+   EXPECT_TRUE(parser.bodyTooLarge());
+   EXPECT_EQ(0, handlerCalls);
+}
+
+TEST(HttpTest, StreamedFormIsNotLimited)
+{
+   FormTester form;
+   form.complexRequest(std::string(5000, 'x'), "application/octet-stream");
+   ScopedMaxBufferedBodySize limit(1000);
+
+   ASSERT_EQ(RequestParser::headers_parsed, form.parse());
+   ASSERT_EQ(RequestParser::form_complete, form.parse());
+   EXPECT_FALSE(form.validationError) << form.validationError;
+   EXPECT_FALSE(form.parser.bodyTooLarge());
 }
 
 } // namespace tests

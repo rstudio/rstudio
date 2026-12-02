@@ -15,7 +15,6 @@
 package org.rstudio.studio.client.rsconnect.ui;
 
 import com.google.gwt.core.client.GWT;
-import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.WizardPage;
 import org.rstudio.studio.client.rsconnect.RsconnectConstants;
 import org.rstudio.studio.client.rsconnect.model.NewRSConnectAccountInput;
@@ -33,8 +32,8 @@ public class NewRSConnectCloudConnectPage
       super(constants_.positConnectCloud(),
             constants_.positConnectCloudSubTitle(),
             constants_.positConnectCloudCaption(),
-            new ImageResource2x(RSConnectResources.INSTANCE.cloudAccountIcon2x()),
-            new ImageResource2x(RSConnectResources.INSTANCE.cloudAccountIconLarge2x()));
+            RSConnectServiceIcons.connectCloud(),
+            RSConnectServiceIcons.connectCloudLarge());
    }
 
    @Override

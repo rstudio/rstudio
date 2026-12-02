@@ -16,7 +16,6 @@ package org.rstudio.studio.client.application.ui.impl;
 
 import java.util.ArrayList;
 
-import org.rstudio.core.client.BrowseCap;
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.StartupTiming;
 import org.rstudio.core.client.StringUtil;
@@ -37,10 +36,10 @@ import org.rstudio.studio.client.application.ApplicationQuit;
 import org.rstudio.studio.client.application.ApplicationQuit.QuitContext;
 import org.rstudio.studio.client.application.Desktop;
 import org.rstudio.studio.client.application.DesktopHooks;
-import org.rstudio.studio.client.application.DesktopInfo;
 import org.rstudio.studio.client.application.IgnoredUpdates;
 import org.rstudio.studio.client.application.StudioClientApplicationConstants;
 import org.rstudio.studio.client.application.events.DesktopMouseNavigateEvent;
+import org.rstudio.studio.client.application.events.DesktopUpdateDownloadProgressEvent;
 import org.rstudio.studio.client.application.events.DesktopUpdateDownloadedEvent;
 import org.rstudio.studio.client.application.events.EventBus;
 import org.rstudio.studio.client.application.model.ApplicationServerOperations;
@@ -49,7 +48,6 @@ import org.rstudio.studio.client.application.ui.ApplicationHeader;
 import org.rstudio.studio.client.application.ui.GlobalToolbar;
 import org.rstudio.studio.client.common.GlobalDisplay;
 import org.rstudio.studio.client.projects.Projects;
-import org.rstudio.studio.client.common.GlobalProgressDelayer;
 import org.rstudio.studio.client.common.debugging.ErrorManager;
 import org.rstudio.studio.client.events.EditEvent;
 import org.rstudio.studio.client.server.ServerError;
@@ -79,7 +77,6 @@ import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.resources.client.ClientBundle;
 import com.google.gwt.resources.client.ImageResource;
 import com.google.gwt.user.client.Timer;
-import com.google.gwt.user.client.Window;
 import com.google.gwt.user.client.ui.Widget;
 import com.google.inject.Inject;
 import com.google.inject.Provider;
@@ -128,17 +125,10 @@ public class DesktopApplicationHeader implements ApplicationHeader,
       commands.diagnosticsReport().setVisible(true);
       commands.showFolder().setVisible(true);
       
-      if (BrowseCap.isElectron())
-      {
-         // we use a preview listener because we need to ensure the event
-         // is handled before anything else in the IDE surface might try
-         // to handle the mouse event
-         addBackForwardMouseDownHandlers();
-      }
-      else
-      {
-         commands.showA11yDiagnostics().remove();
-      }
+      // we use a preview listener because we need to ensure the event
+      // is handled before anything else in the IDE surface might try
+      // to handle the mouse event
+      addBackForwardMouseDownHandlers();
       
       events.addHandler(SessionInitEvent.TYPE, (SessionInitEvent sie) ->
       {
@@ -177,6 +167,7 @@ public class DesktopApplicationHeader implements ApplicationHeader,
       });
 
       events.addHandler(DesktopUpdateDownloadedEvent.TYPE, this::onUpdateDownloaded);
+      events.addHandler(DesktopUpdateDownloadProgressEvent.TYPE, this::onUpdateDownloadProgress);
 
       toolbar_ = new GlobalToolbar(commands, events, pCodeSearch, pUIPrefs_.get(), trustPresenter);
       ThemeStyles styles = ThemeResources.INSTANCE.themeStyles();
@@ -293,21 +284,13 @@ public class DesktopApplicationHeader implements ApplicationHeader,
 
    @Handler
    void onUndoDummy() {
-      if (BrowseCap.isElectron()) {
-         undoAce();
-      } else {
-         Desktop.getFrame().undo();
-      }
+      undoAce();
    }
 
    @Handler
    void onRedoDummy()
    {
-      if (BrowseCap.isElectron()) {
-         redoAce();
-      } else {
-         Desktop.getFrame().redo();
-      }
+      redoAce();
    }
 
    @Handler
@@ -360,25 +343,6 @@ public class DesktopApplicationHeader implements ApplicationHeader,
          }
       }.schedule(1000);
 
-   }
-
-   @Handler
-   void onOpenDeveloperConsole()
-   {
-      int port = DesktopInfo.getChromiumDevtoolsPort();
-      if (port == 0)
-      {
-         globalDisplay_.showErrorMessage(
-               constants_.errorOpeningDevToolsCaption(),
-               constants_.cannotActivateDevtoolsMessage());
-      }
-      else
-      {
-         globalDisplay_.openMinimalWindow(
-               ("http://127.0.0.1:" + DesktopInfo.getChromiumDevtoolsPort()),
-               Window.getClientWidth() - 20,
-               Window.getClientHeight() - 20);
-      }
    }
 
    @Handler
@@ -566,18 +530,7 @@ public class DesktopApplicationHeader implements ApplicationHeader,
             // DesktopUpdateDownloadedEvent when the restart can be offered
             buttonLabels.add(constants_.installAndRestartButtonLabel());
             elementIds.add(ElementIds.DIALOG_YES_BUTTON);
-            buttonOperations.add(() ->
-            {
-               // a check during a download may offer an update again; the
-               // desktop ignores a repeat request and reports one for another
-               // build as a failure, so keep a single indicator
-               if (updateProgress_ != null)
-                  updateProgress_.dismiss();
-
-               updateProgress_ = new GlobalProgressDelayer(globalDisplay_, 0,
-                     constants_.downloadingUpdateMessage(updateVersion));
-               Desktop.getFrame().downloadUpdate(updateVersion);
-            });
+            buttonOperations.add(() -> downloadUpdate(updateVersion));
          }
          else
          {
@@ -681,13 +634,53 @@ public class DesktopApplicationHeader implements ApplicationHeader,
       }
    }
 
-   private void onUpdateDownloaded(DesktopUpdateDownloadedEvent event)
+   /**
+    * Have the desktop frame download `version`, showing how far along it is
+    * until DesktopUpdateDownloadedEvent says how that went.
+    */
+   private void downloadUpdate(String version)
+   {
+      // a check during a download may offer an update again; the desktop
+      // ignores a repeat request and reports one for another build as a
+      // failure, so keep a single indicator. Either way it tells the
+      // in-flight build's percentage again, which puts back an indicator
+      // for that build should the refusal take this one down
+      dismissUpdateProgress();
+
+      updateProgress_ = globalDisplay_.showPercentProgress(constants_.downloadingUpdateMessage(version));
+      updateProgressVersion_ = version;
+      Desktop.getFrame().downloadUpdate(version);
+   }
+
+   private void dismissUpdateProgress()
    {
       if (updateProgress_ != null)
       {
          updateProgress_.dismiss();
          updateProgress_ = null;
+         updateProgressVersion_ = null;
       }
+   }
+
+   private void onUpdateDownloadProgress(DesktopUpdateDownloadProgressEvent event)
+   {
+      // the desktop reports only the build it is downloading, so with no
+      // indicator up (a refused request for another build took it down, or
+      // the page reloaded) show one for it; one showing another build is
+      // for a request the desktop is about to refuse
+      if (updateProgress_ == null)
+      {
+         updateProgress_ = globalDisplay_.showPercentProgress(constants_.downloadingUpdateMessage(event.getVersion()));
+         updateProgressVersion_ = event.getVersion();
+      }
+
+      if (event.getVersion().equals(updateProgressVersion_))
+         updateProgress_.setPercent(event.getPercent());
+   }
+
+   private void onUpdateDownloaded(DesktopUpdateDownloadedEvent event)
+   {
+      dismissUpdateProgress();
 
       if (!event.succeeded())
       {
@@ -809,12 +802,7 @@ public class DesktopApplicationHeader implements ApplicationHeader,
       // dialog follows
       if (blocker == "missing")
       {
-         if (updateProgress_ != null)
-            updateProgress_.dismiss();
-
-         updateProgress_ = new GlobalProgressDelayer(globalDisplay_, 0,
-               constants_.downloadingUpdateMessage(version));
-         Desktop.getFrame().downloadUpdate(version);
+         downloadUpdate(version);
          return;
       }
 
@@ -1025,7 +1013,9 @@ public class DesktopApplicationHeader implements ApplicationHeader,
    Provider<UserPrefs> pUIPrefs_;
    private ApplicationServerOperations server_;
    private IgnoredUpdatesStateValue ignoredUpdatesState_;
-   private GlobalProgressDelayer updateProgress_;
+   private GlobalDisplay.PercentProgress updateProgress_;
+   /** the build updateProgress_ is shown for */
+   private String updateProgressVersion_;
    private ApplicationQuit appQuit_;
    private WebApplicationHeaderOverlay overlay_;
    private static final StudioClientApplicationConstants constants_ = GWT.create(StudioClientApplicationConstants.class);

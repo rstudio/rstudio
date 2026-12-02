@@ -128,6 +128,9 @@ public class ElementIds
    public final static String CONSOLE_INPUT = "console_input";
    public final static String CONSOLE_OUTPUT = "console_output";
    public final static String CONSOLE_INTERPRETER_VERSION = "console_interpreter_version";
+   public final static String CONSOLE_INTERPRETER_R_LOGO = "console_interpreter_r_logo";
+   public final static String CONSOLE_INTERPRETER_PYTHON_LOGO = "console_interpreter_python_logo";
+   public final static String CONSOLE_INTERPRETER_JULIA_LOGO = "console_interpreter_julia_logo";
    public final static String DEPLOY_CONTENT = "deploy_content";
    public final static String FIND_REPLACE_BAR = "find_replace_bar";
    public final static String HELP_FRAME = "help_frame";
@@ -169,6 +172,8 @@ public class ElementIds
    public final static String TEXT_SOURCE_BUTTON = "text_source";
    public final static String TEXT_SOURCE_BUTTON_DROPDOWN = "text_source_dropdown";
    public final static String EMPTY_DOC_BUTTON = "empty_doc";
+   public final static String CHOOSE_R_VERSION_LIST = "choose_r_version_list";
+   public final static String CHOOSE_R_VERSION_BROWSE = "choose_r_version_browse";
 
    public final static String EDIT_EDITING_PREFS = "edit_editing_prefs";
    public final static String EDIT_DISPLAY_PREFS = "edit_display_prefs";

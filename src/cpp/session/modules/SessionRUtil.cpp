@@ -31,6 +31,7 @@
 #include <core/system/Xdg.hpp>
 #include <core/FileSerializer.hpp>
 #include <core/Macros.hpp>
+#include <core/StringUtils.hpp>
 #include <core/YamlUtil.hpp>
 
 #ifdef _WIN32
@@ -72,7 +73,7 @@ Error extractRCode(const std::string& contents,
    extract.addParam(contents);
    extract.addParam(reOpen);
    extract.addParam(reClose);
-   Error error = extract.callUtf8(pContent);
+   Error error = extract.call(pContent);
    return error;
 }
 
@@ -273,14 +274,15 @@ protected:
       return true;
    }
    
+   // the child writes in the system encoding; strings reach R marked UTF-8
    void onStdout(const std::string& output)
    {
-      invokeCallback("stdout", output);
+      invokeCallback("stdout", string_utils::systemToUtf8(output));
    }
    
    void onStderr(const std::string& output)
    {
-      invokeCallback("stderr", output);
+      invokeCallback("stderr", string_utils::systemToUtf8(output));
    }
    
    void onCompleted(int exitStatus)
@@ -351,20 +353,20 @@ SEXP rs_runAsyncRProcess(SEXP codeSEXP,
 
 SEXP rs_systemToUtf8(SEXP stringSEXP)
 {
+   // asString() already converts from the string's encoding to UTF-8
    std::string text = r::sexp::asString(stringSEXP);
-   std::string asUtf8 = core::string_utils::systemToUtf8(text);
 
    r::sexp::Protect protect;
-   return r::sexp::createUtf8(asUtf8, &protect);
+   return r::sexp::create(text, &protect);
 }
 
 SEXP rs_utf8ToSystem(SEXP stringSEXP)
 {
-   std::string text = r::sexp::asUtf8String(stringSEXP);
+   std::string text = r::sexp::asString(stringSEXP);
    std::string asNative = core::string_utils::utf8ToSystem(text);
 
-   r::sexp::Protect protect;
-   return r::sexp::create(asNative, &protect);
+   // Rf_mkString() marks the result native; r::sexp::create() would mark it UTF-8
+   return Rf_mkString(asNative.c_str());
 }
 
 SEXP rs_runConsoleProcess(SEXP commandSEXP, SEXP captionSEXP)
@@ -407,7 +409,7 @@ SEXP rs_userDataDir()
 {
    r::sexp::Protect protect;
    std::string userDataDir = core::system::xdg::userDataDir().getAbsolutePath();
-   return r::sexp::createUtf8(userDataDir, &protect);
+   return r::sexp::create(userDataDir, &protect);
 }
 
 // true on Apple silicon even when this process runs under Rosetta, where R
@@ -475,8 +477,8 @@ SEXP rs_registryGetValue(SEXP pathSEXP, SEXP nameSEXP)
 {
    try
    {
-      std::string path = r::sexp::asUtf8String(pathSEXP);
-      std::string name = r::sexp::asUtf8String(nameSEXP);
+      std::string path = r::sexp::asString(pathSEXP);
+      std::string name = r::sexp::asString(nameSEXP);
 
       std::string data;
       DWORD type = REG_NONE;
@@ -498,7 +500,7 @@ SEXP rs_registryGetValue(SEXP pathSEXP, SEXP nameSEXP)
 
       // getValue() returns UTF-8, which is not the native encoding under R
       // < 4.2 on Windows
-      builder.add("data", r::sexp::createUtf8(data, &protect));
+      builder.add("data", r::sexp::create(data, &protect));
       return r::sexp::create(builder, &protect);
    }
    catch (r::exec::RErrorException& e)
@@ -514,9 +516,9 @@ SEXP rs_registrySetValue(SEXP pathSEXP, SEXP nameSEXP, SEXP dataSEXP, SEXP typeS
 {
    try
    {
-      std::string path = r::sexp::asUtf8String(pathSEXP);
-      std::string name = r::sexp::asUtf8String(nameSEXP);
-      std::string data = r::sexp::asUtf8String(dataSEXP);
+      std::string path = r::sexp::asString(pathSEXP);
+      std::string name = r::sexp::asString(nameSEXP);
+      std::string data = r::sexp::asString(dataSEXP);
       std::string typeName = r::sexp::asString(typeSEXP);
 
       DWORD type;
@@ -545,8 +547,8 @@ SEXP rs_registryDeleteValue(SEXP pathSEXP, SEXP nameSEXP)
 {
    try
    {
-      std::string path = r::sexp::asUtf8String(pathSEXP);
-      std::string name = r::sexp::asUtf8String(nameSEXP);
+      std::string path = r::sexp::asString(pathSEXP);
+      std::string name = r::sexp::asString(nameSEXP);
 
       core::system::RegistryKey key;
       Error error = openRegistryKey(path, KEY_SET_VALUE, &key);

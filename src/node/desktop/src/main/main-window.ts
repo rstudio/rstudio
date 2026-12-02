@@ -14,7 +14,7 @@
  */
 
 import { ChildProcess } from 'child_process';
-import { BrowserWindow, dialog, session, shell } from 'electron';
+import { BrowserWindow, dialog, session } from 'electron';
 
 import { Err, safeError } from '../core/err';
 import { logger } from '../core/logger';
@@ -26,15 +26,16 @@ import { promptForDefaultRFileHandlerOnce } from './default-file-handler';
 import { appState, getEventBus } from './app-state';
 import { ApplicationLaunch, LaunchRStudioOptions } from './application-launch';
 import { DesktopBrowserWindow } from './desktop-browser-window';
-import { GwtCallback, PendingQuit } from './gwt-callback';
+import { GwtCallback, PendingQuit, PendingRVersion } from './gwt-callback';
 import { GwtWindow } from './gwt-window';
 import { MenuCallback } from './menu-callback';
 import { ElectronDesktopOptions } from './preferences/electron-desktop-options';
 import { RCommandEvaluator } from './r-command-evaluator';
 import { SessionLauncher } from './session-launcher';
+import { kWebDialogCookie } from './shared-cookies';
 import { startupCheckpoint } from './startup-timing';
 import { waitForUrlWithTimeout } from './url-utils';
-import { isAutomated, registerWebContentsDebugHandlers } from './utils';
+import { isAutomated, openExternalUrl, registerWebContentsDebugHandlers } from './utils';
 
 export function closeAllSatellites(mainWindow: BrowserWindow): void {
   const topLevels = BrowserWindow.getAllWindows();
@@ -72,7 +73,7 @@ async function preSeedAutomationCookies(targetUrl: string): Promise<void> {
   try {
     await session.defaultSession.cookies.set({
       url: targetUrl,
-      name: 'WEBDIALOG',
+      name: kWebDialogCookie,
       value: '1',
       expirationDate: new Date(Date.UTC(5000, 11, 31)).getTime() / 1000,
     });
@@ -158,7 +159,7 @@ export class MainWindow extends GwtWindow {
       // the url from the iframe src
       if (details.resourceType === 'subFrame' && details.frame?.url && !this.allowNavigation(details.url)) {
         // Open the page externally
-        shell.openExternal(details.url).catch((error) => {
+        openExternalUrl(details.url).catch((error) => {
           logger().logError(error);
         });
         // Re-direct the iframe back to the source URL (bleh)
@@ -423,8 +424,8 @@ export class MainWindow extends GwtWindow {
     return appState().gwtCallback?.collectPendingQuitRequest() ?? PendingQuit.PendingQuitNone;
   }
 
-  collectPendingRVersion(): string {
-    return appState().gwtCallback?.collectPendingRVersion() ?? '';
+  collectPendingRVersion(): PendingRVersion | null {
+    return appState().gwtCallback?.collectPendingRVersion() ?? null;
   }
 
   onActivated(): void {
@@ -486,5 +487,10 @@ export class MainWindow extends GwtWindow {
 
   setErrorDisplayed(): void {
     this.isErrorDisplayed = true;
+  }
+
+  // a session launched from the error page loads (and retries) as usual
+  clearErrorDisplayed(): void {
+    this.isErrorDisplayed = false;
   }
 }

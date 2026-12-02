@@ -334,9 +334,8 @@ Error removeCustomDictionary(const json::JsonRpcRequest& request,
 Error installAllDictionaries(const json::JsonRpcRequest& request,
                              json::JsonRpcResponse* pResponse)
 {
-   // form system path to all languages dir
-   std::string targetDir = string_utils::utf8ToSystem(
-      allLanguagesDir().getAbsolutePath());
+   // form path to all languages dir
+   std::string targetDir = allLanguagesDir().getAbsolutePath();
 
    // perform the download
    r::exec::RFunction dlFunc(".rs.downloadAllDictionaries",
@@ -373,20 +372,20 @@ SEXP rs_dictionariesPath(SEXP typeSEXP)
    
    if (type == "bundled")
    {
-      return r::sexp::createUtf8(
-               options().hunspellDictionariesPath().getAbsolutePath(),
+      return r::sexp::create(
+               options().hunspellDictionariesPath(),
                &protect);
    }
    else if (type == "extra")
    {
-      return r::sexp::createUtf8(
-               allDictionariesDir().getAbsolutePath(),
+      return r::sexp::create(
+               allDictionariesDir(),
                &protect);
    }
    else if (type == "user")
    {
-      return r::sexp::createUtf8(
-               userDictionariesDir().getAbsolutePath(),
+      return r::sexp::create(
+               userDictionariesDir(),
                &protect);
    }
    else

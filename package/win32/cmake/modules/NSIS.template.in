@@ -29,6 +29,48 @@
   Var UpdateInstallBegun
   ; the elevated instance's exit code for a failure after that point
   !define RSTUDIO_UPDATE_ERROR_INSTALL_BEGUN 666670
+
+;--------------------------------
+; RSTUDIO CHANGE - Pack plugin DLLs from a staging folder, where daily and release
+; builds sign them: Smart App Control can block unsigned DLLs in $PLUGINSDIR (#19680).
+; makensis takes a plugin from the last !addplugindir that has it, ahead of its own
+; Plugins folder, so keep this the only one. Builds fail on an unstaged plugin.
+
+  !searchreplace RSTUDIO_PLUGINS_DIR "@CPACK_TOPLEVEL_DIRECTORY@/nsis-plugins" "/" "\"
+  !searchreplace RSTUDIO_SCRIPTS_DIR "@CPACK_RSTUDIO_SCRIPTS_DIR@" "/" "\"
+
+  !system 'if exist "${RSTUDIO_PLUGINS_DIR}" rmdir /s /q "${RSTUDIO_PLUGINS_DIR}"' = 0
+  !system 'mkdir "${RSTUDIO_PLUGINS_DIR}"' = 0
+
+  !macro RSTUDIO_STAGE_PLUGIN PLUGIN_PATH
+    !searchreplace RSTUDIO_PLUGIN_SOURCE "${PLUGIN_PATH}" "/" "\"
+    !system 'copy /y "${RSTUDIO_PLUGIN_SOURCE}" "${RSTUDIO_PLUGINS_DIR}" >nul' = 0
+    !undef RSTUDIO_PLUGIN_SOURCE
+  !macroend
+
+  !insertmacro RSTUDIO_STAGE_PLUGIN "${NSISDIR}\Plugins\x86-unicode\InstallOptions.dll"
+  !insertmacro RSTUDIO_STAGE_PLUGIN "${NSISDIR}\Plugins\x86-unicode\nsDialogs.dll"
+  !insertmacro RSTUDIO_STAGE_PLUGIN "${NSISDIR}\Plugins\x86-unicode\System.dll"
+  !insertmacro RSTUDIO_STAGE_PLUGIN "${NSISDIR}\Plugins\x86-unicode\UserInfo.dll"
+  !insertmacro RSTUDIO_STAGE_PLUGIN "@CPACK_DEPENDENCIES_DIR@/nsis-multiuser/@CPACK_NSIS_MULTIUSER_VERSION@/Plugins/x86-unicode/StdUtils.dll"
+  !insertmacro RSTUDIO_STAGE_PLUGIN "@CPACK_DEPENDENCIES_DIR@/nsis-multiuser/@CPACK_NSIS_MULTIUSER_VERSION@/Plugins/x86-unicode/UAC.dll"
+  !insertmacro RSTUDIO_STAGE_PLUGIN "@CPACK_DEPENDENCIES_DIR@/nsprocess/@CPACK_NSPROCESS_VERSION@/Plugin/nsProcess.dll"
+
+  ; The Jenkins Package stage sets RSTUDIO_CODESIGN for daily and release
+  ; builds. The installer itself is signed later, in the Sign Installer stage.
+  ; Every build checks that the installer and uninstaller pack only staged plugins.
+  !define RSTUDIO_VERIFY_PLUGINS '"${RSTUDIO_SCRIPTS_DIR}\verify-nsis-plugins.cmd" "%1" "${RSTUDIO_PLUGINS_DIR}"'
+  !if "$%RSTUDIO_CODESIGN%" == "1"
+    !system '"${RSTUDIO_SCRIPTS_DIR}\codesign.cmd" "${RSTUDIO_PLUGINS_DIR}\*.dll"' = 0
+    !uninstfinalize '"${RSTUDIO_SCRIPTS_DIR}\codesign.cmd" "%1" && ${RSTUDIO_VERIFY_PLUGINS} signed' = 0
+    !finalize '${RSTUDIO_VERIFY_PLUGINS} signed' = 0
+  !else
+    !uninstfinalize '${RSTUDIO_VERIFY_PLUGINS}' = 0
+    !finalize '${RSTUDIO_VERIFY_PLUGINS}' = 0
+  !endif
+
+  !addplugindir /x86-unicode "${RSTUDIO_PLUGINS_DIR}"
+
 ;--------------------------------
 ;Include Modern UI
 
@@ -38,8 +80,6 @@
 ; NsisMultiUser: per-user / all-users install with UAC on demand
 
   !addincludedir "@CPACK_DEPENDENCIES_DIR@/nsis-multiuser/@CPACK_NSIS_MULTIUSER_VERSION@/Include"
-  !addplugindir /x86-ansi    "@CPACK_DEPENDENCIES_DIR@/nsis-multiuser/@CPACK_NSIS_MULTIUSER_VERSION@/Plugins/x86-ansi"
-  !addplugindir /x86-unicode "@CPACK_DEPENDENCIES_DIR@/nsis-multiuser/@CPACK_NSIS_MULTIUSER_VERSION@/Plugins/x86-unicode"
 
   !define PRODUCT_NAME "RStudio"
   !define PROGEXE "rstudio.exe"
@@ -75,7 +115,6 @@
 ;Include NsProcess to detect running RStudio instance
 
   !addincludedir "@CPACK_DEPENDENCIES_DIR@/nsprocess/@CPACK_NSPROCESS_VERSION@/Include"
-  !addplugindir "@CPACK_DEPENDENCIES_DIR@/nsprocess/@CPACK_NSPROCESS_VERSION@/Plugin"
   !include "nsProcess.nsh"
 
 ;--------------------------------
@@ -269,6 +308,13 @@ FunctionEnd
 
 ;--------------------------------
 ;Pages
+  ;
+  ; RSTUDIO CHANGE - an in-app update (/update) shows the progress page and
+  ; nothing else: SkipWelcomePage and SkipPageForUpdate skip the other pages,
+  ; and NsisMultiUser skips its install-mode page itself (see the end of
+  ; .onInit)
+  ;
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWelcomePage
   !insertmacro MUI_PAGE_WELCOME
   !insertmacro MULTIUSER_PAGE_INSTALLMODE
 
@@ -277,9 +323,12 @@ FunctionEnd
   ;
   ;!insertmacro MUI_PAGE_LICENSE "@CPACK_RESOURCE_FILE_LICENSE@"
 
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipPageForUpdate
   !insertmacro MUI_PAGE_DIRECTORY
 
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowUpdateProgress
   !insertmacro MUI_PAGE_INSTFILES
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipPageForUpdate
   !insertmacro MUI_PAGE_FINISH
 
   !insertmacro MULTIUSER_UNPAGE_INSTALLMODE
@@ -474,8 +523,20 @@ SectionEnd
 Section "-Core installation"
   ;Use the entire tree produced by the INSTALL target.  Keep the
   ;list of directories here in sync with the RMDir commands below.
+  ClearErrors
   SetOutPath "$INSTDIR"
   @CPACK_NSIS_FULL_INSTALL@
+
+  ;
+  ; RSTUDIO CHANGE - Ignore on the file-error dialog skips a file that cannot
+  ; be written (as /S always does: it is NSIS's silent default), leaving only
+  ; the error flag. An update must not then relaunch RStudio on a mix of old
+  ; and new files, so it fails instead, as it does on Abort.
+  ;
+  ${If} $UpdateMode = 1
+  ${AndIf} ${Errors}
+    Abort "Some files could not be replaced."
+  ${EndIf}
 
   ;Store installation folder
   WriteRegStr SHCTX "Software\@CPACK_PACKAGE_VENDOR@\@CPACK_PACKAGE_INSTALL_REGISTRY_KEY@" "" $INSTDIR
@@ -693,17 +754,48 @@ Function RelaunchAfterFailedUpdate
   ; extraction error) the installation needs repairing, as it does when the
   ; relaunch itself fails. --after-failed-update lets that RStudio reopen
   ; the project remembered for the update (see args-manager.ts)
+  ;
+  ; The messages are topmost: the outer instance has no window of its own,
+  ; and by the time the elevated one has failed and closed, another
+  ; application is active and would cover them.
   ${If} $UpdateInstallBegun = 0
   ${AndIf} $UpdateExeDir != ""
   ${AndIf} ${FileExists} "$UpdateExeDir\rstudio.exe"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "The update could not be installed. @CPACK_PACKAGE_NAME@ will reopen on the version you had; choose Help > Check for Updates to try again, or run the installer yourself."
+    MessageBox MB_OK|MB_ICONEXCLAMATION|MB_TOPMOST|MB_SETFOREGROUND "The update could not be installed. @CPACK_PACKAGE_NAME@ will reopen on the version you had; choose Help > Check for Updates to try again, or run the installer yourself."
     ClearErrors
     Exec '"$UpdateExeDir\rstudio.exe" --after-failed-update'
     ${IfNot} ${Errors}
       Return
     ${EndIf}
   ${EndIf}
-  MessageBox MB_OK|MB_ICONEXCLAMATION "The update could not be installed, and the previous version of @CPACK_PACKAGE_NAME@ could not be started. Please run the @CPACK_PACKAGE_NAME@ installer to repair the installation."
+  MessageBox MB_OK|MB_ICONEXCLAMATION|MB_TOPMOST|MB_SETFOREGROUND "The update could not be installed, and the previous version of @CPACK_PACKAGE_NAME@ could not be started. Please run the @CPACK_PACKAGE_NAME@ installer to repair the installation."
+FunctionEnd
+
+;--------------------------------
+; RSTUDIO CHANGE - what an in-app update (/update) shows. RStudio is closed
+; for as long as its files are being replaced, which takes a minute or more,
+; so the progress page is shown, and only that page (see the end of .onInit).
+Function SkipPageForUpdate
+  ${If} $UpdateMode = 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; The Welcome page is also skipped wherever NsisMultiUser asks for the pages
+; before its own to be hidden: in the elevated instance it starts from the
+; install-mode page, which would otherwise begin again at Welcome, and after
+; an invalid command line, which that page reports before quitting.
+Function SkipWelcomePage
+  ${If} $UpdateMode = 1
+  ${OrIf} $InstallShowPagesBeforeComponents = 0
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function ShowUpdateProgress
+  ${If} $UpdateMode = 1
+    !insertmacro MUI_HEADER_TEXT "Updating @CPACK_PACKAGE_NAME@" "@CPACK_PACKAGE_NAME@ will reopen when the update has been installed."
+  ${EndIf}
 FunctionEnd
 
 Function .onInstFailed
@@ -761,7 +853,7 @@ Function .onInit
         ; shown despite /S: the user accepted an update and RStudio has
         ; closed its window, so they must hear why nothing happens
         ${nsProcess::Unload}
-        MessageBox MB_OK|MB_ICONEXCLAMATION "@CPACK_PACKAGE_NAME@ is still running, so the update was not installed. Once it has exited, start it and choose Help > Check for Updates to try again."
+        MessageBox MB_OK|MB_ICONEXCLAMATION|MB_TOPMOST|MB_SETFOREGROUND "@CPACK_PACKAGE_NAME@ is still running, so the update was not installed. Once it has exited, start it and choose Help > Check for Updates to try again."
         Abort
       ${EndIf}
     ${Else}
@@ -883,5 +975,16 @@ Function .onInit
 
   ; Component status (uses SHCTX set by MULTIUSER_INIT)
   !insertmacro SectionList "InitSection"
+
+  ;
+  ; RSTUDIO CHANGE - an in-app update stops being silent here, so that its
+  ; progress page is shown (see ShowUpdateProgress). Everything above ran
+  ; silently, as the updater asked with /S: NsisMultiUser took the install
+  ; mode from the command line and will skip its install-mode page for it,
+  ; and would have quit on an error rather than left it for that page.
+  ;
+  ${If} $UpdateMode = 1
+    SetSilent normal
+  ${EndIf}
 
 FunctionEnd

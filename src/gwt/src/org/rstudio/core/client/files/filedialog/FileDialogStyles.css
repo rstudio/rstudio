@@ -1,7 +1,7 @@
-@external gwt-CheckBox-FilesSelectAll;
+@external gwt-CheckBox, gwt-CheckBox-FilesSelectAll;
 @external gwt-DialogBox;
 @external gwt-MenuItem-selected;
-@external breadcrumb, breadcrumb-filepane;
+@external breadcrumb;
 @external rstudio-themes-dark, rstudio-theme-aware-dialog;
 @external rstudio-themes-default, rstudio-themes-dark-grey, rstudio-themes-alternate;
 @external editor_dark, ace_editor_theme;
@@ -86,14 +86,18 @@
    color: black;
 }
 
-.gwt-CheckBox-FilesSelectAll {
-   margin-left: 2px;
-   margin-top: 2px;
+/* The Files pane's select-all checkbox lines up with the file list's
+   checkboxes, with its center 12.5px from the pane toolbar's buttons above
+   and from the breadcrumb: WCAG 2.5.8 spacing for a 13px target. Block layout
+   and these margins override the platform checkbox margins and font-based
+   alignment. */
+.gwt-CheckBox.gwt-CheckBox-FilesSelectAll {
+   margin: 0;
 }
 
-body.windows .gwt-CheckBox-FilesSelectAll {
-   margin-left: 4px;
-   margin-top: 3px;
+.gwt-CheckBox.gwt-CheckBox-FilesSelectAll input[type="checkbox"] {
+   display: block;
+   margin: 6px 0 0 11px;
 }
 
 .gwt-DialogBox .breadcrumbFrame {
@@ -103,9 +107,11 @@ body.windows .gwt-CheckBox-FilesSelectAll {
    border-bottom: none;
 }
 
+/* The breadcrumb, its links, and its buttons are 24px tall, so each is a
+   WCAG 2.5.8 24px target, in the Files pane and in file dialogs. */
 .breadcrumbFrame {
    margin-top: 1px;
-   height: 20px;
+   height: 24px;
 }
 
 .breadcrumb {
@@ -117,14 +123,7 @@ body.windows .gwt-CheckBox-FilesSelectAll {
    font-size: 11px;
 }
 .breadcrumb, .breadcrumb table, .breadcrumb td {
-   height: 20px;
-}
-.breadcrumb-filepane {
-   background-color: transparent;
-   border: none;
-}
-.breadcrumb-filepane, .breadcrumb-filepane table, .breadcrumb-filepane td {
-   height: 20px;
+   height: 24px;
 }
 .breadcrumb table.path .rstudio-HyperlinkLabel,
 .breadcrumb table.path span
@@ -132,8 +131,13 @@ body.windows .gwt-CheckBox-FilesSelectAll {
    float: left;
    text-decoration: none;
    margin: 0;
+   /* With Lucida Sans (macOS), this top padding centers the letters on the
+      24px height, level with the separator. Its ascent is much taller than its
+      descent, so centering the line box with line-height set them ~1.5px low. */
    padding: 4px 6px 0 11px;
-   height: 18px;
+   box-sizing: border-box;
+   min-width: 24px;
+   height: 24px;
    background: DIRSEPARATOR center left no-repeat;
    background-size: 6px 9px;
 }
@@ -156,20 +160,25 @@ body.windows .breadcrumb table.path span {
 
 .breadcrumb table.path .home {
    padding-left: 28px;
-   background: HOME 0 1px no-repeat;
+   background: HOME left center no-repeat;
    background-size: 24px 18px;
 }
 
 .breadcrumb table.path .cloudHome {
    padding-left: 28px;
-   background: CLOUDHOME 0 1px no-repeat;
+   background: CLOUDHOME left center no-repeat;
    background-size: 24px 18px;
 }
 
-.project {
-   margin-top: 1px;
-   margin-bottom: 2px;
-   margin-right: 4px;
+/* The "Go to project directory" button, 24px wide with its 16px icon
+   centered. */
+.projectButton {
+   display: flex;
+   align-items: center;
+   justify-content: center;
+   float: left;
+   width: 24px;
+   height: 24px;
 }
 
 .breadcrumb table.path .last {
@@ -209,9 +218,6 @@ body.windows .breadcrumb table.path span {
 }
 
 .browse {
-}
-
-.browse {
    color: #000;
    float: right;
    padding-left: 5px;
@@ -219,8 +225,8 @@ body.windows .breadcrumb table.path span {
    border: none;
    border-left: solid 1px #c2c7cb;
    background: none;
-   width: 20px;
-   height: 20px;
+   width: 24px;
+   height: 24px;
    overflow: hidden;
    margin-top: 0px;
 }

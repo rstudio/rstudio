@@ -14,26 +14,36 @@ package org.rstudio.studio.client.workbench.views.chat;
 
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.command.ApplicationCommandManager;
+import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.ThemeColorExtractor;
+import org.rstudio.core.client.widget.DecorativeImage;
 import org.rstudio.core.client.widget.RStudioThemedFrame;
 import org.rstudio.core.client.widget.Toolbar;
 import org.rstudio.core.client.widget.ToolbarButton;
+import org.rstudio.core.client.widget.images.MessageDialogImages;
 import org.rstudio.studio.client.application.events.EventBus;
 import org.rstudio.studio.client.application.events.SessionSerializationEvent;
 import org.rstudio.studio.client.application.model.SessionSerializationAction;
 import org.rstudio.studio.client.common.satellite.SatelliteWindow;
 import org.rstudio.studio.client.workbench.commands.Commands;
 import org.rstudio.studio.client.workbench.ui.FontSizeManager;
+import org.rstudio.studio.client.workbench.views.chat.events.ChatConsoleWaitEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatReturnToMainEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatSatelliteActionEvent;
+import org.rstudio.studio.client.workbench.views.chat.events.ChatSuspendedNoticeEvent;
 import org.rstudio.studio.client.workbench.views.chat.model.ChatSatelliteParams;
 
+import com.google.gwt.aria.client.Roles;
 import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JavaScriptObject;
 import com.google.gwt.core.client.Scheduler;
+import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.user.client.Window;
+import com.google.gwt.user.client.ui.Button;
+import com.google.gwt.user.client.ui.FlowPanel;
 import com.google.gwt.user.client.ui.HTML;
+import com.google.gwt.user.client.ui.Label;
 import com.google.gwt.user.client.ui.LayoutPanel;
 import com.google.gwt.user.client.ui.Widget;
 import com.google.inject.Inject;
@@ -98,6 +108,8 @@ public class ChatSatelliteWindow extends SatelliteWindow
       suspendedOverlay_ = new HTML();
       suspendedOverlay_.setSize("100%", "100%");
       updateSuspendedOverlayStyle();
+      createSuspendedNotice();
+      createConsoleWaitNotice();
 
       // Add toolbar and frame to main panel
       mainPanel.add(toolbar);
@@ -130,9 +142,183 @@ public class ChatSatelliteWindow extends SatelliteWindow
             }
             else if (action == SessionSerializationAction.RESUME_SESSION)
             {
-               hideSuspendOverlay();
+               // With the notice up, the old chat page stays dead until the
+               // main window reloads this window or calls reactivate(), either
+               // of which clears both
+               if (suspendedNotice_.getParent() != getMainPanel())
+                  hideSuspendOverlay();
             }
          });
+
+      pEventBus_.get().addHandler(
+         ChatSuspendedNoticeEvent.TYPE,
+         event -> showSuspendedNotice(event.getNotice()));
+
+      // Show when Posit Assistant's code waits on the user's code in the
+      // Console, starting with any wait already under way
+      pEventBus_.get().addHandler(
+         ChatConsoleWaitEvent.TYPE,
+         event -> showConsoleWait(event.getWaiting(), event.getShinyApp()));
+      Window.addResizeHandler(event -> layoutFrame());
+      pEventBus_.get().fireEvent(new ChatSatelliteActionEvent("console-wait-state"));
+   }
+
+   private void createConsoleWaitNotice()
+   {
+      ChatPane.Styles styles = ChatPane.RES.styles();
+
+      DecorativeImage icon = new DecorativeImage(
+         new ImageResource2x(MessageDialogImages.INSTANCE.dialog_info2x()));
+      icon.setPixelSize(24, 24);
+      icon.getElement().getStyle().setProperty("flexShrink", "0");
+
+      consoleWaitLabel_ = new Label();
+      consoleWaitLabel_.setStyleName(styles.chatUpdateMessage());
+      Roles.getStatusRole().set(consoleWaitLabel_.getElement());
+
+      // Interrupts R from the main window, as the Console's Stop button does
+      consoleWaitButton_ = new Button();
+      consoleWaitButton_.addStyleName(styles.chatNotificationButton());
+      consoleWaitButton_.addClickHandler(event ->
+         pEventBus_.get().fireEvent(new ChatSatelliteActionEvent("interrupt-r")));
+
+      FlowPanel buttons = new FlowPanel();
+      buttons.setStyleName(styles.chatNotificationButtonPanel());
+      buttons.add(consoleWaitButton_);
+
+      FlowPanel content = new FlowPanel();
+      content.setStyleName(styles.chatNotificationContent());
+      content.add(icon);
+      content.add(consoleWaitLabel_);
+      content.add(buttons);
+
+      consoleWaitNotice_ = new FlowPanel();
+      consoleWaitNotice_.setStyleName(styles.chatUpdateNotification());
+      consoleWaitNotice_.add(content);
+   }
+
+   private void showConsoleWait(boolean waiting, boolean shinyApp)
+   {
+      LayoutPanel panel = getMainPanel();
+      boolean shown = consoleWaitNotice_.getParent() == panel;
+      if (!waiting)
+      {
+         if (shown)
+         {
+            panel.remove(consoleWaitNotice_);
+            layoutFrame();
+         }
+         return;
+      }
+
+      String message = shinyApp
+         ? constants_.chatConsoleWaitShinyApp()
+         : constants_.chatConsoleWaitBusy();
+      if (shown && message.equals(consoleWaitLabel_.getText()))
+         return;
+
+      consoleWaitButton_.setText(shinyApp ? constants_.chatStopApp() : constants_.chatInterruptR());
+      if (!shown)
+      {
+         // Below the toolbar from the start, and before the frame in focus
+         // order as in the pane; layoutFrame() sizes it. LayoutPanel.insert
+         // appends the DOM layer, so move it (not the frame, which would reload).
+         panel.insert(consoleWaitNotice_, panel.getWidgetIndex(frame_));
+         Element noticeEl = panel.getWidgetContainerElement(consoleWaitNotice_);
+         noticeEl.getParentElement().insertBefore(
+            noticeEl, panel.getWidgetContainerElement(frame_));
+         panel.setWidgetLeftRight(consoleWaitNotice_, 0, Unit.PX, 0, Unit.PX);
+         panel.setWidgetTopHeight(consoleWaitNotice_, TOOLBAR_HEIGHT, Unit.PX, 1, Unit.PX);
+      }
+
+      // Screen readers announce a status region's text only when it changes
+      // after the region is in the document
+      consoleWaitLabel_.setText("");
+      Scheduler.get().scheduleDeferred(() ->
+      {
+         consoleWaitLabel_.setText(message);
+         layoutFrame();
+      });
+   }
+
+   // Puts the frame below the console-wait notice while it shows, so the
+   // notice hides none of the chat. The notice's height is measured, since
+   // its text wraps with the window's width.
+   private void layoutFrame()
+   {
+      LayoutPanel panel = getMainPanel();
+      if (consoleWaitNotice_.getParent() != panel)
+      {
+         panel.setWidgetTopBottom(frame_, TOOLBAR_HEIGHT, Unit.PX, 0, Unit.PX);
+         return;
+      }
+
+      // A minimal height lets the content overflow, so scrollHeight measures it
+      panel.setWidgetTopHeight(consoleWaitNotice_, TOOLBAR_HEIGHT, Unit.PX, 1, Unit.PX);
+      panel.forceLayout();
+      Scheduler.get().scheduleDeferred(() ->
+      {
+         if (consoleWaitNotice_.getParent() != panel)
+            return;
+
+         int height = consoleWaitNotice_.getElement().getScrollHeight();
+         panel.setWidgetTopHeight(consoleWaitNotice_, TOOLBAR_HEIGHT, Unit.PX, height, Unit.PX);
+         panel.setWidgetTopBottom(frame_, TOOLBAR_HEIGHT + height, Unit.PX, 0, Unit.PX);
+      });
+   }
+
+   private void createSuspendedNotice()
+   {
+      ChatPane.Styles styles = ChatPane.RES.styles();
+
+      DecorativeImage icon = new DecorativeImage(
+         new ImageResource2x(MessageDialogImages.INSTANCE.dialog_info2x()));
+      icon.setPixelSize(24, 24);
+      icon.getElement().getStyle().setProperty("flexShrink", "0");
+
+      suspendedNoticeLabel_ = new Label();
+      suspendedNoticeLabel_.setStyleName(styles.chatUpdateMessage());
+      Roles.getStatusRole().set(suspendedNoticeLabel_.getElement());
+
+      FlowPanel content = new FlowPanel();
+      content.setStyleName(styles.chatNotificationContent());
+      content.add(icon);
+      content.add(suspendedNoticeLabel_);
+
+      FlowPanel notice = new FlowPanel();
+      notice.setStyleName(styles.chatUpdateNotification());
+      notice.add(content);
+
+      // A transparent layer over the whole frame area, so the notice takes its
+      // content's height and rewraps when the window is resized
+      suspendedNotice_ = new FlowPanel();
+      suspendedNotice_.add(notice);
+   }
+
+   // Shown over the top of the dimmed frame, as the frame is inactive until
+   // the session resumes and the chat page is reloaded
+   private void showSuspendedNotice(String notice)
+   {
+      LayoutPanel panel = getMainPanel();
+      if (suspendedNotice_.getParent() != panel)
+      {
+         panel.add(suspendedNotice_);
+         panel.setWidgetTopBottom(suspendedNotice_, 29, Unit.PX, 0, Unit.PX);
+         panel.setWidgetLeftRight(suspendedNotice_, 0, Unit.PX, 0, Unit.PX);
+         panel.getWidgetContainerElement(suspendedNotice_).getStyle().setZIndex(1);
+      }
+
+      // Screen readers announce a status region's text only when it changes
+      // after the region is in the document
+      suspendedNoticeLabel_.setText("");
+      Scheduler.get().scheduleDeferred(() -> suspendedNoticeLabel_.setText(notice));
+   }
+
+   private void hideSuspendedNotice()
+   {
+      LayoutPanel panel = getMainPanel();
+      if (suspendedNotice_.getParent() == panel)
+         panel.remove(suspendedNotice_);
    }
 
    private void updateSuspendedOverlayStyle()
@@ -157,6 +343,8 @@ public class ChatSatelliteWindow extends SatelliteWindow
 
    private void hideSuspendOverlay()
    {
+      hideSuspendedNotice();
+
       LayoutPanel panel = getMainPanel();
       if (suspendedOverlay_.getParent() == panel)
       {
@@ -226,8 +414,15 @@ public class ChatSatelliteWindow extends SatelliteWindow
       pEventBus_.get().fireEvent(new ChatSatelliteActionEvent(action));
    }
 
+   private static final int TOOLBAR_HEIGHT = 29;
+
    private RStudioThemedFrame frame_;
+   private FlowPanel consoleWaitNotice_;
+   private Label consoleWaitLabel_;
+   private Button consoleWaitButton_;
    private HTML suspendedOverlay_;
+   private FlowPanel suspendedNotice_;
+   private Label suspendedNoticeLabel_;
    private final Provider<EventBus> pEventBus_;
    private final Commands commands_;
    private final ApplicationCommandManager appCommandManager_;

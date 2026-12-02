@@ -21,6 +21,8 @@ public interface StudioClientCommonConstants extends com.google.gwt.i18n.client.
     String clearAllBreakpointsCaption();
     String hideTracebackText();
     String showTracebackText();
+    String rerunWithDebugText();
+    String focusLastConsoleErrorHint(String shortcut);
     String convertingThemeProgressCaption();
     String withDataImportMongoProgressCaption();
     String testthatMessage();
@@ -178,6 +180,9 @@ public interface StudioClientCommonConstants extends com.google.gwt.i18n.client.
     String withShinyAddinsUserAction();
     String withStylerCaption();
     String withStylerUserAction();
+    String juliaDisabledCaption();
+    String juliaDisabledMessage();
+    String juliaTurnedOffMessage();
     String withDataImportCSVCaption();
     String withDataImportSAV();
     String withDataImportXLS();

@@ -23,8 +23,11 @@ import org.rstudio.core.client.widget.RStudioThemedFrame;
 import org.rstudio.core.client.widget.Toolbar;
 import org.rstudio.core.client.widget.ToolbarButton;
 import org.rstudio.core.client.widget.images.MessageDialogImages;
+import org.rstudio.studio.client.application.AriaLiveService;
 import org.rstudio.studio.client.application.Desktop;
 import org.rstudio.studio.client.application.events.EventBus;
+import org.rstudio.studio.client.application.events.AriaLiveStatusEvent.Severity;
+import org.rstudio.studio.client.application.events.AriaLiveStatusEvent.Timing;
 import org.rstudio.studio.client.application.events.ThemeChangedEvent;
 import org.rstudio.studio.client.application.model.ProductEditionInfo;
 import org.rstudio.studio.client.common.Timers;
@@ -60,18 +63,22 @@ public class ChatPane
       UPDATE_ERROR,
       UPDATE_CHECK_FAILURE,
       READLINE,
-      CONNECTION_LOST
+      CONSOLE_WAIT,
+      CONNECTION_LOST,
+      SESSION_SUSPENDED
    }
 
    @Inject
    protected ChatPane(EventBus events,
                       Commands commands,
-                      Provider<ProductEditionInfo> pEdition)
+                      Provider<ProductEditionInfo> pEdition,
+                      AriaLiveService ariaLive)
    {
       super(constants_.chatTitle(), PaneManager.CHAT_PANE, events);
 
       events_ = events;
       commands_ = commands;
+      ariaLive_ = ariaLive;
       pEdition_ = pEdition;
 
       ensureWidget();
@@ -147,6 +154,10 @@ public class ChatPane
       // Position update notification at top (starts at 0 height since hidden)
       mainPanel_.setWidgetTopHeight(updateNotificationPanel_, 0, Unit.PX, 0, Unit.PX);
       mainPanel_.setWidgetLeftRight(updateNotificationPanel_, 0, Unit.PX, 0, Unit.PX);
+
+      // Keep notifications above the suspended overlay so the suspended
+      // notice is readable rather than dimmed with the rest of the pane
+      mainPanel_.getWidgetContainerElement(updateNotificationPanel_).getStyle().setZIndex(1);
 
       // Position frame below notification (initially at 0 since notification is hidden)
       updateFrameLayout();
@@ -291,6 +302,7 @@ public class ChatPane
       {
          mainPanel_.remove(suspendedOverlay_);
       }
+      onFramePageReplaced();
 
       // Force a complete iframe reload by navigating to about:blank first
       // This kills the existing JavaScript context (stops WebSocket reconnection attempts)
@@ -326,6 +338,7 @@ public class ChatPane
       }
       else
       {
+         onFramePageReplaced();
          frame_.setOnLoadAction(null);
          frame_.setUrl(url);
       }
@@ -393,6 +406,7 @@ public class ChatPane
             {
                mainPanel_.remove(suspendedOverlay_);
             }
+            onFramePageReplaced();
             frame_.setUrl(url);
          }
       };
@@ -417,6 +431,7 @@ public class ChatPane
                mainPanel_.remove(suspendedOverlay_);
                frame_ = newFrame;
                pendingFrame_ = null;
+               onFramePageReplaced();
                setFrameScrollTop(newFrame, savedScrollTop);
             }
             else
@@ -569,11 +584,9 @@ public class ChatPane
    @Override
    public void showConnectionLostNotification(String message)
    {
-      // Don't overwrite higher-priority update notifications
-      if (currentNotificationType_ == NotificationType.UPDATING ||
-          currentNotificationType_ == NotificationType.UPDATE_ERROR ||
-          currentNotificationType_ == NotificationType.UPDATE_COMPLETE ||
-          currentNotificationType_ == NotificationType.UPDATE_CHECK_FAILURE)
+      // Don't overwrite higher-priority update notifications, and don't
+      // report failures that stopping the frame's backend made expected
+      if (isUpdateNotificationShowing() || frameBackendStopped_)
       {
          return;
       }
@@ -606,32 +619,107 @@ public class ChatPane
    }
 
    @Override
-   public void showReadlineNotification()
+   public void expectFrameDisconnect()
    {
-      // Don't overwrite higher-priority update notifications
-      if (currentNotificationType_ == NotificationType.UPDATING ||
-          currentNotificationType_ == NotificationType.UPDATE_ERROR ||
-          currentNotificationType_ == NotificationType.UPDATE_COMPLETE ||
-          currentNotificationType_ == NotificationType.UPDATE_CHECK_FAILURE)
+      frameBackendStopped_ = true;
+   }
+
+   private boolean isUpdateNotificationShowing()
+   {
+      return currentNotificationType_ == NotificationType.UPDATING ||
+             currentNotificationType_ == NotificationType.UPDATE_ERROR ||
+             currentNotificationType_ == NotificationType.UPDATE_COMPLETE ||
+             currentNotificationType_ == NotificationType.UPDATE_CHECK_FAILURE;
+   }
+
+   /**
+    * Shows an informational notification with no buttons, unless an update
+    * notification (which takes priority) is showing.
+    */
+   private void showInfoNotification(NotificationType type, String text)
+   {
+      if (isUpdateNotificationShowing())
       {
          return;
       }
 
       setNotificationIcon(MessageDialogImages.INSTANCE.dialog_info2x());
-      updateMessageLabel_.setHTML(constants_.chatReadlineWaiting());
+      updateMessageLabel_.setHTML(SafeHtmlUtils.htmlEscape(text));
 
       new NotificationBuilder(updateButtonPanel_, RES.styles().chatNotificationButton())
          .clear();
 
-      currentNotificationType_ = NotificationType.READLINE;
+      currentNotificationType_ = type;
       updateNotificationPanel_.setVisible(true);
       updateFrameLayout();
+   }
+
+   /**
+    * Call whenever the page in the frame is replaced. The notifications about
+    * the old page's connection no longer apply, and the new page connects to
+    * a running backend and reports its own failures.
+    */
+   private void onFramePageReplaced()
+   {
+      frameBackendStopped_ = false;
+      if (currentNotificationType_ == NotificationType.CONNECTION_LOST ||
+          currentNotificationType_ == NotificationType.SESSION_SUSPENDED)
+      {
+         hideUpdateNotification();
+      }
+   }
+
+   @Override
+   public void showReadlineNotification()
+   {
+      showInfoNotification(NotificationType.READLINE, constants_.chatReadlineWaiting());
    }
 
    @Override
    public void hideReadlineNotification()
    {
       if (currentNotificationType_ == NotificationType.READLINE)
+      {
+         hideUpdateNotification();
+      }
+   }
+
+   /**
+    * Shows that Posit Assistant's code waits for the user's code in the
+    * Console, with a button that interrupts R as the Console's Stop button
+    * does. Takes the place of an informational notification, as those do,
+    * but not of an update or connection-lost one, and is announced to screen
+    * readers, which the others are not.
+    */
+   @Override
+   public void showConsoleWaitNotification(boolean shinyApp)
+   {
+      if (isUpdateNotificationShowing() ||
+          currentNotificationType_ == NotificationType.CONNECTION_LOST)
+      {
+         return;
+      }
+
+      String message = shinyApp ?
+         constants_.chatConsoleWaitShinyApp() : constants_.chatConsoleWaitBusy();
+      setNotificationIcon(MessageDialogImages.INSTANCE.dialog_info2x());
+      updateMessageLabel_.setHTML(SafeHtmlUtils.htmlEscape(message));
+
+      new NotificationBuilder(updateButtonPanel_, RES.styles().chatNotificationButton())
+         .clear()
+         .addButton(shinyApp ? constants_.chatStopApp() : constants_.chatInterruptR(),
+                    () -> commands_.interruptR().execute());
+
+      currentNotificationType_ = NotificationType.CONSOLE_WAIT;
+      updateNotificationPanel_.setVisible(true);
+      updateFrameLayout();
+      ariaLive_.announce(AriaLiveService.INFO_BAR, message, Timing.IMMEDIATE, Severity.STATUS);
+   }
+
+   @Override
+   public void hideConsoleWaitNotification()
+   {
+      if (currentNotificationType_ == NotificationType.CONSOLE_WAIT)
       {
          hideUpdateNotification();
       }
@@ -889,7 +977,7 @@ public class ChatPane
    }
 
    @Override
-   public void showSuspendedMessage()
+   public void showSuspendedMessage(String notice)
    {
       // Add a semi-transparent overlay to dim the chat UI and block interaction.
       // We intentionally do NOT navigate the iframe to about:blank here;
@@ -923,6 +1011,9 @@ public class ChatPane
          mainPanel_.setWidgetLeftRight(suspendedOverlay_, 0, Unit.PX, 0, Unit.PX);
          mainPanel_.setWidgetTopBottom(suspendedOverlay_, 0, Unit.PX, 0, Unit.PX);
       }
+
+      expectFrameDisconnect();
+      showInfoNotification(NotificationType.SESSION_SUSPENDED, notice);
    }
 
    @Override
@@ -1354,7 +1445,8 @@ public class ChatPane
       String chatUpdateMessage();
    }
 
-   private static Resources RES = GWT.create(Resources.class);
+   // Shared with ChatSatelliteWindow, whose suspended notice matches the pane's
+   static final Resources RES = GWT.create(Resources.class);
    static
    {
       RES.styles().ensureInjected();
@@ -1366,6 +1458,7 @@ public class ChatPane
    private Timer pendingSwapTimer_;
    private Timer loadTimeoutTimer_;
    private HTML suspendedOverlay_;
+   private boolean frameBackendStopped_ = false;
    private Toolbar toolbar_;
    private ToolbarButton popOutButton_;
    private boolean listenerSetup_ = false;
@@ -1386,6 +1479,7 @@ public class ChatPane
    private final EventBus events_;
    private final Commands commands_;
    private final Provider<ProductEditionInfo> pEdition_;
+   private final AriaLiveService ariaLive_;
 
    private static final int FRAME_SWAP_DELAY_MS = 350;
    private static final int FRAME_LOAD_TIMEOUT_MS = 15000;

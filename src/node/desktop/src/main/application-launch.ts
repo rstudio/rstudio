@@ -19,6 +19,7 @@ import { existsSync, readdirSync } from 'fs';
 import { kProjectNone, kRStudioInitialProject, kRStudioInitialWorkingDir } from '../core/r-user-data';
 import { MainWindow } from './main-window';
 import { isAutomated } from './utils';
+import { launchEnvironment } from '../core/environment';
 import { app } from 'electron';
 
 // every launch states exactly one intent: open this project file, start in this directory
@@ -69,9 +70,18 @@ export class ApplicationLaunch {
       argv.push('--automation-agent');
     }
 
-    // this instance may have been started by opening a project or a file, which leaves these
-    // variables set in our own environment; give the new session a copy without them
-    const env = { ...process.env };
+    // where Chromium's sandbox can't start (e.g. a dev build on Linux with unprivileged user
+    // namespaces restricted), the new instance would abort at startup without this
+    if (app.commandLine.hasSwitch('no-sandbox')) {
+      argv.push('--no-sandbox');
+    }
+
+    // the new instance starts from the environment this one was launched with, not the one
+    // startup prepared for this instance's R: it would take this R's library path as the
+    // user's own, and the R Windows startup exports as RSTUDIO_WHICH_R as the user's choice
+    // (which supersedes the R chosen in RStudio, see rChoiceApplies). This instance may also
+    // have been started by opening a project or a file, which leaves these variables set
+    const env = launchEnvironment();
     delete env[kRStudioInitialProject];
     delete env[kRStudioInitialWorkingDir];
 

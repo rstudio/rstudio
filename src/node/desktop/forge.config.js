@@ -1,5 +1,6 @@
 
 const process = require("process");
+const { createRetryingDownloader } = require("./scripts/retrying-downloader");
 
 // The webpack dev-server and its multi-logger listen on fixed ports (the
 // electron-forge defaults are 3000 and 9000). Allow both to be overridden via
@@ -57,11 +58,6 @@ const config = {
               },
               name: 'choose_r',
             },
-            {
-              html: './src/ui/splash/splash.html',
-              js: './src/ui/splash/splash.ts',
-              name: 'splash',
-            },
           ],
         },
       }
@@ -82,6 +78,30 @@ const config = {
       ProductName: "RStudio",
     },
     extendInfo: './Info.plist',
+
+    // macOS 26 and newer take the app icon from this asset catalog (compiled
+    // from RStudio.icon by scripts/compile-app-icon.sh, and named by
+    // CFBundleIconName in Info.plist), not from RStudio.icns. Given only the
+    // .icns, macOS 27 redraws it with its own glass effects. The catalog also
+    // holds bitmap renditions of the icon that macOS 13-15 may draw in place
+    // of RStudio.icns; they differ from it only in edge anti-aliasing.
+    //
+    // The packager compiles a .icon itself when it finds one at the `icon`
+    // path above with the extension swapped (resources/icons/RStudio.icon),
+    // once per architecture, which breaks the universal merge. Keep the .icon
+    // in macos-app-icon/ rather than at that path.
+    extraResource: process.platform === 'darwin'
+      ? ['./resources/icons/macos-app-icon/Assets.car']
+      : [],
+
+    // Without checksums, @electron/get fetches SHASUMS256.txt from the GitHub
+    // release on every package run, even when the Electron zip is cached, and
+    // its default downloader never retries; one refused GitHub download
+    // fails the build.
+    download: {
+      checksums: require('electron/checksums.json'),
+      downloader: createRetryingDownloader(),
+    },
   },
 };
 

@@ -119,6 +119,7 @@ import org.rstudio.studio.client.projects.model.SharingConfigResult;
 import org.rstudio.studio.client.projects.model.SharingResult;
 import org.rstudio.studio.client.quarto.model.QuartoCapabilities;
 import org.rstudio.studio.client.quarto.model.QuartoNewProjectOptions;
+import org.rstudio.studio.client.renv.model.RVersionInstall;
 import org.rstudio.studio.client.rmarkdown.model.NotebookCreateResult;
 import org.rstudio.studio.client.rmarkdown.model.NotebookDocQueue;
 import org.rstudio.studio.client.rmarkdown.model.NotebookQueueUnit;
@@ -181,6 +182,7 @@ import org.rstudio.studio.client.workbench.prefs.views.PythonInterpreters;
 import org.rstudio.studio.client.workbench.projects.RenvAction;
 import org.rstudio.studio.client.workbench.snippets.model.SnippetData;
 import org.rstudio.studio.client.workbench.views.buildtools.model.BookdownFormats;
+import org.rstudio.studio.client.workbench.views.chat.events.ChatConsoleWaitEvent;
 import org.rstudio.studio.client.workbench.views.chat.server.ChatServerOperations;
 import org.rstudio.studio.client.workbench.views.connections.model.ConnectionId;
 import org.rstudio.studio.client.workbench.views.connections.model.ConnectionObjectSpecifier;
@@ -257,6 +259,8 @@ import com.google.gwt.user.client.Random;
 import com.google.inject.Inject;
 import com.google.inject.Provider;
 import com.google.inject.Singleton;
+
+import jsinterop.base.JsArrayLike;
 
 @Singleton
 public class RemoteServer implements Server
@@ -1206,24 +1210,6 @@ public class RemoteServer implements Server
                  ServerRequestCallback<JsArray<CppDiagnostic>> requestCallback)
    {
       sendRequest(RPC_SCOPE, GET_CPP_DIAGNOSTICS, docPath, requestCallback);
-   }
-
-   public void printCppCompletions(String docId,
-                                   String docPath,
-                                   String docContents,
-                                   boolean docDirty,
-                                   int line,
-                                   int column,
-                                   ServerRequestCallback<VoidResponse> requestCallback)
-   {
-      JSONArray params = new JSONArray();
-      params.set(0, new JSONString(docId));
-      params.set(1, new JSONString(docPath));
-      params.set(2, new JSONString(docContents));
-      params.set(3,  JSONBoolean.getInstance(docDirty));
-      params.set(4, new JSONNumber(line));
-      params.set(5, new JSONNumber(column));
-      sendRequest(RPC_SCOPE, "print_cpp_completions", params, requestCallback);
    }
 
    public void isFunction(
@@ -6344,6 +6330,18 @@ public class RemoteServer implements Server
    }
 
    @Override
+   public void rigListRInstallations(ServerRequestCallback<JsArrayLike<RVersionInstall>> requestCallback)
+   {
+      sendRequest(RPC_SCOPE, "rig_list_r_installations", requestCallback);
+   }
+
+   @Override
+   public void rigDescribeRInstallation(String binary, ServerRequestCallback<RVersionInstall> requestCallback)
+   {
+      sendRequest(RPC_SCOPE, "rig_describe_r_installation", binary, requestCallback);
+   }
+
+   @Override
    public void markersTabClosed(ServerRequestCallback<VoidResponse> requestCallback)
    {
       sendRequest(RPC_SCOPE, "markers_tab_closed", requestCallback);
@@ -7242,6 +7240,12 @@ public class RemoteServer implements Server
             .add(reinstall)
             .get();
       sendRequest(RPC_SCOPE, "chat_install_update", params, requestCallback);
+   }
+
+   @Override
+   public void chatGetConsoleWait(ServerRequestCallback<ChatConsoleWaitEvent.Data> requestCallback)
+   {
+      sendRequest(RPC_SCOPE, "chat_get_console_wait", requestCallback);
    }
 
    @Override

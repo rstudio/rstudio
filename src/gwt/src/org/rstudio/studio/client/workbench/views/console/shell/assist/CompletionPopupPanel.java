@@ -14,6 +14,7 @@
  */
 package org.rstudio.studio.client.workbench.views.console.shell.assist;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -30,6 +31,8 @@ import org.rstudio.core.client.command.ShortcutManager;
 import org.rstudio.core.client.dom.WindowEx;
 import org.rstudio.core.client.events.SelectionCommitEvent;
 import org.rstudio.core.client.widget.ThemedPopupPanel;
+import org.rstudio.studio.client.RStudioGinjector;
+import org.rstudio.studio.client.application.AriaLiveService;
 import org.rstudio.studio.client.workbench.views.console.ConsoleConstants;
 import org.rstudio.studio.client.workbench.views.console.ConsoleResources;
 import org.rstudio.studio.client.workbench.views.console.shell.assist.CompletionRequester.QualifiedName;
@@ -61,8 +64,14 @@ public class CompletionPopupPanel extends ThemedPopupPanel
 {
    public CompletionPopupPanel(InputEditorDisplay input)
    {
+      this(input, RStudioGinjector.INSTANCE.getAriaLiveService());
+   }
+
+   CompletionPopupPanel(InputEditorDisplay input, AriaLiveService ariaLive)
+   {
       super();
       input_ = input;
+      ariaLive_ = ariaLive;
       autoConstrain_ = false;
       styles_ = ConsoleResources.INSTANCE.consoleStyles();
 
@@ -116,6 +125,8 @@ public class CompletionPopupPanel extends ThemedPopupPanel
       // An offscreen list stays attached; stop announcing its selection.
       if (list_ != null)
          list_.setInput(null);
+      announced_ = null;
+      placedBelow_ = null;
       setPopupPosition(-10000, -10000);
       help_.setPopupPosition(-10000, -10000);
    }
@@ -126,16 +137,11 @@ public class CompletionPopupPanel extends ThemedPopupPanel
              getAbsoluteTop() + getOffsetHeight() < 0;
    }
 
-   public void showProgress(String progress, PositionCallback callback)
-   {
-      setText(progress);
-      show(callback);
-   }
-
    public void showErrorMessage(String error, PositionCallback callback)
    {
       setText(error);
       show(callback);
+      announce(error);
    }
 
    @Override
@@ -153,28 +159,79 @@ public class CompletionPopupPanel extends ThemedPopupPanel
                                     boolean truncated)
    {
       registerIgnoredKeys();
-      
-      // If we're going to display completions on top, then reverse
-      // the completion list, and select the last values instead of the first.
-      boolean isShowingOnBottom = false;
-      if (callback instanceof PopupPositioner)
-      {
-         PopupPositioner positioner = (PopupPositioner) callback;
-         isShowingOnBottom = positioner.getPreferBottom();
-      }
-      
-      if (!isShowingOnBottom)
-      {
-         List<QualifiedName> names = Arrays.asList(values);
-         Collections.reverse(names);
-         values = names.toArray(new QualifiedName[0]);
-      }
-      
+
+      PopupPositioner positioner = callback instanceof PopupPositioner
+            ? (PopupPositioner) callback
+            : null;
+      boolean preferBottom =
+            positioner != null && positioner.getPreferBottom();
+
+      // Refreshed as the user types, a showing popup stays on its side of
+      // the line while it fits there, rather than jumping across the line
+      // as its list narrows.
+      Boolean keepBelow = positioner != null && isShowing() ? placedBelow_ : null;
+      if (keepBelow != null)
+         positioner.setKeepSide(keepBelow);
+
       // Since completion popups are usually displayed from the Source pane,
       // if we're trying to display completions on top of the cursor location,
       // we'll have relatively less space available. In that case, try to display
-      // fewer items, so we can fit the visible space.
-      int numVisibleItems = isShowingOnBottom ? 9 : 6;
+      // fewer items, so we can fit the visible space. The count stays the same
+      // if the popup ends up below, so it keeps the height it was placed with.
+      int numVisibleItems = preferBottom ? 9 : 6;
+
+      // A list that prefers the top runs bottom-up when shown above the
+      // line, so its best match sits next to the line. Guess the side from
+      // the preference and the side kept, and rebuild if the guess is wrong.
+      boolean bottomUp = !preferBottom && !Boolean.TRUE.equals(keepBelow);
+      setCompletionList(values, truncated, bottomUp, numVisibleItems);
+      show(callback);
+
+      if (positioner != null)
+      {
+         boolean wantBottomUp = !preferBottom && !placedBelow_;
+         if (wantBottomUp != bottomUp)
+         {
+            bottomUp = wantBottomUp;
+            setCompletionList(values, truncated, bottomUp, numVisibleItems);
+            show(callback);
+         }
+      }
+
+      if (bottomUp)
+         selectLast();
+
+      if (truncated)
+         announce(constants_.notAllItemsShownAnnouncement());
+      else
+         announced_ = null;
+   }
+
+   // The popup is refreshed as the user types, often with the message it
+   // already shows; announce a message only when it changes.
+   private void announce(String message)
+   {
+      if (StringUtil.equals(message, announced_))
+         return;
+
+      announced_ = message;
+      CompletionListAria.announce(ariaLive_, message);
+   }
+
+   private void setCompletionList(QualifiedName[] values,
+                                  boolean truncated,
+                                  boolean bottomUp,
+                                  int numVisibleItems)
+   {
+      // Above the cursor, reverse the completion list, so the first value
+      // sits next to the cursor.
+      if (bottomUp)
+      {
+         List<QualifiedName> names = new ArrayList<>(Arrays.asList(values));
+         Collections.reverse(names);
+         values = names.toArray(new QualifiedName[0]);
+      }
+
       CompletionList<QualifiedName> list = new CompletionList<>(
             values, numVisibleItems, true, true, constants_.completionsListLabel());
       list.setInput(input_);
@@ -204,11 +261,6 @@ public class CompletionPopupPanel extends ThemedPopupPanel
 
       setWidget(container_);
       ElementIds.assignElementId(list_.getElement(), ElementIds.POPUP_COMPLETIONS);
-
-      show(callback);
-      
-      if (!isShowingOnBottom)
-         selectLast();
    }
 
    public boolean hasCompletions()
@@ -231,6 +283,12 @@ public class CompletionPopupPanel extends ThemedPopupPanel
          setPopupPositionAndShow(callback);
       else
          show();
+
+      // Track every placement, of messages as well as lists, so a list that
+      // replaces what is showing keeps its side (see showCompletionValues).
+      placedBelow_ = callback instanceof PopupPositioner
+            ? ((PopupPositioner) callback).isPlacedBelow()
+            : null;
 
 
       // Fudge the completion width when the scrollbar is visible. This has
@@ -255,6 +313,7 @@ public class CompletionPopupPanel extends ThemedPopupPanel
    {
       unregisterIgnoredKeys();
       unregisterNativeHandler();
+      announced_ = null;
       super.hide();
    }
 
@@ -309,6 +368,16 @@ public class CompletionPopupPanel extends ThemedPopupPanel
    public void setHelpVisible(boolean visible)
    {
       help_.setVisible(visible);
+      describeSelection(visible);
+   }
+
+   // Help arrives after the selection, usually from the server, so it's
+   // read when the screen reader reads the selection's description, e.g.
+   // when help was cached, not as it arrives.
+   private void describeSelection(boolean helpShown)
+   {
+      if (list_ != null)
+         list_.describeSelectedItem(helpShown ? help_.getDescriptionId() : null);
    }
 
    private boolean completionListIsOnScreen()
@@ -324,7 +393,7 @@ public class CompletionPopupPanel extends ThemedPopupPanel
          return;
 
       help_.displayHelp(help);
-      resolveHelpPosition(help.hasInfo());
+      showHelpForSelection(help.hasInfo());
    }
 
    @Override
@@ -334,7 +403,7 @@ public class CompletionPopupPanel extends ThemedPopupPanel
          return;
 
       help_.displayParameterHelp(map, parameterName);
-      resolveHelpPosition(map.get(parameterName) != null);
+      showHelpForSelection(map.get(parameterName) != null);
    }
 
    @Override
@@ -344,7 +413,7 @@ public class CompletionPopupPanel extends ThemedPopupPanel
          return;
 
       help_.displayPackageHelp(help);
-      resolveHelpPosition(help.hasInfo());
+      showHelpForSelection(help.hasInfo());
 
    }
 
@@ -390,6 +459,15 @@ public class CompletionPopupPanel extends ThemedPopupPanel
       help_.setVisible(setVisible);
    }
 
+   // Shows help just displayed for the selected item, and links it to that
+   // item. Help repositioned for a refreshed list may be for another item,
+   // so show() only repositions it.
+   private void showHelpForSelection(boolean visible)
+   {
+      resolveHelpPosition(visible);
+      describeSelection(visible);
+   }
+
    @Override
    public void displaySnippetHelp(String contents)
    {
@@ -397,7 +475,7 @@ public class CompletionPopupPanel extends ThemedPopupPanel
          return;
 
       help_.displaySnippetHelp(contents);
-      resolveHelpPosition(!StringUtil.isNullOrEmpty(contents));
+      showHelpForSelection(!StringUtil.isNullOrEmpty(contents));
    }
 
    @Override
@@ -407,7 +485,7 @@ public class CompletionPopupPanel extends ThemedPopupPanel
          return;
       
       help_.displayRoxygenHelp(title, description, hasVignette);
-      resolveHelpPosition(true);
+      showHelpForSelection(true);
    }
    
    @Override
@@ -429,12 +507,13 @@ public class CompletionPopupPanel extends ThemedPopupPanel
       description = "<p style='padding-left: 3px;'>" + description + "</p>";
       
       help_.displayParameterHelp(value, description, false);
-      resolveHelpPosition(!StringUtil.isNullOrEmpty(description));
+      showHelpForSelection(!StringUtil.isNullOrEmpty(description));
    }
 
    public void clearHelp(boolean downloadOperationPending)
    {
       help_.clearHelp(downloadOperationPending);
+      describeSelection(false);
    }
 
    public HandlerRegistration addSelectionHandler(
@@ -475,6 +554,9 @@ public class CompletionPopupPanel extends ThemedPopupPanel
    
    private void registerNativeFocusHandler()
    {
+      // show() also runs to refresh a popup that is already showing, so
+      // replace any listener it added before rather than stacking another.
+      unregisterNativeHandler();
       focusHandler_ = registerNativeFocusHandlerImpl();
    }
    
@@ -535,6 +617,9 @@ public class CompletionPopupPanel extends ThemedPopupPanel
    }
 
    private final InputEditorDisplay input_;
+   private final AriaLiveService ariaLive_;
+   // The message last announced while showing, or null.
+   private String announced_;
    private CompletionList<QualifiedName> list_;
    private HelpInfoPopupPanel help_;
    private final ConsoleResources.ConsoleStyles styles_;
@@ -542,6 +627,9 @@ public class CompletionPopupPanel extends ThemedPopupPanel
    private VerticalPanel container_;
    private final Label truncated_;
    private JavaScriptObject focusHandler_;
+   // The side of the cursor the popup was last shown on (below, or not),
+   // or null if unknown or it was since placed offscreen.
+   private Boolean placedBelow_;
    private ShortcutManager.Handle handle_;
    private HandlerRegistration windowBlurHandler_;
    private static final ConsoleConstants constants_ = GWT.create(ConsoleConstants.class);

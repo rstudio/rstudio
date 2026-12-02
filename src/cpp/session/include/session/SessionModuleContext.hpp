@@ -208,6 +208,11 @@ core::shell_utils::ShellCommand rCmd(const core::FilePath& rBinDir);
 // get the R local help port
 std::string rLocalHelpPort();
 
+// The port to reach the session on: once a tcp listener is bound, the port
+// it bound (which the OS picks when www-port is 0); otherwise, as for a
+// session listening on a local stream, the configured www-port.
+std::string sessionPort();
+
 // get current libpaths
 std::vector<core::FilePath> getLibPaths();
 
@@ -1104,8 +1109,6 @@ void onBackgroundProcessing(bool isIdle);
 
 void initializeConsoleCtrlHandler();
 
-bool isPythonReplActive();
-
 
 core::Error perFilePathStorage(const std::string& scope,
                                const core::FilePath& filePath,
@@ -1154,6 +1157,18 @@ core::Error runPandocAsync(const std::string& pandocPath,
                            const boost::function<void(const core::system::ProcessResult&)>& onCompleted);
 core::Error runPandocAsync(const std::vector<std::string>& args,
                            const std::string& input,
+                           const boost::function<void(const core::system::ProcessResult&)>& onCompleted);
+
+// As runPandocAsync, but pandoc is terminated if it is still running once
+// 'timeout' has elapsed, not counting time the session spent away from its
+// child processes. 'onCompleted' is then called with the exit status of the
+// terminated process -- or, if pandoc does not exit even then, with an exit
+// status of -1 a few seconds later.
+core::Error runPandocAsync(const std::string& pandocPath,
+                           const std::vector<std::string>& args,
+                           const std::string& input,
+                           core::system::ProcessOptions options,
+                           const boost::posix_time::time_duration& timeout,
                            const boost::function<void(const core::system::ProcessResult&)>& onCompleted);
 
 core::Error runPandocCiteproc(const std::vector<std::string>& args, core::system::ProcessResult* pResult);

@@ -17,7 +17,7 @@ import fs, { existsSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import { sep } from 'path';
-import { app, BrowserWindow, Cookie, dialog, FileFilter, MessageBoxOptions, shell, WebContents } from 'electron';
+import { app, BrowserWindow, dialog, FileFilter, MessageBoxOptions, shell, WebContents } from 'electron';
 
 import { Xdg } from '../core/xdg';
 import { getenv, setenv } from '../core/environment';
@@ -27,7 +27,6 @@ import { userHomePath } from '../core/user';
 
 import i18next from 'i18next';
 import { spawnSync } from 'child_process';
-import { changeLanguage } from './i18n-manager';
 import { randomUUID } from 'crypto';
 import { appState, hasApplication } from './app-state';
 import { isOzonePlatformChromiumArgument } from './electron-flags';
@@ -67,6 +66,69 @@ export function keepAutomationWindowsRendering(): void {
 }
 
 /**
+ * Whether an automation run should skip opening `target` outside the IDE; it
+ * is only logged then. The browser, or a file's app, would come up over the
+ * user's own windows, and on the macOS CI runners the IDE window stops
+ * painting for 10s or more after it does, which times out the next test's
+ * actions.
+ */
+function automationSkipsOpen(target: string): boolean {
+  if (!isAutomated()) {
+    return false;
+  }
+
+  logger().logDebug(`Automation run: not opening ${target} outside the IDE`);
+  return true;
+}
+
+/**
+ * Open a URL in the user's default browser (not during an automation run;
+ * see automationSkipsOpen).
+ */
+export async function openExternalUrl(url: string): Promise<void> {
+  if (automationSkipsOpen(url)) {
+    return;
+  }
+
+  return shell.openExternal(url);
+}
+
+/**
+ * Open a file in the app registered for it, or a folder in the file manager
+ * (not during an automation run; see automationSkipsOpen). Resolves to an
+ * error message, empty on success, as shell.openPath() does.
+ */
+export async function openExternalPath(path: string): Promise<string> {
+  if (automationSkipsOpen(path)) {
+    return '';
+  }
+
+  return shell.openPath(path);
+}
+
+/**
+ * Open a file:/// URL with the Windows shell, since shell.openExternal() seems
+ * unreliable for them there: https://github.com/electron/electron/issues/31347
+ * (not during an automation run; see automationSkipsOpen).
+ */
+export function openFileUrlWithWindowsShell(url: string): void {
+  if (automationSkipsOpen(url)) {
+    return;
+  }
+
+  const path = decodeURI(url).substring('file:///'.length).replaceAll('/', '\\');
+  desktop.openExternal(path);
+}
+
+/**
+ * Whether a window is shown and not minimized: one a user can see without
+ * bringing it back, and one an automation run can put a sheet on (#18764).
+ */
+export function isOnScreen(window: BrowserWindow): boolean {
+  return window.isVisible() && !window.isMinimized();
+}
+
+/**
  * Put a window on screen during an automation run without activating it or
  * raising it over whatever the user is working in. A window that is already
  * on screen is left exactly where it is, so the user can click one to watch a
@@ -74,7 +136,7 @@ export function keepAutomationWindowsRendering(): void {
  * just underneath it.
  */
 export function showWindowForAutomation(window: BrowserWindow): void {
-  if (window.isVisible() && !window.isMinimized()) {
+  if (isOnScreen(window)) {
     return;
   }
 
@@ -588,47 +650,6 @@ export async function createStandaloneErrorDialog(
   }
 }
 
-export const handleLocaleCookies = async (window: BrowserWindow, isMainWindow = false) => {
-  const updateLocaleFromCookie = async (cookie: Electron.Cookie, window: BrowserWindow) => {
-    const localeCookieName = 'LOCALE';
-
-    if (cookie.name == localeCookieName) {
-      const localeLastTimeSetStorageItemKey = 'LAST_TIME';
-
-      const newLanguage = cookie.value;
-
-      const jsSetLocaleScript = `
-          window.localStorage.setItem('${localeCookieName}', '${newLanguage}');
-          window.localStorage.setItem('${localeLastTimeSetStorageItemKey}', '${new Date().getTime()}');
-      `;
-
-      await window.webContents.executeJavaScript(jsSetLocaleScript);
-
-      await changeLanguage(newLanguage);
-    }
-  };
-
-  if (isMainWindow) {
-    window.webContents.session.cookies.on('changed', async (_, cookie) => {
-      await updateLocaleFromCookie(cookie, window);
-    });
-  }
-
-  await window.webContents.session.cookies
-    .get({})
-    .then(async (cookies: Cookie[]) => {
-      if (cookies.length === 0) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        await updateLocaleFromCookie({ name: 'LOCALE', value: 'en' } as any, window);
-      } else {
-        cookies.forEach(async (cookie) => {
-          await updateLocaleFromCookie(cookie, window);
-        });
-      }
-    })
-    .catch((err) => logger().logError(err));
-};
-
 export function registerWebContentsDebugHandlers(webContents: WebContents) {
   // add debug handlers for all of the various navigation and load events
   const events = [
@@ -761,5 +782,5 @@ export function removeTrailingSlashes(str: string): string {
  */
 export function loadRWebsite() {
   const rProjectUrl = 'https://www.rstudio.org/links/r-project';
-  void shell.openExternal(rProjectUrl);
+  void openExternalUrl(rProjectUrl);
 }

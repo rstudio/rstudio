@@ -54,6 +54,7 @@ public interface StudioClientApplicationConstants extends com.google.gwt.i18n.cl
     String closingProjectMessage();
     String quitRSessionMessage();
     String serverQuitSession();
+    String completionMessageAnnouncement();
     String consoleClearedAnnouncement();
     String consoleOutputAnnouncement();
     String consoleCommandAnnouncement();
@@ -127,6 +128,7 @@ public interface StudioClientApplicationConstants extends com.google.gwt.i18n.cl
     String positAssistantTitle();
     String hidePositAssistantButton();
     String restrictedModeTitle();
+    String restrictedModeButtonLabel();
     String toolBarButtonText();
     String popupMenuProgressMessage();
     String recentProjectsLabel();
@@ -158,8 +160,6 @@ public interface StudioClientApplicationConstants extends com.google.gwt.i18n.cl
     String temporarilyOfflineCaption();
     String unknownModeText();
     String signOutButtonText();
-    String errorOpeningDevToolsCaption();
-    String cannotActivateDevtoolsMessage();
     String errorCheckingUpdatesMessage();
     String errorOccurredCheckingUpdatesMessage();
     String quitDownloadButtonLabel();

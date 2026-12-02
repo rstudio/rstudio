@@ -15,7 +15,6 @@
 package org.rstudio.studio.client.rsconnect.ui;
 
 import com.google.gwt.core.client.GWT;
-import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.OperationWithInput;
 import org.rstudio.core.client.widget.ProgressIndicator;
 import org.rstudio.core.client.widget.WizardIntermediatePage;
@@ -35,8 +34,8 @@ public class NewRSConnectLocalPage
       super(RSConnectAccountWizard.SERVICE_NAME, 
             RSConnectAccountWizard.SERVICE_DESCRIPTION,
             constants_.rstudioConnectAccount(),
-            new ImageResource2x(RSConnectResources.INSTANCE.localAccountIcon2x()), 
-            new ImageResource2x(RSConnectResources.INSTANCE.localAccountIconLarge2x()),
+            RSConnectServiceIcons.connect(), 
+            RSConnectServiceIcons.connectLarge(),
             new NewRSConnectAuthPage());
    }
 

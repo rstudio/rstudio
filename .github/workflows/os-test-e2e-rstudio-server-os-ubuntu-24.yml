@@ -636,6 +636,13 @@ jobs:
         run: |
           echo "copilot-enabled=1" | sudo tee -a /etc/rstudio/rsession.conf >/dev/null
 
+      # Buffered request bodies are unlimited by default; set a limit so the
+      # request body limit tests run. Keep it equal to PW_REQUEST_BODY_LIMIT_MB
+      # in the Playwright step, which tells those tests what to expect.
+      - name: Limit buffered request bodies
+        run: |
+          echo "www-max-request-size-mb=100" | sudo tee -a /etc/rstudio/rserver.conf >/dev/null
+
       # The Playwright e2e tests drive RStudio through the window.rstudio
       # automation bridge, which is only exposed when rsession is started with
       # --automation-agent. server.fixture.ts forwards this flag when it
@@ -694,6 +701,9 @@ jobs:
       - name: Install e2e test dependencies
         id: e2e_deps
         uses: ./.github/actions/os-e2e-deps
+        # See the same step in os-test-e2e-rstudio-desktop-linux.yml: this ends a
+        # stalled apt-get update before the job timeout does.
+        timeout-minutes: 60
         with:
           r-libs-user: ${{ env.R_LIBS_USER }}
           save-cache: ${{ !inputs.skip_e2e_deps_cache_save }}
@@ -754,6 +764,27 @@ jobs:
           fi
           echo "Test user library has $(printf '%s\n' "$INSTALLED" | wc -l) packages; all required packages present"
 
+      # As with the R library above: the test user can't write to the Julia
+      # depot os-e2e-deps prepared in this job's workspace, and Julia writes
+      # to its depot as it runs. Give the user a copy as their own default
+      # depot, and point the Julia console specs at that copy. Without this
+      # the specs still run (utils/julia.ts leaves a depot the session can't
+      # write to alone), but install Tables.jl at test time. Skipped where the
+      # runner has no Julia, and os-e2e-deps so exported no depot.
+      - name: Provision test user Julia depot
+        if: env.PW_RSTUDIO_JULIA_DEPOT_PATH != ''
+        run: |
+          DEPOT="${PW_RSTUDIO_JULIA_DEPOT_PATH%:}"
+          USER_DEPOT="/home/$PW_RSTUDIO_SERVER_USER/.julia"
+
+          echo "Cloning $DEPOT into $USER_DEPOT"
+          sudo mkdir -p "$USER_DEPOT"
+          sudo cp -a "$DEPOT/." "$USER_DEPOT/"
+          sudo chown -R "$PW_RSTUDIO_SERVER_USER:$PW_RSTUDIO_SERVER_USER" "$USER_DEPOT"
+
+          # The trailing separator keeps Julia's bundled depots on the path.
+          echo "PW_RSTUDIO_JULIA_DEPOT_PATH=$USER_DEPOT:" >> "$GITHUB_ENV"
+
       # Skipped for accessibility runs. The token comes from the e2e-playwright
       # environment however the job was started, so this skip -- not an absent
       # secret -- is what keeps a11y runs from fetching unused credentials.
@@ -776,6 +807,8 @@ jobs:
           # wedged session costs one spec rather than every spec after it.
           # Run as root: the sessions belong to the per-run test user.
           PW_RSTUDIO_SERVER_RECOVER_CMD: sudo bash ${{ github.workspace }}/e2e/rstudio/scripts/ci/rsession-diagnostics.sh --kill ${{ github.workspace }}/rsession-diagnostics
+          # www-max-request-size-mb, as set in "Limit buffered request bodies"
+          PW_REQUEST_BODY_LIMIT_MB: 100
           # Platform-labelled project name; playwright.config.ts uses it both as
           # the project name in reports (so a cross-platform merged report can
           # distinguish these results) and to derive the platform+shard-unique
