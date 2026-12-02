@@ -15,6 +15,7 @@ package org.rstudio.studio.client.workbench.views.chat.server;
 import org.rstudio.core.client.js.JsObject;
 import org.rstudio.studio.client.server.ServerRequestCallback;
 import org.rstudio.studio.client.server.VoidResponse;
+import org.rstudio.studio.client.workbench.views.chat.events.ChatConsoleWaitEvent;
 
 import com.google.gwt.core.client.JavaScriptObject;
 import com.google.gwt.core.client.JsArray;
@@ -36,6 +37,7 @@ public interface ChatServerOperations
    public void chatStopBackend(ServerRequestCallback<JsObject> requestCallback);
    public void chatGetBackendUrl(ServerRequestCallback<JsObject> requestCallback);
    public void chatGetBackendStatus(ServerRequestCallback<JsObject> requestCallback);
+   public void chatGetConsoleWait(ServerRequestCallback<ChatConsoleWaitEvent.Data> requestCallback);
    public void chatGetVersion(ServerRequestCallback<String> requestCallback);
 
    public void chatCheckForUpdates(boolean forceRecheck,

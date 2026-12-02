@@ -14,8 +14,6 @@
  */
 package org.rstudio.core.client.widget;
 
-import org.rstudio.studio.client.common.icons.StandardIcons;
-
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
 import com.google.gwt.event.logical.shared.HasValueChangeHandlers;
 import com.google.gwt.event.logical.shared.ValueChangeEvent;
@@ -26,17 +24,18 @@ import com.google.gwt.user.client.Command;
 import com.google.gwt.user.client.ui.MenuBar;
 import com.google.gwt.user.client.ui.MenuItem;
 
+// The menu half of a split button (see ToolbarMenuButton), whose value is
+// the item last chosen from its menu.
 public class ToolbarPopupMenuButton extends ToolbarMenuButton
                                     implements HasValueChangeHandlers<String>
 {
-   public ToolbarPopupMenuButton(String title, boolean showText, boolean rightAlignMenu)
+   public ToolbarPopupMenuButton(String title, boolean rightAlignMenu)
    {
-      super(ToolbarButton.NoText,
-            title,
-            StandardIcons.INSTANCE.empty_command(),
-            new ToolbarPopupMenu(),
-            rightAlignMenu);
-      showText_ = showText;
+      super(ToolbarButton.NoText, title, new ToolbarPopupMenu(), rightAlignMenu);
+
+      // ToolbarButton's constructor ran this class's setText, which records
+      // a value and leaves the (empty) label taking up room.
+      super.setText(ToolbarButton.NoText);
    }
 
    @Override
@@ -104,15 +103,10 @@ public class ToolbarPopupMenuButton extends ToolbarMenuButton
       boolean changed = text_ == null || !text_.equals(text);
       
       text_ = text;
-      if (showText_)
-      {
-         super.setText(text);
-      }
-      
+
       if (changed && fireEvent)
          ValueChangeEvent.fire(ToolbarPopupMenuButton.this, text);
    }
-   
+
    private String text_;
-   private boolean showText_;
 }

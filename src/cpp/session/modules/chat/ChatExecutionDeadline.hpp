@@ -74,6 +74,77 @@ private:
 // could start, so it should not start at all
 bool expiredInQueue(Clock::time_point queuedTime, int timeoutMs, Clock::time_point now);
 
+// Whether a request waiting on the user's code should be answered now, before
+// the backend's timer (which started earlier) gives up on it: a fifth of the
+// timeout it sent, at most 5 s, before that timeout. Never without a timeout.
+bool busyAnswerDue(Clock::time_point queuedTime, int timeoutMs, Clock::time_point now);
+
+// A request queued behind the user's code, as blockedRequestAction() sees it
+struct BlockedRequest
+{
+   bool backendGone = false;
+   bool canceled = false;
+   // Answered not run by an earlier AnswerBusyKeep
+   bool answered = false;
+   bool silent = false;
+   int responseTimeout = 0;
+   Clock::time_point queuedTime;
+};
+
+enum class BlockedRequestAction
+{
+   Wait,           // leave it queued
+   Drop,           // remove it unanswered: no backend is left to answer
+   AnswerCanceled, // answer it as canceled, and remove it
+   AnswerBusy,     // answer it as not run, and remove it
+   AnswerBusyKeep  // answer it as not run, but keep it to run, unanswered, later
+};
+
+// What to do with a request queued behind the user's code. Once one request
+// has been answered not run during that code (busyAnswerSent), later ones are
+// answered at once. Silent requests (the setup and teardown around the
+// agent's code) are kept, so a teardown never misses the setup it undoes.
+BlockedRequestAction blockedRequestAction(const BlockedRequest& request,
+                                          bool busyAnswerSent,
+                                          Clock::time_point now);
+
+// A request taken from the queue to run, as drainAction() sees it
+struct DrainedRequest
+{
+   // Answered not run by an earlier BlockedRequestAction::AnswerBusyKeep
+   bool answered = false;
+   bool canceled = false;
+   bool silent = false;
+   bool waitedOnUserCode = false;
+   // The run limit (see requestTimeout) and the timeout the request sent
+   int timeout = 0;
+   int responseTimeout = 0;
+   Clock::time_point queuedTime;
+};
+
+enum class DrainAction
+{
+   Run,
+   RunUnanswered,  // run it without a response: it was answered already
+   AnswerCanceled,
+   AnswerTimedOut, // its timeout ran out in the queue (see queueTimeout)
+   RejectQueueCap  // it waited past the queue cap
+};
+
+// How long a request may wait in the queue. Behind the user's code it is the
+// timeout it sent, except for a silent setup or teardown, which must run in
+// pairs; behind the agent's code only the agent's code is limited.
+int queueTimeout(const DrainedRequest& request);
+
+// What to do with a request taken from the queue. The queue cap (maxWaitMs)
+// doesn't apply to waits on the user's code, where a request with a timeout
+// is answered before it runs out and one without may wait for the console.
+DrainAction drainAction(const DrainedRequest& request, int maxWaitMs, Clock::time_point now);
+
+// Whether a request queued at queuedTime has waited on the user's code long
+// enough to tell the user, so a short wait doesn't flash a notice
+bool waitNoticeDue(Clock::time_point queuedTime, Clock::time_point now);
+
 // Decides when queued requests release the console's busy state. A request
 // that runs marks the console busy, and while more requests wait it is
 // handed from one to the next rather than released in between. A request

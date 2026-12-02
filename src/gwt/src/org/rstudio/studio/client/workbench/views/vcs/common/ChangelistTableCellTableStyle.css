@@ -29,6 +29,13 @@ span.status img:first-child {
    top: 1px;
 }
 
+/* 24px rows put adjacent rows' staging checkboxes and go-to-change buttons
+   24px apart, so they meet WCAG 2.5.8 by spacing. */
+.cellTableEvenRow,
+.cellTableOddRow {
+   height: 24px;
+}
+
 .cellTableCell input[type=checkbox] {
    margin-top: 0;
    margin-bottom: 0;
@@ -53,6 +60,20 @@ span.status img:first-child {
 .cellTableHeader {
    border-top: none;
    border-left: none;
+}
+
+/* A sortable header's role=button div is its sort target. It fills the cell,
+   with the cell's padding moved inside it, and 3px around an 18px line makes
+   it at least 24px tall for WCAG 2.5.8; a label that wraps makes it taller.
+   Other headers keep the base padding. */
+.cellTableSortableHeader {
+   padding: 0;
+}
+
+.cellTableSortableHeader > [role="button"] {
+   min-height: 18px;
+   line-height: 18px;
+   padding: 3px 2px;
 }
 
 .cellTableHeader:last-child {

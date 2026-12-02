@@ -1,0 +1,190 @@
+// Toolbars: buttons meet WCAG 2.5.8 Target Size (Minimum) (#19786).
+//
+// Toolbar buttons were 21px tall and as narrow as 14px (split buttons'
+// arrows 5x21), and the Files breadcrumb's buttons 20px wide. axe reports
+// most as Needs Review rather than violations, since they have
+// tabindex=-1, so the scans fail on either result.
+
+import AxeBuilder from '@axe-core/playwright';
+import type { AxeResults } from 'axe-core';
+import type { Page } from '@playwright/test';
+
+import { test, expect } from '@fixtures/rstudio.fixture';
+
+import { expectNoFindings } from '@utils/a11y';
+import { executeCommand } from '@utils/commands';
+
+const ENVIRONMENT_PANEL = '#rstudio_workbench_panel_environment';
+const FILES_PANEL = '#rstudio_workbench_panel_files';
+const CONSOLE_PANEL = '#rstudio_workbench_panel_console';
+const MAIN_TOOLBAR = '[role="toolbar"][aria-label="Main"]';
+
+// Buttons the scan has to have measured, as they appear in axe's selector
+// or HTML for the node. Refresh options is the menu half of Environment's
+// split refresh button.
+const EXPECTED_TARGETS = [
+  '#rstudio_tb_loadworkspace',
+  '#rstudio_mb_import_dataset',
+  '#rstudio_mb_refresh_opts',
+  '#rstudio_tb_newfolder',
+  'Go to directory',
+  '#rstudio_tb_consoleclear',
+];
+
+// Open and its recent-files menu, a split button
+const EXPECTED_MAIN_TARGETS = ['#rstudio_tb_opensourcedoc', '#rstudio_open_mru_menubutton'];
+
+// Search boxes in the main toolbar and in a pane toolbar. Typing shows a
+// clear button, whose 11px icon sits in a 24px target that reaches past the
+// 18px box. While that button was 11x11, axe failed it and the input under it.
+// A rebuilt Environment pane's search box has an id that only starts with this.
+const SEARCH_WIDGETS = [
+  '#rstudio_code_search_widget',
+  `${ENVIRONMENT_PANEL} [id^="rstudio_sw_environment"]`,
+];
+// Text no file, function or object matches, so no suggestion list opens
+const NO_MATCH_TEXT = 'zqxjzqxj';
+
+function expectScanned(results: AxeResults, targets: string[]): void {
+  const scanned = [...results.passes, ...results.violations, ...results.incomplete]
+    .flatMap((rule) => rule.nodes)
+    .map((node) => `${node.target.join(' ')} ${node.html}`);
+  for (const target of targets) {
+    expect(scanned.filter((node) => node.includes(target)), `${target} scanned`).toHaveLength(1);
+  }
+}
+
+function scannedHtml(results: AxeResults): string[] {
+  return [...results.passes, ...results.violations, ...results.incomplete]
+    .flatMap((rule) => rule.nodes)
+    .map((node) => node.html);
+}
+
+// Corners of a search box's clear button that a click doesn't reach, as when
+// a toolbar clips the button. axe goes by the button's box, so it misses this.
+async function unclickableCorners(page: Page, widget: string): Promise<string[]> {
+  return page.locator(`${widget} button`).evaluate((button) => {
+    const r = button.getBoundingClientRect();
+    const corners: [string, number, number][] = [
+      ['top left', r.left + 0.5, r.top + 0.5],
+      ['top right', r.right - 0.5, r.top + 0.5],
+      ['bottom left', r.left + 0.5, r.bottom - 0.5],
+      ['bottom right', r.right - 0.5, r.bottom - 0.5],
+    ];
+    return corners
+      .filter(([, x, y]) => !button.contains(document.elementFromPoint(x, y)))
+      .map(([name]) => name);
+  });
+}
+
+test.describe('Toolbar target size (#19786)', () => {
+  // axe opens a page of its own to merge its results, which Desktop's CDP
+  // connection to Electron refuses (Target.createTarget: Not supported).
+  test('Environment, Files and Console toolbar buttons are 24px targets', { tag: '@server_only' }, async ({
+    rstudioPage: page,
+  }) => {
+    await executeCommand(page, 'activateEnvironment');
+    await executeCommand(page, 'activateFiles');
+    // After an earlier test rebuilds a pane, its buttons no longer have
+    // exactly these ids, only ids that start with them.
+    await expect(page.locator(`${ENVIRONMENT_PANEL} [id^="rstudio_tb_loadworkspace"]`)).toBeVisible();
+    await expect(page.locator(`${FILES_PANEL} [id^="rstudio_tb_newfolder"]`)).toBeVisible();
+
+    // The file list has its own scan (files_list_target_size.test.ts).
+    const results = await new AxeBuilder({ page })
+      .include(ENVIRONMENT_PANEL)
+      .include(FILES_PANEL)
+      .include(CONSOLE_PANEL)
+      .exclude(`${FILES_PANEL} [role="table"]`)
+      .exclude(`${ENVIRONMENT_PANEL} [role="table"]`)
+      .withRules(['target-size'])
+      .analyze();
+
+    expectScanned(results, EXPECTED_TARGETS);
+    expectNoFindings(results);
+  });
+
+  test('Main toolbar buttons are 24px targets', { tag: '@server_only' }, async ({
+    rstudioPage: page,
+  }) => {
+    await expect(page.locator('#rstudio_open_mru_menubutton')).toBeVisible();
+
+    const results = await new AxeBuilder({ page })
+      .include(MAIN_TOOLBAR)
+      .withRules(['target-size'])
+      .analyze();
+
+    expectScanned(results, EXPECTED_MAIN_TARGETS);
+    expectNoFindings(results);
+  });
+
+  test('Search boxes\' clear buttons are 24px targets', { tag: '@server_only' }, async ({
+    rstudioPage: page,
+  }) => {
+    await executeCommand(page, 'activateEnvironment');
+    try {
+      for (const widget of SEARCH_WIDGETS) {
+        await page.locator(`${widget} input`).pressSequentially(NO_MATCH_TEXT);
+        await expect(page.locator(`${widget} button`)).toBeVisible();
+      }
+
+      const results = await new AxeBuilder({ page })
+        .include(SEARCH_WIDGETS[0])
+        .include(SEARCH_WIDGETS[1])
+        .withRules(['target-size'])
+        .analyze();
+      const scanned = scannedHtml(results);
+      expect(scanned.filter((html) => html.startsWith('<input')), 'inputs scanned')
+        .toHaveLength(SEARCH_WIDGETS.length);
+      expect(
+        scanned.filter((html) => html.includes('rstudio-ImageButton')),
+        'clear buttons scanned',
+      ).toHaveLength(SEARCH_WIDGETS.length);
+      expectNoFindings(results);
+      for (const widget of SEARCH_WIDGETS)
+        expect(await unclickableCorners(page, widget), `${widget} corners`).toEqual([]);
+
+      // Windows lifts search boxes 1px, and the clear buttons are moved back down
+      // so the 24px main toolbar doesn't clip them. Only the buttons are scanned:
+      // the lift also leaves an input short of spacing, a separate item on #19786.
+      await page.evaluate(() => document.body.classList.add('windows'));
+      const windowsResults = await new AxeBuilder({ page })
+        .include(`${SEARCH_WIDGETS[0]} button`)
+        .include(`${SEARCH_WIDGETS[1]} button`)
+        .withRules(['target-size'])
+        .analyze();
+      expect(
+        scannedHtml(windowsResults).filter((html) => html.includes('rstudio-ImageButton')),
+        'clear buttons scanned with the windows class',
+      ).toHaveLength(SEARCH_WIDGETS.length);
+      expectNoFindings(windowsResults);
+      for (const widget of SEARCH_WIDGETS) {
+        expect(await unclickableCorners(page, widget), `${widget} corners, windows class`)
+          .toEqual([]);
+      }
+      await page.evaluate(() => document.body.classList.remove('windows'));
+
+      // The target's top row is above the visible box, and a click there clears it
+      for (const widget of SEARCH_WIDGETS) {
+        const box = await page.locator(`${widget} .search`).boundingBox();
+        const target = await page.locator(`${widget} button`).boundingBox();
+        expect(box, `${widget} box`).not.toBeNull();
+        expect(target, `${widget} clear button`).not.toBeNull();
+        const y = target!.y + 1;
+        expect(y, `${widget} click point is above the box`).toBeLessThan(box!.y);
+        await page.mouse.click(target!.x + target!.width / 2, y);
+        await expect(page.locator(`${widget} input`), `${widget} cleared`).toHaveValue('');
+      }
+    } finally {
+      // Logged only, so a cleanup problem can't hide the original error
+      const warn = (what: string) => (err: Error) => console.warn(`${what}: ${err.message}`);
+      await page.evaluate(() => document.body.classList.remove('windows'))
+        .catch(warn('windows class not removed'));
+      for (const widget of SEARCH_WIDGETS) {
+        await page.locator(`${widget} input`).fill('')
+          .catch(warn(`${widget} search box not emptied`));
+      }
+      await page.keyboard.press('Escape').catch(warn('Escape not pressed'));
+    }
+  });
+});

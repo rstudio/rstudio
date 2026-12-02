@@ -742,6 +742,26 @@ void setInterruptsPending(bool pending)
 #endif
 }
 
+bool takeInterrupt()
+{
+   // on Windows a request starts out in UserBreak, and R moves one it meets
+   // while interrupts are suspended to R_interrupts_pending
+   bool requested = R_interrupts_pending != 0;
+#ifdef _WIN32
+   requested = requested || UserBreak != 0;
+#endif
+
+   // only a request that was seen is cleared: clearing the flags regardless
+   // would drop one made since they were read
+   if (requested)
+   {
+      setInterruptsPending(false);
+      R_interrupts_pending = 0;
+   }
+
+   return requested;
+}
+
 void checkUserInterrupt()
 {   
    R_CheckUserInterrupt();

@@ -54,13 +54,10 @@
    background-color: inherit;
 }
 
-/* The changelist styles its headers through .cellTableSortableHeader rather
-   than .cellTableHeader, because every changelist column happens to be sortable
-   and none of these are. It splits the work differently too: color comes from
-   .rstudio-themes-dark, while background and border come from three separate
-   flat-theme rules (.rstudio-themes-default / -dark-grey / -alternate). The
-   commit list needs the dark treatment only, so one rule covers all three
-   properties here. */
+/* The changelist splits its header theming: color comes from
+   .rstudio-themes-dark, background and border from three flat-theme rules
+   (.rstudio-themes-default / -dark-grey / -alternate). The commit list needs
+   the dark treatment only, so one rule covers all three properties here. */
 .rstudio-themes-dark .cellTableHeader {
    background-color: THEME_DARKGREY_BACKGROUND;
    border-color: THEME_DARKGREY_BORDER;

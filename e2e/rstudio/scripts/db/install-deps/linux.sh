@@ -108,17 +108,21 @@ have_postgres() {
 # depending on one person's side repository, and every build input
 # (unixODBC-devel, sqlite-devel, gcc, make) is in Rocky's own repos.
 #
-# Same source and version as the Windows installer this suite downloads, so
-# there is no additional host to trust.
+# Same source and version as the Windows installer this suite downloads. Both
+# come from the rstudio-buildtools S3 bucket, which holds byte-identical
+# copies: the author's site let its TLS certificate expire (2026-11-30), which
+# failed every run that downloaded from it.
 #
 # --prefix=/usr and --libdir chosen deliberately: the default /usr/local/lib is
 # not among the driverLibraries candidates in utils/db-targets.ts, and unixODBC
 # would not find it there either. Installing into the distro library directory
 # keeps one set of candidate paths working across the whole family.
 SQLITEODBC_VERSION="0.99991"
-SQLITEODBC_URL="https://ch-werner.hier-im-netz.de/sqliteodbc/sqliteodbc-${SQLITEODBC_VERSION}.tar.gz"
-# Computed from a fresh download of the URL above; re-verify and update
-# together with SQLITEODBC_VERSION if that ever changes.
+SQLITEODBC_URL="https://rstudio-buildtools.s3.amazonaws.com/odbc/sqliteodbc/${SQLITEODBC_VERSION}/sqliteodbc-${SQLITEODBC_VERSION}.tar.gz"
+# Mirrored from https://ch-werner.hier-im-netz.de/sqliteodbc/. To update,
+# upload the new tarball with
+# `aws s3 cp sqliteodbc-<version>.tar.gz s3://rstudio-buildtools/odbc/sqliteodbc/<version>/ --acl public-read`,
+# then change SQLITEODBC_VERSION and this digest together.
 SQLITEODBC_SHA256="4d94adb8d3cde1fa94a28aeb0dfcc7be73145bcdfcdf3d5e225434db31dc8a5c"
 
 build_sqliteodbc() {

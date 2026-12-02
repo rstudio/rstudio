@@ -23,6 +23,7 @@
 #include <core/FileSerializer.hpp>
 #include <core/system/Process.hpp>
 
+#include <session/SessionModuleContext.hpp>
 #include <session/SessionSourceDatabase.hpp>
 #include <session/prefs/UserPrefValues.hpp>
 
@@ -38,6 +39,7 @@ using modules::assistant::agentPathOverrideApplies;
 using modules::assistant::AgentStderrTail;
 using modules::assistant::AgentStdoutReader;
 using modules::assistant::focusDocumentForTesting;
+using modules::assistant::forwardDocChangeForTesting;
 using modules::assistant::agentRequestTimeout;
 using modules::assistant::agentStderrTail;
 using modules::assistant::agentStdoutErrorSummary;
@@ -50,6 +52,7 @@ using modules::assistant::resetForNewAgentForTesting;
 using modules::assistant::runBackgroundProcessingForTesting;
 using modules::assistant::resendFocusForTesting;
 using modules::assistant::ServicedClock;
+using modules::assistant::syncOpenDocumentsForTesting;
 using modules::assistant::writeQueuedAgentRequestsForTesting;
 using std::chrono::milliseconds;
 using std::chrono::seconds;
@@ -790,7 +793,20 @@ bool containsFocus(const std::vector<std::string>& writes, const std::string& ur
    return false;
 }
 
-// R documents in the source database, as the editor has them open.
+// The didOpen notification among the writes for uri, or "" if there is none.
+std::string didOpenFor(const std::vector<std::string>& writes, const std::string& uri)
+{
+   for (const std::string& write : writes)
+   {
+      if (write.find("textDocument/didOpen") != std::string::npos &&
+          write.find(uri) != std::string::npos)
+         return write;
+   }
+   return std::string();
+}
+
+// Documents (R, unless another type is given) in the source database, as the
+// editor has them open.
 class FocusedDocumentTest : public ::testing::Test
 {
 protected:
@@ -803,14 +819,22 @@ protected:
 
    void TearDown() override
    {
+      // As closing a document does; the event clears the database's record
+      // of the document's path, which remove() leaves.
       for (const std::string& id : ids_)
+      {
+         std::string path;
+         source_database::getPath(id, &path);
          source_database::remove(id);
+         source_database::events().onDocRemoved(id, path);
+      }
       dir_.removeIfExists();
    }
 
-   std::string openDocument(const std::string& fileName)
+   std::string openDocument(const std::string& fileName,
+                            const std::string& type = kSourceDocumentTypeRSource)
    {
-      auto pDoc = boost::make_shared<source_database::SourceDocument>(kSourceDocumentTypeRSource);
+      auto pDoc = boost::make_shared<source_database::SourceDocument>(type);
       moveTo(pDoc, fileName);
       ids_.push_back(pDoc->id());
       return pDoc->id();
@@ -824,6 +848,23 @@ protected:
       moveTo(pDoc, fileName);
    }
 
+   // As a Save As does before the document is written to the source
+   // database: the new name leads to the document, which still has the old
+   // one. Returns the URI of the new name.
+   std::string startSaveAs(const std::string& id, const std::string& fileName)
+   {
+      auto pDoc = boost::make_shared<source_database::SourceDocument>();
+      EXPECT_FALSE(source_database::get(id, pDoc));
+      std::string oldPath = pDoc->path();
+
+      FilePath path = dir_.completeChildPath(fileName);
+      EXPECT_FALSE(path.getParent().ensureDirectory());
+      core::writeStringToFile(path, "x <- 1\n");
+      EXPECT_FALSE(pDoc->setPathAndContents(module_context::createAliasedPath(path)));
+      source_database::events().onDocRenamed(oldPath, pDoc);
+      return modules::lsp::uriFromDocument(pDoc);
+   }
+
    std::string uri(const std::string& id)
    {
       auto pDoc = boost::make_shared<source_database::SourceDocument>();
@@ -832,12 +873,15 @@ protected:
    }
 
 private:
+   // Document paths are aliased to the home directory, as the session stores
+   // them; source_database::getId() looks documents up by that form.
    void moveTo(boost::shared_ptr<source_database::SourceDocument> pDoc,
                const std::string& fileName)
    {
       FilePath path = dir_.completeChildPath(fileName);
+      EXPECT_FALSE(path.getParent().ensureDirectory());
       core::writeStringToFile(path, "x <- 1\n");
-      EXPECT_FALSE(pDoc->setPathAndContents(path.getAbsolutePath()));
+      EXPECT_FALSE(pDoc->setPathAndContents(module_context::createAliasedPath(path)));
       EXPECT_FALSE(source_database::put(pDoc));
    }
 
@@ -879,6 +923,134 @@ TEST_F(FocusedDocumentTest, NewAgentIsNotSentFocusOfClosedDocument)
    resetForNewAgentForTesting();
    resendFocusForTesting();
    EXPECT_FALSE(containsFocus(writesAfterInitialization(), ""));
+}
+
+TEST_F(FocusedDocumentTest, NewAgentIsSentOpenContainerfileAsDockerfile)
+{
+   std::string id = openDocument("Containerfile", "dockerfile");
+
+   resetForNewAgentForTesting();
+   syncOpenDocumentsForTesting();
+   std::string didOpen = didOpenFor(writesAfterInitialization(), uri(id));
+   EXPECT_NE(didOpen.find("\"languageId\":\"dockerfile\""), std::string::npos) << didOpen;
+}
+
+TEST_F(FocusedDocumentTest, NewAgentIsSentDockerfileByNameAheadOfExtension)
+{
+   // As didOpen sends it when the document opens while the agent runs
+   std::string id = openDocument("Containerfile.py", kSourceDocumentTypePython);
+
+   resetForNewAgentForTesting();
+   syncOpenDocumentsForTesting();
+   std::string didOpen = didOpenFor(writesAfterInitialization(), uri(id));
+   EXPECT_NE(didOpen.find("\"languageId\":\"dockerfile\""), std::string::npos) << didOpen;
+}
+
+TEST_F(FocusedDocumentTest, NewAgentIsSentRDocumentWithDockerfileNameAsR)
+{
+   // As didOpen sends it when the document opens while the agent runs
+   std::string id = openDocument("Dockerfile.R");
+
+   resetForNewAgentForTesting();
+   syncOpenDocumentsForTesting();
+   std::string didOpen = didOpenFor(writesAfterInitialization(), uri(id));
+   EXPECT_NE(didOpen.find("\"languageId\":\"r\""), std::string::npos) << didOpen;
+}
+
+// R documents that are not sent while open: hidden ones, such as .Rprofile,
+// often hold tokens, as other hidden files do.
+class UnsentRDocumentTest : public FocusedDocumentTest,
+                            public ::testing::WithParamInterface<const char*>
+{
+};
+
+INSTANTIATE_TEST_SUITE_P(SessionAssistant,
+                         UnsentRDocumentTest,
+                         ::testing::Values(".Rprofile",
+                                           ".secrets.R",
+                                           ".config/setup.R",
+                                           ".config/nested/setup.R",
+                                           "Rprofile.site"));
+
+TEST_P(UnsentRDocumentTest, NewAgentIsNotSentOpenDocument)
+{
+   std::string id = openDocument(GetParam());
+
+   resetForNewAgentForTesting();
+   syncOpenDocumentsForTesting();
+   EXPECT_EQ(didOpenFor(writesAfterInitialization(), uri(id)), "");
+}
+
+TEST_P(UnsentRDocumentTest, NewAgentIsNotSentFocus)
+{
+   std::string id = openDocument(GetParam());
+   focusDocumentForTesting(id);
+
+   resetForNewAgentForTesting();
+   resendFocusForTesting();
+   EXPECT_FALSE(containsFocus(writesAfterInitialization(), uri(id)));
+}
+
+TEST_F(FocusedDocumentTest, NewAgentIsNotSentOpenQuartoDocumentInHiddenFolder)
+{
+   std::string id = openDocument(".config/notes.qmd", kSourceDocumentTypeQuartoMarkdown);
+
+   resetForNewAgentForTesting();
+   syncOpenDocumentsForTesting();
+   EXPECT_EQ(didOpenFor(writesAfterInitialization(), uri(id)), "");
+}
+
+TEST_F(FocusedDocumentTest, NewAgentIsSentFocusOfRDocumentReachedThroughDotFolders)
+{
+   // As file.edit("./sub/../analysis.R") opens it
+   std::string id = openDocument("./sub/../analysis.R");
+   focusDocumentForTesting(id);
+
+   resetForNewAgentForTesting();
+   resendFocusForTesting();
+   EXPECT_TRUE(containsFocus(writesAfterInitialization(), uri(id)));
+}
+
+TEST_F(FocusedDocumentTest, NewAgentIsSentFocusOfRDocumentWithoutExtension)
+{
+   std::string id = openDocument("Rprofile");
+   focusDocumentForTesting(id);
+
+   resetForNewAgentForTesting();
+   resendFocusForTesting();
+   EXPECT_TRUE(containsFocus(writesAfterInitialization(), uri(id)));
+}
+
+// Whether the writes include a change notification for uri.
+bool containsChange(const std::vector<std::string>& writes, const std::string& uri)
+{
+   for (const std::string& write : writes)
+   {
+      if (write.find("textDocument/didChange") != std::string::npos &&
+          write.find(uri) != std::string::npos)
+         return true;
+   }
+   return false;
+}
+
+TEST_F(FocusedDocumentTest, AgentIsSentChangeSavedUnderANewName)
+{
+   std::string id = openDocument("analysis.R");
+   resetForNewAgentForTesting();
+
+   std::string newUri = startSaveAs(id, "renamed.R");
+   forwardDocChangeForTesting(newUri, "y <- 2");
+   EXPECT_TRUE(containsChange(writesAfterInitialization(), newUri));
+}
+
+TEST_F(FocusedDocumentTest, AgentIsNotSentChangeSavedUnderAHiddenName)
+{
+   std::string id = openDocument("analysis.R");
+   resetForNewAgentForTesting();
+
+   std::string newUri = startSaveAs(id, ".config/setup.R");
+   forwardDocChangeForTesting(newUri, "token <- 'secret'");
+   EXPECT_FALSE(containsChange(writesAfterInitialization(), newUri));
 }
 
 TEST(SessionAssistant, InitializeOutlastsRequestTimeout)

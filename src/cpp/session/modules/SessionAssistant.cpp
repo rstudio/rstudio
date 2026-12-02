@@ -28,7 +28,9 @@
 
 #include <algorithm>
 
+#include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/find.hpp>
+#include <boost/algorithm/string/split.hpp>
 #include <boost/current_function.hpp>
 #include <boost/scope_exit.hpp>
 
@@ -425,33 +427,49 @@ json::Array getVariablesContext(const std::vector<std::string>& variablesInScope
    return variablesContext;
 }
 
+// Whether a file's name or location marks it as one that might hold secrets.
+bool isSensitivePath(const FilePath& documentPath)
+{
+   // Hidden files.
+   if (documentPath.isHidden())
+      return true;
+
+   // R startup files, which might set tokens.
+   std::string name = documentPath.getFilename();
+   if (name == "Renviron.site" || name == "Rprofile.site")
+      return true;
+
+   // Files within hidden folders (like .ssh), but not paths that merely go
+   // through "." or ".."
+   std::vector<std::string> components;
+   boost::algorithm::split(components, documentPath.getAbsolutePath(), boost::is_any_of("/"));
+   for (const std::string& component : components)
+   {
+      if (component.size() > 1 && component[0] == '.' && component != "..")
+         return true;
+   }
+
+   return false;
+}
+
 bool isIndexableFile(const FilePath& documentPath)
 {
-   // Don't index hidden files.
-   if (documentPath.isHidden())
+   if (isSensitivePath(documentPath))
       return false;
-   
-   // Don't index R files which might contain secrets.
-   std::string name = documentPath.getFilename();
-   if (name == "Renviron.site")
-      return false;
-   
-   // Don't index files within hidden folders (like .ssh)
-   std::string path = documentPath.getAbsolutePath();
-   if (path.find("/.") != std::string::npos)
-      return false;
-   
+
    // Don't index .Rproj files
    std::string ext = documentPath.getExtensionLowerCase();
    if (ext == ".rproj")
       return false;
 
-   // Handle Dockerfile with any extension (including none, the most common)
+   // Handle Dockerfile (or its Podman name, Containerfile) with any extension
+   // (including none, the most common)
    std::string stem = documentPath.getStem();
-   if (stem == "Dockerfile")
+   if (stem == "Dockerfile" || stem == "Containerfile")
       return true;
 
    // Handle extensionless Makefile / makefile
+   std::string name = documentPath.getFilename();
    if (name == "Makefile" || name == "makefile")
       return true;
 
@@ -471,19 +489,26 @@ bool isIndexableDocument(const boost::shared_ptr<source_database::SourceDocument
 
    // Our source database uses non-standard names for certain R file types,
    // so explicitly check for those and allow them to be indexed.
-   if (pDoc->isRFile() || pDoc->isRMarkdownDocument())
-      return true;
-   
+   bool isR = pDoc->isRFile() || pDoc->isRMarkdownDocument();
+
    // Allow indexing of Untitled documents if they have a known type.
    if (pDoc->isUntitled())
    {
+      if (isR)
+         return true;
+
       std::string type = pDoc->languageId();
       std::string ext = lsp::extensionFromLanguageId(type);
       return !ext.empty();
    }
-   
-   // Otherwise, check for known files / extensions.
+
+   // R documents are indexable whatever their extension, but not hidden ones
+   // (like ~/.Rprofile, which often holds tokens).
    FilePath docPath(pDoc->path());
+   if (isR)
+      return !isSensitivePath(docPath);
+
+   // Otherwise, check for known files / extensions.
    return isIndexableFile(docPath);
 }
 
@@ -1899,9 +1924,14 @@ void syncOpenDocuments()
       }
       else
       {
+         // Files known by name, such as Dockerfile, then the extension. R
+         // documents only by extension, so a Quarto document is sent as such.
          FilePath docPath(pDoc->path());
-         std::string ext = docPath.getExtensionLowerCase();
-         languageId = lsp::languageIdFromExtension(ext);
+         bool isR = pDoc->isRFile() || pDoc->isRMarkdownDocument();
+         if (!isR)
+            languageId = lsp::languageIdFromFilename(docPath);
+         if (languageId.empty())
+            languageId = lsp::languageIdFromExtension(docPath.getExtensionLowerCase());
       }
 
       if (languageId.empty())
@@ -1976,14 +2006,26 @@ void didOpen(lsp::DidOpenTextDocumentParams params)
       params.textDocument.text);
 }
 
-void didChange(lsp::DidChangeTextDocumentParams params)
+// Whether a document's file URI names a path that might hold secrets.
+bool isSensitiveUri(const std::string& uri)
 {
-   if (!checkAgentRunning())
-      return;
+   const std::string filePrefix = "file://";
+   if (!boost::algorithm::starts_with(uri, filePrefix))
+      return false;
 
-   // Skip if agent isn't fully initialized yet; syncOpenDocuments()
-   // will send the current document state after initialization
-   if (!s_agentInitialized)
+   // Aliased to the home directory, as the document paths checked by
+   // isIndexableDocument() are, so a hidden folder above it doesn't count here
+   // either.
+   FilePath path(uri.substr(filePrefix.size()));
+   return isSensitivePath(FilePath(module_context::createAliasedPath(path)));
+}
+
+void forwardDocChange(const lsp::DidChangeTextDocumentParams& params)
+{
+   // A Save As reports its change under the new path before the source
+   // database has the document there, so the document loaded below can still
+   // have the old path. Check the new one, which may be hidden.
+   if (isSensitiveUri(params.textDocument.uri))
       return;
 
    boost::shared_ptr<source_database::SourceDocument> pDoc(new source_database::SourceDocument);
@@ -2002,6 +2044,19 @@ void didChange(lsp::DidChangeTextDocumentParams params)
          contentChange.range,
          contentChange.text);
    }
+}
+
+void didChange(lsp::DidChangeTextDocumentParams params)
+{
+   if (!checkAgentRunning())
+      return;
+
+   // Skip if agent isn't fully initialized yet; syncOpenDocuments()
+   // will send the current document state after initialization
+   if (!s_agentInitialized)
+      return;
+
+   forwardDocChange(params);
 }
 
 void didClose(lsp::DidCloseTextDocumentParams params)
@@ -3343,9 +3398,28 @@ void focusDocumentForTesting(const std::string& documentId)
    didFocus(params, pDoc);
 }
 
+void forwardDocChangeForTesting(const std::string& uri, const std::string& text)
+{
+   lsp::DidChangeTextDocumentParams params = {
+      .textDocument = {
+         .uri = uri,
+         .version = 1,
+      },
+      .contentChanges = {
+         { .range = {}, .text = text },
+      },
+   };
+   forwardDocChange(params);
+}
+
 void resendFocusForTesting()
 {
    resendFocus();
+}
+
+void syncOpenDocumentsForTesting()
+{
+   syncOpenDocuments();
 }
 
 void resetForNewAgentForTesting()
