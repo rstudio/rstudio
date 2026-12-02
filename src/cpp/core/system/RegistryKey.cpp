@@ -47,7 +47,8 @@ Error RegistryKey::open(HKEY hKey, std::string subKey, REGSAM samDesired)
       ::RegCloseKey(hKey_);
    hKey_ = nullptr;
 
-   LONG error = ::RegOpenKeyEx(hKey, subKey.c_str(), 0, samDesired, &hKey_);
+   std::wstring wideSubKey = string_utils::utf8ToWide(subKey);
+   LONG error = ::RegOpenKeyExW(hKey, wideSubKey.c_str(), 0, samDesired, &hKey_);
    if (error != ERROR_SUCCESS)
    {
       hKey_ = nullptr;
@@ -63,15 +64,16 @@ Error RegistryKey::create(HKEY hKey, std::string subKey, REGSAM samDesired)
       ::RegCloseKey(hKey_);
    hKey_ = nullptr;
 
-   LONG error = ::RegCreateKeyEx(hKey,
-                                 subKey.c_str(),
-                                 0,
-                                 nullptr,
-                                 REG_OPTION_NON_VOLATILE,
-                                 samDesired,
-                                 nullptr,
-                                 &hKey_,
-                                 nullptr);
+   std::wstring wideSubKey = string_utils::utf8ToWide(subKey);
+   LONG error = ::RegCreateKeyExW(hKey,
+                                  wideSubKey.c_str(),
+                                  0,
+                                  nullptr,
+                                  REG_OPTION_NON_VOLATILE,
+                                  samDesired,
+                                  nullptr,
+                                  &hKey_,
+                                  nullptr);
    if (error != ERROR_SUCCESS)
    {
       hKey_ = nullptr;
@@ -234,26 +236,26 @@ std::vector<std::string> RegistryKey::keyNames()
    LONG result;
 
    DWORD subKeys, maxLen;
-   result = ::RegQueryInfoKey(hKey_, nullptr, nullptr, nullptr, &subKeys, &maxLen,
-                              nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+   result = ::RegQueryInfoKeyW(hKey_, nullptr, nullptr, nullptr, &subKeys, &maxLen,
+                               nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
 
-   std::vector<char> nameBuffer(maxLen+2);
+   std::vector<wchar_t> nameBuffer(maxLen+2);
    std::vector<std::string> results;
    results.reserve(subKeys);
 
    for (DWORD i = 0; ; i++)
    {
-      DWORD size = static_cast<DWORD>(nameBuffer.capacity());
-      LONG result = ::RegEnumKeyEx(hKey_,
-                                   i,
-                                   &nameBuffer[0],
-                                   &size,
-                                   nullptr, nullptr, nullptr, nullptr);
+      DWORD size = static_cast<DWORD>(nameBuffer.size());
+      LONG result = ::RegEnumKeyExW(hKey_,
+                                    i,
+                                    &nameBuffer[0],
+                                    &size,
+                                    nullptr, nullptr, nullptr, nullptr);
       switch (result)
       {
       case ERROR_SUCCESS:
-         results.push_back(std::string(&nameBuffer[0], size));
+         results.push_back(string_utils::wideToUtf8(std::wstring(&nameBuffer[0], size)));
          break;
       case ERROR_NO_MORE_ITEMS:
          return results;

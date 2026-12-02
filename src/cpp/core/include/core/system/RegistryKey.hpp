@@ -32,6 +32,9 @@ namespace rstudio {
 namespace core {
 namespace system {
 
+// Key paths, key names, value names and data are UTF-8, whatever the code
+// page of the process. The exception is getStringValue(), which still reads
+// through the ANSI API: its name and its result are in the system code page.
 class RegistryKey : boost::noncopyable
 {
 public:
@@ -52,7 +55,7 @@ public:
 
     // The string value 'name' as stored (REG_EXPAND_SZ data is not expanded,
     // unlike getStringValue()), with its kind in *pType. A value of any other
-    // kind fails with ERROR_INVALID_DATATYPE. Names and data are UTF-8.
+    // kind fails with ERROR_INVALID_DATATYPE.
     core::Error getValue(const std::string& name, std::string* pData, DWORD* pType);
 
     // set a REG_SZ or REG_EXPAND_SZ value

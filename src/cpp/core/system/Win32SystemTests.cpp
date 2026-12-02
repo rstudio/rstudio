@@ -26,7 +26,9 @@
 #include <core/system/RegistryKey.hpp>
 #include <core/system/System.hpp>
 #include <shared_core/FilePath.hpp>
+#include <shared_core/system/Win32StringUtils.hpp>
 #include <boost/algorithm/string/predicate.hpp>
+#include <boost/scope_exit.hpp>
 
 #include "Win32SystemDetail.hpp"
 
@@ -860,6 +862,92 @@ TEST(Win32SystemTest, RegistryKeyRoundTripsStringValuesAsStored)
    }
 
    EXPECT_EQ(ERROR_SUCCESS, ::RegDeleteKeyA(HKEY_CURRENT_USER, subKey.c_str()));
+}
+
+// The other side of each check goes through the wide API directly. A key made
+// and then reopened through the ANSI API round-trips under the same wrong
+// name, so RegistryKey checked against itself would pass either way.
+TEST(Win32SystemTest, RegistryKeyPathsAndNamesAreUtf8)
+{
+   std::string subKey = "Software\\RStudio-Tests-" + generateUuid(false);
+   std::wstring wideSubKey = string_utils::utf8ToWide(subKey);
+
+   BOOST_SCOPE_EXIT(&wideSubKey)
+   {
+      ::RegDeleteTreeW(HKEY_CURRENT_USER, wideSubKey.c_str());
+   }
+   BOOST_SCOPE_EXIT_END
+
+   RegistryKey parent;
+   Error error = parent.create(HKEY_CURRENT_USER, subKey, KEY_READ | KEY_WRITE);
+   ASSERT_FALSE(error) << error.asString();
+
+   // the accented letter is in code page 1252; the last two characters are in
+   // no single-byte code page
+   std::string name = "Caf\xC3\xA9-\xE6\x97\xA5\xE6\x9C\xAC";
+   const wchar_t* wideName = L"Caf\u00E9-\u65E5\u672C";
+   const wchar_t marker[] = L"marker";
+
+   HKEY hChild = nullptr;
+   LONG result = ::RegCreateKeyExW(
+         parent.handle(),
+         wideName,
+         0,
+         nullptr,
+         REG_OPTION_NON_VOLATILE,
+         KEY_READ | KEY_WRITE,
+         nullptr,
+         &hChild,
+         nullptr);
+   ASSERT_EQ(ERROR_SUCCESS, result);
+
+   result = ::RegSetValueExW(
+         hChild,
+         L"Marker",
+         0,
+         REG_SZ,
+         reinterpret_cast<const BYTE*>(marker),
+         sizeof(marker));
+   ::RegCloseKey(hChild);
+   ASSERT_EQ(ERROR_SUCCESS, result);
+
+   std::vector<std::string> names = parent.keyNames();
+   ASSERT_EQ(1u, names.size());
+   EXPECT_EQ(name, names[0]);
+
+   std::string data;
+   DWORD type = REG_NONE;
+
+   {
+      RegistryKey child;
+      error = child.open(HKEY_CURRENT_USER, subKey + "\\" + name, KEY_READ);
+      ASSERT_FALSE(error) << error.asString();
+      error = child.getValue("Marker", &data, &type);
+      ASSERT_FALSE(error) << error.asString();
+      EXPECT_EQ("marker", data);
+   }
+
+   // a name from keyNames() opens its key, which is how the Rtools scan uses it
+   {
+      RegistryKey child;
+      error = child.open(parent.handle(), names[0], KEY_READ);
+      ASSERT_FALSE(error) << error.asString();
+      error = child.getValue("Marker", &data, &type);
+      ASSERT_FALSE(error) << error.asString();
+      EXPECT_EQ("marker", data);
+   }
+
+   {
+      RegistryKey created;
+      error = created.create(HKEY_CURRENT_USER, subKey + "\\Z\xC3\xBCrich", KEY_READ | KEY_WRITE);
+      ASSERT_FALSE(error) << error.asString();
+   }
+
+   HKEY hCreated = nullptr;
+   result = ::RegOpenKeyExW(parent.handle(), L"Z\u00FCrich", 0, KEY_READ, &hCreated);
+   if (result == ERROR_SUCCESS)
+      ::RegCloseKey(hCreated);
+   EXPECT_EQ(ERROR_SUCCESS, result);
 }
 
 } // end namespace tests

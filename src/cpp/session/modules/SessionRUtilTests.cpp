@@ -24,6 +24,8 @@
 #include <core/system/RegistryKey.hpp>
 #include <core/system/System.hpp>
 
+#include <shared_core/system/Win32StringUtils.hpp>
+
 #include <r/RExec.hpp>
 #include <r/RSexp.hpp>
 
@@ -100,6 +102,79 @@ TEST(SessionRUtilTest, RegistryValuesReachRAsUtf8)
    ASSERT_FALSE(error) << error.asString();
    EXPECT_EQ(path, copy);
    EXPECT_EQ(static_cast<DWORD>(REG_EXPAND_SZ), type);
+}
+
+// The key is made and checked through the wide API directly: under R < 4.2
+// the process code page is not UTF-8, and a key path decoded in it names
+// another key, which the get would miss and the set and delete would fail on.
+TEST(SessionRUtilTest, RegistryKeyPathsFromRAreUtf8)
+{
+   // the accented letter is in code page 1252; the last two characters are in
+   // no single-byte code page
+   std::string subKey =
+         "Software\\RStudio-Tests-" + core::system::generateUuid(false) + "-Caf\xC3\xA9-\xE6\x97\xA5\xE6\x9C\xAC";
+   std::wstring wideSubKey = string_utils::utf8ToWide(subKey);
+   std::string keyPath = "HKCU\\" + subKey;
+   const wchar_t probe[] = L"probe";
+
+   HKEY hKey = nullptr;
+   LONG result = ::RegCreateKeyExW(
+         HKEY_CURRENT_USER,
+         wideSubKey.c_str(),
+         0,
+         nullptr,
+         REG_OPTION_NON_VOLATILE,
+         KEY_READ | KEY_WRITE,
+         nullptr,
+         &hKey,
+         nullptr);
+   ASSERT_EQ(ERROR_SUCCESS, result);
+
+   BOOST_SCOPE_EXIT(&hKey, &wideSubKey)
+   {
+      ::RegCloseKey(hKey);
+      ::RegDeleteKeyW(HKEY_CURRENT_USER, wideSubKey.c_str());
+   }
+   BOOST_SCOPE_EXIT_END
+
+   result = ::RegSetValueExW(
+         hKey,
+         L"Probe",
+         0,
+         REG_SZ,
+         reinterpret_cast<const BYTE*>(probe),
+         sizeof(probe));
+   ASSERT_EQ(ERROR_SUCCESS, result);
+
+   r::sexp::Protect protect;
+   SEXP valueSEXP = R_NilValue;
+   Error error = r::exec::RFunction(".rs.registryGetValue")
+         .addParam(keyPath)
+         .addParam("Probe")
+         .call(&valueSEXP, &protect);
+   ASSERT_FALSE(error) << error.asString();
+   ASSERT_EQ(VECSXP, TYPEOF(valueSEXP));
+
+   std::string data;
+   error = r::sexp::getNamedListElement(valueSEXP, "data", &data);
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_EQ("probe", data);
+
+   error = r::exec::RFunction(".rs.registrySetValue")
+         .addParam(keyPath)
+         .addParam("Written")
+         .addParam("written")
+         .addParam("String")
+         .call();
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_EQ(ERROR_SUCCESS, ::RegQueryValueExW(hKey, L"Written", nullptr, nullptr, nullptr, nullptr));
+
+   error = r::exec::RFunction(".rs.registryDeleteValue")
+         .addParam(keyPath)
+         .addParam("Probe")
+         .call();
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_EQ(ERROR_FILE_NOT_FOUND, ::RegQueryValueExW(hKey, L"Probe", nullptr, nullptr, nullptr, nullptr));
 }
 
 } // namespace tests
