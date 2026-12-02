@@ -25,6 +25,7 @@ import { app } from 'electron';
 import { getenv, launchEnvironment, setenv } from '../../../src/core/environment';
 import { kProjectNone, kRStudioInitialProject, kRStudioInitialWorkingDir } from '../../../src/core/r-user-data';
 import { ApplicationLaunch, resolveProjectFile } from '../../../src/main/application-launch';
+import { kOzonePlatformFromConfigSwitch } from '../../../src/main/electron-flags';
 import { MainWindow } from '../../../src/main/main-window';
 import { createSinonStubInstance, restore, saveAndClear } from '../unit-utils';
 
@@ -103,7 +104,8 @@ describe('ApplicationLaunch', () => {
       '--user-data-dir=/tmp/electron user data',
       '--automation-agent',
       '--no-sandbox',
-      '-enable-logging',
+      '--log-level=DEBUG',
+      '--logger-type=file',
     ];
 
     assert.deepEqual(launchArgs(switches, true), switches);
@@ -126,13 +128,13 @@ describe('ApplicationLaunch', () => {
 
   it('launchRStudio leaves out the project, files and directories this instance was started with', () => {
     const dir = projectDir();
-    const args = ['--automation-agent', path.join(dir, 'test.Rproj'), dir, 'script.R', '--no-sandbox'];
+    const args = ['--automation-agent', path.join(dir, 'test.Rproj'), dir, 'script.R', '-old.Rproj', '--no-sandbox'];
 
     assert.deepEqual(launchArgs(args, true), ['--automation-agent', '--no-sandbox']);
   });
 
   it('launchRStudio leaves out everything from a -- on, which Chromium reads as plain arguments', () => {
-    const args = ['--automation-agent', '--', '--no-sandbox', '-file-named-like-a-switch.R'];
+    const args = ['--automation-agent', '--', '--no-sandbox', '--file-named-like-a-switch.R'];
 
     assert.deepEqual(launchArgs(args, true), ['--automation-agent']);
   });
@@ -143,7 +145,7 @@ describe('ApplicationLaunch', () => {
       '--session-delay',
       '--session-exit',
       '--after-failed-update',
-      '-session-delay=5',
+      '--session-delay=5',
       '--Session-Exit',
       '--log-level=DEBUG',
     ];
@@ -155,6 +157,25 @@ describe('ApplicationLaunch', () => {
     const args = ['--session-delay-extra', '--run-diagnostics-dir=/tmp'];
 
     assert.deepEqual(launchArgs(args, true), args);
+  });
+
+  it('launchRStudio leaves out an Ozone platform that startup took from the configuration', () => {
+    // as planOzoneRelaunch() relaunches; the new instance reads the configuration itself
+    const args = ['--ozone-platform=wayland', `--${kOzonePlatformFromConfigSwitch}`, '--use-gl=angle'];
+
+    assert.deepEqual(launchArgs(args, true), ['--use-gl=angle']);
+  });
+
+  it('launchRStudio keeps an Ozone platform given on the command line', () => {
+    const args = ['--ozone-platform=x11', '--use-gl=angle'];
+
+    assert.deepEqual(launchArgs(args, true), args);
+  });
+
+  it('launchRStudio leaves out a request to log to the terminal, which the new instance is not attached to', () => {
+    const args = ['--logger-type=stderr', '--log-level=DEBUG'];
+
+    assert.deepEqual(launchArgs(args, true), ['--log-level=DEBUG']);
   });
 
   it('launchRStudio opens the project found in the working directory', () => {

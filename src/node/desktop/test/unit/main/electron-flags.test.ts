@@ -20,11 +20,14 @@ import path from 'path';
 
 import {
   ElectronFlagsConfig,
+  kOzonePlatformFromConfigSwitch,
   loadElectronFlags,
   OzonePlatformInputs,
   parseElectronFlags,
   planOzoneRelaunch,
 } from '../../../src/main/electron-flags';
+
+const kFromConfig = `--${kOzonePlatformFromConfigSwitch}`;
 
 function withTempDir(callback: (root: string) => void): void {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rstudio-electron-flags-'));
@@ -112,21 +115,26 @@ describe('Electron flags', () => {
       const argv = ['/usr/lib/rstudio/rstudio', '--use-gl=angle', 'project.Rproj'];
       const result = plan({ argv, config: confWith('--ozone-platform=x11\n--ozone-platform=wayland') });
 
-      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=wayland', '--use-gl=angle', 'project.Rproj']);
+      assert.deepEqual(result.relaunchArgs, [
+        '--ozone-platform=wayland',
+        kFromConfig,
+        '--use-gl=angle',
+        'project.Rproj',
+      ]);
       assert.include(result.message, '/home/user/.config/electron-flags.conf');
       assert.deepEqual(argv, ['/usr/lib/rstudio/rstudio', '--use-gl=angle', 'project.Rproj']);
     });
 
     it('relaunches when Chromium reports no platform', () => {
       const result = plan({ currentPlatform: undefined, config: confWith('--ozone-platform=x11') });
-      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=x11', 'project.Rproj']);
+      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=x11', kFromConfig, 'project.Rproj']);
     });
 
     it('keeps the switch ahead of a switch terminator', () => {
       const argv = ['/usr/lib/rstudio/rstudio', '--', 'script.R'];
       const result = plan({ argv, config: confWith('--ozone-platform=wayland') });
 
-      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=wayland', '--', 'script.R']);
+      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=wayland', kFromConfig, '--', 'script.R']);
     });
 
     it('reads the single-dash spelling on the command line, as Chromium does', () => {
@@ -141,7 +149,7 @@ describe('Electron flags', () => {
       const argv = ['/usr/lib/rstudio/rstudio', '--OZONE-PLATFORM=x11'];
       const result = plan({ argv, config: confWith('--ozone-platform=wayland') });
 
-      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=wayland', '--OZONE-PLATFORM=x11']);
+      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=wayland', kFromConfig, '--OZONE-PLATFORM=x11']);
     });
 
     it('reads every spelling that app.commandLine.appendSwitch accepts', () => {
@@ -151,11 +159,15 @@ describe('Electron flags', () => {
         'ozone=no -Ozone-Platform=wayland',
       ]) {
         const result = plan({ chromiumArguments });
-        assert.deepEqual(result.relaunchArgs, ['--ozone-platform=wayland', 'project.Rproj'], chromiumArguments);
+        assert.deepEqual(
+          result.relaunchArgs,
+          ['--ozone-platform=wayland', kFromConfig, 'project.Rproj'],
+          chromiumArguments,
+        );
       }
 
       const result = plan({ config: confWith('--OZONE-PLATFORM=wayland') });
-      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=wayland', 'project.Rproj']);
+      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=wayland', kFromConfig, 'project.Rproj']);
     });
 
     it('ignores an Ozone-like plain argument in RSTUDIO_CHROMIUM_ARGUMENTS', () => {
@@ -166,7 +178,7 @@ describe('Electron flags', () => {
       const argv = ['/usr/lib/rstudio/rstudio', '--', '--ozone-platform=x11'];
       const result = plan({ argv, config: confWith('--ozone-platform=wayland') });
 
-      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=wayland', '--', '--ozone-platform=x11']);
+      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=wayland', kFromConfig, '--', '--ozone-platform=x11']);
     });
 
     it('prefers RSTUDIO_CHROMIUM_ARGUMENTS over electron-flags.conf', () => {
@@ -176,7 +188,7 @@ describe('Electron flags', () => {
         config: confWith('--ozone-platform=wayland'),
       });
 
-      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=x11', 'project.Rproj']);
+      assert.deepEqual(result.relaunchArgs, ['--ozone-platform=x11', kFromConfig, 'project.Rproj']);
       assert.include(result.message, 'RSTUDIO_CHROMIUM_ARGUMENTS');
     });
 
