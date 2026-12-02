@@ -41779,7 +41779,7 @@ var Selection = /** @class */ (function () {
             }
         }
         else {
-            var tabSize = this.session.getTabSize();
+            var tabSize = this.session.getIndentSize();
             if (this.wouldMoveIntoSoftTab(cursor, tabSize, -1) && !this.session.getNavigateWithinSoftTabs()) {
                 this.moveCursorBy(0, -tabSize);
             }
@@ -41799,7 +41799,7 @@ var Selection = /** @class */ (function () {
             }
         }
         else {
-            var tabSize = this.session.getTabSize();
+            var tabSize = this.session.getIndentSize();
             var cursor = this.lead;
             if (this.wouldMoveIntoSoftTab(cursor, tabSize, 1) && !this.session.getNavigateWithinSoftTabs()) {
                 this.moveCursorBy(0, tabSize);
@@ -45420,8 +45420,8 @@ var EditSession = /** @class */ (function () {
         return this.$undoManager || this.$defaultUndoManager;
     };
     EditSession.prototype.getTabString = function () {
-        if (this.getUseSoftTabs()) {
-            return lang.stringRepeat(" ", this.getTabSize());
+        if (this.getUseSoftTabs() || this.$hasSeparateIndentSize()) {
+            return lang.stringRepeat(" ", this.getIndentSize());
         }
         else {
             return "\t";
@@ -45439,8 +45439,61 @@ var EditSession = /** @class */ (function () {
     EditSession.prototype.getTabSize = function () {
         return this.$tabSize;
     };
+    EditSession.prototype.setIndentSize = function (indentSize) {
+        this.setOption("indentSize", indentSize);
+    };
+    EditSession.prototype.getIndentSize = function () {
+        return this.$indentSize || this.$tabSize;
+    };
+    EditSession.prototype.$hasSeparateIndentSize = function () {
+        return this.getIndentSize() !== this.$tabSize;
+    };
+    EditSession.prototype.getUseMixedIndent = function () {
+        return !this.getUseSoftTabs() && this.$hasSeparateIndentSize();
+    };
+    EditSession.prototype.getIndentString = function (columns) {
+        if (this.getUseSoftTabs())
+            return lang.stringRepeat(" ", columns);
+        var tabSize = this.$tabSize;
+        return lang.stringRepeat("\t", Math.floor(columns / tabSize)) + lang.stringRepeat(" ", columns % tabSize);
+    };
+    EditSession.prototype.getIndentColumns = function (indent) {
+        return this.$getStringScreenWidth(indent)[0];
+    };
+    EditSession.prototype.normalizeIndent = function (indent) {
+        if (!this.getUseMixedIndent() || !/^[ \t]*$/.test(indent))
+            return indent;
+        return this.getIndentString(this.getIndentColumns(indent));
+    };
+    EditSession.prototype.normalizeRowIndents = function (startRow, endRow) {
+        if (!this.getUseMixedIndent())
+            return;
+        var tokenizer = this.bgTokenizer;
+        var row = Math.min(tokenizer.currentLine, startRow);
+        for (; row < startRow; row++)
+            tokenizer.getTokens(row);
+        for (; row <= endRow; row++) {
+            var token = this.getTokenAt(row, 0);
+            if (token && /\bstring\b/.test(token.type))
+                continue;
+            var indent = /^[ \t]*/.exec(this.getLine(row))[0];
+            this.$replaceRowIndent(row, indent, this.normalizeIndent(indent));
+        }
+    };
+    EditSession.prototype.$shiftRowIndent = function (row, delta) {
+        var indent = /^[ \t]*/.exec(this.getLine(row))[0];
+        var columns = Math.max(0, this.getIndentColumns(indent) + delta);
+        this.$replaceRowIndent(row, indent, this.getIndentString(columns));
+    };
+    EditSession.prototype.$replaceRowIndent = function (row, oldIndent, newIndent) {
+        var common = 0;
+        while (common < oldIndent.length && oldIndent[common] === newIndent[common])
+            common++;
+        if (common < oldIndent.length || common < newIndent.length)
+            this.replace(new Range(row, common, row, oldIndent.length), newIndent.slice(common));
+    };
     EditSession.prototype.isTabStop = function (position) {
-        return this.$useSoftTabs && (position.column % this.$tabSize === 0);
+        return this.$useSoftTabs && (position.column % this.getIndentSize() === 0);
     };
     EditSession.prototype.setNavigateWithinSoftTabs = function (navigateWithinSoftTabs) {
         this.setOption("navigateWithinSoftTabs", navigateWithinSoftTabs);
@@ -45926,12 +45979,23 @@ var EditSession = /** @class */ (function () {
         return toRange;
     };
     EditSession.prototype.indentRows = function (startRow, endRow, indentString) {
+        if (this.$hasSeparateIndentSize() && /^\t+$/.test(indentString)) {
+            var delta = indentString.length * this.getIndentSize();
+            for (var row = startRow; row <= endRow; row++)
+                this.$shiftRowIndent(row, delta);
+            return;
+        }
         indentString = indentString.replace(/\t/g, this.getTabString());
         for (var row = startRow; row <= endRow; row++)
             this.doc.insertInLine({ row: row, column: 0 }, indentString);
     };
     EditSession.prototype.outdentRows = function (range) {
         var rowRange = range.collapseRows();
+        if (this.$hasSeparateIndentSize()) {
+            for (var row = rowRange.start.row; row <= rowRange.end.row; ++row)
+                this.$shiftRowIndent(row, -this.getIndentSize());
+            return;
+        }
         var deleteRange = new Range(0, 0, 0, 0);
         var size = this.getTabSize();
         for (var i = rowRange.start.row; i <= rowRange.end.row; ++i) {
@@ -46840,6 +46904,19 @@ config.defineOptions(EditSession.prototype, "session", {
             }
         },
         initialValue: 4,
+        handlesSet: true
+    },
+    indentSize: {
+        set: function (indentSize) {
+            indentSize = parseInt(indentSize);
+            if (!(indentSize > 0))
+                indentSize = 0;
+            if (this.$indentSize !== indentSize) {
+                this.$indentSize = indentSize;
+                this._signal("changeTabSize");
+            }
+        },
+        initialValue: 0,
         handlesSet: true
     },
     navigateWithinSoftTabs: { initialValue: false },
@@ -49423,6 +49500,40 @@ var Editor = /** @class */ (function () {
             e = { text: e };
         this._signal("paste", e);
         var text = e.text;
+        var session = this.session;
+        if (!session.getUseMixedIndent())
+            return this.$insertPastedText(text);
+        var doc = session.getDocument();
+        var inserted = [];
+        var onChange = function (delta) {
+            if (delta.action == "insert") {
+                inserted.push({
+                    start: doc.createAnchor(delta.start.row, delta.start.column),
+                    end: doc.createAnchor(delta.end.row, delta.end.column)
+                });
+            }
+        };
+        doc.on("change", onChange);
+        try {
+            var result = this.$insertPastedText(text);
+        }
+        finally {
+            doc.off("change", onChange);
+        }
+        inserted.forEach(function (range) {
+            var startRow = range.start.row;
+            var endRow = range.end.row;
+            if (/\S/.test(session.getLine(startRow).slice(0, range.start.column)))
+                startRow++;
+            if (range.end.column === 0)
+                endRow--;
+            range.start.detach();
+            range.end.detach();
+            session.normalizeRowIndents(startRow, endRow);
+        });
+        return result;
+    };
+    Editor.prototype.$insertPastedText = function (text) {
         var lineMode = text === clipboard.lineMode;
         var session = this.session;
         if (!this.inMultiSelectMode || this.inVirtualSelectionMode) {
@@ -49457,10 +49568,12 @@ var Editor = /** @class */ (function () {
         var session = this.session;
         var mode = session.getMode();
         var cursor = this.getCursorPosition();
+        var transformed = false;
         if (this.getBehavioursEnabled() && !pasted) {
             var transform = mode.transformAction(session.getState(cursor.row), 'insertion', this, session, text);
             if (transform) {
                 if (text !== transform.text) {
+                    transformed = true;
                     if (!this.inVirtualSelectionMode) {
                         this.session.mergeUndoDeltas = false;
                         this.mergeNextCommand = false;
@@ -49505,10 +49618,15 @@ var Editor = /** @class */ (function () {
         if (this.$enableAutoIndent) {
             if (session.getDocument().isNewLine(text)) {
                 var lineIndent = mode.getNextLineIndent(lineState, line.slice(0, cursor.column), session.getTabString());
-                session.insert({ row: cursor.row + 1, column: 0 }, lineIndent);
+                session.insert({ row: cursor.row + 1, column: 0 }, session.normalizeIndent(lineIndent));
             }
             if (shouldOutdent)
                 mode.autoOutdent(lineState, session, cursor.row);
+        }
+        if (transformed) {
+            var addedRows = text.split("\n").length - 1;
+            if (addedRows > 0)
+                session.normalizeRowIndents(cursor.row + 1, cursor.row + addedRows);
         }
     };
     Editor.prototype.autoIndent = function () {
@@ -49528,7 +49646,7 @@ var Editor = /** @class */ (function () {
                 if (row > 0) {
                     prevLineState = session.getState(row - 1);
                     prevLine = session.getLine(row - 1);
-                    lineIndent = mode.getNextLineIndent(prevLineState, prevLine, tab);
+                    lineIndent = session.normalizeIndent(mode.getNextLineIndent(prevLineState, prevLine, tab));
                 }
                 var line = session.getLine(row);
                 var currIndent = mode.$getIndent(line);
@@ -49692,7 +49810,23 @@ var Editor = /** @class */ (function () {
     Editor.prototype.getFadeFoldWidgets = function () {
         return this.getOption("fadeFoldWidgets");
     };
+    Editor.prototype.$outdentToIndentStop = function () {
+        var session = this.session;
+        if (!session.getUseMixedIndent())
+            return false;
+        var cursor = this.getCursorPosition();
+        var indent = session.getLine(cursor.row).slice(0, cursor.column);
+        if (!/^[ \t]+$/.test(indent))
+            return false;
+        var size = session.getIndentSize();
+        var columns = session.getIndentColumns(indent);
+        var target = (Math.ceil(columns / size) - 1) * size;
+        session.$replaceRowIndent(cursor.row, indent, session.getIndentString(target));
+        return true;
+    };
     Editor.prototype.remove = function (dir) {
+        if (dir == "left" && this.selection.isEmpty() && this.$outdentToIndentStop())
+            return;
         if (this.selection.isEmpty()) {
             if (dir == "left")
                 this.selection.selectLeft();
@@ -49824,8 +49958,20 @@ var Editor = /** @class */ (function () {
         }
         var line = session.getLine(range.start.row);
         var position = range.start;
-        var size = session.getTabSize();
+        var size = session.getIndentSize();
         var column = session.documentToScreenColumn(position.row, position.column);
+        if (session.getUseMixedIndent()) {
+            var target = column + size - column % size;
+            var before = line.slice(0, position.column);
+            if (!/^[ \t]*$/.test(before))
+                return this.insert(lang.stringRepeat(" ", target - column));
+            if (!range.isEmpty()) {
+                session.remove(range);
+                this.clearSelection();
+            }
+            session.$replaceRowIndent(position.row, before, session.getIndentString(target));
+            return;
+        }
         if (this.session.getUseSoftTabs()) {
             var count = (size - column % size);
             var indentString = lang.stringRepeat(" ", count);
@@ -51522,6 +51668,25 @@ var SnippetManager = /** @class */ (function () {
     return SnippetManager;
 }());
 oop.implement(SnippetManager.prototype, EventEmitter);
+var normalizeSnippetIndents = function (session, tokens) {
+    for (var i = 0; i < tokens.length; i++) {
+        var token = tokens[i];
+        if (typeof token != "string" || token[0] != "\n")
+            continue;
+        var indent = token.slice(1);
+        for (var j = i + 1; j < tokens.length; j++) {
+            var next = tokens[j];
+            if (typeof next != "string" || next[0] == "\n")
+                break;
+            var space = /^[ \t]*/.exec(next)[0];
+            indent += space;
+            tokens[j] = next.slice(space.length);
+            if (tokens[j])
+                break;
+        }
+        tokens[i] = "\n" + session.normalizeIndent(indent);
+    }
+};
 var processSnippetText = function (editor, snippetText, options) {
     if (options === void 0) { options = {}; }
     var cursor = editor.getCursorPosition();
@@ -51540,6 +51705,8 @@ var processSnippetText = function (editor, snippetText, options) {
             return x.replace(/\t/g, tabString);
         return x;
     });
+    if (editor.session.getUseMixedIndent())
+        normalizeSnippetIndents(editor.session, tokens);
     var tabstops = [];
     tokens.forEach(function (p, i) {
         if (typeof p != "object")
@@ -53801,7 +53968,8 @@ var Text = /** @class */ (function () {
     };
     Text.prototype.$computeTabString = function () {
         var tabSize = this.session.getTabSize();
-        this.tabSize = tabSize; var tabStr = this.$tabStrings = [0];
+        this.tabSize = tabSize;
+        this.indentSize = this.session.getIndentSize(); var tabStr = this.$tabStrings = [0];
         for (var i = 1; i < tabSize + 1; i++) {
             if (this.showTabs) {
                 var span = this.dom.createElement("span");
@@ -54040,7 +54208,61 @@ var Text = /** @class */ (function () {
         }
         return screenColumn + value.length;
     };
+    Text.prototype.$renderIndentGuideByColumn = function (parent, value, max) {
+        var indent = /^[ \t]*/.exec(value)[0];
+        if (!indent || indent.length - 1 >= max)
+            return value;
+        var covers = [];
+        var ends = [];
+        for (var i = 0; i < indent.length; i++) {
+            var width = indent[i] == "\t" ? this.session.getScreenTabSize(covers.length) : 1;
+            for (var j = 0; j < width; j++) {
+                covers.push(indent[i]);
+                ends.push(j == width - 1 ? 1 : 0);
+            }
+        }
+        var size = this.indentSize;
+        var guideColumns = Math.floor((covers.length - 1) / size) * size;
+        if (guideColumns == 0)
+            return value;
+        var endColumn = guideColumns;
+        while (!ends[endColumn - 1])
+            endColumn++;
+        for (var start = 0; start < endColumn; start += size) {
+            var end = Math.min(start + size, endColumn);
+            var isTab = covers[start] == "\t";
+            var invisible = isTab ? this.showTabs : this.showSpaces;
+            var text = "";
+            var charCount = 0;
+            for (var column = start; column < end; column++) {
+                var visible = covers[column] == "\t" ? this.showTabs && this.TAB_CHAR : this.showSpaces && this.SPACE_CHAR;
+                text += visible || " ";
+                charCount += ends[column];
+            }
+            var span = this.dom.createElement("span");
+            span.className = (start < guideColumns ? "ace_indent-guide" : "")
+                + (invisible ? " ace_invisible ace_invisible_" + (isTab ? "tab" : "space") : "");
+            span.textContent = text;
+            span.firstChild["charCount"] = charCount;
+            parent.appendChild(span);
+        }
+        this.$indentGuideColumns = endColumn;
+        this.$highlightIndentGuide();
+        var chars = 0;
+        for (var column = 0; column < endColumn; column++)
+            chars += ends[column];
+        return value.substr(chars);
+    };
+    Text.prototype.$indentGuideLength = function (line) {
+        var indent = /^\s*/.exec(line)[0];
+        if (this.session.$hasSeparateIndentSize())
+            return this.session.getIndentColumns(indent);
+        return indent.length;
+    };
     Text.prototype.renderIndentGuide = function (parent, value, max) {
+        this.$indentGuideColumns = 0;
+        if (this.session.$hasSeparateIndentSize())
+            return this.$renderIndentGuideByColumn(parent, value, max);
         var cols = value.search(this.$indentGuideRe);
         if (cols <= 0 || cols >= max)
             return value;
@@ -54076,8 +54298,8 @@ var Text = /** @class */ (function () {
         if (!lines)
             return;
         var cursor = this.session.selection.getCursor();
-        var initialIndent = /^\s*/.exec(this.session.doc.getLine(cursor.row))[0].length;
-        var elementIndentLevel = Math.floor(initialIndent / this.tabSize);
+        var initialIndent = this.$indentGuideLength(this.session.doc.getLine(cursor.row));
+        var elementIndentLevel = Math.floor(initialIndent / this.indentSize);
         this.$highlightIndentGuideMarker = {
             indentLevel: elementIndentLevel,
             start: cursor.row
@@ -54103,7 +54325,7 @@ var Text = /** @class */ (function () {
                 this.$highlightIndentGuideMarker.dir = 1;
                 for (var i = cursor.row + 1; i < lines.length; i++) {
                     var line = lines[i];
-                    var currentIndent = /^\s*/.exec(line)[0].length;
+                    var currentIndent = this.$indentGuideLength(line);
                     if (line !== '') {
                         this.$highlightIndentGuideMarker.end = i;
                         if (currentIndent <= initialIndent)
@@ -54189,6 +54411,7 @@ var Text = /** @class */ (function () {
             if (i == 0 && this.displayIndentGuides) {
                 chars = value.length;
                 value = this.renderIndentGuide(lineEl, value, splitChars);
+                screenColumn = this.$indentGuideColumns;
                 if (!value)
                     continue;
                 chars -= value.length;
@@ -54227,6 +54450,7 @@ var Text = /** @class */ (function () {
             var value = token.value;
             if (i == 0 && this.displayIndentGuides) {
                 value = this.renderIndentGuide(parent, value);
+                screenColumn = this.$indentGuideColumns;
                 if (!value)
                     continue;
             }

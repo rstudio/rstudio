@@ -86,6 +86,54 @@ TEST(RProjectFileTests, UnknownSortedFieldPreservedAlongsideEditorTheme)
    projPath.removeIfExists();
 }
 
+TEST(RProjectFileTests, TabCharacterWidthRoundTrips)
+{
+   FilePath projPath;
+   ASSERT_FALSE(FilePath::tempFilePath(".Rproj", projPath));
+
+   RProjectConfig config;
+   config.useSpacesForTab = false;
+   config.numSpacesForTab = 4;
+   config.tabCharacterWidth = 8;
+
+   ASSERT_FALSE(writeProjectFile(projPath, RProjectBuildDefaults(), config));
+
+   std::string contents;
+   ASSERT_FALSE(readStringFromFile(projPath, &contents));
+   EXPECT_NE(contents.find("TabCharacterWidth: 8\n"), std::string::npos);
+
+   RProjectConfig readConfig;
+   std::string errMsg;
+   ASSERT_FALSE(readProjectFile(projPath, &readConfig, &errMsg));
+   EXPECT_EQ(readConfig.numSpacesForTab, 4);
+   EXPECT_EQ(readConfig.tabCharacterWidth, 8);
+
+   projPath.removeIfExists();
+}
+
+TEST(RProjectFileTests, UnsetTabCharacterWidthOmitted)
+{
+   FilePath projPath;
+   ASSERT_FALSE(FilePath::tempFilePath(".Rproj", projPath));
+
+   // a stale value among the preserved fields must not survive either
+   RProjectConfig config;
+   config.sortedFields["TabCharacterWidth"] = "8";
+
+   ASSERT_FALSE(writeProjectFile(projPath, RProjectBuildDefaults(), config));
+
+   std::string contents;
+   ASSERT_FALSE(readStringFromFile(projPath, &contents));
+   EXPECT_EQ(contents.find("TabCharacterWidth"), std::string::npos);
+
+   RProjectConfig readConfig;
+   std::string errMsg;
+   ASSERT_FALSE(readProjectFile(projPath, &readConfig, &errMsg));
+   EXPECT_EQ(readConfig.tabCharacterWidth, 0);
+
+   projPath.removeIfExists();
+}
+
 } // anonymous namespace
 } // namespace r_util
 } // namespace core

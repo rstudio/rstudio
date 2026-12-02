@@ -124,6 +124,18 @@ public class EditSession extends JavaScriptObject
       this.setTabSize(tabSize);
    }-*/;
 
+   public native final int getIndentSize() /*-{
+      return this.getIndentSize();
+   }-*/;
+
+   public native final void setIndentSize(int indentSize) /*-{
+      this.setIndentSize(indentSize);
+   }-*/;
+
+   public native final String normalizeIndent(String indent) /*-{
+      return this.normalizeIndent(indent);
+   }-*/;
+
    /**
     * Number of rows
     */

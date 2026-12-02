@@ -88,6 +88,7 @@ struct RProjectConfig
         enableCodeIndexing(true),
         useSpacesForTab(true),
         numSpacesForTab(2),
+        tabCharacterWidth(0),
         useNativePipeOperator(DefaultValue),
         autoAppendNewline(false),
         stripTrailingWhitespace(false),
@@ -145,6 +146,9 @@ struct RProjectConfig
    bool enableCodeIndexing;
    bool useSpacesForTab;
    int numSpacesForTab;
+
+   // columns occupied by a tab character; 0 when it is numSpacesForTab
+   int tabCharacterWidth;
    int useNativePipeOperator;
    bool autoAppendNewline;
    bool stripTrailingWhitespace;

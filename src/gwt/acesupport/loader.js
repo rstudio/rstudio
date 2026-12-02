@@ -519,7 +519,7 @@ oop.inherits(RStudioEditSession, EditSession);
    this.applyIndent = function(lineNum, indent) {
       var line = this.getLine(lineNum);
       var matchLen = line.match(/^\s*/g)[0].length;
-      this.replace(new Range(lineNum, 0, lineNum, matchLen), indent);
+      this.replace(new Range(lineNum, 0, lineNum, matchLen), this.normalizeIndent(indent));
    };
 
    this.setDisableOverwrite = function(disableOverwrite) {
@@ -605,6 +605,7 @@ function cloneSession(session) {
    var clone = new RStudioEditSession(session.getDocument(), new TextMode());
    clone.setUndoManager(session.getUndoManager());
    clone.setTabSize(session.getTabSize());
+   clone.setIndentSize(session.getOption("indentSize"));
    clone.setUseSoftTabs(session.getUseSoftTabs());
    clone.setOverwrite(session.getOverwrite());
    clone.setUseWrapMode(session.getUseWrapMode());

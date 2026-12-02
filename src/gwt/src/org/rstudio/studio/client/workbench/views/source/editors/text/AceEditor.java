@@ -3124,9 +3124,36 @@ public class AceEditor implements DocDisplay
       getSession().setWrapLimitRange(min, max);
    }
 
+   // Here the "tab size" is the size of one level of indentation, as in the
+   // 'num_spaces_for_tab' preference. A tab character is as wide as that
+   // unless it has been given a width of its own.
    public void setTabSize(int tabSize)
    {
-      getSession().setTabSize(tabSize);
+      indentSize_ = tabSize;
+      applyTabSizes();
+   }
+
+   public void setTabCharacterWidth(int width)
+   {
+      tabCharacterWidth_ = width;
+      applyTabSizes();
+   }
+
+   // For files where a leading tab is syntax (e.g. a Makefile): one level of
+   // indentation is always one tab character, whatever the tab settings are.
+   public void enforceHardTabs()
+   {
+      enforceHardTabs_ = true;
+      setUseSoftTabs(false);
+      applyTabSizes();
+   }
+
+   private void applyTabSizes()
+   {
+      EditSession session = getSession();
+      int indentSize = indentSize_ > 0 ? indentSize_ : session.getTabSize();
+      session.setTabSize(tabCharacterWidth_ > 0 ? tabCharacterWidth_ : indentSize);
+      session.setIndentSize(enforceHardTabs_ ? 0 : indentSize);
    }
 
    public void autoDetectIndentation(boolean on)
@@ -3137,6 +3164,15 @@ public class AceEditor implements DocDisplay
       JsArrayString lines = getLines();
       if (lines.length() < 5)
          return;
+
+      int mixedIndentSize = StringUtil.detectMixedIndent(lines);
+      if (mixedIndentSize > 0)
+      {
+         setUseSoftTabs(false);
+         setTabCharacterWidth(StringUtil.MIXED_INDENT_TAB_WIDTH);
+         setTabSize(mixedIndentSize);
+         return;
+      }
 
       int indentSize = StringUtil.detectIndent(lines);
       if (indentSize > 0)
@@ -3375,14 +3411,12 @@ public class AceEditor implements DocDisplay
       String line = StringUtil.substring(getCurrentLine(),
             0, cursorPosition.getColumn());
       String tab = session.getTabString();
-      int tabSize = session.getTabSize();
 
-      return session.getMode().getNextLineIndent(
+      return session.normalizeIndent(session.getMode().getNextLineIndent(
             state,
             line,
             tab,
-            tabSize,
-            row);
+            row));
    }
 
    @Override
@@ -4426,7 +4460,7 @@ public class AceEditor implements DocDisplay
 
    public int getTabSize()
    {
-      return widget_.getEditor().getSession().getTabSize();
+      return widget_.getEditor().getSession().getIndentSize();
    }
 
    // TODO: Enable similar logic for C++ mode?
@@ -5599,6 +5633,9 @@ public class AceEditor implements DocDisplay
    private final AceBackgroundHighlighter bgChunkHighlighter_;
    private final AceEditorBackgroundLinkHighlighter bgLinkHighlighter_;
    private int scrollTarget_ = 0;
+   private int indentSize_ = 0;
+   private int tabCharacterWidth_ = 0;
+   private boolean enforceHardTabs_ = false;
    private HandlerRegistration scrollCompleteReg_;
    private final AceEditorMixins mixins_;
    private final AceEditorEditLinesHelper editLines_;

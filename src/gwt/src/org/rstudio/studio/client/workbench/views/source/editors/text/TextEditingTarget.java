@@ -2151,6 +2151,7 @@ public class TextEditingTarget implements
       {
          primaryDisplay_.setUseSoftTabs(projConfig_.useSoftTabs());
          primaryDisplay_.setTabSize(projConfig_.getTabSize());
+         primaryDisplay_.setTabCharacterWidth(projConfig_.getTabCharacterWidth());
       }
 
       // ensure that Makefile and Makevars always use tabs
@@ -2161,7 +2162,7 @@ public class TextEditingTarget implements
             view_.setAccessibleName(name_.getValue());
             FileSystemItem item = FileSystemItem.createFile(event.getValue());
             if (shouldEnforceHardTabs(item))
-               primaryDisplay_.setUseSoftTabs(false);
+               primaryDisplay_.enforceHardTabs();
          }
       }));
 

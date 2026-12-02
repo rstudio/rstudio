@@ -217,6 +217,8 @@ public interface DocDisplay extends HasValueChangeHandlers<VoidResponse>,
    boolean getUseWrapMode();
    void setWrapLimitRange(Integer min, Integer max);
    void setTabSize(int tabSize);
+   void setTabCharacterWidth(int width);
+   void enforceHardTabs();
    void autoDetectIndentation(boolean on);
    void setShowPrintMargin(boolean on);
    void setPrintMarginColumn(int column);
