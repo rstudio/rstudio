@@ -259,6 +259,11 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('Enter');
         await expect(dialog, pass).toBeVisible({ timeout: TIMEOUTS.fileOpen });
+        // Let the preview finish: one still loading when the cleanup deletes
+        // the file reports it missing in an Error dialog, which then holds
+        // focus in later tests.
+        await expect(dialog.frameLocator('iframe[title="Data Preview"]')
+          .locator('th[data-col-idx="1"]'), pass).toBeVisible({ timeout: 45000 });
 
         await page.keyboard.press('Escape');
         await expect(dialog, pass).toHaveCount(0);
