@@ -1603,6 +1603,22 @@ int setDescriptorAcl(int descriptor, acl_t acl, int* pErrorNumber)
 
 #endif
 
+#ifndef _WIN32
+
+// The group bits of the parent's mode, translated for a claim directory.
+// Where the owning group differs from the parent's, its members get only
+// what both the parent's group and "other" would have.
+mode_t claimDirectoryGroupPermissions(const struct stat& parentInfo,
+                                      bool groupAligned)
+{
+   mode_t groupPermissions = (parentInfo.st_mode >> 3) & 07;
+   return groupAligned
+      ? groupPermissions
+      : groupPermissions & (parentInfo.st_mode & 07);
+}
+
+#endif
+
 #ifdef __linux__
 
 struct PosixAccessControlList
@@ -1819,40 +1835,42 @@ Error addPosixAclEntry(acl_t* pAcl,
    return Success();
 }
 
+// Copies the parent's POSIX ACL onto a new claim directory, translated for
+// its owner and owning group. *pFallbackGroupPermissions receives the group
+// bits to use if the directory ends up with only a mode: never more than its
+// owning group has on the parent. Where the parent has named ACL entries, its
+// mode's group bits are the ACL mask rather than the owning group's access,
+// so they serve only where ACLs are unsupported. A directory left too narrow
+// is rebuilt by the contender that cannot use it (see acquireClaim()); one
+// left too wide is not.
 Error applyTranslatedPosixAcl(const FilePath& parent,
                               const struct stat& parentInfo,
                               const struct stat& preparedInfo,
                               int descriptor,
-                              bool* pApplied)
+                              bool* pApplied,
+                              mode_t* pFallbackGroupPermissions)
 {
    *pApplied = false;
+   gid_t childGroup = preparedInfo.st_gid;
+
    PosixAccessControlList parentAccess;
    Error error = readPosixAccessControlList(parent, &parentAccess);
    if (error && isAclUnsupported(error.getCode()))
+   {
+      // The mode is the parent's whole policy.
+      *pFallbackGroupPermissions = claimDirectoryGroupPermissions(
+         parentInfo,
+         childGroup == parentInfo.st_gid);
       return Success();
+   }
    if (error)
+   {
+      // The group bits may be a mask; grant only what anyone would have.
+      *pFallbackGroupPermissions = claimDirectoryGroupPermissions(
+         parentInfo,
+         false);
       return error;
-
-   std::vector<gid_t> processGroups;
-   error = currentGroups(&processGroups);
-   if (error)
-      return error;
-
-   uid_t childOwner = ::geteuid();
-   gid_t childGroup = preparedInfo.st_gid;
-   mode_t childOwnerPermissions = currentUserPermissions(
-      parentAccess,
-      parentInfo,
-      processGroups);
-   // The successful mkdir proved these permissions at creation time. Keep
-   // the creator able to publish and later retire claims if the parent ACL
-   // changed while its metadata was being copied.
-   childOwnerPermissions |= 03;
-
-   std::map<uid_t, mode_t> namedUsers = parentAccess.users;
-   namedUsers.erase(childOwner);
-   if (parentInfo.st_uid != childOwner)
-      namedUsers[parentInfo.st_uid] |= parentAccess.owner;
+   }
 
    std::map<gid_t, mode_t> namedGroups = parentAccess.groups;
    mode_t childGroupPermissions = 0;
@@ -1879,9 +1897,30 @@ Error applyTranslatedPosixAcl(const FilePath& parent,
       for (const auto& namedGroup : parentAccess.groups)
          childGroupPermissions &= namedGroup.second;
    }
+   *pFallbackGroupPermissions = childGroupPermissions;
 
    if (parentInfo.st_gid != childGroup)
       namedGroups[parentInfo.st_gid] |= parentAccess.group;
+
+   std::vector<gid_t> processGroups;
+   error = currentGroups(&processGroups);
+   if (error)
+      return error;
+
+   uid_t childOwner = ::geteuid();
+   mode_t childOwnerPermissions = currentUserPermissions(
+      parentAccess,
+      parentInfo,
+      processGroups);
+   // The successful mkdir proved these permissions at creation time. Keep
+   // the creator able to publish and later retire claims if the parent ACL
+   // changed while its metadata was being copied.
+   childOwnerPermissions |= 03;
+
+   std::map<uid_t, mode_t> namedUsers = parentAccess.users;
+   namedUsers.erase(childOwner);
+   if (parentInfo.st_uid != childOwner)
+      namedUsers[parentInfo.st_uid] |= parentAccess.owner;
 
    acl_t childAcl = ::acl_init(
       static_cast<int>(
@@ -2131,17 +2170,11 @@ void reportClaimDirectoryPermissionFallback(Error error,
    LOG_ERROR(error);
 }
 
-// The parent's mode, translated for a directory owned by this process. Where
-// the owning group differs from the parent's, its members get only what
-// both the parent's group and "other" would have.
+// The parent's mode, translated for a directory owned by this process.
 mode_t claimDirectoryMode(const struct stat& parentInfo,
                           mode_t ownerPermissions,
-                          bool groupAligned)
+                          mode_t groupPermissions)
 {
-   mode_t groupPermissions = groupAligned
-      ? (parentInfo.st_mode >> 3) & 07
-      : ((parentInfo.st_mode >> 3) & 07) &
-           (parentInfo.st_mode & 07);
    return (parentInfo.st_mode & S_ISGID) |
           (ownerPermissions << 6) |
           (groupPermissions << 3) |
@@ -2150,7 +2183,7 @@ mode_t claimDirectoryMode(const struct stat& parentInfo,
 
 // Gives a new claim directory the parent's access policy, as closely as the
 // filesystem allows. Every step is best-effort: one that fails gives way to
-// a simpler, possibly wider, approximation of the parent's policy, and if
+// a simpler approximation of the parent's policy, and if
 // even the mode cannot be set the directory keeps what the filesystem gave
 // it. A contender that then cannot use the directory retires the empty
 // namespace and rebuilds it (see acquireClaim()).
@@ -2199,22 +2232,27 @@ void applyClaimDirectoryPermissions(const FilePath& parent,
 
 #ifdef __linux__
    bool aclApplied = false;
+   mode_t groupPermissions = 0;
    Error error = applyTranslatedPosixAcl(
       parent,
       parentInfo,
       preparedInfo,
       descriptor,
-      &aclApplied);
+      &aclApplied,
+      &groupPermissions);
    if (error)
       reportClaimDirectoryPermissionFallback(error, parent);
 
    struct stat appliedInfo;
    if (aclApplied && ::fstat(descriptor, &appliedInfo) == -1)
    {
+      // The ACL is in place. A mode computed without its current group class
+      // bits would overwrite its mask, so leave it as is; only the setgid
+      // bit is lost.
       reportClaimDirectoryPermissionFallback(
          systemCallError("fstat", errno, ERROR_LOCATION),
          parent);
-      aclApplied = false;
+      return;
    }
 
    mode_t mode;
@@ -2233,7 +2271,7 @@ void applyClaimDirectoryPermissions(const FilePath& parent,
       }
       // mkdir() already proved write and search access.
       ownerPermissions |= 03;
-      mode = claimDirectoryMode(parentInfo, ownerPermissions, groupAligned);
+      mode = claimDirectoryMode(parentInfo, ownerPermissions, groupPermissions);
    }
 #elif defined(__APPLE__)
    mode_t ownerPermissions;
@@ -2275,12 +2313,15 @@ void applyClaimDirectoryPermissions(const FilePath& parent,
       }
    }
 
-   mode_t mode = claimDirectoryMode(parentInfo, ownerPermissions, groupAligned);
+   mode_t mode = claimDirectoryMode(
+      parentInfo,
+      ownerPermissions,
+      claimDirectoryGroupPermissions(parentInfo, groupAligned));
 #else
    mode_t mode = claimDirectoryMode(
       parentInfo,
       (parentInfo.st_mode >> 6) & 07,
-      groupAligned);
+      claimDirectoryGroupPermissions(parentInfo, groupAligned));
 #endif
 
    int errorNumber;

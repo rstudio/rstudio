@@ -2058,7 +2058,9 @@ TEST_F(FileLockingTest, ClaimCreationFallsBackToModeWhenAclWriteIsDenied)
 
 // Any other refusal, including EPERM on a directory this process owns, also
 // falls back to the parent's mode bits instead of failing the lock: claim
-// directories hold no application data.
+// directories hold no application data. On Linux the parent has a named
+// entry, so its mode's group bits are the ACL mask; the fallback must give
+// the owning group only its own entry's permissions, not the mask's.
 TEST_F(FileLockingTest, ClaimCreationFallsBackToModeOnAnyAclError)
 {
 #if defined(__APPLE__) || defined(__linux__)
@@ -2067,8 +2069,22 @@ TEST_F(FileLockingTest, ClaimCreationFallsBackToModeOnAnyAclError)
       GTEST_SKIP() << "filesystem has no ACL support";
    ASSERT_EQ(0, aclError) << "could not prepare parent ACL";
 
+#ifdef __linux__
+   std::string parentAcl = fmt::format(
+      "user::rwx,user:{}:rwx,group::r-x,mask::rwx,other::---",
+      ::geteuid() + 1);
+   ASSERT_TRUE(setAccessAcl(root_, parentAcl, &aclError))
+      << "errno " << aclError;
+   mode_t expectedMode = 0750;
+#endif
+
    struct stat parentInfo;
    ASSERT_EQ(0, ::stat(root_.getAbsolutePath().c_str(), &parentInfo));
+#ifdef __APPLE__
+   mode_t expectedMode = parentInfo.st_mode & 0777;
+#else
+   ASSERT_EQ(static_cast<mode_t>(0770), parentInfo.st_mode & 0777);
+#endif
    FilePath claimDirectory = claimPathFor(lockFilePath_).getParent();
 
    for (int errorNumber : {EPERM, EACCES, EIO})
@@ -2079,7 +2095,8 @@ TEST_F(FileLockingTest, ClaimCreationFallsBackToModeOnAnyAclError)
       ASSERT_FALSE(lock.acquire(lockFilePath_)) << "errno " << errorNumber;
       struct stat claimInfo;
       ASSERT_EQ(0, ::stat(claimDirectory.getAbsolutePath().c_str(), &claimInfo));
-      EXPECT_EQ(parentInfo.st_mode & 0777, claimInfo.st_mode & 0777);
+      EXPECT_EQ(expectedMode, claimInfo.st_mode & 0777)
+         << "errno " << errorNumber;
       EXPECT_FALSE(lock.release());
 
       // rebuild the claim directory on the next pass
