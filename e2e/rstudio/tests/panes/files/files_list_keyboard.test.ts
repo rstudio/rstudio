@@ -170,13 +170,17 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
 
       // Hold Enter: the first keydown opens the folder, which puts focus on
       // "..". Playwright sends a second keydown on a key it holds as a repeat,
-      // which must not go back up.
+      // which must not go back up. Playwright would also send the page's next
+      // Enter as a repeat if this one weren't released.
       await page.keyboard.down('Enter');
-      await expect(filesPanel.locator('div[title="inner.txt"]')).toBeVisible();
-      await expect.poll(() => focusedCell(page))
-        .toEqual({ row: 0, column: NAME_COLUMN, name: '..' });
-      await page.keyboard.down('Enter');
-      await page.keyboard.up('Enter');
+      try {
+        await expect(filesPanel.locator('div[title="inner.txt"]')).toBeVisible();
+        await expect.poll(() => focusedCell(page))
+          .toEqual({ row: 0, column: NAME_COLUMN, name: '..' });
+        await page.keyboard.down('Enter');
+      } finally {
+        await page.keyboard.up('Enter');
+      }
       await waitForListing();
       await expect(filesPanel.locator('div[title="inner.txt"]')).toBeVisible();
       expect(await focusedCell(page)).toEqual({ row: 0, column: NAME_COLUMN, name: '..' });
