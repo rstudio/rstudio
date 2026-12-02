@@ -149,6 +149,43 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
     }
   });
 
+  // Only a plain first press opens a name: a held Enter's repeats would go on
+  // to open whatever has focus next, and a modifier makes it a shortcut.
+  test('Enter held down or with a modifier does not open the focused name', async ({ rstudioPage: page }) => {
+    const consoleActions = new ConsolePaneActions(page);
+    const cdp = await page.context().newCDPSession(page);
+    const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+
+    try {
+      const filesPanel = await showTestFolder(page, consoleActions);
+      await tabIntoList(page, filesPanel);
+      await arrowDownTo(page, 'sub');
+
+      await page.keyboard.press('Shift+Enter');
+      // A held key's repeats are marked as such. Playwright can't hold a key,
+      // so the repeat is sent through the DevTools protocol.
+      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', autoRepeat: true, ...enter });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
+
+      // A listing would show well within this time.
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+      await expect(filesPanel.locator('div[title="notes.txt"]')).toBeVisible();
+      expect(await focusedCell(page)).toEqual(expect.objectContaining({ name: 'sub', column: NAME_COLUMN }));
+
+      // The same key without the repeat mark opens the folder, so the check
+      // above isn't passing because the key never arrived.
+      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...enter });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
+      await expect(filesPanel.locator('div[title="inner.txt"]')).toBeVisible();
+    } finally {
+      await cdp.detach();
+      await consoleActions.executeInConsole(
+        `unlink(${DIR}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
+        { wait: true },
+      );
+    }
+  });
+
   test('a folder that loads slowly leaves focus where the user moved it', async ({ rstudioPage: page }) => {
     const consoleActions = new ConsolePaneActions(page);
     let listing: Awaited<ReturnType<typeof holdListFiles>> | undefined;
