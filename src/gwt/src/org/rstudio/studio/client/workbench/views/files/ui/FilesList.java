@@ -343,6 +343,7 @@ public class FilesList extends Composite
          }
       };
       sizeColumn.setSortable(true);
+      sizeColumn.setCellStyleNames(ELLIPSIS_CELL);
       filesDataGrid_.addColumn(sizeColumn, new ResizableHeader(filesDataGrid_, constants_.sizeText()));
       filesDataGrid_.setColumnWidth(sizeColumn, SIZE_COLUMN_WIDTH_PIXELS, Unit.PX);
 
@@ -371,6 +372,7 @@ public class FilesList extends Composite
          }
       };
       modColumn.setSortable(true);
+      modColumn.setCellStyleNames(ELLIPSIS_CELL);
       filesDataGrid_.addColumn(modColumn, new ResizableHeader(filesDataGrid_, constants_.modifiedText()));
       filesDataGrid_.setColumnWidth(modColumn, MODIFIED_COLUMN_WIDTH_PIXELS, Unit.PX);
 
@@ -829,6 +831,8 @@ public class FilesList extends Composite
    static final int CHECK_COLUMN_WIDTH_PIXELS = 30;
    // wide enough for the "Type" header beside its sort icon
    private static final int ICON_COLUMN_WIDTH_PIXELS = 56;
+   private static final String ELLIPSIS_CELL =
+         FilesListDataGridResources.INSTANCE.dataGridStyle().ellipsisCell();
    private static final int SIZE_COLUMN_WIDTH_PIXELS = 80;
    private static final int MODIFIED_COLUMN_WIDTH_PIXELS = 160;
 

@@ -39,24 +39,23 @@ async function sortBy(filesPanel: Locator, name: string): Promise<void> {
   await expect(header).toHaveAttribute('aria-sort', /^(ascending|descending)$/);
 }
 
-// How the header's label is laid out: the box that directly holds its text,
-// whether that text overflows the box, and how the box renders the overflow.
-async function labelLayout(header: Locator, label: string) {
-  return header.evaluate((th, text) => {
-    const walker = document.createTreeWalker(th, NodeFilter.SHOW_TEXT);
+// How a header's or cell's text is laid out: whether it overflows the box that
+// directly holds it, and how that box renders the overflow.
+async function textLayout(container: Locator, text: string) {
+  return container.evaluate((el, wanted) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let node: Node | null;
-    while ((node = walker.nextNode()) && node.textContent !== text);
+    while ((node = walker.nextNode()) && node.textContent !== wanted);
     if (!node?.parentElement)
-      throw new Error(`no text node "${text}" in header: ${th.outerHTML}`);
+      throw new Error(`no text node "${wanted}" in: ${el.outerHTML}`);
     const box = node.parentElement;
     const style = getComputedStyle(box);
     return {
-      width: box.getBoundingClientRect().width,
       overflows: box.scrollWidth > box.clientWidth,
       overflow: style.overflowX,
       textOverflow: style.textOverflow,
     };
-  }, label);
+  }, text);
 }
 
 // Drags the resize handle on the left edge of column `index` by dx pixels.
@@ -156,10 +155,11 @@ test.describe('Files pane table structure (#19173)', () => {
 });
 
 // The icon column's header was blank until sorted, when it showed only the
-// sort arrow; it now shows "Type" whether sorted or not. A label too long for
-// its column was cut off mid-letter, since the header's ellipsis styling sat on
-// the <th> while the text is in boxes inside it (#19858).
-test.describe('Files pane header labels (#19858)', () => {
+// sort arrow; it now shows "Type" whether sorted or not. Header labels and Size
+// and Modified values too long for their column were cut off mid-letter, since
+// the ellipsis styling sat on the <th> or <td> while the text is in boxes
+// inside it (#19858).
+test.describe('Files pane column labels and values (#19858)', () => {
   // Columns as DataGrid numbers them; a resize handle sits on its column's left edge.
   const SIZE_COLUMN = 3;
   const MODIFIED_COLUMN = 4;
@@ -172,11 +172,17 @@ test.describe('Files pane header labels (#19858)', () => {
     await expect(header).toHaveAttribute('aria-sort', 'ascending');
   }
 
-  async function expectEllipsis(header: Locator, label: string, state: string): Promise<void> {
-    const layout = await labelLayout(header, label);
-    expect(layout.overflows, `"${label}" is too long for its column, ${state}`).toBe(true);
-    expect(layout, `"${label}" ends in an ellipsis, ${state}`)
+  async function expectEllipsis(container: Locator, text: string, state: string): Promise<void> {
+    const layout = await textLayout(container, text);
+    expect(layout.overflows, `"${text}" is too long for its column, ${state}`).toBe(true);
+    expect(layout, `"${text}" ends in an ellipsis, ${state}`)
       .toMatchObject({ overflow: 'hidden', textOverflow: 'ellipsis' });
+  }
+
+  async function expectCellEllipsis(cell: Locator): Promise<void> {
+    const text = await cell.textContent();
+    expect(text, 'the cell has to have text').toBeTruthy();
+    await expectEllipsis(cell, text!, 'in a file row');
   }
 
   test('the Type header shows its whole label, sorted or not', async ({ rstudioPage: page }) => {
@@ -185,9 +191,9 @@ test.describe('Files pane header labels (#19858)', () => {
 
     try {
       await sortByNameAscending(filesPanel);
-      expect((await labelLayout(typeHeader, 'Type')).overflows, 'unsorted').toBe(false);
+      expect((await textLayout(typeHeader, 'Type')).overflows, 'unsorted').toBe(false);
       await sortBy(filesPanel, 'Type');
-      expect((await labelLayout(typeHeader, 'Type')).overflows, 'sorted').toBe(false);
+      expect((await textLayout(typeHeader, 'Type')).overflows, 'sorted').toBe(false);
     } finally {
       await sortByNameAscending(filesPanel);
     }
@@ -210,12 +216,27 @@ test.describe('Files pane header labels (#19858)', () => {
       expect(Math.abs(offset), 'icon center from cell center, px').toBeLessThanOrEqual(1);
   });
 
-  test('labels too long for their column end in an ellipsis', async ({ rstudioPage: page }) => {
-    const filesPanel = await showHomeInFiles(page);
+  test('text too long for its column ends in an ellipsis', async ({ rstudioPage: page }) => {
+    const consoleActions = new ConsolePaneActions(page);
+    const dir = 'file.path(tempdir(), "files-ellipsis")';
+    const file = 'large.bin';
+    const filesPanel = page.locator(FILES_PANEL);
     const nameHeader = columnHeader(filesPanel, 'Name');
+    const sizeHeader = columnHeader(filesPanel, 'Size');
     const modifiedHeader = columnHeader(filesPanel, 'Modified');
 
     try {
+      // A file of known size, so its Size value is long enough to overflow.
+      await consoleActions.executeInConsole(
+        `local({ d <- ${dir}; dir.create(d, showWarnings = FALSE); ` +
+        `writeBin(raw(123456), file.path(d, "${file}")); .rs.api.filesPaneNavigate(d) })`,
+        { wait: true },
+      );
+      await executeCommand(page, 'activateFiles');
+      const fileRow = filesPanel.locator('tbody tr')
+        .filter({ has: page.locator(`div[title="${file}"]`) });
+      await expect(fileRow).toBeVisible();
+
       // Narrowing Modified while it is sorted also shows that its resize
       // handle still works beside the sort icon.
       await sortBy(filesPanel, 'Modified');
@@ -225,8 +246,15 @@ test.describe('Files pane header labels (#19858)', () => {
       await dragResizeHandle(page, filesPanel, MODIFIED_COLUMN, modifiedWidth - NARROW_WIDTH);
       await expect.poll(() => headerWidth(modifiedHeader)).toBeLessThanOrEqual(NARROW_WIDTH + 2);
       await expectEllipsis(modifiedHeader, 'Modified', 'sorted');
+      await expectCellEllipsis(fileRow.locator('td').nth(MODIFIED_COLUMN));
       await sortBy(filesPanel, 'Name');
       await expectEllipsis(modifiedHeader, 'Modified', 'unsorted');
+
+      // Narrowing Size widens Modified again.
+      await dragResizeHandle(page, filesPanel, MODIFIED_COLUMN,
+        NARROW_WIDTH - await headerWidth(sizeHeader));
+      await expect.poll(() => headerWidth(sizeHeader)).toBeLessThanOrEqual(NARROW_WIDTH + 2);
+      await expectCellEllipsis(fileRow.locator('td').nth(SIZE_COLUMN));
 
       // Name's text sits directly in its sort button, not in a box of
       // ResizableHeader's.
@@ -237,6 +265,10 @@ test.describe('Files pane header labels (#19858)', () => {
       await sortBy(filesPanel, 'Type');
       await expectEllipsis(nameHeader, 'Name', 'unsorted');
     } finally {
+      await consoleActions.executeInConsole(
+        `unlink(${dir}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
+        { wait: true },
+      );
       // Refresh restores the default column widths.
       await executeCommand(page, 'refreshFiles');
       await sortByNameAscending(filesPanel);

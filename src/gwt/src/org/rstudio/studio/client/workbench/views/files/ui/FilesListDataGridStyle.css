@@ -58,6 +58,15 @@
   margin-top: -3px;
 }
 
+/* The cell clips its overflow, but a text column's text sits in GWT's div
+   inside the cell, which the cell's text-overflow doesn't reach. Only text
+   columns get this: in the checkbox column, the div is the checkbox's height,
+   so clipping it would cut off the checkbox's focus ring. */
+.ellipsisCell > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .dataGridLastColumnHeader {
   border-right: none;
 }
