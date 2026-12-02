@@ -15,9 +15,11 @@ import { executeInConsole, executeInConsoleChecked } from '@pages/console_pane.p
 import { heredoc } from './heredoc';
 import { rPathLiteral } from './r';
 
-// Holds the session's own R_USER_CONFIG_DIR ("" when it had none) while a
-// suite's is in place.
+// Holds the session's own R_USER_CONFIG_DIR while a suite's is in place,
+// after a prefix: setting a variable to "" removes it on Windows, which
+// would lose the record of a session that had none.
 const SAVED = 'PW_SAVED_R_USER_CONFIG_DIR';
+const SAVED_PREFIX = 'was:';
 
 /** Point the session's rsconnect at `dir`, which need not exist yet. */
 export async function isolateRsconnectConfig(page: Page, dir: string): Promise<void> {
@@ -26,7 +28,7 @@ export async function isolateRsconnectConfig(page: Page, dir: string): Promise<v
     heredoc`
       {
         if (is.na(Sys.getenv("${SAVED}", NA)))
-          Sys.setenv(${SAVED} = Sys.getenv("R_USER_CONFIG_DIR"))
+          Sys.setenv(${SAVED} = paste0("${SAVED_PREFIX}", Sys.getenv("R_USER_CONFIG_DIR")))
         Sys.setenv(R_USER_CONFIG_DIR = ${rPathLiteral(dir)})
       }
     `,
@@ -41,8 +43,9 @@ export async function restoreRsconnectConfig(page: Page): Promise<void> {
       local({
         saved <- Sys.getenv("${SAVED}", NA)
         if (!is.na(saved)) {
-          if (nzchar(saved))
-            Sys.setenv(R_USER_CONFIG_DIR = saved)
+          was <- substring(saved, nchar("${SAVED_PREFIX}") + 1)
+          if (nzchar(was))
+            Sys.setenv(R_USER_CONFIG_DIR = was)
           else
             Sys.unsetenv("R_USER_CONFIG_DIR")
           Sys.unsetenv("${SAVED}")

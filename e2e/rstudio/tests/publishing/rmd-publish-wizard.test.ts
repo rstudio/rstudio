@@ -16,6 +16,7 @@ import { dismissAllModals } from '@utils/commands';
 import { ConnectMock } from '@utils/connect-mock';
 import { openFile, seedSandboxFile } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
+import { holdRpc } from '@utils/rpc';
 import { isolateRsconnectConfig, restoreRsconnectConfig } from '@utils/rsconnect';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { sessionsRunLocally } from '@utils/session-liveness';
@@ -137,18 +138,30 @@ test.describe.serial('publishing an R Markdown document', () => {
       await connect?.close();
     });
 
-    test('the wizard offers to publish from the account', async ({ rstudioPage: page }) => {
+    test('the wizard offers to publish once the account list arrives', async ({ rstudioPage: page }) => {
       skipUnlessPackagesAvailable();
       test.skip(!connectReachable, 'the Connect mock is unreachable from a remote rsession');
 
+      // The page asks for the document's files and for the accounts at once.
+      // Hold the accounts back so the files arrive first, which is when the
+      // wizard's buttons are enabled.
       await openFile(page, rmdPath);
-      const wizard = await openPublishPage(page);
-      await expect(wizard.locator(ACCOUNT_LIST)).toContainText(`${connect.accountName}:`, { timeout: 30000 });
-      await expect(documentRow(wizard)).toBeVisible({ timeout: 30000 });
-      await expect(wizard.locator(PUBLISH_BTN)).toBeEnabled({ timeout: 30000 });
+      const accounts = await holdRpc(page, 'get_rsconnect_account_list');
+      try {
+        const wizard = await openPublishPage(page);
+        await expect(documentRow(wizard)).toBeVisible({ timeout: 30000 });
+        await expect(wizard.locator(CANCEL_BTN)).toBeEnabled({ timeout: 30000 });
+        await expect(wizard.locator(PUBLISH_BTN)).toBeDisabled();
 
-      await wizard.locator(CANCEL_BTN).click();
-      await expect(wizard).toBeHidden();
+        await accounts.release();
+        await expect(wizard.locator(ACCOUNT_LIST)).toContainText(`${connect.accountName}:`, { timeout: 30000 });
+        await expect(wizard.locator(PUBLISH_BTN)).toBeEnabled({ timeout: 30000 });
+
+        await wizard.locator(CANCEL_BTN).click();
+        await expect(wizard).toBeHidden();
+      } finally {
+        await accounts.release();
+      }
     });
   });
 });

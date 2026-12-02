@@ -19,7 +19,7 @@ import { dismissAllModals } from '@utils/commands';
 import { ConnectMock } from '@utils/connect-mock';
 import { openFile, seedSandboxFile } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
-import { waitForRpcResponse } from '@utils/rpc';
+import { holdRpc, waitForRpcResponse } from '@utils/rpc';
 import { isolateRsconnectConfig, restoreRsconnectConfig } from '@utils/rsconnect';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { sessionsRunLocally } from '@utils/session-liveness';
@@ -162,6 +162,32 @@ test.describe.serial('publishing a plumber api', () => {
       await expect(page.locator(DEPLOY_OUTPUT)).toContainText('Successfully deployed', { timeout: 30000 });
     }
 
+    test('Publish becomes available once the account list arrives', async ({ rstudioPage: page }) => {
+      skipUnlessConnectReachable();
+
+      // The dialog asks for the API's files and for the accounts at once.
+      // Hold the accounts back so the files arrive first, which is when the
+      // dialog's buttons are enabled.
+      await openFile(page, apiPath);
+      const accounts = await holdRpc(page, 'get_rsconnect_account_list');
+      try {
+        const dialog = await clickPublish(page);
+        const apiFile = dialog.getByRole('row').filter({ hasText: 'plumber.R' });
+        await expect(apiFile).toBeVisible({ timeout: 30000 });
+        await expect(dialog.locator(CANCEL_BTN)).toBeEnabled({ timeout: 30000 });
+        await expect(page.locator(DEPLOY_BTN)).toBeDisabled();
+
+        await accounts.release();
+        await expect(dialog.locator(ACCOUNT_LIST)).toContainText(`${connect.accountName}:`, { timeout: 30000 });
+        await expect(page.locator(DEPLOY_BTN)).toBeEnabled({ timeout: 30000 });
+
+        await dialog.locator(CANCEL_BTN).click();
+        await expect(dialog).toBeHidden();
+      } finally {
+        await accounts.release();
+      }
+    });
+
     test('publishing deploys the API to Posit Connect', async ({ rstudioPage: page }) => {
       skipUnlessConnectReachable();
       test.setTimeout(DEPLOY_TIMEOUT + 90_000);
@@ -177,16 +203,16 @@ test.describe.serial('publishing a plumber api', () => {
       await expect(dialog.locator(ACCOUNT_LIST)).toContainText(connect.serverName);
 
       // The title starts as the directory's name. The content's name is
-      // generated from the title as it is typed, one request per keystroke,
-      // and Publish uses whichever name arrived last: wait for the one
-      // generated from the whole title.
+      // generated from the title on each key-up, and Publish uses whichever
+      // name arrived last: enter the title with a single key-up, and wait
+      // for the name generated from it.
       const title = dialog.getByLabel('Title:');
       await expect(title).toHaveValue(API_DIR);
       const nameGenerated = waitForRpcResponse(page, 'generate_app_name', {
         request: (request) => (request.postData() ?? '').includes(JSON.stringify(API_TITLE)),
       });
-      await title.press('ControlOrMeta+a');
-      await title.pressSequentially(API_TITLE);
+      await title.fill(API_TITLE);
+      await title.press('End');
       expect((await nameGenerated).result).toMatchObject({ name: API_NAME, valid: true });
 
       await publishAndWait(page, dialog, 1);
