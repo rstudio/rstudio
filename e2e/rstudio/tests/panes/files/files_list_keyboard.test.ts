@@ -13,6 +13,7 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { documentCloseAllNoSave, executeCommand } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
+import { holdListFiles } from '@utils/file-dialogs';
 
 const FILES_PANEL = '#rstudio_workbench_panel_files';
 const NAME_COLUMN = 2;
@@ -141,6 +142,37 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
         .toMatch(/\/files-keyboard\/notes\.txt$/);
     } finally {
       await documentCloseAllNoSave(page);
+      await consoleActions.executeInConsole(
+        `unlink(${DIR}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
+        { wait: true },
+      );
+    }
+  });
+
+  test('a folder that loads slowly leaves focus where the user moved it', async ({ rstudioPage: page }) => {
+    const consoleActions = new ConsolePaneActions(page);
+    let listing: Awaited<ReturnType<typeof holdListFiles>> | undefined;
+
+    try {
+      const filesPanel = await showTestFolder(page, consoleActions);
+      await tabIntoList(page, filesPanel);
+      await arrowDownTo(page, 'sub');
+
+      listing = await holdListFiles(page, (path) => path.endsWith('/sub'));
+      await page.keyboard.press('Enter');
+      await expect.poll(() => listing!.held()).toBe(1);
+      await executeCommand(page, 'activateConsole');
+      const consoleInput = page.locator('#rstudio_console_input .ace_text-input');
+      await expect(consoleInput).toBeFocused();
+
+      listing.release();
+      await expect(filesPanel.locator('div[title="inner.txt"]')).toBeVisible();
+      // The list takes focus a tick after its listing shows, so give it time
+      // to, before checking that it didn't.
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 250)));
+      await expect(consoleInput).toBeFocused();
+    } finally {
+      await listing?.cleanup();
       await consoleActions.executeInConsole(
         `unlink(${DIR}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
         { wait: true },
