@@ -63,10 +63,14 @@ string(FIND "${RSTUDIO_PACKAGE_OS}" "SUSE" SUSE_POS)
 
 #
 # Package configuration.
-# Everything an overlay may override or extend is set in this section.
-# The overlay is included at the end of it.
+# The settings an overlay may override or extend are set in this section, and
+# the overlay is included at the end of it. Two inputs are set elsewhere:
+#   - RSTUDIO_PACKAGE_FILE_NAME_OVERRIDE is never set here; an overlay may set
+#     it to change the package file name (it defaults to CPACK_PACKAGE_NAME).
+#   - the Desktop CPACK_PACKAGE_NAME comes from package/CMakeLists.txt.
 #
 
+# PACKAGE_LONG_DESCRIPTION is based on the description in docs/user/rstudio/index.qmd
 set(PACKAGE_LONG_DESCRIPTION "RStudio is an integrated development environment (IDE) designed to support multiple languages, including both R and Python. It includes a console, syntax-highlighting editor that supports direct code execution, and a variety of robust tools for plotting, viewing history, debugging and managing your workspace.")
 
 set(RSTUDIO_PACKAGE_SUFFIX "-")
@@ -219,10 +223,24 @@ endforeach()
 # depend on a recent libc
 list(APPEND RSTUDIO_DEBIAN_DEPENDS "libc6 (>= 2.7)")
 
+# use all available cores for compression
+include(ProcessorCount)
+ProcessorCount(N)
+if(NOT N EQUAL 0)
+  set(CPACK_THREADS ${N})
+endif()
+
 # debian-specific
 set(CPACK_DEBIAN_PACKAGE_SUGGESTS "r-base (>= ${RSTUDIO_R_MAJOR_VERSION_REQUIRED}.${RSTUDIO_R_MINOR_VERSION_REQUIRED}.${RSTUDIO_R_PATCH_VERSION_REQUIRED})")
 set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION TRUE)
-set(CPACK_DEBIAN_COMPRESSION_TYPE "xz")
+# zstd is faster, but dpkg-sig produces invalid signatures for zstd-compressed
+# .deb files, so it is only used when RSTUDIO_FAST_COMPRESSION is set (unsigned
+# branch builds)
+if(RSTUDIO_FAST_COMPRESSION)
+  set(CPACK_DEBIAN_COMPRESSION_TYPE "zstd")
+else()
+  set(CPACK_DEBIAN_COMPRESSION_TYPE "xz")
+endif()
 
 # rpm-specific
 set(CPACK_RPM_PACKAGE_LICENSE "AGPL v.3.0")
@@ -236,6 +254,7 @@ set(CPACK_RPM_SPEC_INSTALL_POST "/bin/true")
 set(CPACK_RPM_SPEC_MORE_DEFINE [=[
 %define ignore \#
 %define _build_id_links none
+%define _binary_payload w3.zstdio
 ]=])
 
 set(CPACK_RPM_USER_FILELIST
@@ -291,7 +310,7 @@ endif()
 # dynamically configured debian control scripts--process to temporary files
 # the optional scripts are included only if their templates exist
 set(DEBIAN_CONTROL_SCRIPTS postinst postrm)
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/debian-control/${DEBIAN_PREINST}")
+if(DEBIAN_PREINST AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/debian-control/${DEBIAN_PREINST}")
   list(PREPEND DEBIAN_CONTROL_SCRIPTS preinst)
 endif()
 
@@ -316,7 +335,7 @@ file(COPY ${DEBIAN_CONTROL_SCRIPT_FILES}
           GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 
 # dynamically configured rpm scripts
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_PREINST}")
+if(RPM_PREINST AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_PREINST}")
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_PREINST}
                  ${CMAKE_CURRENT_BINARY_DIR}/rpm-script/preinst.sh)
   set(CPACK_RPM_PRE_INSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/rpm-script/preinst.sh")
@@ -327,7 +346,7 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_POSTRM}
                ${CMAKE_CURRENT_BINARY_DIR}/rpm-script/postrm.sh)
 set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/rpm-script/postinst.sh")
 set(CPACK_RPM_POST_UNINSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/rpm-script/postrm.sh")
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_POSTTRANS}")
+if(RPM_POSTTRANS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_POSTTRANS}")
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_POSTTRANS}
                  ${CMAKE_CURRENT_BINARY_DIR}/rpm-script/posttrans.sh)
   set(CPACK_RPM_POST_TRANS_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/rpm-script/posttrans.sh")

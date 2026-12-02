@@ -313,6 +313,7 @@ cmake                                                    \
    -DGWT_WWW_DIR="${BUILD_DIR}/gwt/www"                  \
    -DGWT_EXTRAS_DIR="${BUILD_DIR}/gwt/extras"            \
    -DGWT_BUILD="${GWT_BUILD}"                            \
+   -DRSTUDIO_FAST_COMPRESSION=${RSTUDIO_FAST_COMPRESSION} \
    -DSCCACHE_ENABLED=${SCCACHE_ENABLED}                  \
    ${RSTUDIO_CMAKE_EXTRA_ARGS}                           \
    "${PKG_DIR}/../.."
