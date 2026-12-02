@@ -16,9 +16,11 @@ package org.rstudio.core.client.widget;
 
 import com.google.gwt.aria.client.ExpandedValue;
 import com.google.gwt.aria.client.Roles;
+import com.google.gwt.core.client.JavaScriptObject;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
 import com.google.gwt.dom.client.Document;
+import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.Style;
 import com.google.gwt.dom.client.Style.Overflow;
 import com.google.gwt.dom.client.Style.Unit;
@@ -28,6 +30,7 @@ import com.google.gwt.event.logical.shared.ResizeEvent;
 import com.google.gwt.event.logical.shared.ResizeHandler;
 import com.google.gwt.event.shared.HandlerManager;
 import com.google.gwt.event.shared.HandlerRegistration;
+import com.google.gwt.user.client.Command;
 import com.google.gwt.user.client.ui.*;
 import com.google.gwt.user.client.ui.HasVerticalAlignment.VerticalAlignmentConstant;
 
@@ -255,12 +258,15 @@ public class Toolbar extends ResizeComposite implements HasResizeHandlers
    {
       super.onLoad();
       keyboardNavigation_.attach();
+      if (onWidgetsResized_ != null)
+         observeWidgets();
    }
 
    @Override
    protected void onUnload()
    {
       keyboardNavigation_.detach();
+      disconnectWidgetsObserver();
       super.onUnload();
    }
 
@@ -299,17 +305,93 @@ public class Toolbar extends ResizeComposite implements HasResizeHandlers
       }
    }
 
+   public interface FitStep
+   {
+      void apply(int step);
+   }
+
    /**
-    * Whether the toolbar's widgets are wider than the toolbar, which clips
-    * those past its right edge. Separators are settled first: a widget just
-    * shown or hidden would otherwise be measured with its neighbors' stale
-    * ones, as hiding a widget doesn't always invalidate them.
+    * Fits the toolbar's widgets to its width, rather than clipping those past
+    * its right edge: applies step 0, which shows everything, then each later
+    * step in turn, each giving up more width, until the widgets fit or
+    * lastStep is applied.
     */
-   public boolean overflows()
+   public void fitWidgets(int lastStep, FitStep fitStep)
+   {
+      int step = 0;
+      fitStep.apply(step);
+      while (step < lastStep && overflows())
+         fitStep.apply(++step);
+      fittedWidgetsWidth_ = widgetsWidth();
+   }
+
+   /**
+    * Runs onResized, deferred, when the toolbar's widgets change width other
+    * than by fitWidgets (a label set, a widget shown or hidden) so that a
+    * toolbar that fits its widgets can fit them again.
+    */
+   public void onWidgetsResized(Command onResized)
+   {
+      onWidgetsResized_ = onResized;
+      if (isAttached())
+         observeWidgets();
+   }
+
+   // Separators are settled first: a widget just shown or hidden would
+   // otherwise be measured with its neighbors' stale ones, as hiding a widget
+   // doesn't always invalidate them.
+   private boolean overflows()
    {
       manageSeparators();
       return horizontalPanel_.getOffsetWidth() > toolbarWrapper_.getOffsetWidth();
    }
+
+   private int widgetsWidth()
+   {
+      return leftToolbarPanel_.getOffsetWidth() + rightToolbarPanel_.getOffsetWidth();
+   }
+
+   // Deferred, as resizing the widgets while the observer delivers its
+   // notifications would make it report an error; and only for a width the
+   // last fit didn't leave, which would only fit them the same way again.
+   private void onWidgetsObserved()
+   {
+      Scheduler.get().scheduleDeferred(() ->
+      {
+         if (isAttached() && widgetsWidth() != fittedWidgetsWidth_)
+            onWidgetsResized_.execute();
+      });
+   }
+
+   private void observeWidgets()
+   {
+      disconnectWidgetsObserver();
+      widgetsObserver_ = createWidgetsObserver(
+            leftToolbarPanel_.getElement(), rightToolbarPanel_.getElement());
+   }
+
+   private native JavaScriptObject createWidgetsObserver(Element left, Element right) /*-{
+      var self = this;
+      var observer = new ResizeObserver($entry(function() {
+         self.@org.rstudio.core.client.widget.Toolbar::onWidgetsObserved()();
+      }));
+      observer.observe(left);
+      observer.observe(right);
+      return observer;
+   }-*/;
+
+   private void disconnectWidgetsObserver()
+   {
+      if (widgetsObserver_ != null)
+      {
+         disconnect(widgetsObserver_);
+         widgetsObserver_ = null;
+      }
+   }
+
+   private static native void disconnect(JavaScriptObject observer) /*-{
+      observer.disconnect();
+   }-*/;
    
    public <TWidget extends Widget> TWidget addLeftWidget(TWidget widget)
    {
@@ -546,6 +628,9 @@ public class Toolbar extends ResizeComposite implements HasResizeHandlers
    private final HandlerManager handlers_ = new HandlerManager(this);
    protected final ThemeStyles styles_ = ThemeResources.INSTANCE.themeStyles();
    private boolean separatorsInvalidated_ = false;
+   private Command onWidgetsResized_;
+   private JavaScriptObject widgetsObserver_;
+   private int fittedWidgetsWidth_ = -1;
 
    // The layout slot a toolbar takes: 24px of toolbar, room for a 24px target
    // (WCAG 2.5.8), over the wrapper's 1px bottom border.

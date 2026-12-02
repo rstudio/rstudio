@@ -231,6 +231,10 @@ public class TextEditingTargetWidget
       setAccessibleName(null);
       adaptToFileType(fileType);
 
+      // A widget's width can change after the toolbar is fitted, as when a
+      // publish button's caption becomes Republish, or a Knit label returns.
+      toolbar_.onWidgetsResized(() -> manageToolbarSizes());
+
       editor.addFocusHandler(event ->
       {
          splitEditorFocusedLast_ = false;
@@ -1125,7 +1129,6 @@ public class TextEditingTargetWidget
               target_.save();
             }
          });
-         publishButton_.onWidthChanged(() -> scheduleManageToolbarSizes());
          toolbar.addRightWidget(publishButton_);
       }
 
@@ -1231,14 +1234,10 @@ public class TextEditingTargetWidget
       releaseOnDismiss_.add(events_.addHandler(ThemeChangedEvent.TYPE, event ->
             diffSplitButton_.setLeftImage(diffSplitIcon())));
       diffSplitButton_.setLatched(StringUtil.equals(getEditorSplit(), TextEditingTarget.EDITOR_SPLIT_DIFF));
-      // showing the button takes width the toolbar may not have to spare
       releaseOnDismiss_.add(diffSplitCommand_.addVisibleChangedHandler(event ->
       {
          if (StringUtil.equals(column_.getName(), event.getColumnName()))
-         {
             syncDiffSplitButton();
-            scheduleManageToolbarSizes();
-         }
       }));
       releaseOnDismiss_.add(diffSplitCommand_.addEnabledChangedHandler(event ->
       {
@@ -1610,9 +1609,8 @@ public class TextEditingTargetWidget
 
       toolbar_.invalidateSeparators();
 
-      // A new type can show or hide a split button's menu half, which moves
-      // the toolbar's breakpoints. Deferred, as this can run before the
-      // toolbar is laid out.
+      // A new type changes what the toolbar holds, so it's fitted again.
+      // Deferred, as this can run before the toolbar is laid out.
       scheduleManageToolbarSizes();
    }
 
@@ -1723,12 +1721,8 @@ public class TextEditingTargetWidget
       
       
       // Measured, as what the toolbar holds varies with the document, and
-      // its labels' lengths with the language: from everything shown, give
-      // up width a step at a time until the toolbar fits.
-      int step = 0;
-      applyToolbarStep(step);
-      while (step < LAST_TOOLBAR_STEP && toolbar_.overflows())
-         applyToolbarStep(++step);
+      // its labels' lengths with the language.
+      toolbar_.fitWidgets(LAST_TOOLBAR_STEP, this::applyToolbarStep);
    }
 
    // Applies the first `step` of the ways the toolbar gives up width; step 0
