@@ -15,7 +15,6 @@
 package org.rstudio.studio.client.rsconnect.ui;
 
 import com.google.gwt.core.client.GWT;
-import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.WizardPage;
 import org.rstudio.studio.client.rsconnect.RSConnect;
 import org.rstudio.studio.client.rsconnect.RsconnectConstants;
@@ -33,8 +32,8 @@ public class NewRSConnectCloudPage
       super(constants_.deprecatedServiceLabel(RSConnect.SHINY_APPS_SERVICE_NAME),
             constants_.newRSConnectCloudPageSubTitle(),
             constants_.newRSConnectCloudPageCaption(),
-            new ImageResource2x(RSConnectResources.INSTANCE.cloudAccountIcon2x()), 
-            new ImageResource2x(RSConnectResources.INSTANCE.cloudAccountIconLarge2x()));
+            RSConnectServiceIcons.shinyApps(), 
+            RSConnectServiceIcons.shinyAppsLarge());
    }
 
    @Override

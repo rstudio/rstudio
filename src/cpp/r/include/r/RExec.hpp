@@ -360,6 +360,12 @@ void setErrorMessage(const std::string& message);
 
 bool interruptsPending();
 void setInterruptsPending(bool pending);
+
+// whether an interrupt has been requested of R; the request is taken, so R
+// won't raise it. For code that runs with interrupts suspended, and acts on
+// one where it is safe to
+bool takeInterrupt();
+
 void checkUserInterrupt();
 
 class IgnoreInterruptsScope : boost::noncopyable

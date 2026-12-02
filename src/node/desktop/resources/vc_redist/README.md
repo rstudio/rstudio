@@ -14,8 +14,10 @@ files from its redist folders.
 Download `vs_buildtools.exe` from: https://visualstudio.microsoft.com/visual-cpp-build-tools/.
 
 ```powershell
-vs_buildtools.exe --passive --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+vs_buildtools.exe --passive --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.VC.Tools.ARM64
 ```
+
+The ARM64 tools component is what installs the arm64 redist folder.
 
 Copy all the files from the following to the x64, x86 and arm64 folders.
 

@@ -16,9 +16,9 @@ message("Generating .lib files for DLLs in ", binDir)
 # Generate corresponding 'lib' file for each DLL.
 for (dll in dlls) {
    
-   # check to see if we've already generated our exports
-   def <- sub("dll$", "def", dll)
-   if (file.exists(def))
+   # skip a DLL whose .lib an earlier run made; its .def is written before
+   # lib.exe runs, so a .def alone doesn't mean the .lib was made
+   if (file.exists(sub("dll$", "lib", dll)))
       next
    
    # Call it on R.dll to generate exports.

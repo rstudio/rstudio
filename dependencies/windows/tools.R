@@ -237,14 +237,20 @@ initialize <- function() {
    # fixed, version-independent path. This finds any edition/version carrying
    # the C++ toolset, so we avoid hardcoding install paths that change across
    # VS releases (e.g. the "18" folder used by Visual Studio 2026).
+   # an arm64 run (install-dependencies.cmd arm64) needs the ARM64 C++ tools,
+   # every other run the x64 ones
+   arm64 <- "arm64" %in% Sys.getenv(c("BOOST_ARCH", "OPENSSL_ARCH", "SOCI_ARCH"))
+   component <- if (arm64)
+      "Microsoft.VisualStudio.Component.VC.Tools.ARM64"
+   else
+      "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
+
    vswhere <- "C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
    vsInstall <- if (file.exists(vswhere)) {
       output <- suppressWarnings(system2(
          vswhere,
          c("-latest", "-products", "*",
-           "-requiresAny",
-           "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-           "Microsoft.VisualStudio.Component.VC.Tools.ARM64",
+           "-requires", component,
            "-property", "installationPath"),
          stdout = TRUE, stderr = FALSE
       ))
