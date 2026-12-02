@@ -303,8 +303,12 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
       );
       await executeCommand(page, 'activateFiles');
       const filesPanel = page.locator(FILES_PANEL);
-      await expect(filesPanel.locator('div[title="file-001.txt"]')).toBeAttached();
+      // The listing may be sorted either way, so wait on the breadcrumb, which
+      // shows the folder as its listing does, rather than on a file.
+      await expect(filesPanel.getByRole('navigation', { name: 'Selected path breadcrumb' })
+        .locator('[aria-current="location"]')).toHaveText('files-keyboard-long');
       await sortByNameAscending(filesPanel);
+      await expect(filesPanel.locator('div[title="file-001.txt"]')).toBeAttached();
 
       // zzz.html sorts last; scroll the list to its end.
       await filesPanel.locator('[role="table"] tbody').first().evaluate((tbody) => {
