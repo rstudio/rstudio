@@ -79,6 +79,20 @@ async function toolbarControls(page: Page): Promise<{ name: string; clipped: boo
   });
 }
 
+// Selecting a tab fits its toolbar in a deferred command, so read the controls
+// once two reads agree; not once none is clipped, as a toolbar in a narrow
+// column can have nothing left to give up.
+async function settledControlNames(page: Page): Promise<string[]> {
+  let last: string[] | null = null;
+  await expect.poll(async () => {
+    const names = (await toolbarControls(page)).map((control) => control.name);
+    const settled = JSON.stringify(names) === JSON.stringify(last);
+    last = names;
+    return settled;
+  }).toBe(true);
+  return last ?? [];
+}
+
 async function selectTab(page: Page, fileName: string): Promise<void> {
   await page.locator('[role="tab"]', { hasText: fileName }).click();
   await expect(page.locator('[role="tab"][aria-selected="true"]', { hasText: fileName }))
@@ -110,7 +124,7 @@ test.describe('Source toolbar breakpoints', () => {
       // that resizing left clipped.
       for (const file of [R_FILE, QMD_FILE]) {
         await selectTab(page, file);
-        const startControls = (await toolbarControls(page)).map((control) => control.name);
+        const startControls = await settledControlNames(page);
 
         for (const width of TARGET_WIDTHS) {
           await dragToolbarTo(page, width);
