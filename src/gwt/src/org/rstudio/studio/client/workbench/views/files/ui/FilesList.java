@@ -141,6 +141,7 @@ public class FilesList extends Composite
                }
             }));
       filesDataGrid_.setWidth("100%");
+      filesDataGrid_.getElement().setAttribute("aria-label", constants_.fileBrowserLabel());
 
       filesDataGrid_.getElement().getStyle().setWhiteSpace(WhiteSpace.NOWRAP);
 

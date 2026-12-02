@@ -122,7 +122,7 @@ test.describe('Files pane table structure (#19173)', () => {
       await expect(table.getByRole('cell', { name: /^file-\d{3}\.txt$/ }).first()).toBeVisible();
       await expect(table).toHaveCount(1);
       await expect(table).toMatchAriaSnapshot(`
-        - table:
+        - table "File Browser":
           - rowgroup:
             - row:
               - columnheader "Selected"
