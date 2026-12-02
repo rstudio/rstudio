@@ -196,7 +196,8 @@ test.describe('Files pane header labels (#19858)', () => {
   // The column is wider than its icons now that it has a label to fit.
   test('file icons are centered in the Type column', async ({ rstudioPage: page }) => {
     const filesPanel = await showHomeInFiles(page);
-    const rows = filesPanel.locator('tbody tr[__gwt_row]');
+    // [height] rows only pad the scroll height for unrendered files
+    const rows = filesPanel.locator('tbody tr[__gwt_row]:not([height])');
     await expect(rows.first().locator('img').first()).toBeVisible();
 
     const typeColumn = 1;
