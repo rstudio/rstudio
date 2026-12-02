@@ -125,6 +125,9 @@ on:
       CONNECT_API_KEY:
         description: "Posit Connect API key for the E2E Test Insights reporter"
         required: false
+      E2E_INSIGHTS_API_URL:
+        description: "Upload address for the E2E Test Insights reporter (an e2e-playwright environment secret)"
+        required: false
       AWS_E2E_REPORTS_ROLE_ARN:
         description: "IAM role assumed via GitHub OIDC to upload the Playwright report to S3"
         required: false
@@ -874,7 +877,7 @@ jobs:
           # E2E Test Insights reporter: posts per-shard results to the dashboard.
           # A failed upload only logs a warning.
           CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
-          # From the e2e-playwright environment, so callers don't pass it. The
+          # An e2e-playwright environment secret that callers pass by name. The
           # reporter is skipped when it's empty, as on fork and Dependabot PRs.
           E2E_INSIGHTS_API_URL: ${{ secrets.E2E_INSIGHTS_API_URL }}
           POSIT_EMAIL: ${{ steps.credentials.outputs.posit-email }}
