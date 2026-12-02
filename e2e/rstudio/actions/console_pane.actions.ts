@@ -235,7 +235,9 @@ export class ConsolePaneActions {
       return true;
     }
 
-    // Package not installed -- try to install it
+    // Package not installed -- try to install it. Say so: an install prints
+    // nothing to the runner, and CI kills a run that stays silent too long.
+    console.log(`Installing R package ${pkg}...`);
     await this.clearConsole();
     const repos = getInstallRepos();
     // Pick the install type at R runtime so source-only R builds (Homebrew

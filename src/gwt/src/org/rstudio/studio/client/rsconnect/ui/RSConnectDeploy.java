@@ -1010,6 +1010,10 @@ public class RSConnectDeploy extends Composite
          }
          setPreviousInfo();
          updateEnvVarsUI();
+
+         // the account now comes from the previous deployment
+         if (onAccountChanged_ != null)
+            onAccountChanged_.execute();
          return;
       }
 
