@@ -200,6 +200,14 @@ public class RSConnectPublishButton extends Composite
    {
       onPublishInvoked_ = onPublishInvoked;
    }
+
+   // Runs when the button's caption (as from Publish to Republish) or its
+   // visibility changes, either of which changes its width in a toolbar; but
+   // not for setShowCaption, which a toolbar fitting itself to its width calls.
+   public void onWidthChanged(Command onWidthChanged)
+   {
+      onWidthChanged_ = onWidthChanged;
+   }
    
    @Override
    public void setVisible(boolean visible)
@@ -207,6 +215,8 @@ public class RSConnectPublishButton extends Composite
       boolean wasVisible = visible_;
       visible_ = visible;
       super.setVisible(visible);
+      if (wasVisible != visible)
+         fireWidthChanged();
       
       // if becoming visible, repopulate the list of deployments if we haven't
       // already
@@ -838,8 +848,17 @@ public class RSConnectPublishButton extends Composite
    
    private void applyCaption(String caption)
    {
+      boolean changed = !StringUtil.equals(caption_, caption);
       caption_ = caption;
       applyCaption();
+      if (changed)
+         fireWidthChanged();
+   }
+
+   private void fireWidthChanged()
+   {
+      if (onWidthChanged_ != null)
+         onWidthChanged_.execute();
    }
 
    private void applyCaption()
@@ -1053,6 +1072,7 @@ public class RSConnectPublishButton extends Composite
    
    private final AppCommand boundCommand_;
    private Command onPublishInvoked_;
+   private Command onWidthChanged_;
 
    private RSConnectDeploymentRecord defaultRec_;
    private final String host_;

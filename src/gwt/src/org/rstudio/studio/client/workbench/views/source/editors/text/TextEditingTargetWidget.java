@@ -1125,6 +1125,7 @@ public class TextEditingTargetWidget
               target_.save();
             }
          });
+         publishButton_.onWidthChanged(() -> scheduleManageToolbarSizes());
          toolbar.addRightWidget(publishButton_);
       }
 
