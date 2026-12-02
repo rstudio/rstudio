@@ -23,6 +23,8 @@ test.describe('Mixed indentation', () => {
     'mixed_indent.R',
     'mixed_reindent.R',
     'mixed_paste.R',
+    'mixed_paste_reindent.R',
+    'mixed_heredoc.Rmd',
     'mixed_snippet.R',
     'mixed_shift_return.R',
     'mixed_languages.Rmd',
@@ -152,6 +154,55 @@ z
     }
 }
 `);
+  });
+
+  test('a paste into indentation is reindented where it lands', async ({ rstudioPage: page }) => {
+    // a line of eight spaces, a level too deep for the body of the function
+    const content = `f <- function() {
+        ${''}
+}
+`;
+
+    await setPref(page, 'reindent_on_paste', true);
+    await writeAndOpenFile(page, sandbox.dir, 'mixed_paste_reindent.R', content);
+
+    const editor = new AceEditor(page, '');
+    await expect.poll(() => editor.getValue()).toContain('function');
+    await expect.poll(() => editor.getTabString()).toBe('    ');
+
+    // the eight spaces become a tab under the pasted text, which must not
+    // hide from the reindent that the paste began in indentation
+    await editor.gotoLine(2, 8);
+    await editor.focus();
+    await editor.paste('x');
+    await expect.poll(() => editor.getLine(1)).toBe('    x');
+  });
+
+  test('Reindent Lines leaves the text of a here-document alone', async ({ rstudioPage: page }) => {
+    const content = `\`\`\`{sh}
+cat <<EOF
+        one
+        two
+EOF
+\`\`\`
+`;
+
+    await writeAndOpenFile(page, sandbox.dir, 'mixed_heredoc.Rmd', content);
+
+    const editor = new AceEditor(page, '');
+    await expect.poll(() => editor.getValue()).toContain('cat <<EOF');
+    await expect.poll(() => editor.getTabString()).toBe('    ');
+
+    // '        two' (line 4) takes the whitespace of the line above it, which
+    // is what cat prints and not indentation to write as a tab
+    await editor.gotoLine(4, 0);
+    await editor.focus();
+    await executeCommand(page, 'reindent');
+
+    // a change that follows the command, to wait for
+    await editor.gotoLine(7, 0);
+    await page.keyboard.type('done');
+    await expect.poll(() => editor.getValue()).toBe(`${content}done`);
   });
 
   test('a snippet is indented with tabs then spaces', async ({ rstudioPage: page }) => {

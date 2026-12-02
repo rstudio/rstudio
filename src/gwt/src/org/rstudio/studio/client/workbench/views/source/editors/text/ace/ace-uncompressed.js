@@ -45493,15 +45493,14 @@ var EditSession = /** @class */ (function () {
     };
     EditSession.prototype.$startsInString = function (row) {
         var token = this.getTokenAt(row, 0);
-        return !!token && /\bstring\b/.test(token.type);
+        return !!token && /\bstring\b/.test(token.type) && /^[ \t]/.test(token.value);
     };
     EditSession.prototype.$continuesString = function (row) {
         this.$tokenizeAbove(row);
         return this.$startsInString(row);
     };
     EditSession.prototype.$shiftRowIndent = function (row, delta) {
-        var keptOutOfMixedIndent = !this.getUseSoftTabs() && !this.getUseMixedIndent(row);
-        if (this.$startsInString(row) || keptOutOfMixedIndent) {
+        if (this.$startsInString(row) || !this.getUseMixedIndent(row)) {
             var line = this.getLine(row);
             var startsWithTab = line[0] === "\t";
             if (delta > 0) {

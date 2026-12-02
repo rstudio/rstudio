@@ -391,11 +391,18 @@ public class AceEditor implements DocDisplay
 
          final Position start = getSelectionStart();
 
+         // Asked now: the paste can rewrite the whitespace in front of it (as
+         // tabs, with mixed indentation), and the column then no longer says
+         // where that whitespace ends.
+         String firstLinePrefix = getSession().getTextRange(
+               Range.fromPoints(Position.create(start.getRow(), 0), start));
+         final boolean startsWithinCode = firstLinePrefix.trim().length() != 0;
+
          Scheduler.get().scheduleDeferred(() ->
          {
             Range range = Range.fromPoints(start, getSelectionEnd());
             if (shouldIndentOnPaste())
-               indentPastedRange(range);
+               indentPastedRange(range, startsWithinCode);
          });
       });
 
@@ -1076,13 +1083,9 @@ public class AceEditor implements DocDisplay
       return keyboard_.isShiftKeyDown();
    }
 
-   private void indentPastedRange(Range range)
+   private void indentPastedRange(Range range, boolean startsWithinCode)
    {
-      String firstLinePrefix = getSession().getTextRange(
-            Range.fromPoints(Position.create(range.getStart().getRow(), 0),
-                             range.getStart()));
-
-      if (firstLinePrefix.trim().length() != 0)
+      if (startsWithinCode)
       {
          Position newStart = Position.create(range.getStart().getRow() + 1, 0);
          if (newStart.compareTo(range.getEnd()) >= 0)

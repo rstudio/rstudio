@@ -480,6 +480,9 @@ oop.inherits(RStudioEditSession, EditSession);
       var start = range.start.row;
       var end = range.end.row;
 
+      // applyIndent() looks at the first token of each row
+      this.$tokenizeAbove(start);
+
       // First line is always unindented
       if (start === 0) {
          this.applyIndent(0, "");
@@ -519,7 +522,13 @@ oop.inherits(RStudioEditSession, EditSession);
    this.applyIndent = function(lineNum, indent) {
       var line = this.getLine(lineNum);
       var matchLen = line.match(/^\s*/g)[0].length;
-      this.replace(new Range(lineNum, 0, lineNum, matchLen), this.normalizeIndent(indent, lineNum));
+
+      // whitespace the mode hands back for a row inside a string, or inside a
+      // here-document, is that text's and not indentation to write again
+      if (!this.$startsInString(lineNum))
+         indent = this.normalizeIndent(indent, lineNum);
+
+      this.replace(new Range(lineNum, 0, lineNum, matchLen), indent);
    };
 
    // Modes from Ace itself can't say that their leading whitespace is part of
