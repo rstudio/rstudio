@@ -1234,10 +1234,16 @@ public class TextEditingTargetWidget
       releaseOnDismiss_.add(events_.addHandler(ThemeChangedEvent.TYPE, event ->
             diffSplitButton_.setLeftImage(diffSplitIcon())));
       diffSplitButton_.setLatched(StringUtil.equals(getEditorSplit(), TextEditingTarget.EDITOR_SPLIT_DIFF));
+      // Refitted, as the toolbar's own observer can't see the toggle come or
+      // go while the fit has hidden it: the editor split button alone might
+      // then fit.
       releaseOnDismiss_.add(diffSplitCommand_.addVisibleChangedHandler(event ->
       {
          if (StringUtil.equals(column_.getName(), event.getColumnName()))
+         {
             syncDiffSplitButton();
+            scheduleManageToolbarSizes();
+         }
       }));
       releaseOnDismiss_.add(diffSplitCommand_.addEnabledChangedHandler(event ->
       {
