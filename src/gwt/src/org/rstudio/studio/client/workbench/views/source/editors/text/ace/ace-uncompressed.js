@@ -45496,8 +45496,12 @@ var EditSession = /** @class */ (function () {
         return !!token && /\bstring\b/.test(token.type) && /^[ \t]/.test(token.value);
     };
     EditSession.prototype.$continuesString = function (row) {
-        this.$tokenizeAbove(row);
+        this.$tokenizeThrough(row);
         return this.$startsInString(row);
+    };
+    EditSession.prototype.$tokenizeThrough = function (row) {
+        this.$tokenizeAbove(row);
+        this.bgTokenizer.getTokens(row);
     };
     EditSession.prototype.$shiftRowIndent = function (row, delta) {
         if (this.$startsInString(row) || !this.getUseMixedIndent(row)) {
@@ -49850,6 +49854,9 @@ var Editor = /** @class */ (function () {
     Editor.prototype.$moveToIndentStop = function (forward) {
         var session = this.session;
         var cursor = this.getCursorPosition();
+        if (!session.getUseMixedIndent())
+            return false;
+        session.$tokenizeThrough(cursor.row);
         if (!session.getUseMixedIndent(cursor.row))
             return false;
         var line = session.getLine(cursor.row);
@@ -50007,6 +50014,8 @@ var Editor = /** @class */ (function () {
         var position = range.start;
         var size = session.getIndentSize();
         var column = session.documentToScreenColumn(position.row, position.column);
+        if (session.getUseMixedIndent())
+            session.$tokenizeThrough(position.row);
         if (session.getUseMixedIndent(position.row)) {
             var inIndent = /^[ \t]*$/.test(line.slice(0, position.column));
             if (!inIndent || session.$continuesString(position.row))
@@ -51751,6 +51760,8 @@ var processSnippetText = function (editor, snippetText, options) {
             return x.replace(/\t/g, tabString);
         return x;
     });
+    if (editor.session.getUseMixedIndent())
+        editor.session.$tokenizeThrough(cursor.row);
     if (editor.session.getUseMixedIndent(cursor.row))
         normalizeSnippetIndents(editor.session, tokens);
     var tabstops = [];

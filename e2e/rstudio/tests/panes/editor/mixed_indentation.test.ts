@@ -29,6 +29,8 @@ test.describe('Mixed indentation', () => {
     'mixed_shift_return.R',
     'mixed_languages.Rmd',
     'mixed_text.txt',
+    'mixed_braces.R',
+    '.gitignore',
     'Makefile',
     'GNUmakefile',
   ];
@@ -180,7 +182,8 @@ z
 
   test('Reindent Lines leaves the text of a here-document alone', async ({ rstudioPage: page }) => {
     const content = `\`\`\`{sh}
-cat <<EOF
+        echo a
+        cat <<EOF
         one
         two
 EOF
@@ -193,16 +196,16 @@ EOF
     await expect.poll(() => editor.getValue()).toContain('cat <<EOF');
     await expect.poll(() => editor.getTabString()).toBe('    ');
 
-    // '        two' (line 4) takes the whitespace of the line above it, which
-    // is what cat prints and not indentation to write as a tab
-    await editor.gotoLine(4, 0);
+    // the command (line 3) with the first two lines of what it prints: the
+    // command is indented like the one above it, written as a tab, and the
+    // text keeps the eight spaces that cat prints
+    await editor.gotoLine(3, 0);
     await editor.focus();
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
     await executeCommand(page, 'reindent');
 
-    // a change that follows the command, to wait for
-    await editor.gotoLine(7, 0);
-    await page.keyboard.type('done');
-    await expect.poll(() => editor.getValue()).toBe(`${content}done`);
+    await expect.poll(() => editor.getValue()).toBe(content.replace('        cat', '\tcat'));
   });
 
   test('a snippet is indented with tabs then spaces', async ({ rstudioPage: page }) => {
@@ -336,28 +339,56 @@ f <- function() {
     await expect.poll(() => editor.getLine(6)).toMatch(/^ +$/);
   });
 
-  test('plain text keeps the spaces it is given', async ({ rstudioPage: page }) => {
-    const content = `record
+  // in a fixed-width record columns are counted in characters, and leading
+  // spaces are part of a pattern in a .gitignore
+  for (const textFile of ['mixed_text.txt', '.gitignore']) {
+    test(`${textFile} keeps the spaces it is given`, async ({ rstudioPage: page }) => {
+      const content = `record
 
 `;
 
-    await setPref(page, 'reindent_on_paste', false);
-    await writeAndOpenFile(page, sandbox.dir, 'mixed_text.txt', content);
+      await setPref(page, 'reindent_on_paste', false);
+      await writeAndOpenFile(page, sandbox.dir, textFile, content);
+
+      const editor = new AceEditor(page, '');
+      await expect.poll(() => editor.getValue()).toContain('record');
+      await expect.poll(() => editor.getTabString()).toBe('    ');
+
+      await editor.gotoLine(2, 0);
+      await editor.focus();
+      await editor.paste('        fixed  width');
+      await expect.poll(() => editor.getLine(1)).toBe('        fixed  width');
+
+      await editor.gotoLine(3, 0);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await expect.poll(() => editor.getLine(2)).toBe('        ');
+    });
+  }
+
+  test('Enter between braces writes both new lines as tabs then spaces', async ({ rstudioPage: page }) => {
+    // the line with the braces is itself indented with eight spaces
+    const content = `f <- function() {
+        if (x) {}
+}
+`;
+
+    await writeAndOpenFile(page, sandbox.dir, 'mixed_braces.R', content);
 
     const editor = new AceEditor(page, '');
-    await expect.poll(() => editor.getValue()).toContain('record');
+    await expect.poll(() => editor.getValue()).toContain('if (x)');
     await expect.poll(() => editor.getTabString()).toBe('    ');
 
-    // columns of a fixed-width record are counted in characters
-    await editor.gotoLine(2, 0);
+    await editor.gotoLine(2, 16);
     await editor.focus();
-    await editor.paste('        fixed  width');
-    await expect.poll(() => editor.getLine(1)).toBe('        fixed  width');
+    await page.keyboard.press('Enter');
 
-    await editor.gotoLine(3, 0);
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    await expect.poll(() => editor.getLine(2)).toBe('        ');
+    await expect.poll(() => editor.getValue()).toBe(`f <- function() {
+        if (x) {
+\t    ${''}
+\t}
+}
+`);
   });
 
   // 'Makefile' is one of the names RStudio forces tabs for; 'GNUmakefile' only

@@ -480,8 +480,12 @@ oop.inherits(RStudioEditSession, EditSession);
       var start = range.start.row;
       var end = range.end.row;
 
-      // applyIndent() looks at the first token of each row
-      this.$tokenizeAbove(start);
+      // Where indentation is written again as tabs then spaces, rows that
+      // start inside a string or a here-document are left as they are: their
+      // whitespace is text, and stops matching the rows around it otherwise.
+      var isMixedIndent = this.getUseMixedIndent();
+      if (isMixedIndent)
+         this.$tokenizeAbove(start);
 
       // First line is always unindented
       if (start === 0) {
@@ -493,6 +497,9 @@ oop.inherits(RStudioEditSession, EditSession);
       {
          var state = Utils.getPrimaryState(this, i - 1);
          if (Utils.endsWith(state, "qstring") || state === "rawstring")
+            continue;
+
+         if (isMixedIndent && this.$startsInString(i))
             continue;
 
          var newIndent = mode.getNextLineIndent(state,
@@ -522,13 +529,7 @@ oop.inherits(RStudioEditSession, EditSession);
    this.applyIndent = function(lineNum, indent) {
       var line = this.getLine(lineNum);
       var matchLen = line.match(/^\s*/g)[0].length;
-
-      // whitespace the mode hands back for a row inside a string, or inside a
-      // here-document, is that text's and not indentation to write again
-      if (!this.$startsInString(lineNum))
-         indent = this.normalizeIndent(indent, lineNum);
-
-      this.replace(new Range(lineNum, 0, lineNum, matchLen), indent);
+      this.replace(new Range(lineNum, 0, lineNum, matchLen), this.normalizeIndent(indent, lineNum));
    };
 
    // Modes from Ace itself can't say that their leading whitespace is part of
@@ -536,6 +537,7 @@ oop.inherits(RStudioEditSession, EditSession);
    var kSpaceIndentedModes = {
       "ace/mode/coffee": true,
       "ace/mode/fortran": true,
+      "ace/mode/gitignore": true,
       "ace/mode/haskell": true,
       "ace/mode/sass": true
    };
