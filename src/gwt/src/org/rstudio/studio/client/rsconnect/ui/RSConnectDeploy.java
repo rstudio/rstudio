@@ -502,6 +502,9 @@ public class RSConnectDeploy extends Composite
                // validate the app name now that we have an account selected
                appName_.validateAppName();
             }
+
+            if (onAccountChanged_ != null)
+               onAccountChanged_.execute();
          }
       });
       
@@ -523,6 +526,9 @@ public class RSConnectDeploy extends Composite
                appName_.validateAppName();
             }
             updateEnvVarsUI();
+
+            if (onAccountChanged_ != null)
+               onAccountChanged_.execute();
          }
       });
    }
@@ -667,6 +673,14 @@ public class RSConnectDeploy extends Composite
    public boolean hasAccount()
    {
       return getSelectedAccount() != null;
+   }
+
+   /**
+    * Set a command to run when the selected account may have changed.
+    */
+   public void setOnAccountChanged(Command cmd)
+   {
+      onAccountChanged_ = cmd;
    }
    
    public RSConnectPublishResult getResult() 
@@ -1640,6 +1654,7 @@ public class RSConnectDeploy extends Composite
    private ServerType serverType_;
    private Command onDeployEnabled_;
    private Command onDeployDisabled_;
+   private Command onAccountChanged_;
    private RSConnectDeploymentRecord fromPrevious_;
    private boolean allChecked_ = true;
 
