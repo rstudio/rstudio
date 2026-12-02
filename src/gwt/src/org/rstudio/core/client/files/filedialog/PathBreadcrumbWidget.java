@@ -163,11 +163,25 @@ public class PathBreadcrumbWidget
 
    private void onWidthsChanged()
    {
+      // The path's natural width is fractional, but the bar scrolls by whole
+      // pixels, so a width rounded down left up to 0.5px of the current
+      // folder past the bar's edge, under the buttons. Round it up instead.
+      Style pathStyle = pathPanel_.getElement().getStyle();
+      pathStyle.clearWidth();
+      double pathWidth = Math.ceil(getSubpixelWidth(pathPanel_.getElement()));
+      if (pathWidth > 0)
+         pathStyle.setWidth(pathWidth, Unit.PX);
+
       outer_.getElement().setPropertyInt(
             "scrollLeft",
             outer_.getElement().getPropertyInt("scrollWidth"));
       updateFade();
    }
+
+   // DOMRect's accessors return int, so they can't carry the fraction.
+   private static native double getSubpixelWidth(Element el) /*-{
+      return el.getBoundingClientRect().width;
+   }-*/;
 
    private void updateFade()
    {
