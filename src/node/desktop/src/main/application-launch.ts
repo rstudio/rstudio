@@ -19,6 +19,7 @@ import { existsSync, readdirSync } from 'fs';
 import { kProjectNone, kRStudioInitialProject, kRStudioInitialWorkingDir } from '../core/r-user-data';
 import { MainWindow } from './main-window';
 import { relaunchSwitches } from './args-manager';
+import { switchName } from './electron-flags';
 import { launchEnvironment } from '../core/environment';
 import { app } from 'electron';
 
@@ -66,13 +67,20 @@ export class ApplicationLaunch {
     const firstArg = app.isPackaged ? 1 : 2;
     const appArgs = process.argv.slice(1, firstArg);
 
-    // the new instance needs some of this one's switches to run at all or as intended: without
-    // --no-sandbox it aborts at startup where Chromium's sandbox can't start (e.g. a dev build
-    // on Linux with unprivileged user namespaces restricted), and without --automation-agent
-    // it steals focus during automation runs. Switches from electron-flags.conf and
-    // RSTUDIO_CHROMIUM_ARGUMENTS aren't on this command line; the new instance reads those
-    // sources itself
-    const argv = [...appArgs, ...relaunchSwitches(process.argv.slice(firstArg))];
+    const switches = relaunchSwitches(process.argv.slice(firstArg));
+
+    // the new instance can't do without these two, so they are passed on however this
+    // instance came by them (e.g. spelled '-no-sandbox', which Chromium reads as a switch but
+    // isn't carried over): without --no-sandbox it aborts at startup where Chromium's sandbox
+    // can't start (e.g. a dev build on Linux with unprivileged user namespaces restricted),
+    // and without --automation-agent it steals focus during automation runs
+    for (const name of ['no-sandbox', 'automation-agent']) {
+      if (app.commandLine.hasSwitch(name) && !switches.some((arg) => switchName(arg) === name)) {
+        switches.push(`--${name}`);
+      }
+    }
+
+    const argv = [...appArgs, ...switches];
 
     // the new instance starts from the environment this one was launched with, not the one
     // startup prepared for this instance's R: it would take this R's library path as the

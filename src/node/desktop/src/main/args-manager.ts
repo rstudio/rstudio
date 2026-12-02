@@ -30,7 +30,7 @@ import { getComponentVersions } from './utils';
 import { resolveProjectFile } from './application-launch';
 import { existsSync } from 'fs';
 import { safeError } from '../core/err';
-import { isOzonePlatformArg, kOzonePlatformFromConfigSwitch, switchName } from './electron-flags';
+import { kOzonePlatformFromConfigSwitch, kOzonePlatformSwitch, switchName } from './electron-flags';
 
 // RStudio command-line switches
 export const kRunDiagnosticsOption = '--run-diagnostics';
@@ -95,24 +95,30 @@ export function relaunchSwitches(args: readonly string[]): string[] {
   // file or project to open is passed on (Chromium also reads '-name' as a switch)
   const switches = beforeTerminator.filter((arg) => arg.startsWith('--'));
 
-  const ozoneFromConfig = switches.some((arg) => switchName(arg) === kOzonePlatformFromConfigSwitch);
+  // Chromium ignores the case of switch names on Windows only; elsewhere a name that
+  // differs from one of ours in case alone does nothing, so dropping it loses nothing
+  const names = switches.map((arg) => switchName(arg).toLowerCase());
 
-  return switches.filter((arg) => {
-    // Chromium ignores the case of switch names on Windows only; elsewhere a name that
-    // differs from one of ours in case alone does nothing, so dropping it loses nothing
-    const name = switchName(arg);
-    if (kOneLaunchSwitches.includes(name.toLowerCase())) {
+  const ozoneFromConfig = names.includes(kOzonePlatformFromConfigSwitch);
+
+  // the last one given is the one in effect
+  const loggerType = switches.filter((_arg, index) => names[index] === kLoggerType).pop();
+  const logsToTerminal = loggerType?.substring(loggerType.indexOf('=') + 1) === 'stderr';
+
+  return switches.filter((_arg, index) => {
+    const name = names[index];
+    if (kOneLaunchSwitches.includes(name)) {
       return false;
     }
 
     // the new instance reads the configuration itself, and relaunches for what it asks now
-    if (ozoneFromConfig && (name === kOzonePlatformFromConfigSwitch || isOzonePlatformArg(arg))) {
+    if (ozoneFromConfig && (name === kOzonePlatformFromConfigSwitch || name === kOzonePlatformSwitch)) {
       return false;
     }
 
     // the new instance is started without this one's output streams, so its log would be
     // lost; it uses the configured destination instead (rdesktop.log, by default)
-    if (arg === `--${kLoggerType}=stderr`) {
+    if (logsToTerminal && name === kLoggerType) {
       return false;
     }
 

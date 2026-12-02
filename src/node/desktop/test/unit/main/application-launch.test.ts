@@ -87,9 +87,12 @@ describe('ApplicationLaunch', () => {
   });
 
   // the arguments launchRStudio starts the new instance with, when this one's command line
-  // (after the executable and, in a development build, the app's directory) was `args`
-  function launchArgs(args: string[], isPackaged: boolean): string[] {
+  // (after the executable and, in a development build, the app's directory) was `args`.
+  // `activeSwitches` are the names Chromium reports as set, which it does for more than
+  // the '--' switches of the command line (the test runner itself has --no-sandbox)
+  function launchArgs(args: string[], isPackaged: boolean, activeSwitches: string[] = []): string[] {
     const spawnStub = sinon.stub(childProcess, 'spawn').returns({ unref: sinon.stub() } as unknown as ChildProcess);
+    sinon.stub(app.commandLine, 'hasSwitch').callsFake((name) => activeSwitches.includes(name));
     sinon.stub(app, 'isPackaged').value(isPackaged);
     sinon.stub(process, 'argv').value([process.execPath, ...(isPackaged ? [] : [kAppDir]), ...args]);
 
@@ -133,6 +136,31 @@ describe('ApplicationLaunch', () => {
     assert.deepEqual(launchArgs(args, true), ['--automation-agent', '--no-sandbox']);
   });
 
+  it('launchRStudio passes on --no-sandbox and --automation-agent however this instance came by them', () => {
+    const active = ['no-sandbox', 'automation-agent'];
+
+    // spelled as Chromium also accepts, next to a file named alike
+    assert.deepEqual(launchArgs(['-no-sandbox', '-automation-agent', '-old.Rproj'], true, active), [
+      '--no-sandbox',
+      '--automation-agent',
+    ]);
+    sinon.restore();
+
+    // from electron-flags.conf or RSTUDIO_CHROMIUM_ARGUMENTS
+    assert.deepEqual(launchArgs(['--log-level=DEBUG'], true, active), [
+      '--log-level=DEBUG',
+      '--no-sandbox',
+      '--automation-agent',
+    ]);
+    sinon.restore();
+
+    // on the command line already: once is enough
+    assert.deepEqual(launchArgs(['--automation-agent', '--no-sandbox'], true, active), [
+      '--automation-agent',
+      '--no-sandbox',
+    ]);
+  });
+
   it('launchRStudio leaves out everything from a -- on, which Chromium reads as plain arguments', () => {
     const args = ['--automation-agent', '--', '--no-sandbox', '--file-named-like-a-switch.R'];
 
@@ -173,9 +201,19 @@ describe('ApplicationLaunch', () => {
   });
 
   it('launchRStudio leaves out a request to log to the terminal, which the new instance is not attached to', () => {
-    const args = ['--logger-type=stderr', '--log-level=DEBUG'];
+    assert.deepEqual(launchArgs(['--logger-type=stderr', '--log-level=DEBUG'], true), ['--log-level=DEBUG']);
+    sinon.restore();
 
-    assert.deepEqual(launchArgs(args, true), ['--log-level=DEBUG']);
+    // as Windows reads it
+    assert.deepEqual(launchArgs(['--LOGGER-TYPE=stderr'], true), []);
+    sinon.restore();
+
+    // the last one given is in effect, and no earlier one should take over from it
+    assert.deepEqual(launchArgs(['--logger-type=syslog', '--logger-type=stderr'], true), []);
+    sinon.restore();
+
+    const overridden = ['--logger-type=stderr', '--logger-type=syslog'];
+    assert.deepEqual(launchArgs(overridden, true), overridden);
   });
 
   it('launchRStudio opens the project found in the working directory', () => {
