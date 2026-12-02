@@ -11,11 +11,12 @@ import { externalServerUrl } from '@fixtures/server.fixture';
 import type { Locator, Page } from '@playwright/test';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { SourcePaneActions } from '@actions/source_pane.actions';
-import { executeInConsole, executeInConsoleChecked } from '@pages/console_pane.page';
+import { executeInConsoleChecked } from '@pages/console_pane.page';
 import { dismissAllModals } from '@utils/commands';
 import { ConnectMock } from '@utils/connect-mock';
 import { openFile, seedSandboxFile } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
+import { isolateRsconnectConfig, restoreRsconnectConfig } from '@utils/rsconnect';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { sessionsRunLocally } from '@utils/session-liveness';
 
@@ -40,6 +41,9 @@ const ACCOUNT_WIZARD = 'div.gwt-DialogBox[aria-label="Connect Account"]';
 const CANCEL_BTN = "[id^='rstudio_dlg_cancel']";
 const ACCOUNT_LIST = '#rstudio_rsc_account_list:visible';
 
+// Covers a cold transitive install of one package on a fresh CI runner.
+const INSTALL_TIMEOUT = 180_000;
+
 test.describe.serial('publishing an R Markdown document', () => {
   const sandbox = useSuiteSandbox();
   let consoleActions: ConsolePaneActions;
@@ -51,11 +55,19 @@ test.describe.serial('publishing an R Markdown document', () => {
     consoleActions = new ConsolePaneActions(page);
     sourceActions = new SourcePaneActions(page, consoleActions);
 
-    // 180s covers a cold transitive install on a fresh CI runner.
-    missingPackages = await consoleActions.ensurePackages(['rmarkdown', 'rsconnect'], 180_000);
+    test.setTimeout(2 * INSTALL_TIMEOUT + 60_000);
+    missingPackages = await consoleActions.ensurePackages(['rmarkdown', 'rsconnect'], INSTALL_TIMEOUT);
     await consoleActions.clearConsole();
 
+    await isolateRsconnectConfig(page, `${sandbox.dir}/r-config`);
     rmdPath = await seedSandboxFile(page, sandbox.dir, 'report/report.Rmd', RMD_SOURCE);
+  });
+
+  test.afterAll(async ({ rstudioPage: page }) => {
+    // A dialog left open by a failed test would keep the console from taking
+    // the command.
+    await dismissAllModals(page);
+    await restoreRsconnectConfig(page);
   });
 
   function skipUnlessPackagesAvailable(): void {
@@ -119,17 +131,10 @@ test.describe.serial('publishing an R Markdown document', () => {
         await executeInConsoleChecked(page, connect.registerAccountCall());
     });
 
-    test.afterAll(async ({ rstudioPage: page }) => {
-      try {
-        // A dialog left open by a failed test would keep the console from
-        // taking the command.
-        await dismissAllModals(page);
-        if (connectReachable)
-          await executeInConsole(page, connect.removeAccountCall(), { wait: true });
-      } finally {
-        // Unset if beforeAll failed before the mock started.
-        await connect?.close();
-      }
+    test.afterAll(async () => {
+      // Unset if beforeAll failed before the mock started. The account goes
+      // with the suite's rsconnect configuration.
+      await connect?.close();
     });
 
     test('the wizard offers to publish from the account', async ({ rstudioPage: page }) => {

@@ -14,12 +14,13 @@ import { externalServerUrl } from '@fixtures/server.fixture';
 import type { Locator, Page } from '@playwright/test';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { SourcePaneActions } from '@actions/source_pane.actions';
-import { executeInConsole, executeInConsoleChecked } from '@pages/console_pane.page';
+import { executeInConsoleChecked } from '@pages/console_pane.page';
 import { dismissAllModals } from '@utils/commands';
 import { ConnectMock } from '@utils/connect-mock';
 import { openFile, seedSandboxFile } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
 import { waitForRpcResponse } from '@utils/rpc';
+import { isolateRsconnectConfig, restoreRsconnectConfig } from '@utils/rsconnect';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { sessionsRunLocally } from '@utils/session-liveness';
 
@@ -47,6 +48,9 @@ const DEPLOY_OUTPUT = '#rstudio_workbench_panel_deploy';
 // each one up in the package repository.
 const DEPLOY_TIMEOUT = 120_000;
 
+// Covers a cold transitive install of one package on a fresh CI runner.
+const INSTALL_TIMEOUT = 180_000;
+
 test.describe.serial('publishing a plumber api', () => {
   const sandbox = useSuiteSandbox();
   let consoleActions: ConsolePaneActions;
@@ -58,11 +62,19 @@ test.describe.serial('publishing a plumber api', () => {
     consoleActions = new ConsolePaneActions(page);
     sourceActions = new SourcePaneActions(page, consoleActions);
 
-    // 180s covers a cold transitive install on a fresh CI runner.
-    missingPackages = await consoleActions.ensurePackages(['plumber', 'rsconnect'], 180_000);
+    test.setTimeout(2 * INSTALL_TIMEOUT + 60_000);
+    missingPackages = await consoleActions.ensurePackages(['plumber', 'rsconnect'], INSTALL_TIMEOUT);
     await consoleActions.clearConsole();
 
+    await isolateRsconnectConfig(page, `${sandbox.dir}/r-config`);
     apiPath = await seedSandboxFile(page, sandbox.dir, `${API_DIR}/plumber.R`, API_SOURCE);
+  });
+
+  test.afterAll(async ({ rstudioPage: page }) => {
+    // A dialog left open by a failed test would keep the console from taking
+    // the command.
+    await dismissAllModals(page);
+    await restoreRsconnectConfig(page);
   });
 
   function skipUnlessPackagesAvailable(): void {
@@ -124,17 +136,10 @@ test.describe.serial('publishing a plumber api', () => {
         await executeInConsoleChecked(page, connect.registerAccountCall());
     });
 
-    test.afterAll(async ({ rstudioPage: page }) => {
-      try {
-        // A dialog left open by a failed test would keep the console from
-        // taking the command.
-        await dismissAllModals(page);
-        if (connectReachable)
-          await executeInConsole(page, connect.removeAccountCall(), { wait: true });
-      } finally {
-        // Unset if beforeAll failed before the mock started.
-        await connect?.close();
-      }
+    test.afterAll(async () => {
+      // Unset if beforeAll failed before the mock started. The account goes
+      // with the suite's rsconnect configuration.
+      await connect?.close();
     });
 
     function skipUnlessConnectReachable(): void {
@@ -203,6 +208,7 @@ test.describe.serial('publishing a plumber api', () => {
 
     test('republishing updates the published API', async ({ rstudioPage: page }) => {
       skipUnlessConnectReachable();
+      test.skip(connect.content.length === 0, 'needs the API the previous test published');
       test.setTimeout(DEPLOY_TIMEOUT + 90_000);
 
       // The editor now knows where the API was published.

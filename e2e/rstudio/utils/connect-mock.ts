@@ -15,6 +15,7 @@
 import * as http from 'http';
 import * as zlib from 'zlib';
 import type { AddressInfo } from 'net';
+import { heredoc } from './heredoc';
 import { rStringLiteral } from './r';
 
 /** The metadata block of the manifest.json rsconnect writes into a bundle. */
@@ -129,26 +130,19 @@ export class ConnectMock {
   /**
    * R code that registers this mock as a Connect server and an account on
    * it. The account is authenticated with an API key, which the mock accepts
-   * whatever its value.
+   * whatever its value. Nothing removes them again: run it in a suite with an
+   * rsconnect configuration of its own (see utils/rsconnect.ts).
    */
   registerAccountCall(): string {
     const server = rStringLiteral(this.serverName);
     const account = rStringLiteral(this.accountName);
     const url = rStringLiteral(`${this.baseUrl}/__api__`);
-    return (
-      `rsconnect::addServer(${url}, name = ${server}, validate = FALSE, quiet = TRUE); ` +
-      `rsconnect::connectApiUser(account = ${account}, server = ${server}, apiKey = "e2e-api-key", quiet = TRUE)`
-    );
-  }
-
-  /** R code that undoes registerAccountCall(), whether or not it ran. */
-  removeAccountCall(): string {
-    const server = rStringLiteral(this.serverName);
-    const account = rStringLiteral(this.accountName);
-    return (
-      `try(rsconnect::removeAccount(name = ${account}, server = ${server}), silent = TRUE); ` +
-      `try(rsconnect::removeServer(${server}), silent = TRUE)`
-    );
+    return heredoc`
+      {
+        rsconnect::addServer(${url}, name = ${server}, validate = FALSE, quiet = TRUE)
+        rsconnect::connectApiUser(account = ${account}, server = ${server}, apiKey = "e2e-api-key", quiet = TRUE)
+      }
+    `;
   }
 
   /** The address content with `guid` is served from. */
