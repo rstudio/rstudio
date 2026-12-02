@@ -58,6 +58,22 @@ namespace system {
 namespace xdg {
 namespace {
 
+// The home directory that '~' and $HOME stand for when the caller names none.
+FilePath defaultHomeDir()
+{
+#ifdef _WIN32
+   // R_USER and HOME come first, as they do for the rest of the session and
+   // for the desktop, which resolves the same variables (userHomePath() in
+   // src/node/desktop/src/core/user.ts). Without them this is the Documents
+   // folder, which can be on a network share that is slow to reach
+   // (https://github.com/rstudio/rstudio/issues/19874).
+   return userHomePath("R_USER|HOME");
+#else
+   // HOME alone decides here, as it does for the desktop
+   return userHomePath();
+#endif
+}
+
 // expand HOME, USER, and HOSTNAME if given
 std::string expandXdgVars(const std::string& path,
                           const boost::optional<std::string>& user,
@@ -90,7 +106,7 @@ FilePath resolveXdgDirImpl(FilePath rstudioXdgPath,
    rstudioXdgPath = resolveXdgDir(
          rstudioXdgPath.getAbsolutePath(),
          user,
-         [&]() { return homeDir ? *homeDir : userHomePath(); });
+         [&]() { return homeDir ? *homeDir : defaultHomeDir(); });
 
    // if a suffix was provided, use it
    if (!suffix.empty())
@@ -129,7 +145,7 @@ FilePath xdgDefaultDir(
    }
 #endif
 
-   FilePath resolvedHome = homeDir ? *homeDir : userHomePath();
+   FilePath resolvedHome = homeDir ? *homeDir : defaultHomeDir();
    return FilePath::resolveAliasedPath(defaultDir, resolvedHome);
 }
 
@@ -336,7 +352,7 @@ FilePath userConfigDir(
 
 FilePath xdgUserConfigHome(const boost::optional<FilePath>& homeDir)
 {
-   FilePath resolvedHome = homeDir ? *homeDir : userHomePath();
+   FilePath resolvedHome = homeDir ? *homeDir : defaultHomeDir();
 
    // '~' and $HOME are expanded first, as for RStudio's other XDG variables;
    // the check has to precede resolveAliasedPath(), which would complete a

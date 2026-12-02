@@ -391,6 +391,34 @@ TEST(XdgTest, XdgUserConfigHome)
    }
 }
 
+// On Windows the session took '~' and $HOME from the Documents folder even
+// with HOME set, while the desktop used HOME
+// (https://github.com/rstudio/rstudio/issues/19894).
+TEST(XdgTest, HomeAliasFollowsHomeEnvironmentVariable)
+{
+   FilePath home;
+   ASSERT_FALSE(FilePath::tempFilePath(home));
+   FilePath config = home.completeChildPath("config");
+   ASSERT_FALSE(config.ensureDirectory());
+
+   {
+      // on Windows R_USER comes before HOME
+      EnvironmentScope rUserScope("R_USER", "");
+      EnvironmentScope homeScope("HOME", home.getAbsolutePath().c_str());
+
+      // compared as directories rather than as strings, so that the spelling
+      // of a Windows temporary directory (drive letter case, short names)
+      // doesn't matter
+      EnvironmentScope configScope("RSTUDIO_CONFIG_HOME", "~/config");
+      EXPECT_TRUE(config.isEquivalentTo(userConfigDir())) << userConfigDir().getAbsolutePath();
+
+      EnvironmentScope dataScope("RSTUDIO_DATA_HOME", "$HOME/config");
+      EXPECT_TRUE(config.isEquivalentTo(userDataDir())) << userDataDir().getAbsolutePath();
+   }
+
+   EXPECT_FALSE(home.remove());
+}
+
 // Looking the home directory up can block on the network on Windows
 // (https://github.com/rstudio/rstudio/issues/19874), and these directories are
 // resolved many times during startup.
