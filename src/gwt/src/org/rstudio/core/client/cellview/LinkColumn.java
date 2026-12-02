@@ -16,6 +16,7 @@ package org.rstudio.core.client.cellview;
 
 import java.util.List;
 
+import org.rstudio.core.client.command.KeyboardShortcut;
 import org.rstudio.core.client.widget.OperationWithInput;
 
 import static com.google.gwt.dom.client.BrowserEvents.CLICK;
@@ -87,14 +88,32 @@ public abstract class LinkColumn<T> extends Column<T, String>
                Element targetEl = Element.as(target);
                if (!targetEl.hasClassName(RESOURCES.styles().link()))
                   return;
-               
-               int idx = context.getIndex();
-               List<T> data = dataProvider.getList();
-               if (idx >= 0 && idx < dataProvider.getList().size())
-               {
-                  onClicked.execute(data.get(idx));
-               }
+
+               open(context);
             }
+         }
+
+         // Enter on the focused cell does what a click on its link does. Only
+         // a plain first press: a held Enter's repeats would go on to open
+         // whatever has focus next, and a modifier makes it a shortcut.
+         @Override
+         protected void onEnterKeyDown(Context context, Element parent,
+                                       String value, NativeEvent event,
+                                       ValueUpdater<String> valueUpdater)
+         {
+            if (KeyboardShortcut.isRepeating(event) ||
+                KeyboardShortcut.getModifierValue(event) != KeyboardShortcut.NONE)
+               return;
+
+            open(context);
+         }
+
+         private void open(Context context)
+         {
+            int idx = context.getIndex();
+            List<T> data = dataProvider.getList();
+            if (idx >= 0 && idx < data.size())
+               onClicked.execute(data.get(idx));
          }
       });
    }
