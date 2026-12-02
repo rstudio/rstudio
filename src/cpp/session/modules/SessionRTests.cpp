@@ -1077,15 +1077,15 @@ TEST(SessionRTest, VersionChecksIgnoreAGlobalVersionMethod) {
 }
 
 TEST(SessionRTest, ExpandFileNameTakesAndReturnsUtf8) {
-   // path.expand() marks the encoding of its result, so the home directory
-   // read from it is UTF-8 whatever the native encoding. on Windows,
-   // R_ExpandFileName() gives the home directory in the native encoding, which
-   // under R < 4.2 is a code page (#19724)
-   std::string home;
-   Error error = r::exec::RFunction("base:::path.expand", "~").call(&home);
-   ASSERT_FALSE(error) << error.asString();
+   // FilePath reads the home directory as UTF-8, so it names a directory that
+   // exists only when it is UTF-8. on Windows with R < 4.2, R_ExpandFileName()
+   // gives it in the native encoding, a code page (#19724). this session's home
+   // directory may well be ASCII; test-script-startup.R starts a session with
+   // one that isn't
+   std::string home = r::util::expandFileName("~");
+   EXPECT_NE("~", home);
+   EXPECT_TRUE(FilePath(home).isDirectory()) << home;
 
-   EXPECT_EQ(home, r::util::expandFileName("~"));
    EXPECT_EQ(home + "/caf\xC3\xA9.txt", r::util::expandFileName("~/caf\xC3\xA9.txt"));
 
    // only a leading '~' is expanded

@@ -179,14 +179,22 @@ void prependToSystemPath(const FilePath& pathEntry)
 
 std::string expandFileName(const std::string& name)
 {
+#ifdef _WIN32
+   // the home directory R expands '~' to is the one it was started with (see
+   // REmbeddedWin32.cpp): UTF-8 for R >= 4.2, and the native encoding before
+   // that. asked before R_ExpandFileName() is called, as evaluating R code
+   // could reuse the buffer its result is in
+   static const bool s_nativeHome = versionTest("<", "4.2.0");
+#endif
+
    const char* expanded = R_ExpandFileName(name.c_str());
 
 #ifdef _WIN32
    // R_ExpandFileName() returns its argument when it has nothing to expand.
-   // otherwise it has prepended the home directory as getenv() gave it, in the
-   // native encoding, to the rest of 'name', which is UTF-8. take the home
-   // directory on its own so that it can be converted (#19724)
-   if (expanded != name.c_str())
+   // otherwise it has prepended the home directory to the rest of 'name',
+   // which is UTF-8, so a native home directory is converted on its own
+   // (#19724)
+   if (s_nativeHome && expanded != name.c_str())
    {
       std::string home = string_utils::systemToUtf8(R_ExpandFileName("~"));
       return home + (name.c_str() + 1);
