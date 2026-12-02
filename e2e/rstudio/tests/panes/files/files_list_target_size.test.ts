@@ -39,6 +39,9 @@ test.describe('Files pane file list target size (#19786)', () => {
         '.rs.api.filesPaneNavigate(d) })',
         { wait: true },
       );
+      // The header's label follows the working directory by a client event.
+      await expect(page.locator('#rstudio_Console_pane [aria-hidden="true"][title="~/"]'))
+        .toBeVisible();
       await executeCommand(page, 'activateFiles');
       await expect(page.locator(`${FILES_PANEL} div[title="file-${FILE_COUNT}.txt"]`)).toBeVisible();
 
