@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { AxeResults, NodeResult, Result } from 'axe-core';
-import type { Page, TestInfo } from '@playwright/test';
+import { expect, type Page, type TestInfo } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { envChoice, envFlag } from './env';
@@ -93,6 +93,23 @@ function violationLine(v: Result): string {
 /** One line per violation, for assertion messages. */
 export function violationSummary(results: AxeResults): string[] {
   return results.violations.map(violationLine);
+}
+
+/** A node's HTML and its checks' messages, one line per node for assertion output. */
+function describeNode(node: NodeResult): string {
+  const messages = [...node.any, ...node.all, ...node.none].map((check) => check.message);
+  return `${node.html.replace(/\s+/g, ' ').slice(0, 120)}: ${messages.join(' | ')}`;
+}
+
+/**
+ * Fails on violations and Needs Review results alike. axe reports targets with
+ * tabindex=-1 as Needs Review, though target size is a pointer criterion.
+ */
+export function expectNoFindings(results: AxeResults): void {
+  const failing = [...results.violations, ...results.incomplete]
+    .flatMap((rule) => rule.nodes)
+    .map(describeNode);
+  expect(failing, 'targets axe reports as violations or Needs Review').toEqual([]);
 }
 
 function trimSnippet(html: string): string {

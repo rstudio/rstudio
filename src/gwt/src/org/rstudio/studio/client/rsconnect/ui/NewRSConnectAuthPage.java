@@ -16,7 +16,6 @@ package org.rstudio.studio.client.rsconnect.ui;
 
 import com.google.gwt.core.client.GWT;
 import org.rstudio.core.client.StringUtil;
-import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.OperationWithInput;
 import org.rstudio.core.client.widget.ProgressIndicator;
 import org.rstudio.core.client.widget.WizardPage;
@@ -51,8 +50,8 @@ public class NewRSConnectAuthPage
    public NewRSConnectAuthPage()
    {
       super("", "", constants_.verifyingAccount(),
-            new ImageResource2x(RSConnectResources.INSTANCE.localAccountIcon2x()), 
-            new ImageResource2x(RSConnectResources.INSTANCE.localAccountIconLarge2x()));
+            RSConnectServiceIcons.connect(), 
+            RSConnectServiceIcons.connectLarge());
 
       // listen for window close events (this page needs to know when the user
       // closes the auth dialog
