@@ -155,8 +155,8 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
   // to open whatever has focus next, and a modifier makes it a shortcut.
   test('Enter held down or with a modifier does not open the focused name', async ({ rstudioPage: page }) => {
     const consoleActions = new ConsolePaneActions(page);
-    const cdp = await page.context().newCDPSession(page);
-    const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+    // A listing would show well within this time.
+    const waitForListing = () => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
     try {
       const filesPanel = await showTestFolder(page, consoleActions);
@@ -164,23 +164,23 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
       await arrowDownTo(page, 'sub');
 
       await page.keyboard.press('Shift+Enter');
-      // A held key's repeats are marked as such. Playwright can't hold a key,
-      // so the repeat is sent through the DevTools protocol.
-      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', autoRepeat: true, ...enter });
-      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
-
-      // A listing would show well within this time.
-      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+      await waitForListing();
       await expect(filesPanel.locator('div[title="notes.txt"]')).toBeVisible();
       expect(await focusedCell(page)).toEqual(expect.objectContaining({ name: 'sub', column: NAME_COLUMN }));
 
-      // The same key without the repeat mark opens the folder, so the check
-      // above isn't passing because the key never arrived.
-      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...enter });
-      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
+      // Hold Enter: the first keydown opens the folder, which puts focus on
+      // "..". Playwright sends a second keydown on a key it holds as a repeat,
+      // which must not go back up.
+      await page.keyboard.down('Enter');
       await expect(filesPanel.locator('div[title="inner.txt"]')).toBeVisible();
+      await expect.poll(() => focusedCell(page))
+        .toEqual({ row: 0, column: NAME_COLUMN, name: '..' });
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+      await waitForListing();
+      await expect(filesPanel.locator('div[title="inner.txt"]')).toBeVisible();
+      expect(await focusedCell(page)).toEqual({ row: 0, column: NAME_COLUMN, name: '..' });
     } finally {
-      await cdp.detach();
       await consoleActions.executeInConsole(
         `unlink(${DIR}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
         { wait: true },
