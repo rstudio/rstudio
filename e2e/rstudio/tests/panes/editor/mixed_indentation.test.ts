@@ -32,6 +32,7 @@ test.describe('Mixed indentation', () => {
     'mixed_braces.R',
     'mixed_braces_string.R',
     'mixed_fence.Rmd',
+    'mixed_fence_unindented.Rmd',
     '.gitignore',
     'Makefile',
     'GNUmakefile',
@@ -442,6 +443,30 @@ prose
       await executeCommand(page, 'reindent');
 
       await expect.poll(() => editor.getValue()).toBe(content.replace('    echo b', '\techo b'));
+
+      // A fence at the margin is indented like the command above it, as it
+      // is without mixed indentation. In spaces it still ends the chunk.
+      const unindented = `\`\`\`{sh}
+    echo a
+    echo b
+\`\`\`
+
+prose
+`;
+
+      await writeAndOpenFile(page, sandbox.dir, 'mixed_fence_unindented.Rmd', unindented);
+
+      const other = new AceEditor(page, '');
+      await expect.poll(() => other.getValue()).toContain('prose');
+
+      await other.gotoLine(3, 0);
+      await other.focus();
+      await page.keyboard.press('Shift+ArrowDown');
+      await page.keyboard.press('Shift+End');
+      await executeCommand(page, 'reindent');
+
+      await expect.poll(() => other.getLine(2)).toBe('\techo b');
+      await expect.poll(() => other.getLine(3)).toBe('    \`\`\`');
     } finally {
       await setPref(page, 'num_spaces_for_tab', 4);
       await setPref(page, 'tab_character_width', 8);

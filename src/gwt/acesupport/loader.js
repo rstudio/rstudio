@@ -512,6 +512,17 @@ oop.inherits(RStudioEditSession, EditSession);
                                                 i - 1,
                                                 true);
 
+         // Indentation taken from a row in mixed indentation is so many
+         // columns, which a row that is kept out of it has as spaces. A tab
+         // copied to the fence under a chunk would stop it ending the chunk.
+         if (isMixedIndent &&
+             /^[ \t]*$/.test(newIndent) &&
+             !this.getUseMixedIndent(i) &&
+             this.getUseMixedIndent(i - 1))
+         {
+            newIndent = this.getIndentString(this.getIndentColumns(newIndent), i);
+         }
+
          this.applyIndent(i, newIndent);
          mode.autoOutdent(state, this, i);
       }
@@ -532,21 +543,8 @@ oop.inherits(RStudioEditSession, EditSession);
    };
    this.applyIndent = function(lineNum, indent) {
       var line = this.getLine(lineNum);
-      var existing = line.match(/^\s*/g)[0];
-
-      // A row that is kept out of mixed indentation keeps the whitespace it
-      // has when that is as wide as what is asked for. The row above may just
-      // have had its spaces written as a tab, which is not the same thing in
-      // front of a chunk fence.
-      if (this.getUseMixedIndent() &&
-          !this.getUseMixedIndent(lineNum) &&
-          /^[ \t]*$/.test(existing) &&
-          this.getIndentColumns(existing) === this.getIndentColumns(indent))
-      {
-         return;
-      }
-
-      this.replace(new Range(lineNum, 0, lineNum, existing.length), this.normalizeIndent(indent, lineNum));
+      var matchLen = line.match(/^\s*/g)[0].length;
+      this.replace(new Range(lineNum, 0, lineNum, matchLen), this.normalizeIndent(indent, lineNum));
    };
 
    // Modes from Ace itself can't say that their leading whitespace is part of
