@@ -38,11 +38,13 @@ async function focusedCell(page: Page): Promise<FocusedCell | null> {
   }, [FILES_PANEL, NAME_COLUMN] as const);
 }
 
-// A folder holding a subfolder and a file, shown in the Files pane.
+// A folder holding a subfolder, a text file, and an HTML file, shown in the
+// Files pane.
 async function showTestFolder(page: Page, consoleActions: ConsolePaneActions): Promise<Locator> {
   await consoleActions.executeInConsole(
     `local({ d <- ${DIR}; dir.create(file.path(d, "sub"), recursive = TRUE, showWarnings = FALSE); ` +
     'writeLines("inner", file.path(d, "sub", "inner.txt")); ' +
+    'writeLines("<p>page</p>", file.path(d, "page.html")); ' +
     'writeLines("notes", file.path(d, "notes.txt")); .rs.api.filesPaneNavigate(d) })',
     { wait: true },
   );
@@ -135,6 +137,67 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
       await expect.poll(() => page.evaluate(() =>
         window.rstudio?.documents.active()?.path?.replace(/\\/g, '/') ?? null))
         .toMatch(/\/files-keyboard\/notes\.txt$/);
+    } finally {
+      await documentCloseAllNoSave(page);
+      await consoleActions.executeInConsole(
+        `unlink(${DIR}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
+        { wait: true },
+      );
+    }
+  });
+
+  // HTML and data files offer a menu of ways to open them. Opened from the
+  // keyboard, it shows below the focused name, with focus in it.
+  test('Enter on an HTML file opens its menu for the keyboard', async ({ rstudioPage: page }) => {
+    const consoleActions = new ConsolePaneActions(page);
+
+    try {
+      const filesPanel = await showTestFolder(page, consoleActions);
+      const menu = page.locator('.popupContent:visible').filter({
+        has: page.getByRole('menuitem', { name: 'Open in Editor' }),
+      });
+
+      // A click still shows the menu at the pointer. The menu's content sits
+      // a few pixels inside its popup's frame.
+      const link = filesPanel.locator('div[title="page.html"]');
+      const linkBox = (await link.boundingBox())!;
+      await link.click({ position: { x: 5, y: 5 } });
+      await expect(menu).toBeVisible();
+      const clickedBox = (await menu.boundingBox())!;
+      expect(Math.abs(clickedBox.x - (linkBox.x + 5)), 'menu left from click, px')
+        .toBeLessThanOrEqual(8);
+      expect(Math.abs(clickedBox.y - (linkBox.y + 5)), 'menu top from click, px')
+        .toBeLessThanOrEqual(8);
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+
+      await tabIntoList(page, filesPanel);
+      await arrowDownTo(page, 'page.html');
+      const nameBox = await page.evaluate(() =>
+        document.activeElement!.getBoundingClientRect().toJSON() as DOMRect);
+      await page.keyboard.press('Enter');
+      await expect(menu).toBeVisible();
+      const menuBox = (await menu.boundingBox())!;
+      expect(Math.abs(menuBox.y - nameBox.bottom), 'menu top from name bottom, px')
+        .toBeLessThanOrEqual(8);
+      expect(Math.abs(menuBox.x - nameBox.left), 'menu left from name left, px')
+        .toBeLessThanOrEqual(8);
+      await expect.poll(() => menu.evaluate((el) => el.contains(document.activeElement)),
+        'focus is in the menu').toBe(true);
+
+      // Escape returns focus to the name the menu was opened from.
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect.poll(() => focusedCell(page))
+        .toEqual(expect.objectContaining({ name: 'page.html', column: NAME_COLUMN }));
+
+      // The first item is highlighted, so Enter chooses Open in Editor.
+      await page.keyboard.press('Enter');
+      await expect(menu).toBeVisible();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => page.evaluate(() =>
+        window.rstudio?.documents.active()?.path?.replace(/\\/g, '/') ?? null))
+        .toMatch(/\/files-keyboard\/page\.html$/);
     } finally {
       await documentCloseAllNoSave(page);
       await consoleActions.executeInConsole(
