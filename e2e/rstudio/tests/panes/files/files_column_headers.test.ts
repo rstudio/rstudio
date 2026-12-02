@@ -201,19 +201,38 @@ test.describe('Files pane column labels and values (#19858)', () => {
 
   // The column is wider than its icons now that it has a label to fit.
   test('file icons are centered in the Type column', async ({ rstudioPage: page }) => {
-    const filesPanel = await showHomeInFiles(page);
-    // [height] rows only pad the scroll height for unrendered files
-    const rows = filesPanel.locator('tbody tr[__gwt_row]:not([height])');
-    await expect(rows.first().locator('img').first()).toBeVisible();
+    const consoleActions = new ConsolePaneActions(page);
+    const dir = 'file.path(tempdir(), "files-icons")';
 
-    const typeColumn = 1;
-    const offsets = await rows.evaluateAll((trs, column) => trs.map((tr) => {
-      const cell = tr.children[column].getBoundingClientRect();
-      const icon = tr.children[column].querySelector('img')!.getBoundingClientRect();
-      return (icon.left + icon.width / 2) - (cell.left + cell.width / 2);
-    }), typeColumn);
-    for (const offset of offsets)
-      expect(Math.abs(offset), 'icon center from cell center, px').toBeLessThanOrEqual(1);
+    try {
+      // A folder of our own, since HOME may be empty and has no ".." row.
+      await consoleActions.executeInConsole(
+        `local({ d <- ${dir}; dir.create(file.path(d, "sub"), recursive = TRUE, ` +
+        'showWarnings = FALSE); writeLines("x", file.path(d, "a.R")); ' +
+        '.rs.api.filesPaneNavigate(d) })',
+        { wait: true },
+      );
+      await executeCommand(page, 'activateFiles');
+      const filesPanel = page.locator(FILES_PANEL);
+      await expect(filesPanel.locator('div[title="a.R"]')).toBeVisible();
+
+      // [height] rows only pad the scroll height for unrendered files
+      const rows = filesPanel.locator('tbody tr[__gwt_row]:not([height])');
+      const typeColumn = 1;
+      const offsets = await rows.evaluateAll((trs, column) => trs.map((tr) => {
+        const cell = tr.children[column].getBoundingClientRect();
+        const icon = tr.children[column].querySelector('img')!.getBoundingClientRect();
+        return (icon.left + icon.width / 2) - (cell.left + cell.width / 2);
+      }), typeColumn);
+      expect(offsets, 'the "..", folder, and file rows').toHaveLength(3);
+      for (const offset of offsets)
+        expect(Math.abs(offset), 'icon center from cell center, px').toBeLessThanOrEqual(1);
+    } finally {
+      await consoleActions.executeInConsole(
+        `unlink(${dir}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
+        { wait: true },
+      );
+    }
   });
 
   test('text too long for its column ends in an ellipsis', async ({ rstudioPage: page }) => {
