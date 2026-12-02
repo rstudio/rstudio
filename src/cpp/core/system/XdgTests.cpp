@@ -391,6 +391,43 @@ TEST(XdgTest, XdgUserConfigHome)
    }
 }
 
+// Looking the home directory up can block on the network on Windows
+// (https://github.com/rstudio/rstudio/issues/19874), and these directories are
+// resolved many times during startup.
+TEST(XdgTest, ResolveXdgDirLooksUpHomeOnlyWhenNeeded)
+{
+   FilePath base = FilePath::safeCurrentPath(FilePath()).completeChildPath("xdg-test");
+   FilePath home = base.completeChildPath("home");
+   boost::optional<std::string> user("someone");
+
+   int homeLookups = 0;
+   auto homeDir = [&]()
+   {
+      homeLookups++;
+      return home;
+   };
+
+   FilePath absolute = base.completeChildPath("config");
+   EXPECT_EQ(absolute, resolveXdgDir(absolute.getAbsolutePath(), user, homeDir));
+   EXPECT_EQ(0, homeLookups);
+
+   std::string perUser = base.getAbsolutePath() + "/$USER/config";
+   EXPECT_EQ(base.completePath("someone/config"), resolveXdgDir(perUser, user, homeDir));
+   EXPECT_EQ(0, homeLookups);
+
+   EXPECT_EQ(home.completeChildPath("config"), resolveXdgDir("~/config", user, homeDir));
+   EXPECT_EQ(1, homeLookups);
+
+   EXPECT_EQ(home.completeChildPath("config"), resolveXdgDir("$HOME/config", user, homeDir));
+   EXPECT_EQ(2, homeLookups);
+
+   EXPECT_EQ(home.completeChildPath("config"), resolveXdgDir("${HOME}/config", user, homeDir));
+   EXPECT_EQ(3, homeLookups);
+
+   EXPECT_EQ(home, resolveXdgDir("~", user, homeDir));
+   EXPECT_EQ(4, homeLookups);
+}
+
 } // namespace tests
 } // namespace xdg
 } // namespace system
