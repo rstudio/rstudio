@@ -4,31 +4,68 @@
 // which replaced its columnheader role, so screen readers saw no column
 // headers and the sort direction couldn't be exposed. Each sortable <th> now
 // stays a columnheader, carries aria-sort while its column is sorted, and holds
-// the sort button. The file-type icon column's header is named by visually
-// hidden text.
+// the sort button.
+
+import type { Locator, Page } from 'playwright';
 
 import { test, expect } from '@fixtures/rstudio.fixture';
 
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { executeCommand } from '@utils/commands';
 
+const FILES_PANEL = '#rstudio_workbench_panel_files';
+
 function reversed(direction: string): string {
   return direction === 'ascending' ? 'descending' : 'ascending';
 }
 
+async function showHomeInFiles(page: Page): Promise<Locator> {
+  await new ConsolePaneActions(page).executeInConsole(
+    '.rs.api.filesPaneNavigate(path.expand("~"))',
+    { wait: true },
+  );
+  await executeCommand(page, 'activateFiles');
+  return page.locator(FILES_PANEL);
+}
+
+function columnHeader(filesPanel: Locator, name: string): Locator {
+  return filesPanel.getByRole('columnheader', { name, exact: true });
+}
+
+// Sorts by the named column, in either direction, and waits for the redraw.
+async function sortBy(filesPanel: Locator, name: string): Promise<void> {
+  const header = columnHeader(filesPanel, name);
+  await header.getByRole('button', { name, exact: true }).click();
+  await expect(header).toHaveAttribute('aria-sort', /^(ascending|descending)$/);
+}
+
+// How the header's label is laid out: the box that directly holds its text,
+// whether that text overflows the box, and how the box renders the overflow.
+async function labelLayout(header: Locator, label: string) {
+  return header.evaluate((th, text) => {
+    const walker = document.createTreeWalker(th, NodeFilter.SHOW_TEXT);
+    let node: Node | null;
+    while ((node = walker.nextNode()) && node.textContent !== text);
+    if (!node?.parentElement)
+      throw new Error(`no text node "${text}" in header: ${th.outerHTML}`);
+    const box = node.parentElement;
+    const style = getComputedStyle(box);
+    return {
+      width: box.getBoundingClientRect().width,
+      overflows: box.scrollWidth > box.clientWidth,
+      overflow: style.overflowX,
+      textOverflow: style.textOverflow,
+    };
+  }, label);
+}
+
 test.describe('Files pane column headers (#19170)', () => {
   test('sortable headers are column headers that report their sort direction', async ({ rstudioPage: page }) => {
-    await new ConsolePaneActions(page).executeInConsole(
-      '.rs.api.filesPaneNavigate(path.expand("~"))',
-      { wait: true },
-    );
-    await executeCommand(page, 'activateFiles');
-
-    const filesPanel = page.locator('#rstudio_workbench_panel_files');
-    const nameHeader = filesPanel.getByRole('columnheader', { name: 'Name', exact: true });
+    const filesPanel = await showHomeInFiles(page);
+    const nameHeader = columnHeader(filesPanel, 'Name');
     await expect(nameHeader).toBeVisible();
-    for (const name of ['File type', 'Size', 'Modified'])
-      await expect(filesPanel.getByRole('columnheader', { name, exact: true })).toBeVisible();
+    for (const name of ['Type', 'Size', 'Modified'])
+      await expect(columnHeader(filesPanel, name)).toBeVisible();
 
     // Each click on the sort button sorts by Name: a newly sorted Name column
     // starts ascending, and a click on the sorted one reverses it. Only the
@@ -73,7 +110,7 @@ test.describe('Files pane table structure (#19173)', () => {
           - rowgroup:
             - row:
               - columnheader "Selected"
-              - columnheader "File type"
+              - columnheader "Type"
               - columnheader "Name"
               - columnheader "Size"
               - columnheader "Modified"
@@ -97,6 +134,31 @@ test.describe('Files pane table structure (#19173)', () => {
         `unlink(${dir}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
         { wait: true },
       );
+    }
+  });
+});
+
+// The icon column's header was blank until sorted, when it showed only the
+// sort arrow; it now shows "Type" whether sorted or not (#19858).
+test.describe('Files pane header labels (#19858)', () => {
+  async function sortByNameAscending(filesPanel: Locator): Promise<void> {
+    const header = columnHeader(filesPanel, 'Name');
+    for (let i = 0; i < 2 && (await header.getAttribute('aria-sort')) !== 'ascending'; i++)
+      await sortBy(filesPanel, 'Name');
+    await expect(header).toHaveAttribute('aria-sort', 'ascending');
+  }
+
+  test('the Type header shows its whole label, sorted or not', async ({ rstudioPage: page }) => {
+    const filesPanel = await showHomeInFiles(page);
+    const typeHeader = columnHeader(filesPanel, 'Type');
+
+    try {
+      await sortByNameAscending(filesPanel);
+      expect((await labelLayout(typeHeader, 'Type')).overflows, 'unsorted').toBe(false);
+      await sortBy(filesPanel, 'Type');
+      expect((await labelLayout(typeHeader, 'Type')).overflows, 'sorted').toBe(false);
+    } finally {
+      await sortByNameAscending(filesPanel);
     }
   });
 });

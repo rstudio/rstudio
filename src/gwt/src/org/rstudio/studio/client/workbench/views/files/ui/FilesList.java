@@ -239,12 +239,7 @@ public class FilesList extends Composite
             }
          };
       iconColumn.setSortable(true);
-      SafeHtmlBuilder iconHeader = new SafeHtmlBuilder();
-      iconHeader.append(SafeHtmlUtil.visuallyHiddenText(constants_.fileTypeHeaderText()));
-      // The hidden span takes up no space. When the column is sorted, the
-      // <br> gives the sort arrow's wrapper a line to center the arrow in.
-      iconHeader.appendHtmlConstant("<br/>");
-      filesDataGrid_.addColumn(iconColumn, iconHeader.toSafeHtml());
+      filesDataGrid_.addColumn(iconColumn, constants_.fileTypeHeaderText());
       filesDataGrid_.setColumnWidth(iconColumn, ICON_COLUMN_WIDTH_PIXELS, Unit.PX);
 
       sortHandler_.setComparator(iconColumn, new FilesListComparator() {
@@ -829,7 +824,8 @@ public class FilesList extends Composite
    private static final int REDRAW_DELAY_MS = 100;
    // FilePathToolbar sizes its select-all checkbox layer to this column
    static final int CHECK_COLUMN_WIDTH_PIXELS = 30;
-   private static final int ICON_COLUMN_WIDTH_PIXELS = 26;
+   // wide enough for the "Type" header beside its sort icon
+   private static final int ICON_COLUMN_WIDTH_PIXELS = 56;
    private static final int SIZE_COLUMN_WIDTH_PIXELS = 80;
    private static final int MODIFIED_COLUMN_WIDTH_PIXELS = 160;
 
