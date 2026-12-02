@@ -4,6 +4,11 @@ if (file.exists("dependencies/windows/install-openssl"))
    setwd("dependencies/windows/install-openssl")
 
 OWD <- getwd()
+
+# install-dependencies.cmd has OpenSSL installed where the build looks for it
+# (WINDOWS_INSTALL_DIR, under RSTUDIO_TOOLS_ROOT); otherwise beside these scripts
+DEST <- Sys.getenv("WINDOWS_INSTALL_DIR", unset = file.path(OWD, ".."))
+
 URL <- "https://www.openssl.org/source/openssl-3.5.9.tar.gz"
 NAME <- sub(".tar.gz$", "", basename(URL))
 
@@ -78,7 +83,9 @@ if (ARM64) {
 section("Building redistributible")
 unlink("dist", recursive = TRUE)
 dir.create(file.path("dist", NAME), recursive = TRUE)
-dirs <- list.files(pattern = sprintf("^build-%s-.*%s$", NAME, if (ARM64) "-arm64" else ""))
+# only this run's build folders: an x64 run leaves the ARM64 ones alone
+dirs <- list.files(pattern = sprintf("^build-%s-", NAME))
+dirs <- dirs[grepl("-arm64$", dirs) == ARM64]
 lapply(dirs, function(dir) {
    # DESTDIR staging mirrors the default install path, whose folder name comes
    # from the build machine's ProgramW6432 / ProgramFiles(x86), so find it
@@ -98,7 +105,7 @@ zipfile <- sprintf("%s%s.zip", NAME, if (ARM64) "-arm64" else "")
 zip(zipfile = zipfile, files = NAME, extras = "-q")
 
 install <- function(name) {
-   target <- file.path(OWD, "..", name)
+   target <- file.path(DEST, name)
    unlink(target, recursive = TRUE)
    if (file.exists(target))
       fatal("failed to remove %s; close anything using it and re-run", shQuote(target))
@@ -106,14 +113,10 @@ install <- function(name) {
       fatal("failed to move %s to %s", shQuote(name), shQuote(target))
 }
 
-if (ARM64) {
-   # replace only the ARM64 folders, keeping the x64 and 32-bit ones beside them
-   dir.create(file.path(OWD, "..", NAME), showWarnings = FALSE)
-   for (sub in list.files(NAME))
-      install(file.path(NAME, sub))
-} else {
-   install(NAME)
-}
+# replace only this run's folders, keeping the other architecture's beside them
+dir.create(file.path(DEST, NAME), recursive = TRUE, showWarnings = FALSE)
+for (sub in list.files(NAME))
+   install(file.path(NAME, sub))
 install(zipfile)
 
 setwd("..")

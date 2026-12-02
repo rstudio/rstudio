@@ -14,8 +14,8 @@
 # set minimum version
 cmake_minimum_required(VERSION 3.25)
 
-# don't add gwt for session-only builds on windows (32-bit or ARM64) (since
-# we've already got it from the 64-bit build), for development mode
+# don't add gwt for Windows session-only builds (x86 or ARM64), which get it
+# from the main x64 build, for development mode
 # (since we'll want to build it incrementally using superdevmode),
 # or when building monitor only
 if ( (NOT RSTUDIO_SESSION_SUBBUILD) AND

@@ -105,6 +105,33 @@ Options& options()
    return instance;
 }
 
+FilePath sessionResourcePath(const FilePath& installPath)
+{
+   FilePath resourcePath = installPath;
+
+   // detect running in OSX bundle and tweak resource path
+#ifdef __APPLE__
+   if (resourcePath.completePath("Info.plist").exists())
+      resourcePath = resourcePath.completePath("Resources");
+#endif
+
+   // detect running in the x86 or arm64 directory (bin\x86, bin\arm64) and
+   // tweak resource path
+#ifdef _WIN32
+   if (resourcePath.completePath("x86").exists() || resourcePath.completePath("arm64").exists())
+   {
+      resourcePath = resourcePath.getParent();
+   }
+#endif
+
+   // Rootless sessions run rsession from bin/<platform>/, which leaves the
+   // computed resource path one level shallow (on bin/); step up to the root.
+   if (resourcePath.getFilename() == "bin")
+      resourcePath = resourcePath.getParent();
+
+   return resourcePath;
+}
+
 core::ProgramStatus Options::read(int argc, char * const argv[], std::ostream& osWarnings)
 {
    using namespace boost::program_options;
@@ -120,25 +147,7 @@ core::ProgramStatus Options::read(int argc, char * const argv[], std::ostream& o
       LOG_ERROR_MESSAGE("Unable to determine install path: " + error.getSummary());
       return ProgramStatus::exitFailure();
    }
-
-   // detect running in OSX bundle and tweak resource path
-#ifdef __APPLE__
-   if (resourcePath_.completePath("Info.plist").exists())
-      resourcePath_ = resourcePath_.completePath("Resources");
-#endif
-
-   // detect running in x86 directory and tweak resource path
-#ifdef _WIN32
-   if (resourcePath_.completePath("x86").exists())
-   {
-      resourcePath_ = resourcePath_.getParent();
-   }
-#endif
-
-   // Rootless sessions run rsession from bin/<platform>/, which leaves the
-   // computed resource path one level shallow (on bin/); step up to the root.
-   if (resourcePath_.getFilename() == "bin")
-      resourcePath_ = resourcePath_.getParent();
+   resourcePath_ = sessionResourcePath(resourcePath_);
 
    // build options
    options_description automation("automation");

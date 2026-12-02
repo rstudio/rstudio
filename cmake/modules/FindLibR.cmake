@@ -25,7 +25,7 @@
 # ===========================================================================
 
 # If LIBR_HOME is set, use it to locate R. The final LIBR_HOME value
-# is canonicalized via R.home().
+# is canonicalized via R.home(), except when cross-compiling (used as given).
 if(DEFINED ENV{LIBR_HOME} AND NOT LIBR_HOME)
    set(LIBR_HOME "$ENV{LIBR_HOME}")
 endif()
@@ -118,8 +118,14 @@ endif()
 
 if(RSTUDIO_CROSS_COMPILE)
 
-   # the target R can't run here: its folders are the ones R.home() reports
+   # the target R can't run here, so its folders are taken from LIBR_HOME, where R.home() would put them
    file(TO_CMAKE_PATH "${LIBR_HOME}" LIBR_HOME)
+
+   # an x64 R would pass everything below, so the ARM64 build would link its libraries
+   if(WIN32 AND (NOT EXISTS "${LIBR_HOME}/bin/R.dll" OR EXISTS "${LIBR_HOME}/bin/x64"))
+      message(FATAL_ERROR "Cross-compiling: LIBR_HOME (${LIBR_HOME}) must be an ARM64 R, with bin/R.dll and no bin/x64")
+   endif()
+
    set(LIBR_HOME "${LIBR_HOME}" CACHE PATH "R home directory" FORCE)
 
    set(LIBR_EXECUTABLE "${_R_EXECUTABLE}" CACHE PATH "R executable" FORCE)

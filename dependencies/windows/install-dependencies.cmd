@@ -38,7 +38,8 @@ set GNUGREP_VERSION=3.0
 :: Build name of RStudio's GWT fork SDK; see src/gwt/tools/build-gwt-README.md.
 set GWT_VERSION=2.13.1-parrot-balsam-2
 set LIBCLANG_VERSION=13.0.1
-:: LLVM 13 can't read the ARM64 Rtools headers, and its ARM64 build aborts on failed asserts
+:: LLVM 13 can't read the ARM64 Rtools headers, and its ARM64 build aborts on failed asserts;
+:: keep in step with src/cpp/session/CMakeLists.txt
 set LIBCLANG_ARM64_VERSION=23.1.6
 set MATHJAX_VERSION=2.7.9
 set MATHJAX4_VERSION=4.1.3
@@ -323,15 +324,20 @@ cd /d "%WINDOWS_SCRIPTS_DIR%"
 
 if not "%ARM64%" == "1" goto :eof
 
-:: ARM64 libraries for the ARM64 rsession (make-package.bat arm64), built beside
-:: the x64 ones: natively on an ARM64 machine, cross-compiled on an x64 one.
-:: The Boost and OpenSSL scripts install into the source tree's dependencies folder.
+:: ARM64 libraries for the ARM64 rsession (make-package.bat arm64), built into
+:: WINDOWS_INSTALL_DIR beside the x64 ones: natively on ARM64, cross-compiled on x64.
 echo -- Installing ARM64 dependencies
 set BOOST_ARCH=arm64
 set OPENSSL_ARCH=arm64
 set SOCI_ARCH=arm64
 
-if exist "%WINDOWS_SCRIPTS_DIR%boost-%BOOST_VERSION%-win-msvc%MSVC_TOOLSET_VERSION%-release-static\boostarm64\lib" (
+:: installed only once Boost's CMake package is there, which SOCI needs; b2 makes
+:: the lib folder early, so a build that stopped partway would otherwise pass
+set BOOST_ARM64_INSTALLED=1
+for %%V in (debug release) do (
+  if not exist "%WINDOWS_INSTALL_DIR%\boost-%BOOST_VERSION%-win-msvc%MSVC_TOOLSET_VERSION%-%%V-static\boostarm64\lib\cmake\Boost-%BOOST_VERSION%\BoostConfig.cmake" set BOOST_ARM64_INSTALLED=0
+)
+if "%BOOST_ARM64_INSTALLED%" == "1" (
   echo -- ARM64 Boost is already installed
 ) else (
   pushd "%WINDOWS_SCRIPTS_DIR%install-boost"
@@ -342,7 +348,7 @@ if exist "%WINDOWS_SCRIPTS_DIR%boost-%BOOST_VERSION%-win-msvc%MSVC_TOOLSET_VERSI
   popd
 )
 
-if exist "%WINDOWS_SCRIPTS_DIR%openssl-%OPENSSL_VERSION%\openssl-%OPENSSL_VERSION%-release-arm64\lib\libcrypto.lib" (
+if exist "%WINDOWS_INSTALL_DIR%\openssl-%OPENSSL_VERSION%\openssl-%OPENSSL_VERSION%-release-arm64\lib\libcrypto.lib" (
   echo -- ARM64 OpenSSL is already installed
 ) else (
   pushd "%WINDOWS_SCRIPTS_DIR%install-openssl"

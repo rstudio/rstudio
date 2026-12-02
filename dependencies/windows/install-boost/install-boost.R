@@ -45,12 +45,18 @@ PATH$prepend("../tools")
 boost_name <- sprintf("boost_%s.7z", chartr(".", "_", BOOST_VERSION))
 boost_url <- sprintf("https://s3.amazonaws.com/rstudio-buildtools/Boost/%s", boost_name)
 output_name <- sprintf("boost-%s-win-msvc%s-%s-%s.zip", BOOST_VERSION, MSVC_TOOLSET_VERSION, variant, link)
-output_dir <- normalizePath(file.path(owd, ".."), winslash = "/")
+# install-dependencies.cmd has Boost installed where SOCI and the build look for
+# it (WINDOWS_INSTALL_DIR, under RSTUDIO_TOOLS_ROOT); otherwise beside these scripts
+output_dir <- Sys.getenv("WINDOWS_INSTALL_DIR", unset = file.path(owd, ".."))
+output_dir <- normalizePath(output_dir, winslash = "/")
 output_file <- file.path(output_dir, output_name)
-install_dir <- file.path(owd, "..", tools::file_path_sans_ext(output_name))
+install_dir <- file.path(output_dir, tools::file_path_sans_ext(output_name))
 
-# create the directory we'll build boost in; build() clears each architecture's
-# folder itself, so an ARM64 build keeps the x64 and 32-bit ones beside it
+# create the directory Boost is installed into. An x64 run starts it afresh, so the
+# x64 archive never holds ARM64 Boost; an ARM64 run keeps the x64 and 32-bit
+# folders beside its own (build() clears the folder it builds into)
+if (!identical(Sys.getenv("BOOST_ARCH"), "arm64"))
+   unlink(install_dir, recursive = TRUE)
 dir.create(install_dir, recursive = TRUE, showWarnings = FALSE)
 install_dir <- normalizePath(install_dir)
 
@@ -101,7 +107,7 @@ source("../../../tools/use-rstudio-boost-namespace.R")
 section("Bootstrapping boost")
 run("bootstrap.bat", paste0("vc", MSVC_TOOLSET_VERSION))
 
-# construct common arguments for 32bit, 64bit boost builds
+# construct common arguments for the 32-bit, 64-bit and ARM64 Boost builds
 build <- function(bitness, arch = NULL, folder = sprintf("boost%s", bitness)) {
 
    buildroot <- "C:/rstudio-tools/boost"
