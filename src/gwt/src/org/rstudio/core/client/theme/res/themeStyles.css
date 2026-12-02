@@ -1183,6 +1183,14 @@ table.header > tbody > tr > td {
    overflow: hidden;
 }
 
+/* With tabs showing, the tab panel covers this header, whose content the
+   Console tab's toolbar repeats. It is still laid out, and a long working
+   directory runs its box past the pane, but hidden, that box no longer
+   counts as covering targets in the pane beside it. */
+.windowFrameObject div.consoleHeaderLayout .primaryWindowFrameHeader {
+   visibility: hidden;
+}
+
 .windowFrameObject.consoleOnlyWindowFrame div.consoleHeaderLayout {
    left: 0px !important;
    top: 0px !important;
@@ -1191,6 +1199,7 @@ table.header > tbody > tr > td {
 }
 
 .windowFrameObject.consoleOnlyWindowFrame div.consoleHeaderLayout .primaryWindowFrameHeader {
+   visibility: visible;
    margin-right: 0px;
    margin-bottom: 2px;
    border-bottom: solid 1px #d6dadc;
