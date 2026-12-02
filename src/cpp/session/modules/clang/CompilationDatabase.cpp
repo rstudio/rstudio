@@ -873,26 +873,6 @@ void deduplicateStdArgs(std::vector<std::string>& args)
    args.push_back(lastStd);
 }
 
-#if defined(_M_ARM64)
-// Drop -I folders that repeat a system include folder (those after -nostdinc), as
-// the compiler does; libc++ in Rtools for ARM64 breaks if they come first.
-void deduplicateSystemIncludeArgs(std::vector<std::string>& args)
-{
-   auto nostdinc = std::find(args.begin(), args.end(), "-nostdinc");
-   if (nostdinc == args.end())
-      return;
-
-   auto isSystemInclude = [&](const std::string& arg) {
-      return boost::algorithm::starts_with(arg, "-I") &&
-             std::any_of(nostdinc + 1, args.end(), [&](const std::string& systemArg) {
-                return boost::algorithm::iequals(arg, systemArg);
-             });
-   };
-
-   args.erase(std::remove_if(args.begin(), nostdinc, isSystemInclude), nostdinc);
-}
-#endif
-
 std::string buildFileHash(const FilePath& filePath)
 {
    if (filePath.exists())
@@ -1830,6 +1810,26 @@ std::vector<std::string> ClangCompilationDatabase::argsForRCmdSHLIB(
    }
 }
 
+
+#if defined(_M_ARM64)
+// Drop -I folders that repeat a system include folder (those after -nostdinc), as
+// the compiler does; libc++ in Rtools for ARM64 breaks if they come first.
+void deduplicateSystemIncludeArgs(std::vector<std::string>& args)
+{
+   auto nostdinc = std::find(args.begin(), args.end(), "-nostdinc");
+   if (nostdinc == args.end())
+      return;
+
+   auto isSystemInclude = [&](const std::string& arg) {
+      return boost::algorithm::starts_with(arg, "-I") &&
+             std::any_of(nostdinc + 1, args.end(), [&](const std::string& systemArg) {
+                return boost::algorithm::iequals(arg, systemArg);
+             });
+   };
+
+   args.erase(std::remove_if(args.begin(), nostdinc, isSystemInclude), nostdinc);
+}
+#endif
 
 // The arguments for the include directories reported by the compiler, in the
 // order it reported them. They are passed with '-isystem' so that libclang
