@@ -26,6 +26,7 @@ import org.rstudio.core.client.cellview.AriaLabeledCheckboxCell;
 import org.rstudio.core.client.cellview.ColumnSortInfo;
 import org.rstudio.core.client.cellview.LabeledBoolean;
 import org.rstudio.core.client.cellview.LinkColumn;
+import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.files.FileSystemItem;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.OperationWithInput;
@@ -43,6 +44,7 @@ import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JsArray;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
+import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.dom.client.Style.WhiteSpace;
 import com.google.gwt.event.logical.shared.ResizeEvent;
@@ -537,6 +539,18 @@ public class FilesList extends Composite
          if (item != parentPath_)
             selectionModel_.setSelected(item, true);
       }
+   }
+
+   public boolean containsFocus()
+   {
+      Element active = DomUtils.getActiveElement();
+      return active != null && DomUtils.isDescendant(active, getElement());
+   }
+
+   // focuses the list's keyboard-selected cell
+   public void focus()
+   {
+      filesDataGrid_.setKeyboardSelectedRow(filesDataGrid_.getKeyboardSelectedRow(), true);
    }
 
    public void selectNone()

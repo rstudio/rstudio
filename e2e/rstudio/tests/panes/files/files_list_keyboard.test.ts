@@ -1,15 +1,17 @@
 // Files pane file list keyboard use (#19858).
 //
 // Tab into the file list focused the first row's checkbox cell, which is empty
-// in the ".." row. The list now starts on the first row's name, and returns
-// there for each folder shown.
+// in the ".." row, and Enter on a focused name did nothing, so a keyboard user
+// could reach a file or folder but not open it. The list now starts on the
+// first row's name, returns there for each folder shown, and Enter opens the
+// focused name as a click does.
 
 import type { Locator, Page } from 'playwright';
 
 import { test, expect } from '@fixtures/rstudio.fixture';
 
 import { ConsolePaneActions } from '@actions/console_pane.actions';
-import { executeCommand } from '@utils/commands';
+import { documentCloseAllNoSave, executeCommand } from '@utils/commands';
 
 const FILES_PANEL = '#rstudio_workbench_panel_files';
 const NAME_COLUMN = 2;
@@ -69,6 +71,19 @@ async function pressAndExpectFocus(
   await expect.poll(() => focusedCell(page)).toEqual(expect.objectContaining(expected));
 }
 
+// Moves keyboard focus down the Name column to the named row.
+async function arrowDownTo(page: Page, name: string): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    const cell = await focusedCell(page);
+    if (!cell)
+      throw new Error('focus is not in the file list');
+    if (cell.name === name)
+      return;
+    await pressAndExpectFocus(page, 'ArrowDown', { row: cell.row + 1, column: NAME_COLUMN });
+  }
+  throw new Error(`no row named "${name}" within 5 rows of the first`);
+}
+
 test.describe('Files pane file list keyboard use (#19858)', () => {
   test('Tab enters the file list on the first row\'s name, in each folder shown', async ({ rstudioPage: page }) => {
     const consoleActions = new ConsolePaneActions(page);
@@ -90,6 +105,38 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
       await expect.poll(() => focusedCell(page))
         .toEqual(expect.objectContaining({ row: 0, column: NAME_COLUMN }));
     } finally {
+      await consoleActions.executeInConsole(
+        `unlink(${DIR}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
+        { wait: true },
+      );
+    }
+  });
+
+  test('Enter opens the focused folder, parent folder, or file', async ({ rstudioPage: page }) => {
+    const consoleActions = new ConsolePaneActions(page);
+
+    try {
+      const filesPanel = await showTestFolder(page, consoleActions);
+      await tabIntoList(page, filesPanel);
+      await arrowDownTo(page, 'sub');
+
+      // A folder opens in the list, which keeps focus on the new first row.
+      await page.keyboard.press('Enter');
+      await expect(filesPanel.locator('div[title="inner.txt"]')).toBeVisible();
+      await expect.poll(() => focusedCell(page))
+        .toEqual({ row: 0, column: NAME_COLUMN, name: '..' });
+
+      await page.keyboard.press('Enter');
+      await expect(filesPanel.locator('div[title="notes.txt"]')).toBeVisible();
+
+      await tabIntoList(page, filesPanel);
+      await arrowDownTo(page, 'notes.txt');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => page.evaluate(() =>
+        window.rstudio?.documents.active()?.path?.replace(/\\/g, '/') ?? null))
+        .toMatch(/\/files-keyboard\/notes\.txt$/);
+    } finally {
+      await documentCloseAllNoSave(page);
       await consoleActions.executeInConsole(
         `unlink(${DIR}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
         { wait: true },

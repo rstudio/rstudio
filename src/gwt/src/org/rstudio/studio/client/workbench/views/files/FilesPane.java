@@ -131,6 +131,10 @@ public class FilesPane extends WorkbenchPane implements Files.Display
    public void listDirectory(final FileSystemItem directory, 
                              ServerDataSource<DirectoryListing> dataSource)
    {
+      // Showing progress detaches the file list, which drops its focus, so
+      // the new listing takes focus back if the list had it, as it does when
+      // Enter opens a folder.
+      final boolean listHadFocus = filesList_ != null && filesList_.containsFocus();
       setProgress(true);
         
       dataSource.requestData(new ServerRequestCallback<DirectoryListing>(){
@@ -153,7 +157,9 @@ public class FilesPane extends WorkbenchPane implements Files.Display
             }
                
             filePathToolbar_.setPath(directory.getPath(), lastBrowseable);
-            filesList_.displayFiles(directory, response.getFiles()); 
+            filesList_.displayFiles(directory, response.getFiles());
+            if (listHadFocus)
+               filesList_.focus();
          }
          public void onError(ServerError error)
          {

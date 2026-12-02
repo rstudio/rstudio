@@ -87,14 +87,26 @@ public abstract class LinkColumn<T> extends Column<T, String>
                Element targetEl = Element.as(target);
                if (!targetEl.hasClassName(RESOURCES.styles().link()))
                   return;
-               
-               int idx = context.getIndex();
-               List<T> data = dataProvider.getList();
-               if (idx >= 0 && idx < dataProvider.getList().size())
-               {
-                  onClicked.execute(data.get(idx));
-               }
+
+               open(context);
             }
+         }
+
+         // Enter on the focused cell does what a click on its link does
+         @Override
+         protected void onEnterKeyDown(Context context, Element parent,
+                                       String value, NativeEvent event,
+                                       ValueUpdater<String> valueUpdater)
+         {
+            open(context);
+         }
+
+         private void open(Context context)
+         {
+            int idx = context.getIndex();
+            List<T> data = dataProvider.getList();
+            if (idx >= 0 && idx < data.size())
+               onClicked.execute(data.get(idx));
          }
       });
    }
