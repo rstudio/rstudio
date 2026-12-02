@@ -550,6 +550,8 @@ public class FilesList extends Composite
    // Focuses the list's keyboard-selected cell as rendered now. Setting the
    // selected row instead would make the grid hold that row's position across
    // a listing of the same folder, rather than keep focus on the same file.
+   // It does nothing for a row far down a long listing, which the grid can't
+   // look up by index.
    public void focus()
    {
       filesDataGrid_.setFocus(true);

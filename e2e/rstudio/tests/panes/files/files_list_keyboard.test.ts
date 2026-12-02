@@ -17,6 +17,7 @@ import { holdListFiles } from '@utils/file-dialogs';
 
 const FILES_PANEL = '#rstudio_workbench_panel_files';
 const NAME_COLUMN = 2;
+const SIZE_COLUMN = 3;
 const DIR = 'file.path(tempdir(), "files-keyboard")';
 
 interface FocusedCell {
@@ -74,6 +75,14 @@ async function pressAndExpectFocus(
 ): Promise<void> {
   await page.keyboard.press(key);
   await expect.poll(() => focusedCell(page)).toEqual(expect.objectContaining(expected));
+}
+
+// Sorts the list by name, ascending.
+async function sortByNameAscending(filesPanel: Locator): Promise<void> {
+  const header = filesPanel.getByRole('columnheader', { name: 'Name', exact: true });
+  for (let i = 0; i < 2 && (await header.getAttribute('aria-sort')) !== 'ascending'; i++)
+    await header.getByRole('button', { name: 'Name', exact: true }).click();
+  await expect(header).toHaveAttribute('aria-sort', 'ascending');
 }
 
 // Moves keyboard focus down the Name column to the named row.
@@ -273,6 +282,58 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
       await documentCloseAllNoSave(page);
       await consoleActions.executeInConsole(
         `unlink(${DIR}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
+        { wait: true },
+      );
+    }
+  });
+
+  // A long folder's grid draws only the rows near where it is scrolled, and
+  // can't look up a row far down the list by its index, so the menu has to
+  // give focus back to the name it was opened from.
+  test('the menu returns focus to a name far down a long folder', async ({ rstudioPage: page }) => {
+    const consoleActions = new ConsolePaneActions(page);
+    const dir = 'file.path(tempdir(), "files-keyboard-long")';
+
+    try {
+      await consoleActions.executeInConsole(
+        `local({ d <- ${dir}; dir.create(d, showWarnings = FALSE); ` +
+        'invisible(file.create(file.path(d, sprintf("file-%03d.txt", 1:500)))); ' +
+        'writeLines("<p>page</p>", file.path(d, "zzz.html")); .rs.api.filesPaneNavigate(d) })',
+        { wait: true },
+      );
+      await executeCommand(page, 'activateFiles');
+      const filesPanel = page.locator(FILES_PANEL);
+      await expect(filesPanel.locator('div[title="file-001.txt"]')).toBeAttached();
+      await sortByNameAscending(filesPanel);
+
+      // zzz.html sorts last; scroll the list to its end.
+      await filesPanel.locator('[role="table"] tbody').first().evaluate((tbody) => {
+        let el: HTMLElement | null = tbody as HTMLElement;
+        while (el && el.scrollHeight <= el.clientHeight)
+          el = el.parentElement;
+        el!.scrollTop = el!.scrollHeight;
+      });
+      const row = filesPanel.locator('tbody tr').filter({ has: page.locator('div[title="zzz.html"]') });
+
+      // A click on the name would open it, so focus the row through its Size
+      // cell and move to the name.
+      await row.locator('td').nth(SIZE_COLUMN).click();
+      await pressAndExpectFocus(page, 'ArrowLeft', { name: 'zzz.html', column: NAME_COLUMN });
+      expect((await focusedCell(page))!.row, 'a row past the ones the grid can look up')
+        .toBeGreaterThan(450);
+
+      const menu = page.locator('.popupContent:visible').filter({
+        has: page.getByRole('menuitem', { name: 'Open in Editor' }),
+      });
+      await page.keyboard.press('Enter');
+      await expect(menu).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect.poll(() => focusedCell(page))
+        .toEqual(expect.objectContaining({ name: 'zzz.html', column: NAME_COLUMN }));
+    } finally {
+      await consoleActions.executeInConsole(
+        `unlink(${dir}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
         { wait: true },
       );
     }
