@@ -169,9 +169,10 @@ describe('ApplicationLaunch', () => {
   });
 
   it('launchRStudio leaves out everything from a -- on, which Chromium reads as plain arguments', () => {
-    const args = ['--automation-agent', '--', '--no-sandbox', '--file-named-like-a-switch.R'];
+    const args = ['--automation-agent', '--', '--file-named-like-a-switch.R', '--use-gl=angle'];
 
-    assert.deepEqual(launchArgs(args), ['--automation-agent']);
+    // in effect all the same, from configuration: only its place after the '--' keeps it out
+    assert.deepEqual(launchArgs(args, { configured: { 'use-gl': 'angle' } }), ['--automation-agent']);
   });
 
   it('launchRStudio passes on --no-sandbox and --automation-agent however this instance came by them', () => {
