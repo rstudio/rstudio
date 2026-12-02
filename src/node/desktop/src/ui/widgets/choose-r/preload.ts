@@ -105,14 +105,17 @@ ipcRenderer.on('initialize', (_event, data) => {
     }
     visitedInstallations[rInstall] = true;
 
-    // check for an executable in bin itself (ARM64 R has no architecture subfolder)
+    // check for an executable in bin itself (ARM64 R has no architecture subfolder);
+    // beside bin/x64 it's listed only if ARM64, as in rTermInBinFolderWin32
     const rBin = `${rInstall}/bin/${kWindowsRExe}`;
+    const r64 = `${rInstall}/bin/x64/${kWindowsRExe}`;
 
     const rBinExists = (await ipcRenderer.invoke('fs_existsSync', rBin)) as boolean;
+    const r64Exists = (await ipcRenderer.invoke('fs_existsSync', r64)) as boolean;
     const arch = rBinExists ? ((await ipcRenderer.invoke('r_architecture', `${rInstall}/bin`)) as string) : '';
 
     // an ARM64 R needs an ARM64 rsession, which this RStudio may not have
-    if (rBinExists && (arch !== 'arm64' || (data.arm64Supported as boolean))) {
+    if (rBinExists && (!r64Exists || arch === 'arm64') && (arch !== 'arm64' || (data.arm64Supported as boolean))) {
       const label = new Map([
         ['arm64', '[ARM64]'],
         ['x64', '[64-bit]'],
@@ -136,10 +139,7 @@ ipcRenderer.on('initialize', (_event, data) => {
     }
 
     // check for 64 bit executable
-    const r64 = `${rInstall}/bin/x64/${kWindowsRExe}`;
-
-    // eslint-disable-next-line @typescript-eslint/strict-boolean-expressions
-    if (await ipcRenderer.invoke('fs_existsSync', r64)) {
+    if (r64Exists) {
       const optionEl = window.document.createElement('option');
       optionEl.value = r64;
       optionEl.innerText = `[64-bit] ${rInstall}`;
