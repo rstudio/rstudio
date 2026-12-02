@@ -29,19 +29,11 @@ test.describe('Files pane file list target size (#19786)', () => {
 
     try {
       await consoleActions.executeInConsole(
-        // A long working directory (a suite sandbox's, left by an earlier
-        // test file) overflows the Console header's path label. The label is
-        // clipped, but axe goes by its full box, which can reach across the
-        // splitter and over a row checkbox (#19875).
-        `.files_target_size_wd <- setwd("~"); ` +
         `local({ d <- ${dir}; dir.create(d, showWarnings = FALSE); ` +
         `invisible(file.create(file.path(d, sprintf("file-%d.txt", 1:${FILE_COUNT})))); ` +
         '.rs.api.filesPaneNavigate(d) })',
         { wait: true },
       );
-      // The header's label follows the working directory by a client event.
-      await expect(page.locator('#rstudio_Console_pane [aria-hidden="true"][title="~/"]'))
-        .toBeVisible();
       await executeCommand(page, 'activateFiles');
       await expect(page.locator(`${FILES_PANEL} div[title="file-${FILE_COUNT}.txt"]`)).toBeVisible();
 
@@ -62,9 +54,7 @@ test.describe('Files pane file list target size (#19786)', () => {
       expectNoFindings(results);
     } finally {
       await consoleActions.executeInConsole(
-        `unlink(${dir}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~")); ` +
-        'if (exists(".files_target_size_wd")) ' +
-        '{ setwd(.files_target_size_wd); rm(.files_target_size_wd) }',
+        `unlink(${dir}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
         { wait: true },
       ).catch((cleanupErr) => console.warn('files_list_target_size cleanup failed:', cleanupErr));
     }
