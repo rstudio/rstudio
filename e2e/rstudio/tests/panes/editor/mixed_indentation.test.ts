@@ -221,7 +221,7 @@ z
 `);
   });
 
-  test('YAML and Python keep the spaces they are indented with', async ({ rstudioPage: page }) => {
+  test('YAML, Python and fenced examples keep the spaces they are indented with', async ({ rstudioPage: page }) => {
     const content = `---
 output:
     html_document:
@@ -241,6 +241,10 @@ f <- function() {
     }
 }
 \`\`\`
+
+\`\`\`
+        example
+\`\`\`
 `;
 
     await setPref(page, 'reindent_on_paste', false);
@@ -250,9 +254,14 @@ f <- function() {
     await expect.poll(() => editor.getValue()).toContain('html_document');
     await expect.poll(() => editor.getTabString()).toBe('    ');
 
+    // a fenced block, after '        example' (line 22): it is quoted text
+    await editor.gotoLine(22, 15);
+    await editor.focus();
+    await editor.paste('\n        more');
+    await expect.poll(() => editor.getLine(22)).toBe('        more');
+
     // R, after '    if (x) {' (line 15): two levels are a tab, as elsewhere
     await editor.gotoLine(15, 12);
-    await editor.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => editor.getLine(15)).toBe('\t');
 
@@ -265,13 +274,15 @@ f <- function() {
     await page.keyboard.press('Backspace');
     await expect.poll(() => editor.getLine(10)).toBe('        ');
 
-    // YAML, after '        toc: true' (line 4): a tab is not valid indentation
+    // YAML, after '        toc: true' (line 4): a tab is not valid indentation,
+    // on the line that opens a block scalar either
     await editor.gotoLine(4, 17);
-    await editor.paste('\n        toc_depth: 2');
-    await expect.poll(() => editor.getLine(4)).toBe('        toc_depth: 2');
+    await editor.paste('\n        description: |\n            text');
+    await expect.poll(() => editor.getLine(4)).toBe('        description: |');
+    expect(await editor.getLine(5)).toBe('            text');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Tab');
-    await expect.poll(() => editor.getLine(5)).toMatch(/^ +$/);
+    await expect.poll(() => editor.getLine(6)).toMatch(/^ +$/);
   });
 
   test('plain text keeps the spaces it is given', async ({ rstudioPage: page }) => {

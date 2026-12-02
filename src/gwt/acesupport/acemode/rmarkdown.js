@@ -156,10 +156,20 @@ oop.inherits(Mode, MarkdownMode);
          return "Markdown";
    };
 
+   // The chunk languages whose indentation is free-form, by the prefix of
+   // their states. Prose, YAML, Python and what is quoted in a fenced block
+   // or a verbatim chunk keep the whitespace they are given.
+   var kMixedIndentStatePrefixes = [
+      "r-", "perl-", "julia-", "ruby-", "sh-", "stan-", "sql-", "dot-",
+      "js-", "css-", "scss-", "less-", "tex-"
+   ];
+
    this.allowsMixedIndent = function(state)
    {
-      var mode = activeMode(state);
-      return mode !== "markdown" && mode !== "yaml" && mode !== "python";
+      var primary = Utils.primaryState(state);
+      return kMixedIndentStatePrefixes.some(function(prefix) {
+         return primary.indexOf(prefix) === 0;
+      });
    };
 
    this.$getNextLineIndent = this.getNextLineIndent;

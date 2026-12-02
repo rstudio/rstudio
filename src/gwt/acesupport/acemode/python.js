@@ -91,7 +91,11 @@ oop.inherits(Mode, TextMode);
 
       // decrease indent following things that 'end' a scope
       if (/^\s*(?:break|continue|pass|raise|return)\b/.test(line))
-         indent = indent.substring(0, indent.length - tab.length);
+      {
+         // a tab in the file is one level, however many spaces 'tab' is
+         var levelLength = /\t$/.test(indent) ? 1 : tab.length;
+         indent = indent.substring(0, indent.length - levelLength);
+      }
 
       return indent;
 

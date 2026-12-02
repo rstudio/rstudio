@@ -127,9 +127,21 @@ TEST(RProjectFileTests, UnsetTabCharacterWidthOmitted)
    ASSERT_FALSE(readStringFromFile(projPath, &contents));
    EXPECT_EQ(contents.find("TabCharacterWidth"), std::string::npos);
 
+   // nor is it taken from the defaults: a project without the field was
+   // written for tabs as wide as its indent
+   RProjectConfig defaultConfig;
+   defaultConfig.tabCharacterWidth = 8;
+
    RProjectConfig readConfig;
+   bool providedDefaults = false;
    std::string errMsg;
-   ASSERT_FALSE(readProjectFile(projPath, &readConfig, &errMsg));
+   ASSERT_FALSE(readProjectFile(
+      projPath,
+      defaultConfig,
+      RProjectBuildDefaults(),
+      &readConfig,
+      &providedDefaults,
+      &errMsg));
    EXPECT_EQ(readConfig.tabCharacterWidth, 0);
 
    projPath.removeIfExists();

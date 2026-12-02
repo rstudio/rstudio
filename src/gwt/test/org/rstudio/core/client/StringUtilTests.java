@@ -575,6 +575,20 @@ public class StringUtilTests extends GWTTestCase
       assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
    }
 
+   public void testDetectMixedIndentRejectsAlignedArguments()
+   {
+      // as many lines aligned to an argument as indented with a tab, but an
+      // indent of seven columns could not be written with tabs of eight
+      String block =
+         "void f(int n,\n" +
+         "       int m)\n" +
+         "{\n" +
+         "\tg(n, m);\n" +
+         "}\n";
+
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 10), 8));
+   }
+
    public void testDetectMixedIndentNeedsEvidence()
    {
       assertEquals(-1, StringUtil.detectMixedIndent(repeatLines("    a\n\tb\n", 2), 8));

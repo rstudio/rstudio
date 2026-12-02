@@ -1577,8 +1577,17 @@ public class StringUtil
    // when its tabs are 'tabWidth' columns wide.
    public static int detectMixedIndent(JsArrayString lines, int tabWidth)
    {
-      // no room for an indent narrower than the tab
-      if (tabWidth < 4)
+      // A level has to land on the tab stops for tabs to stand in for levels,
+      // so only the widths that divide the tab are candidates. Spaces of any
+      // other width align something, such as the arguments of a call.
+      int narrowestIndent = -1;
+      for (int size = 2; size < tabWidth && narrowestIndent == -1; size++)
+      {
+         if (tabWidth % size == 0)
+            narrowestIndent = size;
+      }
+
+      if (narrowestIndent == -1)
          return -1;
 
       // use the first 1000 lines in the document
@@ -1605,10 +1614,14 @@ public class StringUtil
             wideSpaceIndentCount++;
       }
 
-      int commonIndent = 2;
-      for (int size = 2; size < tabWidth; size++)
+      int commonIndent = narrowestIndent;
+      for (int size = narrowestIndent; size < tabWidth; size++)
       {
-         if (spaceIndentCounts[size] > spaceIndentCounts[commonIndent])
+         boolean isMoreCommon =
+               tabWidth % size == 0 &&
+               spaceIndentCounts[size] > spaceIndentCounts[commonIndent];
+
+         if (isMoreCommon)
             commonIndent = size;
       }
 

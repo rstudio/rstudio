@@ -106,7 +106,10 @@ var tests = [
   { mode: "yaml", lines: ["a:", "    b:", "        c:"], expected: "        " },
   { mode: "yaml", lines: ["a:", "    b: ["], expected: "        " },
   { mode: "python", lines: ["def f(x):", "    if x:"], expected: "        " },
-  { mode: "python", lines: ["def f(x):", "    if x:", "        y = 1"], expected: "        " }
+  { mode: "python", lines: ["def f(x):", "    if x:", "        y = 1"], expected: "        " },
+
+  // Python: a file that is indented with tabs loses one of them after 'return'
+  { mode: "python", lines: ["def f(x):", T + "if x:", T + T + "return 1"], expected: T }
 
 ];
 

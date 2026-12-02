@@ -2160,17 +2160,23 @@ public class TextEditingTarget implements
          {
             view_.setAccessibleName(name_.getValue());
             FileSystemItem item = FileSystemItem.createFile(event.getValue());
-            if (shouldEnforceHardTabs(item))
+            boolean enforceHardTabs = shouldEnforceHardTabs(item);
+
+            // the file may have been one that needs tabs until now
+            boolean useSoftTabs = projConfig_ != null
+                  ? projConfig_.useSoftTabs()
+                  : prefs_.useSpacesForTab().getValue();
+
+            DocDisplay[] displays = { primaryDisplay_, view_.getSplitDisplay() };
+            for (DocDisplay display : displays)
             {
-               primaryDisplay_.enforceHardTabs();
-            }
-            else
-            {
-               // the file may have been one that needs tabs until now
-               boolean useSoftTabs = projConfig_ != null
-                     ? projConfig_.useSoftTabs()
-                     : prefs_.useSpacesForTab().getValue();
-               primaryDisplay_.stopEnforcingHardTabs(useSoftTabs);
+               if (display == null)
+                  continue;
+
+               if (enforceHardTabs)
+                  display.enforceHardTabs();
+               else
+                  display.stopEnforcingHardTabs(useSoftTabs);
             }
          }
       }));

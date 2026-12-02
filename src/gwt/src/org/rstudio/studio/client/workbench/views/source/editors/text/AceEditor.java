@@ -3446,11 +3446,15 @@ public class AceEditor implements DocDisplay
    {
       insertCode("\n" + indent);
 
-      // Only once the row exists: the session leaves the whitespace alone
+      // Only once the rows exist: the session leaves the whitespace alone
       // where it belongs to a multi-line string or to a language that is
       // indented with spaces, which the indent alone doesn't say.
-      int row = getCursorPosition().getRow();
-      getSession().normalizeRowIndents(row, row);
+      EditSession session = getSession();
+      for (Range range : session.getSelection().getAllRanges())
+      {
+         int row = range.getEnd().getRow();
+         session.normalizeRowIndents(row, row);
+      }
    }
 
    @Override

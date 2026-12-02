@@ -45478,19 +45478,27 @@ var EditSession = /** @class */ (function () {
     EditSession.prototype.normalizeRowIndents = function (startRow, endRow) {
         if (!this.getUseMixedIndent() || startRow > endRow)
             return;
-        var tokenizer = this.bgTokenizer;
-        var row = Math.min(tokenizer.currentLine, startRow);
-        for (; row < startRow; row++)
-            tokenizer.getTokens(row);
-        for (; row <= endRow; row++) {
-            var token = this.getTokenAt(row, 0);
-            if (token && /\bstring\b/.test(token.type))
+        for (var row = startRow; row <= endRow; row++) {
+            if (this.$continuesString(row))
                 continue;
             var indent = /^[ \t]*/.exec(this.getLine(row))[0];
             this.$replaceRowIndent(row, indent, this.normalizeIndent(indent, row));
         }
     };
+    EditSession.prototype.$continuesString = function (row) {
+        var tokenizer = this.bgTokenizer;
+        for (var above = Math.min(tokenizer.currentLine, row); above < row; above++)
+            tokenizer.getTokens(above);
+        var token = this.getTokenAt(row, 0);
+        return !!token && /\bstring\b/.test(token.type);
+    };
     EditSession.prototype.$shiftRowIndent = function (row, delta) {
+        if (this.$continuesString(row)) {
+            if (delta > 0)
+                return this.doc.insertInLine({ row: row, column: 0 }, lang.stringRepeat(" ", delta));
+            var spaces = /^ */.exec(this.getLine(row))[0].length;
+            return this.doc.removeInLine(row, 0, Math.min(spaces, -delta));
+        }
         var indent = /^[ \t]*/.exec(this.getLine(row))[0];
         var columns = Math.max(0, this.getIndentColumns(indent) + delta);
         this.$replaceRowIndent(row, indent, this.getIndentString(columns, row));
@@ -49593,7 +49601,7 @@ var Editor = /** @class */ (function () {
                 text = transform.text;
             }
         }
-        if (text == "\t" && !session.getUseMixedIndent(cursor.row))
+        if (text == "\t" && session.getUseSoftTabs())
             text = this.session.getTabString();
         if (!this.selection.isEmpty()) {
             var range = this.getSelectionRange();
@@ -49831,6 +49839,8 @@ var Editor = /** @class */ (function () {
         var before = line.slice(0, cursor.column);
         if (!/^[ \t]*$/.test(before) || (!forward && !before))
             return false;
+        if (session.$continuesString(cursor.row))
+            return false;
         var size = session.getIndentSize();
         var column = session.getIndentColumns(before);
         var target = forward ? column + size - column % size : (Math.ceil(column / size) - 1) * size;
@@ -49981,7 +49991,8 @@ var Editor = /** @class */ (function () {
         var size = session.getIndentSize();
         var column = session.documentToScreenColumn(position.row, position.column);
         if (session.getUseMixedIndent(position.row)) {
-            if (!/^[ \t]*$/.test(line.slice(0, position.column)))
+            var inIndent = /^[ \t]*$/.test(line.slice(0, position.column));
+            if (!inIndent || session.$continuesString(position.row))
                 return this.insert(lang.stringRepeat(" ", size - column % size));
             if (!range.isEmpty()) {
                 session.remove(range);
