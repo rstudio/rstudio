@@ -94,7 +94,6 @@ import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
 import com.google.gwt.dom.client.Element;
-import com.google.gwt.dom.client.NodeList;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.dom.client.Style.Visibility;
 import com.google.gwt.event.logical.shared.ResizeEvent;
@@ -1231,10 +1230,14 @@ public class TextEditingTargetWidget
       releaseOnDismiss_.add(events_.addHandler(ThemeChangedEvent.TYPE, event ->
             diffSplitButton_.setLeftImage(diffSplitIcon())));
       diffSplitButton_.setLatched(StringUtil.equals(getEditorSplit(), TextEditingTarget.EDITOR_SPLIT_DIFF));
+      // showing the button takes width the toolbar may not have to spare
       releaseOnDismiss_.add(diffSplitCommand_.addVisibleChangedHandler(event ->
       {
          if (StringUtil.equals(column_.getName(), event.getColumnName()))
+         {
             syncDiffSplitButton();
+            scheduleManageToolbarSizes();
+         }
       }));
       releaseOnDismiss_.add(diffSplitCommand_.addEnabledChangedHandler(event ->
       {
@@ -1718,43 +1721,41 @@ public class TextEditingTargetWidget
       }
       
       
-      // A split button's 24px menu half widens the toolbar by about 20px
-      // more than the arrow it replaced, so a toolbar that shows one hides
-      // its labels sooner.
-      int room = width - (showsMenuHalf() ? 20 : 0);
-      texToolbarButton_.setText(room >= 520, constants_.format());
-      runButton_.setText(((room >= 480) && !(isShinyFile() || isPyShinyFile())), constants_.run());
-      compilePdfButton_.setText(room >= 560, constants_.compilePdf());
-      previewHTMLButton_.setText(room >= 560, previewCommandText_);
-      knitDocumentButton_.setText(room >= 560, knitCommandText_);
-      quartoRenderButton_.setText(room >= 560, quartoCommandText_);
-      if (publishButton_ != null)
-         publishButton_.setShowCaption(room >= 530);
+      // Measured, as what the toolbar holds varies with the document, and
+      // its labels' lengths with the language: from everything shown, give
+      // up width a step at a time until the toolbar fits.
+      int step = 0;
+      applyToolbarStep(step);
+      while (step < LAST_TOOLBAR_STEP && toolbar_.overflows())
+         applyToolbarStep(++step);
+   }
 
-      String action = getSourceOnSaveAction();
-      srcOnSaveLabel_.setText(room < 490 ? action : constants_.actionOnSave(action));
-      sourceButton_.setText(room >= 400, sourceCommandText_);
-      
-      goToNextButton_.setVisible(commands_.goToNextChunk().isVisible() && room >= 640);
-      goToPrevButton_.setVisible(commands_.goToPrevChunk().isVisible() && room >= 640);
+   // Applies the first `step` of the ways the toolbar gives up width; step 0
+   // shows everything.
+   private void applyToolbarStep(int step)
+   {
+      goToNextButton_.setVisible(commands_.goToNextChunk().isVisible() && step < 1);
+      goToPrevButton_.setVisible(commands_.goToPrevChunk().isVisible() && step < 1);
 
       // editor splits are a source-mode feature; in visual mode the button
       // would open a menu of uniformly disabled commands
-      splitEditorButton_.setVisible(room >= 590 && !isVisualMode());
-      toolbarFitsSplitButtons_ = room >= 590;
+      toolbarFitsSplitButtons_ = step < 2;
+      splitEditorButton_.setVisible(toolbarFitsSplitButtons_ && !isVisualMode());
       syncDiffSplitButton();
-   }
 
-   private boolean showsMenuHalf()
-   {
-      NodeList<Element> halves = DomUtils.querySelectorAll(toolbar_.getElement(),
-            "." + ThemeResources.INSTANCE.themeStyles().toolbarButtonMenuOnly());
-      for (int i = 0; i < halves.getLength(); i++)
-      {
-         if (halves.getItem(i).getOffsetWidth() > 0)
-            return true;
-      }
-      return false;
+      compilePdfButton_.setText(step < 3, constants_.compilePdf());
+      previewHTMLButton_.setText(step < 3, previewCommandText_);
+      knitDocumentButton_.setText(step < 3, knitCommandText_);
+      quartoRenderButton_.setText(step < 3, quartoCommandText_);
+      if (publishButton_ != null)
+         publishButton_.setShowCaption(step < 4);
+      texToolbarButton_.setText(step < 5, constants_.format());
+
+      String action = getSourceOnSaveAction();
+      srcOnSaveLabel_.setText(step < 6 ? constants_.actionOnSave(action) : action);
+      runButton_.setText(step < 7 && !(isShinyFile() || isPyShinyFile()), constants_.run());
+      chunksButton_.setText(step < 7, constants_.run());
+      sourceButton_.setText(step < 8, sourceCommandText_);
    }
 
    // The toggle's icon has a variant for dark themes, whose toolbars only dim
@@ -2840,6 +2841,7 @@ public class TextEditingTargetWidget
    private LatchingToolbarButton diffSplitButton_;
    // the width gate shared by the split editor and diff toggle buttons
    private boolean toolbarFitsSplitButtons_ = true;
+   private static final int LAST_TOOLBAR_STEP = 8;
    private CheckBox showWhitespaceCharactersCheckbox_;
    private ToolbarPopupMenuButton rmdFormatButton_;
    private ToolbarPopupMenuButton runDocumentMenuButton_;

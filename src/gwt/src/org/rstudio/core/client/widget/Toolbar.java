@@ -298,6 +298,18 @@ public class Toolbar extends ResizeComposite implements HasResizeHandlers
          });
       }
    }
+
+   /**
+    * Whether the toolbar's widgets are wider than the toolbar, which clips
+    * those past its right edge. Separators are settled first: a widget just
+    * shown or hidden would otherwise be measured with its neighbors' stale
+    * ones, as hiding a widget doesn't always invalidate them.
+    */
+   public boolean overflows()
+   {
+      manageSeparators();
+      return horizontalPanel_.getOffsetWidth() > toolbarWrapper_.getOffsetWidth();
+   }
    
    public <TWidget extends Widget> TWidget addLeftWidget(TWidget widget)
    {
