@@ -59,17 +59,18 @@ namespace xdg {
 namespace {
 
 // The home directory that '~' and $HOME stand for when the caller names none.
+// It has to be the one R itself uses, so that a session agrees with R run
+// outside RStudio about what '~' means.
 FilePath defaultHomeDir()
 {
 #ifdef _WIN32
-   // R_USER and HOME come first, as they do for the rest of the session and
-   // for the desktop, which resolves the same variables (userHomePath() in
-   // src/node/desktop/src/core/user.ts). Without them this is the Documents
-   // folder, which can be on a network share that is slow to reach
+   // R takes R_USER, then HOME, then the Documents folder (getRUser() in R's
+   // src/gnuwin32/shext.c). Going straight to Documents also made startup
+   // wait on a network share that couldn't be reached
    // (https://github.com/rstudio/rstudio/issues/19874).
    return userHomePath("R_USER|HOME");
 #else
-   // HOME alone decides here, as it does for the desktop
+   // R uses HOME here; R_USER means nothing to it outside Windows
    return userHomePath();
 #endif
 }
