@@ -45454,8 +45454,10 @@ var EditSession = /** @class */ (function () {
         if (this.getUseSoftTabs() || !this.$hasSeparateIndentSize())
             return false;
         var mode = this.$mode;
-        if (row == null || !mode || !mode.allowsMixedIndent)
+        if (!mode || !mode.allowsMixedIndent)
             return true;
+        if (row == null)
+            return !!mode.allowsMixedIndent();
         return mode.allowsMixedIndent(this.getState(row), row);
     };
     EditSession.prototype.$indentsWithSpaces = function (row) {

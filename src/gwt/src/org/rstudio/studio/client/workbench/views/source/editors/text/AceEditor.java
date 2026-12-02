@@ -3190,7 +3190,12 @@ public class AceEditor implements DocDisplay
             ? tabCharacterWidth_
             : StringUtil.MIXED_INDENT_TAB_WIDTH;
 
-      int mixedIndentSize = StringUtil.detectMixedIndent(lines, tabWidth);
+      // Where leading whitespace is syntax or text, tabs among spaces are
+      // not a way of indenting to look for.
+      int mixedIndentSize = getSession().modeAllowsMixedIndent()
+            ? StringUtil.detectMixedIndent(lines, tabWidth)
+            : -1;
+
       if (mixedIndentSize > 0)
       {
          setUseSoftTabs(false);

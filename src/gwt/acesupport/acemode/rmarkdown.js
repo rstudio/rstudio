@@ -174,6 +174,10 @@ oop.inherits(Mode, MarkdownMode);
 
    this.allowsMixedIndent = function(state, row)
    {
+      // asked about the document: the rows of some chunks are
+      if (state == null)
+         return true;
+
       if (!isMixedIndentState(state))
          return false;
 

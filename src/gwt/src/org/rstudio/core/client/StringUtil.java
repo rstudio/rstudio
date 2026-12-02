@@ -1606,17 +1606,18 @@ public class StringUtil
       for (int i = 0; i < end; i++)
       {
          String line = lines.get(i);
+
+         // whitespace on a line of its own is not how anything is indented
+         if (line.trim().isEmpty())
+            continue;
+
          String indent = StringUtil.getIndent(line);
+         if (indent.equals("\t") && isNarrowSpaceIndent(previousIndent, tabWidth))
+            nextToTabCounts[previousIndent.length()]++;
+         else if (previousIndent.equals("\t") && isNarrowSpaceIndent(indent, tabWidth))
+            nextToTabCounts[indent.length()]++;
 
-         if (!line.trim().isEmpty())
-         {
-            if (indent.equals("\t") && isNarrowSpaceIndent(previousIndent, tabWidth))
-               nextToTabCounts[previousIndent.length()]++;
-            else if (previousIndent.equals("\t") && isNarrowSpaceIndent(indent, tabWidth))
-               nextToTabCounts[indent.length()]++;
-
-            previousIndent = indent;
-         }
+         previousIndent = indent;
 
          if (indent.isEmpty())
             continue;

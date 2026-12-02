@@ -512,7 +512,7 @@ test.describe('Mixed indentation detection', () => {
   });
 
   test.afterEach(async ({ rstudioPage: page }) => {
-    await closeAndDeleteSandboxFiles(page, sandbox.dir, [file]);
+    await closeAndDeleteSandboxFiles(page, sandbox.dir, [file, 'mixed_detect.py']);
   });
 
   test('a document indented with tabs then spaces is edited that way', async ({ rstudioPage: page }) => {
@@ -540,5 +540,38 @@ ${block.repeat(5)}}
     await editor.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => editor.getLine(3)).toBe('\t    ');
+  });
+
+  test('tabs among spaces in a Python file are not taken for indentation', async ({ rstudioPage: page }) => {
+    // lines at four spaces with a tab under them, as an R file would have
+    const content = `def f(x):
+    y = [
+\t1,
+    ]
+    z = [
+\t2,
+    ]
+    return y
+def g(x):
+\treturn [
+\t\t1,
+\t]
+\tpass
+`;
+
+    await writeAndOpenFile(page, sandbox.dir, 'mixed_detect.py', content);
+
+    const editor = new AceEditor(page, '');
+    await expect.poll(() => editor.getValue()).toContain('def g(x)');
+
+    // an edit, so that what opening the file does to its settings is done
+    await editor.gotoLine(14, 0);
+    await editor.focus();
+    await page.keyboard.type('#');
+    await expect.poll(() => editor.getValue()).toBe(`${content}#`);
+
+    // the preferences, two spaces, are still in effect
+    expect(await editor.getTabString()).toBe('  ');
+    expect(await editor.getTabSize()).toBe(2);
   });
 });

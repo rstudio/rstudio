@@ -662,6 +662,23 @@ public class StringUtilTests extends GWTTestCase
       assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 1), 8));
    }
 
+   public void testDetectMixedIndentIgnoresWhitespaceOnlyLines()
+   {
+      // four lines of code at four spaces, and four of only four spaces
+      String block =
+         "f <- function(x) {\n" +
+         "    if (x) {\n" +
+         "\tg(x)\n" +
+         "\th(x)\n" +
+         "\tk(x)\n" +
+         "    }\n" +
+         "    \n" +
+         "    \n" +
+         "}\n";
+
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 2), 8));
+   }
+
    public void testDetectIndentReadsTheLastLine()
    {
       JsArrayString lines = JsArrayString.createArray().cast();

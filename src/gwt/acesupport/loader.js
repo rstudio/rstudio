@@ -557,10 +557,19 @@ oop.inherits(RStudioEditSession, EditSession);
       "ace/mode/sass": true
    };
 
-   this.getUseMixedIndent = function(row) {
+   // Whether any row of a document in this mode can be indented with tabs
+   // then spaces, whatever the tab settings are.
+   this.modeAllowsMixedIndent = function() {
       var mode = this.getMode();
       var isPlainText = mode.constructor === TextMode;
       if (isPlainText || kSpaceIndentedModes.hasOwnProperty(mode.$id))
+         return false;
+
+      return !mode.allowsMixedIndent || !!mode.allowsMixedIndent();
+   };
+
+   this.getUseMixedIndent = function(row) {
+      if (!this.modeAllowsMixedIndent())
          return false;
 
       return EditSession.prototype.getUseMixedIndent.call(this, row);

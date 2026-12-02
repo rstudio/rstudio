@@ -136,6 +136,11 @@ public class EditSession extends JavaScriptObject
       this.normalizeRowIndents(startRow, endRow);
    }-*/;
 
+   // Whether the mode has rows that can be indented with tabs then spaces.
+   public native final boolean modeAllowsMixedIndent() /*-{
+      return !this.modeAllowsMixedIndent || this.modeAllowsMixedIndent();
+   }-*/;
+
    /**
     * Number of rows
     */

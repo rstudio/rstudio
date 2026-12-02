@@ -29,6 +29,11 @@ oop.inherits(Mode, TextMode);
     this.getNextLineIndent = function(state, line, tab) {
         return this.$getIndent(line);
     };
+
+    // a continuation line is whitespace and then text, which some fields keep
+    this.allowsMixedIndent = function() {
+        return false;
+    };
 }).call(Mode.prototype);
 
 exports.Mode = Mode;
