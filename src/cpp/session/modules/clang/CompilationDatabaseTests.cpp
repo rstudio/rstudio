@@ -471,6 +471,31 @@ TEST_F(CompileFlagsTest, SystemIncludeArgsAreSearchedInReportedOrder)
    EXPECT_EQ(numDiagnostics, 0u) << diagnostics;
 }
 
+#if defined(_M_ARM64)
+TEST(SystemIncludeArgsTest, DropsIncludesThatRepeatSystemIncludes)
+{
+   // the comparison ignores case, as Windows paths do
+   std::vector<std::string> args = {
+      "-IC:/rtools/include", "-DFOO", "-Ic:/RTOOLS/include/c++", "-Ipkg/include",
+      "-nostdinc", "--target=aarch64-w64-mingw32", "-IC:/rtools/include/c++", "-IC:/rtools/include",
+   };
+   std::vector<std::string> expected = {
+      "-DFOO", "-Ipkg/include",
+      "-nostdinc", "--target=aarch64-w64-mingw32", "-IC:/rtools/include/c++", "-IC:/rtools/include",
+   };
+   deduplicateSystemIncludeArgs(args);
+   EXPECT_EQ(args, expected);
+}
+
+TEST(SystemIncludeArgsTest, LeavesArgsAloneWithoutNostdinc)
+{
+   std::vector<std::string> args = {"-IC:/rtools/include", "-IC:/rtools/include"};
+   std::vector<std::string> expected = args;
+   deduplicateSystemIncludeArgs(args);
+   EXPECT_EQ(args, expected);
+}
+#endif
+
 } // anonymous namespace
 } // namespace clang
 } // namespace modules
