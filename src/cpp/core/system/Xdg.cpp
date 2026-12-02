@@ -306,8 +306,10 @@ FilePath resolveXdgDir(const std::string& path,
 {
    std::string expanded = expandXdgVars(path, user, homeDir);
 
-   // an absolute path resolves to itself; only '~' and relative paths are
-   // resolved against the home directory
+   // an absolute path resolves to itself. a leading '~' needs the home
+   // directory, and so does a relative path: it is completed against the
+   // current directory, with the home directory as the fallback when that no
+   // longer exists
    FilePath expandedPath(expanded);
    if (expandedPath.isAbsolute())
       return expandedPath;

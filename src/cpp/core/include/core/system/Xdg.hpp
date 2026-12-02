@@ -55,10 +55,11 @@ namespace xdg {
 // and $HOME, then a leading '~', and completes a relative path against the current
 // directory.
 //
-// 'homeDir' is only called for a path that needs the home directory, because looking it
-// up can be slow: on Windows it may be a Documents folder redirected to a network share,
-// and checking that an unreachable share exists takes a network timeout
-// (https://github.com/rstudio/rstudio/issues/19874).
+// 'homeDir' is not called for an absolute path that doesn't mention $HOME, because looking
+// the home directory up can be slow: on Windows it may be a Documents folder redirected to
+// a network share, and checking that an unreachable share exists takes a network timeout
+// (https://github.com/rstudio/rstudio/issues/19874). It is still called for a relative
+// path, where it is the fallback for a current directory that no longer exists.
 FilePath resolveXdgDir(const std::string& path,
                        const boost::optional<std::string>& user,
                        const std::function<FilePath()>& homeDir);

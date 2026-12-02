@@ -426,6 +426,18 @@ TEST(XdgTest, ResolveXdgDirLooksUpHomeOnlyWhenNeeded)
 
    EXPECT_EQ(home, resolveXdgDir("~", user, homeDir));
    EXPECT_EQ(4, homeLookups);
+
+   // $HOMEDIR is not $HOME, so it is left as is; the check for $HOME is a
+   // substring match, so this still costs a lookup
+   std::string homeDirVar = base.getAbsolutePath() + "/$HOMEDIR/config";
+   EXPECT_EQ(FilePath(homeDirVar), resolveXdgDir(homeDirVar, user, homeDir));
+   EXPECT_EQ(5, homeLookups);
+
+   // a relative path is completed against the current directory; the home
+   // directory is looked up as the fallback for a missing current directory
+   FilePath current = FilePath::safeCurrentPath(FilePath());
+   EXPECT_EQ(current.completeChildPath("config"), resolveXdgDir("config", user, homeDir));
+   EXPECT_EQ(6, homeLookups);
 }
 
 } // namespace tests
