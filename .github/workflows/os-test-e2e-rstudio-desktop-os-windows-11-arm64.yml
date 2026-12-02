@@ -939,10 +939,10 @@ jobs:
           # Tells playwright.config.ts to switch to blob reporter for this shard.
           PW_SHARD: ${{ matrix.shard }}
           # E2E Test Insights reporter: posts per-shard results to the dashboard.
-          # Without CONNECT_API_KEY its uploads fail with warnings (never fails the run).
+          # A failed upload only logs a warning.
           CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
-          # Test Insights upload address: an e2e-playwright environment secret, so callers
-          # don't pass it. When it's empty (fork or Dependabot PRs), the reporter is skipped.
+          # From the e2e-playwright environment, so callers don't pass it. The
+          # reporter is skipped when it's empty, as on fork and Dependabot PRs.
           E2E_INSIGHTS_API_URL: ${{ secrets.E2E_INSIGHTS_API_URL }}
           POSIT_EMAIL: ${{ steps.op.outputs.POSIT_EMAIL }}
           POSIT_PASSWORD: ${{ steps.op.outputs.POSIT_PASSWORD }}

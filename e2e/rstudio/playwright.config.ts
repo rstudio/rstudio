@@ -213,21 +213,24 @@ if (process.env.GITHUB_ACTIONS)
 // run-with-heartbeat watchdog a reliable heartbeat -- a line per test -- so a
 // hung run is detected by its silence. sandbox-reporter is kept so teardown can
 // still detect failures and preserve sandbox state for artifact upload. Outside
-// accessibility runs, the E2E Test Insights reporter rides alongside blob so
-// per-shard results also reach the dashboard. Without CONNECT_API_KEY its
-// uploads fail with warnings (never fails the run).
+// accessibility runs, and when E2E_INSIGHTS_API_URL is set, the E2E Test
+// Insights reporter rides alongside blob so per-shard results also reach the
+// dashboard. A failed upload only logs a warning.
 if (process.env.GITHUB_ACTIONS && process.env.PW_SHARD) {
   reporters.splice(0, reporters.length,
     ['blob', { fileName: `report-${projectLabel}-${process.env.PW_SHARD}.zip` }],
     ['list'],
     ['./fixtures/sandbox-reporter.ts']);
-  // Accessibility results stay off the e2e dashboard, whichever workflow
-  // started the run and whichever secrets it has.
-  // The reporter's built-in default address is internal-only, so it runs only
-  // when E2E_INSIGHTS_API_URL says where to send results.
-  const insightsAllowed = !!process.env.E2E_INSIGHTS_API_URL?.trim();
-  if (!a11y && insightsAllowed)
+  // The reporter's built-in address is internal-only, so it also needs
+  // E2E_INSIGHTS_API_URL; accessibility results stay off the dashboard.
+  if (!a11y && process.env.E2E_INSIGHTS_API_URL?.trim()) {
     reporters.push(['@posit-dev/playwright-reporter', { mode: 'prod' }]);
+  } else if (!a11y && !process.env.PW_INSIGHTS_SKIP_LOGGED) {
+    // Workers re-load this config; the marker keeps them from repeating the line.
+    process.env.PW_INSIGHTS_SKIP_LOGGED = '1';
+    const msg = 'Test Insights reporter skipped: E2E_INSIGHTS_API_URL is empty';
+    console.log(process.env.CONNECT_API_KEY ? `::warning::${msg} but CONNECT_API_KEY is set` : msg);
+  }
 }
 
 export default defineConfig<{}, ProjectOptions>({

@@ -586,11 +586,10 @@ jobs:
           PW_SHARD: ${{ matrix.shard }}
           # E2E Test Insights reporter: posts per-shard results to the dashboard
           # API. SHARD_NAME makes each shard's run id unique so shards don't
-          # overwrite each other. Without CONNECT_API_KEY its uploads fail with
-          # warnings (never fails the run).
+          # overwrite each other. A failed upload only logs a warning.
           CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
-          # Test Insights upload address: an e2e-playwright environment secret, so callers
-          # don't pass it. When it's empty (fork or Dependabot PRs), the reporter is skipped.
+          # From the e2e-playwright environment, so callers don't pass it. The
+          # reporter is skipped when it's empty, as on fork and Dependabot PRs.
           E2E_INSIGHTS_API_URL: ${{ secrets.E2E_INSIGHTS_API_URL }}
           POSIT_EMAIL: ${{ steps.credentials.outputs.posit-email }}
           POSIT_PASSWORD: ${{ steps.credentials.outputs.posit-password }}
