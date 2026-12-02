@@ -35,7 +35,7 @@ namespace system {
 // Key paths, key names, value names and data are UTF-8, whatever the code
 // page of the process. The exception is getStringValue(), which still reads
 // through the ANSI API: its name and its result are in the process's ANSI
-// code page, which is UTF-8 only in a process whose manifest selects it.
+// code page.
 class RegistryKey : boost::noncopyable
 {
 public:

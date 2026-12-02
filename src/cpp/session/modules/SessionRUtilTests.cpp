@@ -104,9 +104,9 @@ TEST(SessionRUtilTest, RegistryValuesReachRAsUtf8)
    EXPECT_EQ(static_cast<DWORD>(REG_EXPAND_SZ), type);
 }
 
-// The key is made and checked through the wide API directly: under R < 4.2
-// the process code page is not UTF-8, and a key path decoded in it names
-// another key, which the get would miss and the set and delete would fail on.
+// The key is made and checked through the wide API directly: a UTF-8 key path
+// decoded in a process code page that is not UTF-8 names another key, which
+// the get would miss and the set and delete would fail on.
 TEST(SessionRUtilTest, RegistryKeyPathsFromRAreUtf8)
 {
    // the accented letter is in code page 1252; the last two characters are in
