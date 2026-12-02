@@ -59,6 +59,7 @@
 
 
 #include <server/auth/ServerAuthHandler.hpp>
+#include <server/auth/ServerAuthHandlerOverlay.hpp>
 #include <server/auth/ServerValidateUser.hpp>
 #include <server/auth/ServerSecureUriHandler.hpp>
 
@@ -234,7 +235,7 @@ bool isSignedIn(const http::Request& request)
 {
    // offline mode serves requests with no auth handler to ask
    return auth::handler::isRegistered() &&
-          !auth::handler::getUserIdentifier(request, false).empty();
+          auth::handler::overlay::isRequestAuthenticated(request);
 }
 
 void requestFilter(
