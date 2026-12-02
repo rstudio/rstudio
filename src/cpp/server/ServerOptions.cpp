@@ -312,6 +312,17 @@ ProgramStatus Options::read(int argc,
       return ProgramStatus::exitFailure();
    }
 
+   if (wwwMaxUnauthenticatedRequestSizeMb_ < 0)
+   {
+      program_options::reportError(
+         "Invalid www-max-unauthenticated-request-size-mb: " +
+            std::to_string(wwwMaxUnauthenticatedRequestSizeMb_) +
+            " (use 0 to remove the limit)",
+         ERROR_LOCATION,
+         true);
+      return ProgramStatus::exitFailure();
+   }
+
    // call overlay hooks
    resolveOverlayOptions();
    std::string errMsg;

@@ -799,7 +799,13 @@ private:
       if (response)
       {
          response_.assign(*response);
-         writeResponse();
+
+         // the filter answered before any of the body was parsed, and the
+         // client may still be sending it: see writeResponseAndLinger()
+         if (request_.contentLength() > 0)
+            writeResponseAndLinger();
+         else
+            writeResponse();
       }
       else
       {

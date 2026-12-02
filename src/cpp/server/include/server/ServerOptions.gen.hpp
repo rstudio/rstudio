@@ -129,6 +129,9 @@ protected:
       ("www-max-request-size-mb",
       value<int>(&wwwMaxRequestSizeMb_)->default_value(0),
       "The largest request body, in megabytes, that the server buffers in memory. The server returns 413 Content Too Large for a body above this limit. This includes buffered requests to proxied applications, such as file uploads to Shiny apps. The limit does not apply to streamed multipart uploads from the Files pane. The default, 0, means no limit.")
+      ("www-max-unauthenticated-request-size-mb",
+      value<int>(&wwwMaxUnauthenticatedRequestSizeMb_)->default_value(1),
+      "The largest request body, in megabytes, that the server accepts from a client that is not signed in. The server returns 413 Content Too Large for a body above this limit, without reading it. Requests from signed-in users are not affected; see www-max-request-size-mb for those. Set to 0 to remove the limit.")
       ("www-proxy-localhost",
       value<bool>(&wwwProxyLocalhost_)->default_value(true),
       "Indicates whether or not to proxy requests to localhost ports over the main server port. This should generally be enabled, and is used to proxy HTTP traffic within a session that belongs to code running within the session (e.g. Shiny or Plumber APIs)")
@@ -273,6 +276,7 @@ public:
    bool wwwUseEmulatedStack() const { return wwwUseEmulatedStack_; }
    int wwwThreadPoolSize() const { return wwwThreadPoolSize_; }
    int wwwMaxRequestSizeMb() const { return wwwMaxRequestSizeMb_; }
+   int wwwMaxUnauthenticatedRequestSizeMb() const { return wwwMaxUnauthenticatedRequestSizeMb_; }
    bool wwwProxyLocalhost() const { return wwwProxyLocalhost_; }
    bool wwwProxyLocalhostVerifyPortOwner() const { return wwwProxyLocalhostVerifyPortOwner_; }
    bool wwwVerifyUserAgent() const { return wwwVerifyUserAgent_; }
@@ -328,6 +332,7 @@ protected:
    bool wwwUseEmulatedStack_;
    int wwwThreadPoolSize_;
    int wwwMaxRequestSizeMb_;
+   int wwwMaxUnauthenticatedRequestSizeMb_;
    bool wwwProxyLocalhost_;
    bool wwwProxyLocalhostVerifyPortOwner_;
    bool wwwVerifyUserAgent_;

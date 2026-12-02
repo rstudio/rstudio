@@ -845,6 +845,76 @@ TEST(HttpTest, StreamedFormIsNotLimited)
    EXPECT_FALSE(form.parser.bodyTooLarge());
 }
 
+namespace {
+
+// headerLines are the lines stating the length, each ending in CRLF
+std::string requestStatingItsLength(const std::string& headerLines)
+{
+   return "POST /test HTTP/1.1\r\n"
+          "Host: example.com\r\n" +
+          headerLines +
+          "\r\n" + std::string(10, 'x');
+}
+
+void expectLengthIsRefused(const std::string& headerLines)
+{
+   RequestParser parser;
+   Request request;
+   EXPECT_EQ(RequestParser::error, parseAfterHeaders(parser, request, requestStatingItsLength(headerLines)))
+      << headerLines;
+   EXPECT_FALSE(parser.bodyTooLarge()) << headerLines;
+   EXPECT_TRUE(request.body().empty()) << headerLines;
+}
+
+} // anonymous namespace
+
+// In each request refused below, Request::contentLength() would report a
+// length other than the one the parser went on to read.
+
+TEST(HttpTest, ConflictingContentLengthsAreRefused)
+{
+   expectLengthIsRefused("Content-Length: 10\r\ncontent-length: 5000\r\n");
+   expectLengthIsRefused("Content-Length: 5000\r\ncontent-length: 10\r\n");
+}
+
+TEST(HttpTest, FoldedContentLengthIsReadWhole)
+{
+   // the continuation line adds to the value after its first line has ended
+   expectLengthIsRefused("Content-Length: 10\r\n x\r\n");
+
+   RequestParser parser;
+   Request request;
+   EXPECT_EQ(
+      RequestParser::complete,
+      parseAfterHeaders(parser, request, requestStatingItsLength("Content-Length: 1\r\n 0\r\n")));
+   EXPECT_EQ(10u, request.contentLength());
+   EXPECT_EQ(10u, request.body().size());
+}
+
+TEST(HttpTest, ContentLengthThatIsNotAllDigitsIsRefused)
+{
+   expectLengthIsRefused("Content-Length: \r\n");
+   expectLengthIsRefused("Content-Length: +10\r\n");
+   expectLengthIsRefused("Content-Length: -1\r\n");
+   expectLengthIsRefused("Content-Length: 10 \r\n");
+   expectLengthIsRefused("Content-Length: ten\r\n");
+   expectLengthIsRefused("Content-Length: 99999999999999999999999999\r\n");
+}
+
+TEST(HttpTest, RepeatedContentLengthIsAccepted)
+{
+   RequestParser parser;
+   Request request;
+   EXPECT_EQ(
+      RequestParser::complete,
+      parseAfterHeaders(
+         parser,
+         request,
+         requestStatingItsLength("Content-Length: 10\r\ncontent-length: 10\r\n")));
+   EXPECT_EQ(10u, request.contentLength());
+   EXPECT_EQ(10u, request.body().size());
+}
+
 } // namespace tests
 } // namespace http
 } // namespace core

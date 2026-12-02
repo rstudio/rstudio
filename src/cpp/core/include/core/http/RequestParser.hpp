@@ -204,6 +204,12 @@ public:
           }
           else if ( st == complete  )
           {
+             if (!readContentLength(req))
+             {
+                cleanup();
+                return error;
+             }
+
              // if we have a body then continue parsing it
              if (contentLength_ > 0)
              {
@@ -276,6 +282,10 @@ private:
   /// Check if a byte is a digit.
   static bool is_digit(int c);
 
+  /// Set contentLength_ from the request's finished headers; false when they
+  /// do not state one usable length.
+  bool readContentLength(const Request& req);
+
   template <typename Buffer>
   void copyRangeToBuffer(Buffer* begin, Buffer* end, std::string& buffer, uintmax_t bufferOffset)
   {
@@ -315,7 +325,6 @@ private:
   } state_;
   
   uintmax_t contentLength_;
-  bool parsingContentLength_;
   bool parsingBody_;
   bool checkContentLength_;
   bool bodyTooLarge_;
