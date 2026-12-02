@@ -834,6 +834,9 @@ jobs:
           PW_SHARD: ${{ matrix.shard }}
           # E2E Test Insights reporter: posts per-shard results to the dashboard.
           CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
+          # Test Insights upload address: an e2e-playwright environment secret, so callers
+          # don't pass it. When it's empty (fork or Dependabot PRs), the reporter is skipped.
+          E2E_INSIGHTS_API_URL: ${{ secrets.E2E_INSIGHTS_API_URL }}
           POSIT_EMAIL: ${{ steps.credentials.outputs.posit-email }}
           POSIT_PASSWORD: ${{ steps.credentials.outputs.posit-password }}
           SHARD_NAME: server-ubuntu24-${{ matrix.shard }}

@@ -949,9 +949,11 @@ jobs:
           # Tells playwright.config.ts to switch to blob reporter for this shard.
           PW_SHARD: ${{ matrix.shard }}
           # E2E Test Insights reporter: posts per-shard results to the dashboard.
-          # CONNECT_API_KEY is empty on fork PRs; the reporter still runs but its
-          # uploads fail with warnings (never fails the run).
+          # Without CONNECT_API_KEY its uploads fail with warnings (never fails the run).
           CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
+          # Test Insights upload address: an e2e-playwright environment secret, so callers
+          # don't pass it. When it's empty (fork or Dependabot PRs), the reporter is skipped.
+          E2E_INSIGHTS_API_URL: ${{ secrets.E2E_INSIGHTS_API_URL }}
           # Test-account credentials for the Playwright auth setup project. Empty
           # when the retrieve step was skipped, which the setup project treats as
           # "no credentials supplied" rather than a failure. These survive the

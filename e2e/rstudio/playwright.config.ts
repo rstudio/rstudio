@@ -214,9 +214,8 @@ if (process.env.GITHUB_ACTIONS)
 // hung run is detected by its silence. sandbox-reporter is kept so teardown can
 // still detect failures and preserve sandbox state for artifact upload. Outside
 // accessibility runs, the E2E Test Insights reporter rides alongside blob so
-// per-shard results also reach the dashboard. Without CONNECT_API_KEY (e.g.
-// fork PRs) it still runs but its uploads fail with warnings (never fails the
-// run).
+// per-shard results also reach the dashboard. Without CONNECT_API_KEY its
+// uploads fail with warnings (never fails the run).
 if (process.env.GITHUB_ACTIONS && process.env.PW_SHARD) {
   reporters.splice(0, reporters.length,
     ['blob', { fileName: `report-${projectLabel}-${process.env.PW_SHARD}.zip` }],
@@ -224,8 +223,11 @@ if (process.env.GITHUB_ACTIONS && process.env.PW_SHARD) {
     ['./fixtures/sandbox-reporter.ts']);
   // Accessibility results stay off the e2e dashboard, whichever workflow
   // started the run and whichever secrets it has.
-  if (!a11y)
-    reporters.push(['@midleman/playwright-reporter', { mode: 'prod' }]);
+  // The reporter's built-in default address is internal-only, so it runs only
+  // when E2E_INSIGHTS_API_URL says where to send results.
+  const insightsAllowed = !!process.env.E2E_INSIGHTS_API_URL?.trim();
+  if (!a11y && insightsAllowed)
+    reporters.push(['@posit-dev/playwright-reporter', { mode: 'prod' }]);
 }
 
 export default defineConfig<{}, ProjectOptions>({
