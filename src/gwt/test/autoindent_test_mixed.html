@@ -109,7 +109,8 @@ var tests = [
   { mode: "python", lines: ["def f(x):", "    if x:", "        y = 1"], expected: "        " },
 
   // Python: a file that is indented with tabs loses one of them after 'return'
-  { mode: "python", lines: ["def f(x):", T + "if x:", T + T + "return 1"], expected: T }
+  { mode: "python", lines: ["def f(x):", T + "if x:", T + T + "return 1"], expected: T },
+  { mode: "python", lines: ["def f(x):", T + "if x:"], expected: T + T }
 
 ];
 

@@ -587,6 +587,16 @@ public class StringUtilTests extends GWTTestCase
          "}\n";
 
       assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 10), 8));
+
+      // nor do six columns of alignment make three levels of two
+      block =
+         "int f(int n,\n" +
+         "      int m)\n" +
+         "{\n" +
+         "\tg(n, m);\n" +
+         "}\n";
+
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 10), 8));
    }
 
    public void testDetectMixedIndentNeedsEvidence()

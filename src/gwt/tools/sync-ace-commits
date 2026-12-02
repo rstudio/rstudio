@@ -6,7 +6,7 @@ set -ex
 # fixes from rstudio/rstudio-ace#13, bounded diff refinement for #19218, and
 # the indentSize option for #19876 (rstudio/rstudio-ace#17).
 REPOSITORY=https://github.com/rstudio/rstudio-ace.git
-REVISION=6cc1765a1be6cc22d86450ca822637f85cbdad0b
+REVISION=d0fc9c35222832db1d0aa3252d15032b77d505f2
 
 TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${TOOLS_DIR}"

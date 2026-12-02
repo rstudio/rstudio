@@ -1646,8 +1646,9 @@ public class StringUtil
       for (int size = indentSize; size < tabWidth; size += indentSize)
          indentCount += spaceIndentCounts[size];
 
-      // need a reasonable number of both kinds of line to go on
-      if (indentCount < 5 || tabIndentCount < 5)
+      // need a reasonable number of both kinds of line to go on, with lines
+      // at the first level itself: deeper ones alone could be alignment
+      if (spaceIndentCounts[indentSize] < 5 || tabIndentCount < 5)
          return -1;
 
       // spaces across a whole tab stop mean tabs aren't used for indentation;

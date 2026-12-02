@@ -86,16 +86,15 @@ oop.inherits(Mode, TextMode);
 
       // detect lines ending with something that should increase indent
       // (nominally, these are open brackets and ':')
+      // a tab in the file is one level, however many spaces 'tab' is
+      var usesTabs = /\t$/.test(indent);
+
       if (/[{([:]\s*(?:$|[#])/.test(line))
-         indent += tab;
+         indent += usesTabs ? "\t" : tab;
 
       // decrease indent following things that 'end' a scope
       if (/^\s*(?:break|continue|pass|raise|return)\b/.test(line))
-      {
-         // a tab in the file is one level, however many spaces 'tab' is
-         var levelLength = /\t$/.test(indent) ? 1 : tab.length;
-         indent = indent.substring(0, indent.length - levelLength);
-      }
+         indent = indent.substring(0, indent.length - (usesTabs ? 1 : tab.length));
 
       return indent;
 

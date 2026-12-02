@@ -164,12 +164,25 @@ oop.inherits(Mode, MarkdownMode);
       "js-", "css-", "scss-", "less-", "tex-"
    ];
 
-   this.allowsMixedIndent = function(state)
+   function isMixedIndentState(state)
    {
       var primary = Utils.primaryState(state);
       return kMixedIndentStatePrefixes.some(function(prefix) {
          return primary.indexOf(prefix) === 0;
       });
+   }
+
+   this.allowsMixedIndent = function(state, row)
+   {
+      if (!isMixedIndentState(state))
+         return false;
+
+      // The fence that opens a chunk already ends in the chunk's state, and
+      // is Markdown: with a tab in front of it, it no longer opens a chunk.
+      if (row == null)
+         return true;
+
+      return row > 0 && isMixedIndentState(this.$session.getState(row - 1));
    };
 
    this.$getNextLineIndent = this.getNextLineIndent;

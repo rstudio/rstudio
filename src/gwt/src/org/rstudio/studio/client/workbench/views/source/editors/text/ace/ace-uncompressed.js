@@ -45456,7 +45456,7 @@ var EditSession = /** @class */ (function () {
         var mode = this.$mode;
         if (row == null || !mode || !mode.allowsMixedIndent)
             return true;
-        return mode.allowsMixedIndent(this.getState(row));
+        return mode.allowsMixedIndent(this.getState(row), row);
     };
     EditSession.prototype.$indentsWithSpaces = function (row) {
         return this.getUseSoftTabs() || (this.$hasSeparateIndentSize() && !this.getUseMixedIndent(row));
@@ -45478,26 +45478,38 @@ var EditSession = /** @class */ (function () {
     EditSession.prototype.normalizeRowIndents = function (startRow, endRow) {
         if (!this.getUseMixedIndent() || startRow > endRow)
             return;
+        this.$tokenizeAbove(startRow);
         for (var row = startRow; row <= endRow; row++) {
-            if (this.$continuesString(row))
+            if (this.$startsInString(row))
                 continue;
             var indent = /^[ \t]*/.exec(this.getLine(row))[0];
             this.$replaceRowIndent(row, indent, this.normalizeIndent(indent, row));
         }
     };
-    EditSession.prototype.$continuesString = function (row) {
+    EditSession.prototype.$tokenizeAbove = function (row) {
         var tokenizer = this.bgTokenizer;
         for (var above = Math.min(tokenizer.currentLine, row); above < row; above++)
             tokenizer.getTokens(above);
+    };
+    EditSession.prototype.$startsInString = function (row) {
         var token = this.getTokenAt(row, 0);
         return !!token && /\bstring\b/.test(token.type);
     };
+    EditSession.prototype.$continuesString = function (row) {
+        this.$tokenizeAbove(row);
+        return this.$startsInString(row);
+    };
     EditSession.prototype.$shiftRowIndent = function (row, delta) {
-        if (this.$continuesString(row)) {
-            if (delta > 0)
-                return this.doc.insertInLine({ row: row, column: 0 }, lang.stringRepeat(" ", delta));
-            var spaces = /^ */.exec(this.getLine(row))[0].length;
-            return this.doc.removeInLine(row, 0, Math.min(spaces, -delta));
+        var keptOutOfMixedIndent = !this.getUseSoftTabs() && !this.getUseMixedIndent(row);
+        if (this.$startsInString(row) || keptOutOfMixedIndent) {
+            var line = this.getLine(row);
+            var startsWithTab = line[0] === "\t";
+            if (delta > 0) {
+                var level = startsWithTab && !this.getUseSoftTabs() ? "\t" : lang.stringRepeat(" ", delta);
+                return this.doc.insertInLine({ row: row, column: 0 }, level);
+            }
+            var spaces = /^ */.exec(line)[0].length;
+            return this.doc.removeInLine(row, 0, startsWithTab ? 1 : Math.min(spaces, -delta));
         }
         var indent = /^[ \t]*/.exec(this.getLine(row))[0];
         var columns = Math.max(0, this.getIndentColumns(indent) + delta);
@@ -46000,6 +46012,7 @@ var EditSession = /** @class */ (function () {
     EditSession.prototype.indentRows = function (startRow, endRow, indentString) {
         if (this.$hasSeparateIndentSize() && /^\t+$/.test(indentString)) {
             var delta = indentString.length * this.getIndentSize();
+            this.$tokenizeAbove(startRow);
             for (var row = startRow; row <= endRow; row++)
                 this.$shiftRowIndent(row, delta);
             return;
@@ -46011,6 +46024,7 @@ var EditSession = /** @class */ (function () {
     EditSession.prototype.outdentRows = function (range) {
         var rowRange = range.collapseRows();
         if (this.$hasSeparateIndentSize()) {
+            this.$tokenizeAbove(rowRange.start.row);
             for (var row = rowRange.start.row; row <= rowRange.end.row; ++row)
                 this.$shiftRowIndent(row, -this.getIndentSize());
             return;
@@ -49469,6 +49483,7 @@ var Editor = /** @class */ (function () {
         this.renderer.setAnnotations(this.session.getAnnotations());
     };
     Editor.prototype.onChangeMode = function (e) {
+        this.renderer.onChangeTabSize();
         this.renderer.updateText();
         this._emit("changeMode", e);
     };
@@ -49662,11 +49677,14 @@ var Editor = /** @class */ (function () {
         for (var i = 0; i < ranges.length; i++) {
             var startRow = ranges[i].start.row;
             var endRow = ranges[i].end.row;
+            session.$tokenizeAbove(startRow);
             for (var row = startRow; row <= endRow; row++) {
                 if (row > 0) {
                     prevLineState = session.getState(row - 1);
                     prevLine = session.getLine(row - 1);
-                    lineIndent = session.normalizeIndent(mode.getNextLineIndent(prevLineState, prevLine, tab), row);
+                    lineIndent = mode.getNextLineIndent(prevLineState, prevLine, tab);
+                    if (!session.$startsInString(row))
+                        lineIndent = session.normalizeIndent(lineIndent, row);
                 }
                 var line = session.getLine(row);
                 var currIndent = mode.$getIndent(line);
