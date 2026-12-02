@@ -29,6 +29,7 @@ test.describe('Mixed indentation', () => {
     'mixed_shift_return.R',
     'mixed_languages.Rmd',
     'mixed_text.txt',
+    'mixed_mindmap.mmd',
     'mixed_braces.R',
     'mixed_braces_string.R',
     'mixed_fence.Rmd',
@@ -381,6 +382,33 @@ f <- function() {
       await expect.poll(() => editor.getLine(2)).toBe('        ');
     });
   }
+
+  test('a Mermaid mindmap keeps the spaces its levels are counted in', async ({ rstudioPage: page }) => {
+    const content = `mindmap
+    root
+        child
+`;
+
+    await writeAndOpenFile(page, sandbox.dir, 'mixed_mindmap.mmd', content);
+
+    const editor = new AceEditor(page, '');
+    await expect.poll(() => editor.getValue()).toContain('child');
+    await expect.poll(() => editor.getTabString()).toBe('    ');
+
+    // a tab is one character, so a node behind one would read as shallower
+    // than its parent
+    await editor.gotoLine(2, 8);
+    await editor.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('sibling');
+    await expect.poll(() => editor.getLine(2)).toBe('        sibling');
+
+    await editor.gotoLine(4, 13);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('other');
+    await expect.poll(() => editor.getLine(4)).toBe('        other');
+  });
 
   test('Enter between braces writes both new lines as tabs then spaces', async ({ rstudioPage: page }) => {
     // the line with the braces is itself indented with eight spaces
