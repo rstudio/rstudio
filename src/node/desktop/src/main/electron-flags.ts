@@ -91,7 +91,8 @@ export function loadElectronFlags(configDirs: readonly string[]): ElectronFlagsC
   return undefined;
 }
 
-function switchName(arg: string): string {
+/** A switch's name as Chromium reads it: without its '--' or '-' prefix, or its value. */
+export function switchName(arg: string): string {
   return arg.split('=', 1)[0].replace(/^--?/, '');
 }
 

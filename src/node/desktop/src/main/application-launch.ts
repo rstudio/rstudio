@@ -18,7 +18,7 @@ import { spawn } from 'child_process';
 import { existsSync, readdirSync } from 'fs';
 import { kProjectNone, kRStudioInitialProject, kRStudioInitialWorkingDir } from '../core/r-user-data';
 import { MainWindow } from './main-window';
-import { isAutomated } from './utils';
+import { relaunchSwitches } from './args-manager';
 import { launchEnvironment } from '../core/environment';
 import { app } from 'electron';
 
@@ -63,18 +63,16 @@ export class ApplicationLaunch {
   launchRStudio(options: LaunchRStudioOptions): void {
     // in devmode, we need to pass the directory path when launching the application;
     // for package builds, we have no such requirement
-    const argv = app.isPackaged ? [] : [process.argv[1]];
+    const firstArg = app.isPackaged ? 1 : 2;
+    const appArgs = process.argv.slice(1, firstArg);
 
-    // keep the relaunched instance from stealing focus during automation runs
-    if (isAutomated()) {
-      argv.push('--automation-agent');
-    }
-
-    // where Chromium's sandbox can't start (e.g. a dev build on Linux with unprivileged user
-    // namespaces restricted), the new instance would abort at startup without this
-    if (app.commandLine.hasSwitch('no-sandbox')) {
-      argv.push('--no-sandbox');
-    }
+    // the new instance needs some of this one's switches to run at all or as intended: without
+    // --no-sandbox it aborts at startup where Chromium's sandbox can't start (e.g. a dev build
+    // on Linux with unprivileged user namespaces restricted), and without --automation-agent
+    // it steals focus during automation runs. Switches from electron-flags.conf and
+    // RSTUDIO_CHROMIUM_ARGUMENTS aren't on this command line; the new instance reads those
+    // sources itself
+    const argv = [...appArgs, ...relaunchSwitches(process.argv.slice(firstArg))];
 
     // the new instance starts from the environment this one was launched with, not the one
     // startup prepared for this instance's R: it would take this R's library path as the

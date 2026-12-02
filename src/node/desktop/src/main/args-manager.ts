@@ -30,6 +30,7 @@ import { getComponentVersions } from './utils';
 import { resolveProjectFile } from './application-launch';
 import { existsSync } from 'fs';
 import { safeError } from '../core/err';
+import { switchName } from './electron-flags';
 
 // RStudio command-line switches
 export const kRunDiagnosticsOption = '--run-diagnostics';
@@ -68,6 +69,34 @@ export const options: OptionList = {
   logDir: { arg: kLogDir, env: 'RS_LOG_DIR' },
   logConfFile: { arg: kNoArg, env: 'RS_LOG_CONF_FILE' },
 };
+
+// Switches that are for the launch they were given to: an instance started from this one
+// (see relaunchSwitches) would otherwise run diagnostics again, stage the same startup
+// screen, or take an update's reopen-project marker that isn't meant for it.
+const kOneLaunchSwitches = [kRunDiagnosticsOption, kAfterFailedUpdateOption, kDelaySession, kSessionExit].map(
+  switchName,
+);
+
+/**
+ * The switches to start another instance of RStudio with (a restart, or a new window), so
+ * that what was set up on this instance's command line, such as a debugging port or a user
+ * data directory, holds for that one too. `args` is this instance's command line after the
+ * executable and, in a development build, the app's directory.
+ *
+ * Arguments that aren't switches are left out: they name what this instance was to open,
+ * and the new one is told what to open through its environment.
+ */
+export function relaunchSwitches(args: readonly string[]): string[] {
+  // Chromium reads anything after a '--' as a plain argument, not a switch
+  const terminatorIndex = args.indexOf('--');
+  const switchArgs = terminatorIndex === -1 ? args : args.slice(0, terminatorIndex);
+
+  // Chromium ignores the case of switch names on Windows only; elsewhere a name that
+  // differs from one of ours in case alone does nothing, so dropping it loses nothing
+  return switchArgs.filter(
+    (arg) => arg.startsWith('-') && !kOneLaunchSwitches.includes(switchName(arg).toLowerCase()),
+  );
+}
 
 // !IMPORTANT: If some args should early exit the application, add them to `webpack.plugins.js`
 export class ArgsManager {

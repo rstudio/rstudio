@@ -29,6 +29,9 @@ import { MainWindow } from '../../../src/main/main-window';
 import { createSinonStubInstance, restore, saveAndClear } from '../unit-utils';
 
 describe('ApplicationLaunch', () => {
+  // where a development build is run from; Electron is started on it
+  const kAppDir = '.';
+
   const tempDirs: string[] = [];
   const launchEnvVars: Record<string, string> = {
     [kRStudioInitialProject]: '',
@@ -82,43 +85,76 @@ describe('ApplicationLaunch', () => {
     assert.strictEqual(testWindow, createdWindow, 'Test window does not match created window');
   });
 
-  it('launchRStudio forwards --automation-agent to the relaunched instance', () => {
+  // the arguments launchRStudio starts the new instance with, when this one's command line
+  // (after the executable and, in a development build, the app's directory) was `args`
+  function launchArgs(args: string[], isPackaged: boolean): string[] {
     const spawnStub = sinon.stub(childProcess, 'spawn').returns({ unref: sinon.stub() } as unknown as ChildProcess);
-    const appLaunch = ApplicationLaunch.init();
+    sinon.stub(app, 'isPackaged').value(isPackaged);
+    sinon.stub(process, 'argv').value([process.execPath, ...(isPackaged ? [] : [kAppDir]), ...args]);
 
-    appLaunch.launchRStudio({ noProject: true });
-    assert.notInclude(spawnStub.firstCall.args[1] as string[], '--automation-agent');
+    ApplicationLaunch.init().launchRStudio({ noProject: true });
 
-    app.commandLine.appendSwitch('automation-agent');
-    try {
-      appLaunch.launchRStudio({ noProject: true });
-    } finally {
-      app.commandLine.removeSwitch('automation-agent');
-    }
-    assert.include(spawnStub.secondCall.args[1] as string[], '--automation-agent');
+    return spawnStub.firstCall.args[1] as string[];
+  }
+
+  it('launchRStudio starts the new instance with the switches this one was started with', () => {
+    const switches = [
+      '--remote-debugging-port=9254',
+      '--user-data-dir=/tmp/electron user data',
+      '--automation-agent',
+      '--no-sandbox',
+      '-enable-logging',
+    ];
+
+    assert.deepEqual(launchArgs(switches, true), switches);
   });
 
-  it('launchRStudio forwards --no-sandbox to the relaunched instance', () => {
-    const spawnStub = sinon.stub(childProcess, 'spawn').returns({ unref: sinon.stub() } as unknown as ChildProcess);
-    const appLaunch = ApplicationLaunch.init();
+  it('launchRStudio keeps the app directory first in a development build', () => {
+    assert.deepEqual(launchArgs(['--no-sandbox', '--automation-agent'], false), [
+      kAppDir,
+      '--no-sandbox',
+      '--automation-agent',
+    ]);
+    sinon.restore();
 
-    // the test runner itself is started with --no-sandbox
-    const hadSwitch = app.commandLine.hasSwitch('no-sandbox');
-    try {
-      app.commandLine.removeSwitch('no-sandbox');
-      appLaunch.launchRStudio({ noProject: true });
-      assert.notInclude(spawnStub.firstCall.args[1] as string[], '--no-sandbox');
+    assert.deepEqual(launchArgs([], false), [kAppDir]);
+  });
 
-      app.commandLine.appendSwitch('no-sandbox');
-      appLaunch.launchRStudio({ noProject: true });
-      assert.include(spawnStub.secondCall.args[1] as string[], '--no-sandbox');
-    } finally {
-      if (hadSwitch) {
-        app.commandLine.appendSwitch('no-sandbox');
-      } else {
-        app.commandLine.removeSwitch('no-sandbox');
-      }
-    }
+  it('launchRStudio starts the new instance with no arguments when this one had none', () => {
+    assert.deepEqual(launchArgs([], true), []);
+  });
+
+  it('launchRStudio leaves out the project, files and directories this instance was started with', () => {
+    const dir = projectDir();
+    const args = ['--automation-agent', path.join(dir, 'test.Rproj'), dir, 'script.R', '--no-sandbox'];
+
+    assert.deepEqual(launchArgs(args, true), ['--automation-agent', '--no-sandbox']);
+  });
+
+  it('launchRStudio leaves out everything from a -- on, which Chromium reads as plain arguments', () => {
+    const args = ['--automation-agent', '--', '--no-sandbox', '-file-named-like-a-switch.R'];
+
+    assert.deepEqual(launchArgs(args, true), ['--automation-agent']);
+  });
+
+  it('launchRStudio leaves out the switches that are for one launch only', () => {
+    const args = [
+      '--run-diagnostics',
+      '--session-delay',
+      '--session-exit',
+      '--after-failed-update',
+      '-session-delay=5',
+      '--Session-Exit',
+      '--log-level=DEBUG',
+    ];
+
+    assert.deepEqual(launchArgs(args, true), ['--log-level=DEBUG']);
+  });
+
+  it('launchRStudio keeps a switch whose name only starts like a one-launch switch', () => {
+    const args = ['--session-delay-extra', '--run-diagnostics-dir=/tmp'];
+
+    assert.deepEqual(launchArgs(args, true), args);
   });
 
   it('launchRStudio opens the project found in the working directory', () => {
