@@ -175,9 +175,10 @@ public class PathBreadcrumbWidget
 
    /**
     * The path's natural width is fractional, but the bar's scroll range is in
-    * whole CSS pixels at any display scale, so a width rounded down left up
-    * to 0.5px of the current folder past the bar's edge, under the buttons.
-    * Round it up instead. A hidden bar measures as 0; a resize retries.
+    * whole CSS pixels, also at a fractional display scale (checked at 1.25),
+    * so a width rounded down left up to 0.5px of the current folder past the
+    * bar's edge, under the buttons. Round it up instead. A hidden bar
+    * measures as 0; a resize retries.
     */
    private void snapPathWidth()
    {
