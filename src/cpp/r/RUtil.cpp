@@ -179,7 +179,21 @@ void prependToSystemPath(const FilePath& pathEntry)
 
 std::string expandFileName(const std::string& name)
 {
-   return std::string(R_ExpandFileName(name.c_str()));
+   const char* expanded = R_ExpandFileName(name.c_str());
+
+#ifdef _WIN32
+   // R_ExpandFileName() returns its argument when it has nothing to expand.
+   // otherwise it has prepended the home directory as getenv() gave it, in the
+   // native encoding, to the rest of 'name', which is UTF-8. take the home
+   // directory on its own so that it can be converted (#19724)
+   if (expanded != name.c_str())
+   {
+      std::string home = string_utils::systemToUtf8(R_ExpandFileName("~"));
+      return home + (name.c_str() + 1);
+   }
+#endif
+
+   return std::string(expanded);
 }
 
 std::string fixPath(const std::string& path)
