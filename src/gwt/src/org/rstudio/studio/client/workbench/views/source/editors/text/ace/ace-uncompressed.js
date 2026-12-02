@@ -45506,7 +45506,7 @@ var EditSession = /** @class */ (function () {
         this.bgTokenizer.getTokens(row);
     };
     EditSession.prototype.$shiftRowIndent = function (row, delta) {
-        if (this.$startsInString(row) || !this.getUseMixedIndent(row)) {
+        if (!this.getUseMixedIndent(row) || this.$startsInString(row)) {
             var line = this.getLine(row);
             var startsWithTab = line[0] === "\t";
             if (delta > 0) {
@@ -46017,7 +46017,8 @@ var EditSession = /** @class */ (function () {
     EditSession.prototype.indentRows = function (startRow, endRow, indentString) {
         if (this.$hasSeparateIndentSize() && /^\t+$/.test(indentString)) {
             var delta = indentString.length * this.getIndentSize();
-            this.$tokenizeAbove(startRow);
+            if (this.getUseMixedIndent())
+                this.$tokenizeAbove(startRow);
             for (var row = startRow; row <= endRow; row++)
                 this.$shiftRowIndent(row, delta);
             return;
@@ -46029,7 +46030,8 @@ var EditSession = /** @class */ (function () {
     EditSession.prototype.outdentRows = function (range) {
         var rowRange = range.collapseRows();
         if (this.$hasSeparateIndentSize()) {
-            this.$tokenizeAbove(rowRange.start.row);
+            if (this.getUseMixedIndent())
+                this.$tokenizeAbove(rowRange.start.row);
             for (var row = rowRange.start.row; row <= rowRange.end.row; ++row)
                 this.$shiftRowIndent(row, -this.getIndentSize());
             return;
