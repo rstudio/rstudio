@@ -68,7 +68,9 @@ downloadAndUnzip <- function(outputFile, extractDir, url) {
 soci_arm64 <- identical(Sys.getenv("SOCI_ARCH"), "arm64")
 soci_check_arch <- if (soci_arm64) "arm64" else "x64"
 soci_core_lib <- file.path(soci_build_dir, soci_check_arch, "lib/Release/libsoci_core_4_0.lib")
-if (file.exists(soci_core_lib)) {
+# the build links SQLite's libraries too, which a failed SQLite build leaves out
+sqlite_libs <- file.path(sqlite_dir, sprintf("sqlite3-%s-%s.lib", c("debug", "release"), soci_check_arch))
+if (file.exists(soci_core_lib) && all(file.exists(sqlite_libs))) {
    progress("SOCI is already installed; nothing to do.")
    if (!interactive()) quit()
 }

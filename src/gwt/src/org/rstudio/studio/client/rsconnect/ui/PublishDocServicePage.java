@@ -15,7 +15,6 @@
 
 import java.util.ArrayList;
 
-import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.WizardNavigationPage;
 import org.rstudio.core.client.widget.WizardPage;
 import org.rstudio.studio.client.rsconnect.RsconnectConstants;
@@ -49,7 +48,7 @@ public class PublishDocServicePage
       if (input.isMultiRmd() && !input.isWebsiteRmd())
       {
          connectPage = new PublishMultiplePage(rscTitle, rscDesc,
-               new ImageResource2x(RSConnectResources.INSTANCE.localAccountIcon2x()), input,
+               RSConnectServiceIcons.connect(), input,
                ServerType.RSCONNECT);
       }
       else 
@@ -58,14 +57,14 @@ public class PublishDocServicePage
          {
             // static input implies static output
             connectPage = new PublishFilesPage(rscTitle, rscDesc,
-                  new ImageResource2x(RSConnectResources.INSTANCE.localAccountIcon2x()), input,
+                  RSConnectServiceIcons.connect(), input,
                   false, true, ServerType.RSCONNECT);
          }
          else
          {
             connectPage = new PublishReportSourcePage(rscTitle, rscDesc,
                   constants_.publishToRstudioConnect(),
-                  new ImageResource2x(RSConnectResources.INSTANCE.localAccountIcon2x()), input, 
+                  RSConnectServiceIcons.connect(), input, 
                   false, true, ServerType.RSCONNECT);
          }
       }
@@ -79,7 +78,7 @@ public class PublishDocServicePage
             connectCloudPage = new PublishFilesPage(
                   constants_.positConnectCloud(),
                   constants_.positConnectCloudSubTitle(),
-                  new ImageResource2x(RSConnectResources.INSTANCE.cloudAccountIcon2x()),
+                  RSConnectServiceIcons.connectCloud(),
                   input, false, true, ServerType.CONNECT_CLOUD);
          }
          else
@@ -88,7 +87,7 @@ public class PublishDocServicePage
                   constants_.positConnectCloud(),
                   constants_.positConnectCloudSubTitle(),
                   constants_.positConnectCloudCaption(),
-                  new ImageResource2x(RSConnectResources.INSTANCE.cloudAccountIcon2x()),
+                  RSConnectServiceIcons.connectCloud(),
                   input, false, true, ServerType.CONNECT_CLOUD);
          }
          pages.add(connectCloudPage);

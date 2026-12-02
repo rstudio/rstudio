@@ -5,15 +5,17 @@ set VCVARS_ARCH=x64_arm64
 if /I "%PROCESSOR_ARCHITECTURE%"=="ARM64" set VCVARS_ARCH=arm64
 if /I "%PROCESSOR_ARCHITEW6432%"=="ARM64" set VCVARS_ARCH=arm64
 if "%RSTUDIO_ARM64_CROSS%"=="1" set VCVARS_ARCH=x64_arm64
-call vcvarsall.bat %VCVARS_ARCH%
-cd sqlite
-cd sqlite-*
-cl /c /EHsc /MDd sqlite3.c
-lib /OUT:sqlite3-debug-arm64.lib sqlite3.obj
-move sqlite3-debug-arm64.lib ..
-cl /c /EHsc /MD sqlite3.c
-lib /OUT:sqlite3-release-arm64.lib sqlite3.obj
-move sqlite3-release-arm64.lib ..
+call vcvarsall.bat %VCVARS_ARCH% || exit /b 1
+cd sqlite || exit /b 1
+cd sqlite-* || exit /b 1
+cl /c /EHsc /MDd sqlite3.c || exit /b 1
+lib /OUT:sqlite3-debug-arm64.lib sqlite3.obj || exit /b 1
+move sqlite3-debug-arm64.lib .. || exit /b 1
+cl /c /EHsc /MD sqlite3.c || exit /b 1
+lib /OUT:sqlite3-release-arm64.lib sqlite3.obj || exit /b 1
+move sqlite3-release-arm64.lib .. || exit /b 1
+if not exist ..\sqlite3-debug-arm64.lib exit /b 1
+if not exist ..\sqlite3-release-arm64.lib exit /b 1
 exit /b 0
 
 :x64
