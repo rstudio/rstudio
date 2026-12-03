@@ -5,8 +5,8 @@ if (file.exists("dependencies/windows/install-openssl"))
 
 OWD <- getwd()
 
-# install-dependencies.cmd has OpenSSL installed where the build looks for it
-# (WINDOWS_INSTALL_DIR, under RSTUDIO_TOOLS_ROOT); otherwise beside these scripts
+# WINDOWS_INSTALL_DIR, when set, is where the build looks for OpenSSL
+# (under RSTUDIO_TOOLS_ROOT); otherwise beside these scripts
 DEST <- Sys.getenv("WINDOWS_INSTALL_DIR", unset = file.path(OWD, ".."))
 
 URL <- "https://www.openssl.org/source/openssl-3.5.9.tar.gz"

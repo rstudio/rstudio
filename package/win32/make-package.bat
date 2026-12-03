@@ -47,6 +47,10 @@ REM The x64 R the main build links against; when the ARM64 build is cross-compil
 REM it also runs dll2lib.R for it.
 set LIBR_HOME_X64=C:\R\R-3.6.3
 
+REM The ARM64 R the ARM64 build links against, where the build image unpacks it;
+REM set LIBR_HOME_ARM64 beforehand to use another.
+if not defined LIBR_HOME_ARM64 set LIBR_HOME_ARM64=C:\R\R-4.4.0-arm64
+
 REM Produce multiarch builds by default on Jenkins.
 if defined JENKINS_URL (
     set MULTIARCH=1
@@ -107,19 +111,14 @@ REM Without arm64 the setting is passed OFF: CMake would otherwise keep the ON
 REM of an earlier arm64 build in the same folder and package its old session.
 set ARM64_CMAKE_ARGS=-DRSTUDIO_PACKAGE_ARM64_SESSION=OFF
 if defined ARM64 (
-    if not defined LIBR_HOME_ARM64 (
-        echo LIBR_HOME_ARM64 is not set; it is required with arm64; exiting
-        endlocal
-        exit /b 1
-    )
     REM An ARM64 R keeps R.dll directly in bin; an x64 R keeps it in bin\x64.
     if not exist "%LIBR_HOME_ARM64%\bin\R.dll" (
-        echo LIBR_HOME_ARM64 has no bin\R.dll; set it to the home folder of an ARM64 R; exiting
+        echo LIBR_HOME_ARM64 ^(!LIBR_HOME_ARM64!^) has no bin\R.dll; set it to the home folder of an ARM64 R; exiting
         endlocal
         exit /b 1
     )
     if exist "%LIBR_HOME_ARM64%\bin\x64" (
-        echo LIBR_HOME_ARM64 has a bin\x64 folder, so it is an x64 R; set it to an ARM64 R; exiting
+        echo LIBR_HOME_ARM64 ^(!LIBR_HOME_ARM64!^) has a bin\x64 folder, so it is an x64 R; set it to an ARM64 R; exiting
         endlocal
         exit /b 1
     )
@@ -321,7 +320,7 @@ echo     clean:      perform full rebuild
 echo     debug:      perform a debug build
 echo     electron:   build Electron desktop (default)
 echo     multiarch:  produce both 32-bit and 64-bit rsession executables
-echo     arm64:      also build the ARM64 rsession (set LIBR_HOME_ARM64 to an ARM64 R)
+echo     arm64:      also build the ARM64 rsession (LIBR_HOME_ARM64, default C:\R\R-4.4.0-arm64)
 echo     nogwt:      skip GWT build (use previous GWT build)
 echo     nozip:      skip creation of ZIP file
 echo     quick:      skip creation of setup package
