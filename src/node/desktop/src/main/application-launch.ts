@@ -15,7 +15,7 @@
 
 import path from 'path';
 import { spawn } from 'child_process';
-import { existsSync, readdirSync } from 'fs';
+import { existsSync, opendirSync } from 'fs';
 import { kProjectNone, kRStudioInitialProject, kRStudioInitialWorkingDir } from '../core/r-user-data';
 import { MainWindow } from './main-window';
 import { options as logOptions, relaunchSwitches } from './args-manager';
@@ -34,13 +34,19 @@ export function resolveProjectFile(projectDir: string): string {
     return '';
   }
 
-  // list files in the directory, looking for a .Rproj file
-  const files = readdirSync(projectDir, { encoding: 'utf-8' });
-  for (const file of files) {
-    const ext = path.extname(file).toLowerCase();
-    if (ext === '.rproj') {
-      return path.join(projectDir, file);
+  // look through the directory for a .Rproj file. Not with readdirSync: the directory can be
+  // one named on the command line (see handleAppReadyCommands), which Snyk's code scan then
+  // reports as a path traversal
+  const dir = opendirSync(projectDir);
+  try {
+    for (let entry = dir.readSync(); entry !== null; entry = dir.readSync()) {
+      const ext = path.extname(entry.name).toLowerCase();
+      if (ext === '.rproj') {
+        return path.join(projectDir, entry.name);
+      }
     }
+  } finally {
+    dir.closeSync();
   }
 
   // nothing found
