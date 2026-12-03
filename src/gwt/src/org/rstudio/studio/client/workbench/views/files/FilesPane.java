@@ -137,6 +137,7 @@ public class FilesPane extends WorkbenchPane implements Files.Display
       // the new listing takes focus back if the list had it, as it does when
       // Enter opens a folder, and nothing else has taken focus meanwhile.
       final boolean listHadFocus = filesList_ != null && filesList_.containsFocus();
+      final boolean menuButtonHadFocus = listHadFocus && filesList_.menuButtonHasFocus();
       setProgress(true);
         
       dataSource.requestData(new ServerRequestCallback<DirectoryListing>(){
@@ -166,7 +167,12 @@ public class FilesPane extends WorkbenchPane implements Files.Display
                Scheduler.get().scheduleDeferred(() ->
                {
                   Element active = DomUtils.getActiveElement();
-                  if (active == null || active == Document.get().getBody())
+                  if (active != null && active != Document.get().getBody())
+                     return;
+
+                  if (menuButtonHadFocus)
+                     filesList_.focusMenuButton();
+                  else
                      filesList_.focus();
                });
             }

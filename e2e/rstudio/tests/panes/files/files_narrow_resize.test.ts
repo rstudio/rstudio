@@ -17,6 +17,7 @@ import { executeCommand } from '@utils/commands';
 
 const FILES_PANEL = '#rstudio_workbench_panel_files';
 const MIDDLE_COLUMN_SPLITTER = '#rstudio_middle_column_splitter';
+const SETTINGS_BUTTON = '#rstudio_mb_files_settings';
 
 // FilesList.BOUNDARY_WIDTH_PIXELS: below this the Size and Modified widths are
 // recomputed on every resize.
@@ -174,6 +175,10 @@ test.describe('Files pane narrow resize (#19593)', () => {
 
       const overflowing = frames.filter((frame) => frame.overflow > 0.5);
       expect(overflowing, 'frames in which the table of files was wider than the pane').toEqual([]);
+
+      // The Modified column is gone, and its header's settings button with it:
+      // a button clipped by its header cell would still be a tab stop.
+      await expect(page.locator(SETTINGS_BUTTON)).toBeHidden();
     } catch (err) {
       // Cleanup can fail for the reason the test did (a wedged session, say).
       // Log that, so the test's own error is the one reported.

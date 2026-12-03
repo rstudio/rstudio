@@ -33,6 +33,32 @@ function modifiedCell(filesPanel: Locator, page: Page): Locator {
   return row.locator('td').nth(4);
 }
 
+type WatchWindow = Window & { __pwStopCellFocusWatch?: () => void };
+
+// Marks the Files panel when one of its file cells takes focus, however
+// briefly, until stopWatchingForCellFocus.
+const CELL_FOCUSED = 'data-pw-cell-focused';
+
+async function watchForCellFocus(filesPanel: Locator): Promise<void> {
+  await filesPanel.evaluate((panel, attribute) => {
+    panel.removeAttribute(attribute);
+    const onFocusIn = (event: FocusEvent) => {
+      if ((event.target as Element).closest('td'))
+        panel.setAttribute(attribute, 'true');
+    };
+    panel.addEventListener('focusin', onFocusIn);
+    (window as WatchWindow).__pwStopCellFocusWatch = () => panel.removeEventListener('focusin', onFocusIn);
+  }, CELL_FOCUSED);
+}
+
+async function stopWatchingForCellFocus(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const win = window as WatchWindow;
+    win.__pwStopCellFocusWatch?.();
+    delete win.__pwStopCellFocusWatch;
+  });
+}
+
 // The settings button's label must not become part of the column's name.
 function modifiedHeader(filesPanel: Locator): Locator {
   return filesPanel.getByRole('columnheader', { name: 'Modified', exact: true });
@@ -117,6 +143,25 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     await expect(button).toBeFocused();
   });
 
+  test('a press on the settings button while its menu shows closes the menu', async ({ rstudioPage: page }) => {
+    const button = page.locator(SETTINGS_BUTTON);
+    const menuItem = page.getByText('Use UTC time zone', { exact: true });
+
+    await button.click();
+    await expect(menuItem).toBeVisible();
+
+    // The pane's glass takes a real press while a menu shows, but the glass
+    // stops answering once the Files tab has been moved to another pane. A
+    // dispatched event reaches the button as a press would then.
+    await button.evaluate((el) => {
+      el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    });
+    await expect(menuItem).toBeHidden();
+    await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+      await expect(menuItem, 'the press must not reopen the menu').toBeHidden();
+    });
+  });
+
   test('the settings button keeps focus when the file list redraws', async ({ rstudioPage: page }) => {
     const filesPanel = page.locator('#rstudio_workbench_panel_files');
     const button = page.locator(SETTINGS_BUTTON);
@@ -124,14 +169,36 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     // The grid rebuilds its header row, button included, on each redraw. The
     // pref is set through the bridge so nothing else takes focus.
     await button.focus();
-    await setPref(page, 'date_time_use_utc', true);
-    await expect(modifiedCell(filesPanel, page)).toHaveText(/ UTC$/, { timeout: 15000 });
-    await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
-      await expect(button, 'the rebuilt button must have focus').toBeFocused();
-    });
+    await watchForCellFocus(filesPanel);
+    try {
+      await setPref(page, 'date_time_use_utc', true);
+      await expect(modifiedCell(filesPanel, page)).toHaveText(/ UTC$/, { timeout: 15000 });
+      await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+        await expect(button, 'the rebuilt button must have focus').toBeFocused();
+      });
+      await expect(filesPanel, 'no file cell may take focus on the way').not.toHaveAttribute(CELL_FOCUSED, 'true');
+    } finally {
+      await stopWatchingForCellFocus(page);
+    }
 
     await clearPref(page, 'date_time_use_utc');
     await expect(modifiedCell(filesPanel, page)).not.toHaveText(/ UTC$/, { timeout: 15000 });
+  });
+
+  test('the settings button keeps focus when the folder is listed again', async ({ rstudioPage: page }) => {
+    const button = page.locator(SETTINGS_BUTTON);
+
+    // Listing a folder detaches the file list while it shows progress, so
+    // focus is restored by the pane, not by the header's own redraw.
+    await button.focus();
+    const listed = page.waitForResponse((response) => response.url().includes('/rpc/list_files'));
+    await executeCommand(page, 'refreshFiles');
+    await listed;
+    await expect(page.locator(`div[title="${FILE_NAME}"]`)).toBeVisible({ timeout: 15000 });
+
+    await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+      await expect(button, 'the button must have focus after the listing').toBeFocused();
+    });
   });
 
   test('the UTC toggle renders in the UTC time zone', async ({ rstudioPage: page }) => {

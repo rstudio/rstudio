@@ -564,6 +564,19 @@ public class FilesList extends Composite
       return active != null && DomUtils.isDescendant(active, getElement());
    }
 
+   public boolean menuButtonHasFocus()
+   {
+      return ModifiedColumnHeader.isMenuButton(DomUtils.getActiveElement());
+   }
+
+   // Focuses the Modified header's menu button, or the list's cells when the
+   // header is too narrow to show the button.
+   public void focusMenuButton()
+   {
+      if (!ModifiedColumnHeader.focusMenuButton())
+         focus();
+   }
+
    // Focuses the list's keyboard-selected cell as rendered now. Setting the
    // selected row instead would make the grid hold that row's position across
    // a listing of the same folder, rather than keep focus on the same file.

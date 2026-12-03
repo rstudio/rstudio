@@ -26,6 +26,7 @@ import org.rstudio.studio.client.workbench.views.files.FilesConstants;
 
 import com.google.gwt.cell.client.Cell.Context;
 import com.google.gwt.core.client.GWT;
+import com.google.gwt.core.client.JavaScriptObject;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.dom.builder.shared.ButtonBuilder;
 import com.google.gwt.dom.client.BrowserEvents;
@@ -62,6 +63,10 @@ class ModifiedColumnHeader extends ResizableHeader
 
       menu_.addCloseHandler(event ->
       {
+         // Stays set until a mousedown on the button has seen it: that
+         // mousedown closes the menu first, and must not then reopen it.
+         Scheduler.get().scheduleDeferred(() -> menuShowing_ = false);
+
          Element button = getMenuButton();
          if (button == null)
             return;
@@ -75,6 +80,17 @@ class ModifiedColumnHeader extends ResizableHeader
    static boolean isMenuButton(Element element)
    {
       return element != null && MENU_BUTTON_ID.equals(element.getId());
+   }
+
+   // False when there is no button to focus: the header is too narrow to show it.
+   static boolean focusMenuButton()
+   {
+      Element button = getMenuButton();
+      if (button == null || button.getPropertyBoolean("hidden"))
+         return false;
+
+      button.focus();
+      return true;
    }
 
    // Fills in the menu button the header builder has started.
@@ -91,16 +107,60 @@ class ModifiedColumnHeader extends ResizableHeader
          .html(ICON.getSafeHtml());
 
       // The table replaces the header row once it is built, which drops focus
-      // from the button being replaced. Give it to the new one.
+      // from the button being replaced. Give it to the new one, unless focus
+      // has gone elsewhere by then.
       if (isMenuButton(DomUtils.getActiveElement()))
       {
          Scheduler.get().scheduleDeferred(() ->
          {
-            Element replacement = getMenuButton();
-            if (replacement != null)
-               replacement.focus();
+            Element active = DomUtils.getActiveElement();
+            if (active == null || active == Document.get().getBody())
+               focusMenuButton();
          });
       }
+
+      // once the new header row is in the document
+      Scheduler.get().scheduleFinally(this::observeHeaderCell);
+   }
+
+   private void observeHeaderCell()
+   {
+      if (headerCellObserver_ != null)
+         disconnect(headerCellObserver_);
+
+      Element button = getMenuButton();
+      headerCellObserver_ = button == null ? null : observe(button.getParentElement());
+   }
+
+   private native JavaScriptObject observe(Element headerCell) /*-{
+      var self = this;
+      var observer = new ResizeObserver($entry(function() {
+         self.@org.rstudio.studio.client.workbench.views.files.ui.ModifiedColumnHeader::onHeaderCellResized()();
+      }));
+      observer.observe(headerCell);
+      return observer;
+   }-*/;
+
+   private static native void disconnect(JavaScriptObject observer) /*-{
+      observer.disconnect();
+   }-*/;
+
+   // The header cell clips a button it has no room for, which would leave a
+   // tab stop that can't be seen, or a button covering the sort button. Hide
+   // the button then, and give its room back to the sort button.
+   private void onHeaderCellResized()
+   {
+      Element button = getMenuButton();
+      if (button == null)
+         return;
+
+      Element headerCell = button.getParentElement();
+      boolean fits = headerCell.getOffsetWidth() >= MIN_HEADER_WIDTH_PIXELS;
+      button.setPropertyBoolean("hidden", !fits);
+      if (fits)
+         headerCell.addClassName(STYLE.menuButtonHeader());
+      else
+         headerCell.removeClassName(STYLE.menuButtonHeader());
    }
 
    @Override
@@ -126,7 +186,7 @@ class ModifiedColumnHeader extends ResizableHeader
 
       // The menu takes focus, not the button; and no click follows the key.
       event.preventDefault();
-      showMenu(elem);
+      toggleMenu(elem);
    }
 
    @Override
@@ -135,10 +195,18 @@ class ModifiedColumnHeader extends ResizableHeader
       return !isMenuButton(elem);
    }
 
-   // While the menu shows, the pane's glass (see AutoGlassPanel) takes the
-   // mouse, so the button is never asked to close it.
-   private void showMenu(Element button)
+   private void toggleMenu(Element button)
    {
+      // The pane's glass (see AutoGlassPanel) usually takes a mousedown made
+      // while the menu shows, but not once the Files tab has been moved.
+      if (menuShowing_)
+      {
+         menu_.hide();
+         button.focus();
+         return;
+      }
+
+      menuShowing_ = true;
       menu_.setPopupPositionAndShow((offsetWidth, offsetHeight) ->
          menu_.setPopupPosition(
                button.getAbsoluteRight() - offsetWidth,
@@ -153,6 +221,11 @@ class ModifiedColumnHeader extends ResizableHeader
    }
 
    private final ToolbarPopupMenu menu_;
+   private boolean menuShowing_ = false;
+   private JavaScriptObject headerCellObserver_;
+
+   // room for the button and for a sort button that still shows some of its text
+   private static final int MIN_HEADER_WIDTH_PIXELS = 72;
 
    private static final String MENU_BUTTON_ID = ElementIds.getMbFilesSettings();
    private static final ImageResource2x ICON =
