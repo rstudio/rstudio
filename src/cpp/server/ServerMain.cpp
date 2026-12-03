@@ -246,12 +246,7 @@ void requestFilter(
    // Handlers check for a sign-in only once a request's body has been read,
    // so a body nobody has signed in for is limited here, where the headers
    // have been parsed and none of the body has.
-   int maxRequestSizeMb = options().wwwMaxUnauthenticatedRequestSizeMb();
-   BOOST_ASSERT(maxRequestSizeMb >= 0);
-   boost::shared_ptr<http::Response> pRefusal = unauthenticatedBodyRefusal(
-      *pRequest,
-      static_cast<uintmax_t>(maxRequestSizeMb) * 1024 * 1024,
-      isSignedIn);
+   boost::shared_ptr<http::Response> pRefusal = unauthenticatedBodyRefusal(*pRequest, isSignedIn);
    if (pRefusal)
    {
       continuation(pRefusal);

@@ -684,12 +684,19 @@ private:
             }
             END_LOCK_MUTEX
 
-            // error - return content too large, or bad request
+            // error - return content too large, headers too large, or bad
+            // request
             if (status == RequestParser::error)
             {
                if (requestParser_.bodyTooLarge())
                {
                   response_.setStatusCode(http::status::ContentTooLarge);
+                  writeResponseAndLinger();
+               }
+               else if (requestParser_.headersTooLarge())
+               {
+                  // the client is still sending its headers
+                  response_.setStatusCode(http::status::RequestHeaderFieldsTooLarge);
                   writeResponseAndLinger();
                }
                else

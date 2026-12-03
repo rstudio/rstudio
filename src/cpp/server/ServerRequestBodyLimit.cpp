@@ -28,14 +28,10 @@ namespace server {
 
 boost::shared_ptr<http::Response> unauthenticatedBodyRefusal(
    const http::Request& request,
-   uintmax_t maxBytes,
    const SignedInCheck& isSignedIn)
 {
-   if (maxBytes == 0)
-      return boost::shared_ptr<http::Response>();
-
    uintmax_t contentLength = request.contentLength();
-   if (contentLength <= maxBytes)
+   if (contentLength <= kMaxUnauthenticatedBodySize)
       return boost::shared_ptr<http::Response>();
 
    if (isSignedIn(request))
@@ -45,7 +41,7 @@ boost::shared_ptr<http::Response> unauthenticatedBodyRefusal(
       "Refusing request with uri {}: its body of {} bytes is larger than the {} bytes allowed without signing in",
       request.uri(),
       contentLength,
-      maxBytes);
+      kMaxUnauthenticatedBodySize);
 
    boost::shared_ptr<http::Response> pResponse = boost::make_shared<http::Response>();
    pResponse->setStatusCode(http::status::ContentTooLarge);

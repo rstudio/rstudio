@@ -196,6 +196,18 @@ public:
        // header parsing
        if (!parsingBody_)
        {
+          // the request line and headers are held in memory before anything
+          // can be asked about the client, so no sign-in lifts this limit
+          if (headerBytesRead_ == maxHeaderSize)
+          {
+             LOG_WARNING_MESSAGE("Refusing request: its request line and headers are larger than the " +
+                                 std::to_string(maxHeaderSize) + " bytes allowed");
+             headersTooLarge_ = true;
+             cleanup();
+             return error;
+          }
+          ++headerBytesRead_;
+
           status st = consume(req, *begin++);
           if ( st == error )
           {
@@ -260,6 +272,19 @@ public:
   bool bodyTooLarge() const
   {
      return bodyTooLarge_;
+  }
+
+  /// The most bytes a request line and headers may take together, up to and
+  /// including the blank line that ends them. Far more than a proxy in front
+  /// of us lets through by default (nginx: 4 buffers of 8k), so that large
+  /// cookies are not refused.
+  static constexpr uintmax_t maxHeaderSize = 1024*1024; // 1 MB
+
+  /// Whether parse() returned error because the request line and headers
+  /// were larger than maxHeaderSize.
+  bool headersTooLarge() const
+  {
+     return headersTooLarge_;
   }
 
 private:
@@ -328,6 +353,8 @@ private:
   bool parsingBody_;
   bool checkContentLength_;
   bool bodyTooLarge_;
+  uintmax_t headerBytesRead_;
+  bool headersTooLarge_;
 
   bool isForm_;
   bool paused_;

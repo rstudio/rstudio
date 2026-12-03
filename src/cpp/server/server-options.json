@@ -178,13 +178,6 @@
             "description": "The largest request body, in megabytes, that the server buffers in memory. The server returns 413 Content Too Large for a body above this limit. This includes buffered requests to proxied applications, such as file uploads to Shiny apps. The limit does not apply to streamed multipart uploads from the Files pane. The default, 0, means no limit."
          },
          {
-            "name": "www-max-unauthenticated-request-size-mb",
-            "memberName": "wwwMaxUnauthenticatedRequestSizeMb_",
-            "type": "int",
-            "defaultValue": 1,
-            "description": "The largest request body, in megabytes, that the server accepts from a client that is not signed in. The server returns 413 Content Too Large for a body above this limit, without reading it. Requests from signed-in users are not affected; see www-max-request-size-mb for those. Set to 0 to remove the limit."
-         },
-         {
             "name": "www-proxy-localhost",
             "memberName": "wwwProxyLocalhost_",
             "type": "bool",

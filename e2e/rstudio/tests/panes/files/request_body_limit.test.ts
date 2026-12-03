@@ -1,7 +1,7 @@
 // Request body limits and streamed Files pane uploads.
 //
-// The limit for clients that are not signed in is on by default, and its test
-// expects rserver's default www-max-unauthenticated-request-size-mb of 1.
+// The limit for clients that are not signed in is fixed at 1 MB, so its test
+// always runs.
 //
 // The buffered limit's tests skip unless PW_REQUEST_BODY_LIMIT_MB is set:
 // rserver's default leaves signed-in bodies unlimited. An in-tree spawned
@@ -25,7 +25,7 @@ import { useSuiteSandbox } from '@utils/sandbox';
 
 const MB = 1024 * 1024;
 
-// rserver's default www-max-unauthenticated-request-size-mb
+// rserver's kMaxUnauthenticatedBodySize
 const UNAUTHENTICATED_LIMIT_BYTES = 1 * MB;
 
 function maxRequestSizeBytes(): number {

@@ -28,7 +28,7 @@ namespace tests {
 
 namespace {
 
-const uintmax_t kLimit = 1000;
+const uintmax_t kLimit = kMaxUnauthenticatedBodySize;
 
 // http::Request cannot be copied, so it cannot be returned from a helper
 class RequestWithBodyOf : public http::Request
@@ -70,7 +70,7 @@ TEST(ServerRequestBodyLimitTest, BodyOverTheLimitIsRefusedWithoutASignIn)
 {
    SignIn signIn(false);
    boost::shared_ptr<http::Response> pResponse =
-      unauthenticatedBodyRefusal(RequestWithBodyOf(kLimit + 1), kLimit, signIn.check());
+      unauthenticatedBodyRefusal(RequestWithBodyOf(kLimit + 1), signIn.check());
 
    ASSERT_TRUE(pResponse);
    EXPECT_EQ(http::status::ContentTooLarge, pResponse->statusCode());
@@ -79,28 +79,21 @@ TEST(ServerRequestBodyLimitTest, BodyOverTheLimitIsRefusedWithoutASignIn)
 TEST(ServerRequestBodyLimitTest, BodyOverTheLimitIsReadWithASignIn)
 {
    SignIn signIn(true);
-   EXPECT_FALSE(unauthenticatedBodyRefusal(RequestWithBodyOf(kLimit + 1), kLimit, signIn.check()));
+   EXPECT_FALSE(unauthenticatedBodyRefusal(RequestWithBodyOf(kLimit + 1), signIn.check()));
    EXPECT_EQ(1, signIn.calls);
 }
 
 TEST(ServerRequestBodyLimitTest, BodyAtTheLimitIsReadWithoutCheckingTheSignIn)
 {
    SignIn signIn(false);
-   EXPECT_FALSE(unauthenticatedBodyRefusal(RequestWithBodyOf(kLimit), kLimit, signIn.check()));
+   EXPECT_FALSE(unauthenticatedBodyRefusal(RequestWithBodyOf(kLimit), signIn.check()));
    EXPECT_EQ(0, signIn.calls);
 }
 
 TEST(ServerRequestBodyLimitTest, RequestWithNoBodyIsNotRefused)
 {
    SignIn signIn(false);
-   EXPECT_FALSE(unauthenticatedBodyRefusal(http::Request(), kLimit, signIn.check()));
-   EXPECT_EQ(0, signIn.calls);
-}
-
-TEST(ServerRequestBodyLimitTest, ZeroRemovesTheLimit)
-{
-   SignIn signIn(false);
-   EXPECT_FALSE(unauthenticatedBodyRefusal(RequestWithBodyOf(kLimit + 1), 0, signIn.check()));
+   EXPECT_FALSE(unauthenticatedBodyRefusal(http::Request(), signIn.check()));
    EXPECT_EQ(0, signIn.calls);
 }
 

@@ -16,12 +16,12 @@
 
 #include <core/http/RequestParser.hpp>
 
-#include <algorithm>
 #include <atomic>
 #include <string>
 #include <vector>
 
 #include <shared_core/SafeConvert.hpp>
+#include <shared_core/Utility.hpp>
 
 namespace rstudio {
 namespace core {
@@ -49,6 +49,8 @@ RequestParser::RequestParser()
      parsingBody_(false),
      checkContentLength_(false),
      bodyTooLarge_(false),
+     headerBytesRead_(0),
+     headersTooLarge_(false),
      isForm_(false),
      paused_(false),
      bufferPos_(boost::none),
@@ -65,6 +67,8 @@ void RequestParser::reset()
   parsingBody_ = false;
   checkContentLength_ = false;
   bodyTooLarge_ = false;
+  headerBytesRead_ = 0;
+  headersTooLarge_ = false;
   isForm_ = paused_ = false;
   bufferPos_ = boost::none;
   bufferLen_ = 0;
@@ -397,7 +401,7 @@ bool RequestParser::readContentLength(const Request& req)
       return false;
   }
 
-  if (value.empty() || !std::all_of(value.begin(), value.end(), is_digit))
+  if (!isNumeric(value))
     return false;
 
   boost::optional<uintmax_t> contentLength = safe_convert::stringTo<uintmax_t>(value);
