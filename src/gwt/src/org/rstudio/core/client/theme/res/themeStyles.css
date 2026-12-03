@@ -3249,14 +3249,9 @@ body.windows .clearSearch .gwt-Image {
 }
 
 /* The lift brings the input's center within 12px of the toolbar row above, short of a
-   24px target's spacing (WCAG 2.5.8). Reach 2px lower, over the box's bottom gap and
-   border, so the center is back where it was; the padding keeps the text lifted. */
-body.windows .search .searchBoxContainer,
-body.windows .search .searchBoxContainer2 {
-   bottom: -1px;
-}
+   24px target's spacing (WCAG 2.5.8). Padding reaches 2px lower, over the box's bottom
+   gap and border, so the center is back where it was while the text stays lifted. */
 body.windows .search .searchBox {
-   box-sizing: border-box;
    padding-bottom: 2px;
 }
 

@@ -6,7 +6,6 @@
 // tabindex=-1, so the scans fail on either result.
 
 import AxeBuilder from '@axe-core/playwright';
-import axe from 'axe-core';
 import type { AxeResults } from 'axe-core';
 import type { Page } from '@playwright/test';
 
@@ -194,10 +193,10 @@ test.describe('Toolbar target size (#19786)', () => {
     }
   });
 
-  // On Windows itself, where only Desktop runs. AxeBuilder can't run there (see
-  // above), so axe-core is injected into the page and run directly. Environment's
-  // search box sits under the List/Grid view menu, and the Windows-only 1px lift
-  // left it 23px of clear space from that menu instead of 24px.
+  // On Windows itself, where only Desktop runs, so axe runs in legacy mode, in
+  // the page itself. Environment's search box sits under the List/Grid view menu,
+  // and the Windows-only 1px lift left it 23px of clear space from that menu
+  // instead of 24px.
   test('Environment search box keeps 24px spacing on Windows', { tag: '@windows_only' }, async ({
     rstudioPage: page,
   }) => {
@@ -206,13 +205,18 @@ test.describe('Toolbar target size (#19786)', () => {
     await expect(page.locator(input)).toBeVisible();
     await expect(page.locator('body.windows'), 'body has the windows class').toHaveCount(1);
 
-    await page.evaluate(axe.source);
-    const results = await page.evaluate(
-      (selector) => (window as unknown as { axe: typeof axe }).axe.run(selector, {
-        runOnly: { type: 'rule', values: ['target-size'] },
-      }),
-      input,
-    );
+    // A first focus stretches the input across its box by padding it.
+    await page.locator(input).focus();
+    const inputBox = await page.locator(input).boundingBox();
+    const searchBox = await page.locator(`${SEARCH_WIDGETS[1]} .search`).boundingBox();
+    expect(inputBox!.width, 'focused input spans its box')
+      .toBeGreaterThanOrEqual(searchBox!.width - 1);
+
+    const results = await new AxeBuilder({ page })
+      .setLegacyMode()
+      .include(input)
+      .withRules(['target-size'])
+      .analyze();
     expect(scannedHtml(results).filter((html) => html.startsWith('<input')), 'input scanned')
       .toHaveLength(1);
     expectNoFindings(results);
