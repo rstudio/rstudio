@@ -144,12 +144,15 @@ test.describe('Workbench tabs', () => {
     const historyTab = page.locator(TAB_HISTORY);
     const focusInHistory = () => page.evaluate(
       (sel) => document.activeElement?.closest(sel) != null, HISTORY_PANEL);
+    // History loads on first selection, and only then could it take focus.
+    const historyList = page.locator(HISTORY_PANEL)
+      .getByRole('listbox', { name: 'Console History', exact: true, includeHidden: true });
     await envTab.focus();
 
     try {
       await page.keyboard.press('ArrowRight');
       await expect(historyTab).toHaveAttribute('aria-selected', 'true');
-      await expect(page.locator(HISTORY_PANEL)).toBeVisible();
+      await expect(historyList).toBeAttached();
       await settleFocus(page);
       await expect(historyTab).toBeFocused();
 
@@ -157,7 +160,7 @@ test.describe('Workbench tabs', () => {
       await executeCommand(page, 'activateEnvironment');
       await expect(envTab).toHaveAttribute('aria-selected', 'true');
       await historyTab.click();
-      await expect(page.locator(HISTORY_PANEL)).toBeVisible();
+      await expect(historyList).toBeAttached();
       await settleFocus(page);
       expect(await focusInHistory()).toBe(false);
     } finally {
