@@ -90,9 +90,11 @@
   background: rgba(128, 128, 128, 0.25);
 }
 
-/* the header cell clips whatever is drawn outside the button */
-.headerMenuButton:focus-visible {
-  outline-offset: -2px;
+/* The header cell clips whatever is drawn outside the button, so the 2px
+   focus ring goes inside it. The widget class and !important outrank the
+   workbench's own offset for focus rings (see focus-visible.css). */
+.dataGridWidget .headerMenuButton:focus-visible {
+  outline-offset: -2px !important;
 }
 
 /* RStudioDataGridStyle.css draws every img in a sorted header as a sort

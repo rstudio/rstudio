@@ -29,6 +29,14 @@ const REFOCUS_WINDOW_MS = 500;
 // popup keeps from the window's bottom edge.
 const MENU_ROOM = 60;
 
+// ThemedPopupPanel keeps a popup this far above the window's bottom edge. The
+// 24px button starts inside that margin when less than this is left below it.
+const POPUP_BOTTOM_MARGIN = 30;
+const BUTTON_IN_MARGIN_ROOM = POPUP_BOTTOM_MARGIN - 24;
+
+// no shorter than this, when a test shortens the window
+const SHORTEST_WINDOW = 150;
+
 // The Modified column is the 5th DataGrid column (selection, icon, name, size,
 // modified). The name cell renders as <div title="<name>">, so we find the row
 // containing it and read its Modified cell.
@@ -38,6 +46,7 @@ function modifiedCell(filesPanel: Locator, page: Page): Locator {
 }
 
 type WatchWindow = Window & { __pwStopCellFocusWatch?: () => void };
+type HideWindow = Window & { __pwStopHidingRebuiltButton?: () => void };
 
 // Marks the Files panel when one of its file cells takes focus, however
 // briefly, until stopWatchingForCellFocus.
@@ -66,6 +75,26 @@ async function stopWatchingForCellFocus(page: Page): Promise<void> {
 // The height of the window left below an element.
 function roomBelow(locator: Locator): Promise<number> {
   return locator.evaluate((el) => window.innerHeight - el.getBoundingClientRect().bottom);
+}
+
+// Shortens the window a step at a time, and the Files pane with it, until
+// less than the given room is left below an element.
+async function shortenWindowUntilRoomBelow(
+  page: Page,
+  locator: Locator,
+  room: number,
+  step: number,
+): Promise<void> {
+  const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  for (let height = size.height; height >= SHORTEST_WINDOW && await roomBelow(locator) >= room; height -= step) {
+    await page.setViewportSize({ width: size.width, height });
+    // let the panes take their new sizes before measuring
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+  }
+  await expect.poll(() => roomBelow(locator), 'the window has to get short enough')
+    .toBeLessThan(room);
 }
 
 // The settings button's label must not become part of the column's name.
@@ -128,6 +157,20 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     await expect(header.locator(`[role="button"] ${SETTINGS_BUTTON}`)).toHaveCount(0);
   });
 
+  test('the settings button draws its focus ring inside the header', async ({ rstudioPage: page }) => {
+    const filesPanel = page.locator('#rstudio_workbench_panel_files');
+    const button = page.locator(SETTINGS_BUTTON);
+
+    // Tab, so the button shows a keyboard focus ring. The header cell clips
+    // what the 2px ring draws outside the button, which fills its height.
+    await filesPanel.getByRole('navigation', { name: 'Selected path breadcrumb' })
+      .locator('[aria-current="location"]').focus();
+    await page.keyboard.press('Tab');
+    await expect(button).toBeFocused();
+    await expect(button).toHaveCSS('outline-width', '2px');
+    await expect(button).toHaveCSS('outline-offset', '-2px');
+  });
+
   test('opening the settings menu does not sort by Modified', async ({ rstudioPage: page }) => {
     const header = modifiedHeader(page.locator('#rstudio_workbench_panel_files'));
     const button = page.locator(SETTINGS_BUTTON);
@@ -178,19 +221,7 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
 
     const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
     try {
-      // The Files pane gets shorter with the window. Shorten it until the
-      // button is too close to the window's bottom edge for the menu.
-      for (const height of [400, 350, 300, 250, 200]) {
-        await page.setViewportSize({ width: size.width, height });
-        // let the panes take their new sizes before measuring
-        await page.evaluate(() => new Promise<void>((resolve) => {
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-        }));
-        if (await roomBelow(button) < MENU_ROOM)
-          break;
-      }
-      await expect.poll(() => roomBelow(button), 'the window has to get short enough to leave the menu no room')
-        .toBeLessThan(MENU_ROOM);
+      await shortenWindowUntilRoomBelow(page, button, MENU_ROOM, 50);
 
       await button.click();
       await expect(isoItem).toBeInViewport({ ratio: 1 });
@@ -198,6 +229,36 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
       const buttonTop = (await button.boundingBox())?.y ?? 0;
       const menuBottom = await utcItem.evaluate((el) => el.getBoundingClientRect().bottom);
       expect(menuBottom, 'the menu is above the button').toBeLessThanOrEqual(buttonTop);
+
+      await page.keyboard.press('Escape');
+      await expect(utcItem).toBeHidden();
+    } finally {
+      await page.setViewportSize(size);
+    }
+    await expect(button).toBeVisible();
+  });
+
+  test('the settings menu shows whole above a button at the bottom edge of the window', async ({ rstudioPage: page }) => {
+    const button = page.locator(SETTINGS_BUTTON);
+    const isoItem = page.getByText('Use ISO-8601 date-time formatting', { exact: true });
+    const utcItem = page.getByText('Use UTC time zone', { exact: true });
+
+    const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    try {
+      // A popup ending at the button's top would now end inside the margin
+      // popups keep from the window's bottom edge, and be clipped to scroll.
+      await shortenWindowUntilRoomBelow(page, button, MENU_ROOM, 50);
+      await shortenWindowUntilRoomBelow(page, button, BUTTON_IN_MARGIN_ROOM, 3);
+      expect(await roomBelow(button), 'the button is still in the window').toBeGreaterThanOrEqual(0);
+
+      await button.click();
+      await expect(isoItem).toBeInViewport({ ratio: 1 });
+      await expect(utcItem).toBeInViewport({ ratio: 1 });
+
+      // ThemedPopupPanel clips a popup by shortening its table, which scrolls.
+      const popupTable = page.locator('.themedPopupPanel table').filter({ has: utcItem }).first();
+      expect(await popupTable.evaluate((table) => table.scrollHeight - table.clientHeight), 'the popup is not clipped')
+        .toBe(0);
 
       await page.keyboard.press('Escape');
       await expect(utcItem).toBeHidden();
@@ -257,7 +318,50 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     await expect(modifiedCell(filesPanel, page)).not.toHaveText(/ UTC$/, { timeout: 15000 });
   });
 
-  test('the settings button keeps focus when the folder is listed again', async ({ rstudioPage: page }) => {
+  test('a redraw hands focus to the file list when the rebuilt settings button is already hidden', async ({ rstudioPage: page }) => {
+    const filesPanel = page.locator('#rstudio_workbench_panel_files');
+    const button = page.locator(SETTINGS_BUTTON);
+
+    // A header that narrows while the list redraws can have its rebuilt button
+    // hidden before the deferred work that refocuses the button runs. The
+    // grid's own focus reset then has to take the focus the button can't.
+    // Stand in for the narrowing: take the rebuilt header cell's room away,
+    // and hide its button, as soon as they are in the document.
+    await button.focus();
+    await filesPanel.evaluate((panel, selector) => {
+      const original = panel.querySelector(selector);
+      const observer = new MutationObserver(() => {
+        const rebuilt = panel.querySelector<HTMLElement>(selector);
+        if (!rebuilt || rebuilt === original)
+          return;
+
+        rebuilt.hidden = true;
+        rebuilt.parentElement!.style.display = 'none';
+        observer.disconnect();
+      });
+      observer.observe(panel, { childList: true, subtree: true });
+      (window as HideWindow).__pwStopHidingRebuiltButton = () => observer.disconnect();
+    }, SETTINGS_BUTTON);
+
+    try {
+      await setPref(page, 'date_time_use_utc', true);
+      await expect(modifiedCell(filesPanel, page)).toHaveText(/ UTC$/, { timeout: 15000 });
+      await expect(filesPanel.locator('[role="table"] td:focus-within'), 'a file cell has focus').toHaveCount(1);
+    } finally {
+      await page.evaluate(() => {
+        const win = window as HideWindow;
+        win.__pwStopHidingRebuiltButton?.();
+        delete win.__pwStopHidingRebuiltButton;
+      });
+    }
+
+    // the next redraw builds the header afresh
+    await clearPref(page, 'date_time_use_utc');
+    await expect(modifiedCell(filesPanel, page)).not.toHaveText(/ UTC$/, { timeout: 15000 });
+    await expect(button).toBeVisible();
+  });
+
+  test('the settings button keeps focus when the folder is listed again',async ({ rstudioPage: page }) => {
     const button = page.locator(SETTINGS_BUTTON);
 
     // Listing a folder detaches the file list while it shows progress, so

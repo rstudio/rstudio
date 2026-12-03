@@ -111,7 +111,9 @@ class ModifiedColumnHeader extends ResizableHeader
 
       // The table replaces the header row once it is built, which drops focus
       // from the button being replaced. Give it to the new one, unless focus
-      // has gone elsewhere by then.
+      // has gone elsewhere by then. If the header has already got too narrow
+      // for the new one, the grid's own focus reset comes next (see
+      // resetFocusOnCell in FilesList), and gives focus to the list's cells.
       if (isMenuButton(DomUtils.getActiveElement()))
       {
          Scheduler.get().scheduleDeferred(() ->
@@ -223,11 +225,12 @@ class ModifiedColumnHeader extends ResizableHeader
       menu_.setPopupPositionAndShow((offsetWidth, offsetHeight) ->
       {
          // Below the button; or above it when the menu only fits there, as
-         // it may in a short pane at the bottom of the window.
+         // it may in a short pane at the bottom of the window. Above, it
+         // ends no lower than the margin it would otherwise be clipped to.
          int top = button.getAbsoluteBottom();
-         int above = button.getAbsoluteTop() - offsetHeight;
-         int windowBottom = Window.getScrollTop() + Window.getClientHeight();
-         if (top + offsetHeight + POPUP_BOTTOM_MARGIN_PIXELS > windowBottom && above >= Window.getScrollTop())
+         int lowestBottom = Window.getScrollTop() + Window.getClientHeight() - POPUP_BOTTOM_MARGIN_PIXELS;
+         int above = Math.min(button.getAbsoluteTop(), lowestBottom) - offsetHeight;
+         if (top + offsetHeight > lowestBottom && above >= Window.getScrollTop())
             top = above;
 
          menu_.setPopupPosition(button.getAbsoluteRight() - offsetWidth, top);

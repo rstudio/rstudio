@@ -20,6 +20,7 @@ const FILES_PANEL = '#rstudio_workbench_panel_files';
 const NAME_COLUMN = 2;
 const SIZE_COLUMN = 3;
 const DIR = 'file.path(tempdir(), "files-keyboard")';
+const LONG_DIR = 'file.path(tempdir(), "files-keyboard-long")';
 
 interface FocusedCell {
   row: number;
@@ -56,6 +57,44 @@ async function showTestFolder(page: Page, consoleActions: ConsolePaneActions): P
   await executeCommand(page, 'activateFiles');
   const filesPanel = page.locator(FILES_PANEL);
   await expect(filesPanel.locator('div[title="notes.txt"]')).toBeVisible();
+  return filesPanel;
+}
+
+// Shows a folder of 500 files and zzz.html in the Files pane, sorted by name,
+// and gives keyboard focus to zzz.html's name: a row past the ones the grid
+// can look up by index.
+async function focusLastNameInLongFolder(page: Page, consoleActions: ConsolePaneActions): Promise<Locator> {
+  await consoleActions.executeInConsole(
+    `local({ d <- ${LONG_DIR}; dir.create(d, showWarnings = FALSE); ` +
+    'invisible(file.create(file.path(d, sprintf("file-%03d.txt", 1:500)))); ' +
+    'writeLines("<p>page</p>", file.path(d, "zzz.html")); .rs.api.filesPaneNavigate(d) })',
+    { wait: true },
+  );
+  await executeCommand(page, 'activateFiles');
+  const filesPanel = page.locator(FILES_PANEL);
+  // The listing may be sorted either way, so wait on the breadcrumb, which
+  // shows the folder as its listing does, rather than on a file.
+  await expect(filesPanel.getByRole('navigation', { name: 'Selected path breadcrumb' })
+    .locator('[aria-current="location"]')).toHaveText('files-keyboard-long');
+  await sortFilesByNameAscending(filesPanel);
+  await expect(filesPanel.locator('div[title="file-001.txt"]')).toBeAttached();
+
+  // zzz.html sorts last; scroll the list to its end.
+  await filesPanel.locator('[role="table"] tbody').first().evaluate((tbody) => {
+    let el: HTMLElement | null = tbody as HTMLElement;
+    while (el && el.scrollHeight <= el.clientHeight)
+      el = el.parentElement;
+    el!.scrollTop = el!.scrollHeight;
+  });
+  const row = filesPanel.locator('tbody tr').filter({ has: page.locator('div[title="zzz.html"]') });
+
+  // A click on the name would open it, so focus the row through its Size
+  // cell and move to the name.
+  await row.locator('td').nth(SIZE_COLUMN).click();
+  await pressAndExpectFocus(page, 'ArrowLeft', { name: 'zzz.html', column: NAME_COLUMN });
+  expect((await focusedCell(page))!.row, 'a row past the ones the grid can look up')
+    .toBeGreaterThan(450);
+
   return filesPanel;
 }
 
@@ -296,39 +335,9 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
   // give focus back to the name it was opened from.
   test('the menu returns focus to a name far down a long folder', async ({ rstudioPage: page }) => {
     const consoleActions = new ConsolePaneActions(page);
-    const dir = 'file.path(tempdir(), "files-keyboard-long")';
 
     try {
-      await consoleActions.executeInConsole(
-        `local({ d <- ${dir}; dir.create(d, showWarnings = FALSE); ` +
-        'invisible(file.create(file.path(d, sprintf("file-%03d.txt", 1:500)))); ' +
-        'writeLines("<p>page</p>", file.path(d, "zzz.html")); .rs.api.filesPaneNavigate(d) })',
-        { wait: true },
-      );
-      await executeCommand(page, 'activateFiles');
-      const filesPanel = page.locator(FILES_PANEL);
-      // The listing may be sorted either way, so wait on the breadcrumb, which
-      // shows the folder as its listing does, rather than on a file.
-      await expect(filesPanel.getByRole('navigation', { name: 'Selected path breadcrumb' })
-        .locator('[aria-current="location"]')).toHaveText('files-keyboard-long');
-      await sortFilesByNameAscending(filesPanel);
-      await expect(filesPanel.locator('div[title="file-001.txt"]')).toBeAttached();
-
-      // zzz.html sorts last; scroll the list to its end.
-      await filesPanel.locator('[role="table"] tbody').first().evaluate((tbody) => {
-        let el: HTMLElement | null = tbody as HTMLElement;
-        while (el && el.scrollHeight <= el.clientHeight)
-          el = el.parentElement;
-        el!.scrollTop = el!.scrollHeight;
-      });
-      const row = filesPanel.locator('tbody tr').filter({ has: page.locator('div[title="zzz.html"]') });
-
-      // A click on the name would open it, so focus the row through its Size
-      // cell and move to the name.
-      await row.locator('td').nth(SIZE_COLUMN).click();
-      await pressAndExpectFocus(page, 'ArrowLeft', { name: 'zzz.html', column: NAME_COLUMN });
-      expect((await focusedCell(page))!.row, 'a row past the ones the grid can look up')
-        .toBeGreaterThan(450);
+      await focusLastNameInLongFolder(page, consoleActions);
 
       const menu = page.locator('.popupContent:visible').filter({
         has: page.getByRole('menuitem', { name: 'Open in Editor' }),
@@ -341,7 +350,47 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
         .toEqual(expect.objectContaining({ name: 'zzz.html', column: NAME_COLUMN }));
     } finally {
       await consoleActions.executeInConsole(
-        `unlink(${dir}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
+        `unlink(${LONG_DIR}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
+        { wait: true },
+      );
+    }
+  });
+
+  // The settings button in the Modified header hides when the header gets too
+  // narrow for it, and hands its focus to the list, which has to find the
+  // name without the grid's lookup by index.
+  test('a hiding settings button returns focus to a name far down a long folder', async ({ rstudioPage: page }) => {
+    const consoleActions = new ConsolePaneActions(page);
+
+    try {
+      const filesPanel = await focusLastNameInLongFolder(page, consoleActions);
+      const settingsButton = filesPanel.getByRole('button', { name: 'File display settings' });
+      await page.keyboard.press('Shift+Tab');
+      await expect(settingsButton).toBeFocused();
+
+      const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+      try {
+        // The Files pane gets narrower with the window.
+        for (const width of [900, 800, 700, 600]) {
+          await page.setViewportSize({ width, height: size.height });
+          // let the panes take their new sizes before looking
+          await page.evaluate(() => new Promise<void>((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          }));
+          if (await settingsButton.isHidden())
+            break;
+        }
+        await expect(settingsButton, 'the window has to get narrow enough to hide the button').toBeHidden();
+
+        await expect.poll(() => focusedCell(page))
+          .toEqual(expect.objectContaining({ name: 'zzz.html', column: NAME_COLUMN }));
+        await pressAndExpectFocus(page, 'ArrowUp', { name: 'file-500.txt', column: NAME_COLUMN });
+      } finally {
+        await page.setViewportSize(size);
+      }
+    } finally {
+      await consoleActions.executeInConsole(
+        `unlink(${LONG_DIR}, recursive = TRUE); .rs.api.filesPaneNavigate(path.expand("~"))`,
         { wait: true },
       );
     }

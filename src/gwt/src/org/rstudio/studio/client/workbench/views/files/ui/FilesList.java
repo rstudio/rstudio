@@ -121,6 +121,22 @@ public class FilesList extends Composite
 
             return super.resetFocusOnCell();
          }
+
+         // The grid looks its keyboard-selected cell up by row index, and
+         // finds none for a row far down a long listing. That cell is the
+         // one tab stop among the rows drawn, so look for that.
+         @Override
+         public void setFocus(boolean focused)
+         {
+            Element cell = focused
+                  ? DomUtils.querySelector(getTableBodyElement(), "[tabindex=\"0\"]")
+                  : null;
+
+            if (cell != null)
+               cell.focus();
+            else
+               super.setFocus(focused);
+         }
       };
       filesDataGrid_.setHeaderBuilder(new FilesListHeaderBuilder(filesDataGrid_));
             
@@ -580,8 +596,6 @@ public class FilesList extends Composite
    // Focuses the list's keyboard-selected cell as rendered now. Setting the
    // selected row instead would make the grid hold that row's position across
    // a listing of the same folder, rather than keep focus on the same file.
-   // It does nothing for a row far down a long listing, which the grid can't
-   // look up by index.
    public void focus()
    {
       filesDataGrid_.setFocus(true);
