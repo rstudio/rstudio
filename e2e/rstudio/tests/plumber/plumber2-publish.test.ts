@@ -147,7 +147,7 @@ test.describe('plumber2 publishing (#16529)', () => {
     await sourceActions.sourcePane.publishBtn.click();
 
     // An rsconnect older than the IDE asks for is offered an update first.
-    await installDepIfPrompted(page, 2500);
+    await installDepIfPrompted(page);
 
     const dialog = page.locator(NOT_PUBLISHABLE_DIALOG);
     await expect(dialog).toBeVisible({ timeout: 20000 });
@@ -225,7 +225,7 @@ test.describe('plumber2 publishing (#16529)', () => {
       await openFile(page, routes);
       await expect(sourceActions.sourcePane.publishBtn).toBeVisible({ timeout: 10000 });
       await sourceActions.sourcePane.publishBtn.click();
-      await installDepIfPrompted(page, 2500);
+      await installDepIfPrompted(page);
 
       // Deploying the route file's own folder would list ping.R alone, and
       // rsconnect could not tell that it is an API.
@@ -293,7 +293,7 @@ test.describe('plumber2 publishing (#16529)', () => {
       const dialog = page.locator(PUBLISH_DIALOG);
       const newContentTitle = dialog.getByText('Title:', { exact: true });
       await sourceActions.sourcePane.publishBtn.click();
-      await installDepIfPrompted(page, 2500);
+      await installDepIfPrompted(page);
       await expect(dialog).toBeVisible({ timeout: 20000 });
       await expect(dialog).toContainText('inner/ping.R', { timeout: 20000 });
       await expect(dialog).toContainText('outer-app');
@@ -315,7 +315,7 @@ test.describe('plumber2 publishing (#16529)', () => {
       );
 
       await sourceActions.sourcePane.publishBtn.click();
-      await installDepIfPrompted(page, 2500);
+      await installDepIfPrompted(page);
 
       // The dialog is for the inner folder, whose files are listed relative
       // to it, and it publishes new content: it was given no deployment to

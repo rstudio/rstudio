@@ -536,11 +536,10 @@ public class RSConnectPublishButton extends Composite
                                      final int destination)
    {
       // preflight check: if this deployment record belongs to a server that isn't registered,
-      // display a friendly message. An API's default deployment is the exception: previous isn't
-      // what gets republished to (see below), so RSConnect checks the record that is.
-      boolean isApiDefault = contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API &&
-            destination == PUBLISH_TO_DEFAULT;
-      if (previous != null && !previous.isServerRegistered() && !isApiDefault)
+      // display a friendly message. APIs are the exception: previous isn't always what gets
+      // republished to (see below), so RSConnect checks the record that is.
+      boolean isApi = contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API;
+      if (previous != null && !previous.isServerRegistered() && !isApi)
          RSConnect.showServerNotRegistered(display_, previous);
       
       switch (contentType_)
@@ -1004,6 +1003,10 @@ public class RSConnectPublishButton extends Composite
                   return;
                }
 
+               // the deployments listed may be another API's by now
+               populatedPath_ = null;
+               setPreviousDeployments(null);
+
                populating_ = false;
                if (callback != null)
                   callback.onPopupMenu(menu);
@@ -1053,6 +1056,15 @@ public class RSConnectPublishButton extends Composite
             {
                restartLookup();
                return;
+            }
+
+            // an API's menu is refreshed because the deployments listed may
+            // be another API's by now, so they don't outlast a failed refresh
+            if (contentType == RSConnect.CONTENT_TYPE_PLUMBER_API)
+            {
+               Debug.logError(error);
+               populatedPath_ = null;
+               setPreviousDeployments(null);
             }
 
             populating_ = false;
