@@ -343,7 +343,13 @@ public class WorkbenchScreen extends Composite
    @Handler
    void onActivateEnvironment() { paneManager_.activateTab(Tab.Environment); }
    @Handler
-   void onActivateHistory() { paneManager_.activateTab(Tab.History); }
+   void onActivateHistory()
+   {
+      // Show History has always put focus in the search box. The pane can't do
+      // that on being selected, or it would take focus from its own tab.
+      paneManager_.activateTab(Tab.History);
+      paneManager_.focusTab(Tab.History);
+   }
    @Handler
    void onActivateFiles() { paneManager_.activateTab(Tab.Files); }
    @Handler
