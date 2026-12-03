@@ -197,28 +197,37 @@ test.describe('Toolbar target size (#19786)', () => {
   // the page itself. Environment's search box sits under the List/Grid view menu,
   // and the Windows-only 1px lift left it 23px of clear space from that menu
   // instead of 24px.
-  test('Environment search box keeps 24px spacing on Windows', { tag: '@windows_only' }, async ({
+  test('Search boxes keep 24px spacing on Windows', { tag: '@windows_only' }, async ({
     rstudioPage: page,
   }) => {
     await executeCommand(page, 'activateEnvironment');
-    const input = `${SEARCH_WIDGETS[1]} input`;
-    await expect(page.locator(input)).toBeVisible();
     await expect(page.locator('body.windows'), 'body has the windows class').toHaveCount(1);
+    try {
+      // A first focus stretches the input across its box by padding it.
+      for (const widget of SEARCH_WIDGETS) {
+        const input = page.locator(`${widget} input`);
+        await input.focus();
+        const inputBox = await input.boundingBox();
+        const searchBox = await page.locator(`${widget} .search`).boundingBox();
+        expect(inputBox, `${widget} input`).not.toBeNull();
+        expect(searchBox, `${widget} box`).not.toBeNull();
+        expect(inputBox!.width, `${widget} focused input spans its box`)
+          .toBeGreaterThanOrEqual(searchBox!.width - 1);
+      }
 
-    // A first focus stretches the input across its box by padding it.
-    await page.locator(input).focus();
-    const inputBox = await page.locator(input).boundingBox();
-    const searchBox = await page.locator(`${SEARCH_WIDGETS[1]} .search`).boundingBox();
-    expect(inputBox!.width, 'focused input spans its box')
-      .toBeGreaterThanOrEqual(searchBox!.width - 1);
-
-    const results = await new AxeBuilder({ page })
-      .setLegacyMode()
-      .include(input)
-      .withRules(['target-size'])
-      .analyze();
-    expect(scannedHtml(results).filter((html) => html.startsWith('<input')), 'input scanned')
-      .toHaveLength(1);
-    expectNoFindings(results);
+      const results = await new AxeBuilder({ page })
+        .setLegacyMode()
+        .include(`${SEARCH_WIDGETS[0]} input`)
+        .include(`${SEARCH_WIDGETS[1]} input`)
+        .withRules(['target-size'])
+        .analyze();
+      expect(scannedHtml(results).filter((html) => html.startsWith('<input')), 'inputs scanned')
+        .toHaveLength(SEARCH_WIDGETS.length);
+      expectNoFindings(results);
+    } finally {
+      // Logged only, so a cleanup problem can't hide the original error
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+        .catch((err: Error) => console.warn(`search box not blurred: ${err.message}`));
+    }
   });
 });
