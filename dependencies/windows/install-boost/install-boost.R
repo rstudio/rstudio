@@ -45,8 +45,8 @@ PATH$prepend("../tools")
 boost_name <- sprintf("boost_%s.7z", chartr(".", "_", BOOST_VERSION))
 boost_url <- sprintf("https://s3.amazonaws.com/rstudio-buildtools/Boost/%s", boost_name)
 output_name <- sprintf("boost-%s-win-msvc%s-%s-%s.zip", BOOST_VERSION, MSVC_TOOLSET_VERSION, variant, link)
-# install-dependencies.cmd has Boost installed where SOCI and the build look for
-# it (WINDOWS_INSTALL_DIR, under RSTUDIO_TOOLS_ROOT); otherwise beside these scripts
+# WINDOWS_INSTALL_DIR, when set, is where SOCI and the build look for Boost
+# (under RSTUDIO_TOOLS_ROOT); otherwise beside these scripts
 output_dir <- Sys.getenv("WINDOWS_INSTALL_DIR", unset = file.path(owd, ".."))
 output_dir <- normalizePath(output_dir, winslash = "/")
 output_file <- file.path(output_dir, output_name)
