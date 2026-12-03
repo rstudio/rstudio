@@ -35,6 +35,7 @@ import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.event.dom.client.KeyCodes;
 import com.google.gwt.user.cellview.client.AbstractCellTable;
+import com.google.gwt.user.client.Window;
 
 // The header of the Files pane's Modified column. Besides sorting and resizing
 // the column, it owns the menu button for the date/time display format.
@@ -68,12 +69,13 @@ class ModifiedColumnHeader extends ResizableHeader
          Scheduler.get().scheduleDeferred(() -> menuShowing_ = false);
 
          Element button = getMenuButton();
-         if (button == null)
-            return;
+         if (button != null)
+            button.setAttribute("aria-expanded", "false");
 
-         button.setAttribute("aria-expanded", "false");
-         if (ToolbarPopupMenu.focusLostOnClose(event))
-            button.focus();
+         // the list's cells, if the header got too narrow for the button
+         // while the menu was open
+         if (ToolbarPopupMenu.focusLostOnClose(event) && !focusMenuButton())
+            table.setFocus(true);
       });
    }
 
@@ -207,10 +209,23 @@ class ModifiedColumnHeader extends ResizableHeader
       }
 
       menuShowing_ = true;
+
+      // A popup is measured where it last showed, and ThemedPopupPanel clips
+      // it to the window from there. The window may be shorter by now, so
+      // have it measured at the window's top, where it is clipped least.
+      menu_.setPopupPosition(0, 0);
       menu_.setPopupPositionAndShow((offsetWidth, offsetHeight) ->
-         menu_.setPopupPosition(
-               button.getAbsoluteRight() - offsetWidth,
-               button.getAbsoluteBottom()));
+      {
+         // Below the button; or above it when the menu only fits there, as
+         // it may in a short pane at the bottom of the window.
+         int top = button.getAbsoluteBottom();
+         int above = button.getAbsoluteTop() - offsetHeight;
+         int windowBottom = Window.getScrollTop() + Window.getClientHeight();
+         if (top + offsetHeight + POPUP_BOTTOM_MARGIN_PIXELS > windowBottom && above >= Window.getScrollTop())
+            top = above;
+
+         menu_.setPopupPosition(button.getAbsoluteRight() - offsetWidth, top);
+      });
       button.setAttribute("aria-expanded", "true");
       menu_.focus();
    }
@@ -223,6 +238,10 @@ class ModifiedColumnHeader extends ResizableHeader
    private final ToolbarPopupMenu menu_;
    private boolean menuShowing_ = false;
    private JavaScriptObject headerCellObserver_;
+
+   // ThemedPopupPanel.sizeToWindow clips a popup to end this far above the
+   // window's bottom edge
+   private static final int POPUP_BOTTOM_MARGIN_PIXELS = 30;
 
    // room for the button and for a sort button that still shows some of its text
    private static final int MIN_HEADER_WIDTH_PIXELS = 72;

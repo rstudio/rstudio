@@ -25,6 +25,10 @@ const SETTINGS_BUTTON = '#rstudio_mb_files_settings';
 // Outlasts the deferred focus work after the file list redraws several times over.
 const REFOCUS_WINDOW_MS = 500;
 
+// Less room than the two-item menu needs below its button, with the margin a
+// popup keeps from the window's bottom edge.
+const MENU_ROOM = 60;
+
 // The Modified column is the 5th DataGrid column (selection, icon, name, size,
 // modified). The name cell renders as <div title="<name>">, so we find the row
 // containing it and read its Modified cell.
@@ -57,6 +61,11 @@ async function stopWatchingForCellFocus(page: Page): Promise<void> {
     win.__pwStopCellFocusWatch?.();
     delete win.__pwStopCellFocusWatch;
   });
+}
+
+// The height of the window left below an element.
+function roomBelow(locator: Locator): Promise<number> {
+  return locator.evaluate((el) => window.innerHeight - el.getBoundingClientRect().bottom);
 }
 
 // The settings button's label must not become part of the column's name.
@@ -160,6 +169,42 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
       await expect(menuItem, 'the press must not reopen the menu').toBeHidden();
     });
+  });
+
+  test('the settings menu opens above its button when it does not fit below', async ({ rstudioPage: page }) => {
+    const button = page.locator(SETTINGS_BUTTON);
+    const isoItem = page.getByText('Use ISO-8601 date-time formatting', { exact: true });
+    const utcItem = page.getByText('Use UTC time zone', { exact: true });
+
+    const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    try {
+      // The Files pane gets shorter with the window. Shorten it until the
+      // button is too close to the window's bottom edge for the menu.
+      for (const height of [400, 350, 300, 250, 200]) {
+        await page.setViewportSize({ width: size.width, height });
+        // let the panes take their new sizes before measuring
+        await page.evaluate(() => new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }));
+        if (await roomBelow(button) < MENU_ROOM)
+          break;
+      }
+      await expect.poll(() => roomBelow(button), 'the window has to get short enough to leave the menu no room')
+        .toBeLessThan(MENU_ROOM);
+
+      await button.click();
+      await expect(isoItem).toBeInViewport({ ratio: 1 });
+      await expect(utcItem).toBeInViewport({ ratio: 1 });
+      const buttonTop = (await button.boundingBox())?.y ?? 0;
+      const menuBottom = await utcItem.evaluate((el) => el.getBoundingClientRect().bottom);
+      expect(menuBottom, 'the menu is above the button').toBeLessThanOrEqual(buttonTop);
+
+      await page.keyboard.press('Escape');
+      await expect(utcItem).toBeHidden();
+    } finally {
+      await page.setViewportSize(size);
+    }
+    await expect(button).toBeVisible();
   });
 
   test('the settings button keeps focus when the file list redraws', async ({ rstudioPage: page }) => {
