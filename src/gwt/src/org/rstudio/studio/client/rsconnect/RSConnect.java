@@ -489,11 +489,13 @@ public class RSConnect implements SessionInitEvent.Handler,
             }
 
             // This is the one place that knows which directory is about to
-            // be deployed. A record chosen from another directory's
+            // be deployed. A record picked from another directory's
             // deployments (the file has become part of another API since
             // they were listed) would replace that other API's content with
-            // this one's, so this directory's own are looked up instead. So
-            // are they when none had been looked up yet.
+            // this one's, so this directory's own are looked up instead. They
+            // are also what a publish that picked no record goes by: the
+            // rsconnect package, without which there are none to find, is
+            // known to be installed by now.
             final String apiDir = info.getApiDir();
             if (event.isNewDestination() ||
                 StringUtil.equals(event.getDeploymentsPath(), apiDir))

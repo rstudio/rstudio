@@ -40,9 +40,10 @@
 .rs.addJsonRpcHandler("forget_rsconnect_deployments", function(sourcePath, outputPath)
 {
   # for R files, assume that the containing directory is treated as the
-  # application path as opposed to the file itself
+  # application path as opposed to the file itself. a directory is already
+  # an application path, whatever its name ends with
   ext <- tolower(tools::file_ext(sourcePath))
-  if (identical(ext, "r"))
+  if (identical(ext, "r") && !utils::file_test("-d", sourcePath))
     sourcePath <- dirname(sourcePath)
 
   rsconnect::forgetDeployment(appPath = sourcePath, force = TRUE)

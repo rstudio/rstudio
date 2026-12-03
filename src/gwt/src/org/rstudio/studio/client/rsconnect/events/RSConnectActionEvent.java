@@ -75,9 +75,10 @@ public class RSConnectActionEvent extends GwtEvent<RSConnectActionEvent.Handler>
    }
 
    /**
-    * @param deploymentsPath The directory whose deployment records
-    *   fromPrevious was chosen from, including when there were none to choose
-    *   from; null when no records had been looked up.
+    * @param fromPrevious The deployment picked to republish to; null to
+    *   republish to the API's most recent deployment, if it has one.
+    * @param deploymentsPath The directory whose deployments fromPrevious
+    *   was picked from.
     */
    public static RSConnectActionEvent DeployAPIEvent(String path, 
          int contentType, RSConnectDeploymentRecord fromPrevious,

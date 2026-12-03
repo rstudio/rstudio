@@ -275,15 +275,18 @@ test.describe('plumber2 publishing (#16529)', () => {
       await openFile(page, routes);
       await expect(sourceActions.sourcePane.publishBtn).toBeVisible({ timeout: 10000 });
 
-      // As things stand, publishing updates that content. This also shows
-      // that the button has found the record, whether or not the toolbar is
-      // wide enough for it to say Republish.
+      // As things stand, publishing updates that content: the dialog names
+      // it, and has no title to ask for. It hides that field as it is given
+      // the deployment to update, which is what the checks further down
+      // rely on.
       const dialog = page.locator(PUBLISH_DIALOG);
+      const newContentTitle = dialog.getByText('Title:', { exact: true });
       await sourceActions.sourcePane.publishBtn.click();
       await installDepIfPrompted(page, 2500);
       await expect(dialog).toBeVisible({ timeout: 20000 });
       await expect(dialog).toContainText('inner/ping.R', { timeout: 20000 });
       await expect(dialog).toContainText('outer-app');
+      await expect(newContentTitle).toBeHidden();
       await dialog.locator(CANCEL_BTN).click();
       await expect(dialog).toBeHidden();
 
@@ -304,8 +307,10 @@ test.describe('plumber2 publishing (#16529)', () => {
       await installDepIfPrompted(page, 2500);
 
       // The dialog is for the inner folder, whose files are listed relative
-      // to it, and does not offer to update the outer API's content.
+      // to it, and it publishes new content: it was given no deployment to
+      // update, the outer API's included.
       await expect(dialog).toBeVisible({ timeout: 20000 });
+      await expect(newContentTitle).toBeVisible();
       await expect(dialog).toContainText('ping.R', { timeout: 20000 });
       await expect(dialog).not.toContainText('inner/ping.R');
       await expect(dialog).not.toContainText('outer-app');

@@ -220,6 +220,11 @@ public class RSConnectPublishButton extends Composite
    
    public void setContentPath(String contentPath, String outputPath)
    {
+      // the deployments shown are another path's: Republish must not offer
+      // them for this one, whether or not its own get looked up now
+      if (!StringUtil.equals(contentPath, contentPath_))
+         setPreviousDeployments(null);
+
       contentPath_ = contentPath;
       outputPath_ = outputPath;
       if (isVisible())
@@ -369,6 +374,9 @@ public class RSConnectPublishButton extends Composite
       contentType_ = contentType;
       if (oldType != contentType)
       {
+         // deployments of the content as another type aren't this type's
+         setPreviousDeployments(null);
+
          // moving to a document type: get its deployment status 
          if (contentType == RSConnect.CONTENT_TYPE_DOCUMENT ||
              contentType == RSConnect.CONTENT_TYPE_APP ||
@@ -480,9 +488,11 @@ public class RSConnectPublishButton extends Composite
       
       // if the publish button is clicked without the droplist ever being 
       // invoked, then we need to grab the list of existing deployments to
-      // determine what the default one will be. An API's are looked up each
-      // time: see rebuildPopupMenu().
-      if ((defaultRec_ == null && populatedPath_ == null) ||
+      // determine what the default one will be. The same goes when the list
+      // was grabbed for other content, or has been invalidated since. An
+      // API's are looked up each time: see rebuildPopupMenu().
+      if (populatedPath_ == null ||
+          !populatedPath_.equals(contentPath_) ||
           contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API)
       {
          rebuildPopupMenu(new ToolbarPopupMenu.DynamicPopupMenuCallback()
@@ -515,13 +525,14 @@ public class RSConnectPublishButton extends Composite
    
    private void onPublishRecordClick(final RSConnectDeploymentRecord previous)
    {
-      onPublishRecordClick(previous, false);
+      onPublishRecordClick(previous, PUBLISH_TO_DEFAULT);
    }
 
-   // newDestination tells a request to publish somewhere new from a default
-   // publish of content that has no deployments yet; previous is null in both
+   // destination is one of the PUBLISH_TO_* values: previous alone doesn't
+   // tell them apart, as it is null both for a request to publish somewhere
+   // new and for a default publish of content with no deployments yet
    private void onPublishRecordClick(final RSConnectDeploymentRecord previous,
-                                     final boolean newDestination)
+                                     final int destination)
    {
       // preflight check: if this deployment record belongs to a server that isn't registered,
       // display a friendly message
@@ -602,18 +613,28 @@ public class RSConnectPublishButton extends Composite
          fireDeployDocEvent(previous);
          break;
       case RSConnect.CONTENT_TYPE_PLUMBER_API:
-         if (newDestination)
+         if (destination == PUBLISH_TO_NEW)
          {
             events_.fireEvent(RSConnectActionEvent.DeployAPIToNewDestinationEvent(
                   contentPath_, contentType_));
-            break;
          }
-
-         // previous was chosen from the deployments of deploymentsPath_. That
-         // goes along so that it can be told when the file has since become
-         // part of another API, which those deployments say nothing about.
-         events_.fireEvent(RSConnectActionEvent.DeployAPIEvent(
-               contentPath_, contentType_, previous, deploymentsPath_));
+         else if (destination == PUBLISH_TO_RECORD)
+         {
+            // previous was chosen from the deployments of deploymentsPath_.
+            // That goes along so that it can be told when the file has since
+            // become part of another API, which those deployments say
+            // nothing about.
+            events_.fireEvent(RSConnectActionEvent.DeployAPIEvent(
+                  contentPath_, contentType_, previous, deploymentsPath_));
+         }
+         else
+         {
+            // The default isn't settled from what this button last listed:
+            // RSConnect looks up the deployments of the directory it is
+            // about to deploy, once rsconnect is known to be installed.
+            events_.fireEvent(RSConnectActionEvent.DeployAPIEvent(
+                  contentPath_, contentType_, null, null));
+         }
          break;
       default: 
          // should never happen 
@@ -668,7 +689,7 @@ public class RSConnectPublishButton extends Composite
                   @Override
                   public void execute()
                   {
-                     onPublishRecordClick(rec);
+                     onPublishRecordClick(rec, PUBLISH_TO_RECORD);
                   }
                });
             publishMenu_.addItem(menuItem);
@@ -706,7 +727,7 @@ public class RSConnectPublishButton extends Composite
                   @Override
                   public void execute()
                   {
-                     onPublishRecordClick(null, true);
+                     onPublishRecordClick(null, PUBLISH_TO_NEW);
                   }
                }));
       }
@@ -1168,6 +1189,12 @@ public class RSConnectPublishButton extends Composite
    // the path the deployments now in the menu were fetched for; null when
    // the menu was built without fetching any
    private String deploymentsPath_;
+
+   // what a publish request asks to publish to: the most recent deployment
+   // if there is one, a deployment picked from the menu, or new content
+   private static final int PUBLISH_TO_DEFAULT = 0;
+   private static final int PUBLISH_TO_RECORD = 1;
+   private static final int PUBLISH_TO_NEW = 2;
    private String outputPath_;
    private int contentType_ = RSConnect.CONTENT_TYPE_NONE;
    private String populatedPath_;
