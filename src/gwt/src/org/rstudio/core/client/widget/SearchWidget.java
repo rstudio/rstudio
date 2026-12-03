@@ -76,16 +76,19 @@ public class SearchWidget extends Composite implements SearchDisplay
    interface MyUiBinder extends UiBinder<Widget, SearchWidget> {}
    private static MyUiBinder uiBinder = GWT.create(MyUiBinder.class);
    
-   // This class exists entirely so that we can inject some event handlers
-   // on top of the menu that is presented to the user after a suggestion
-   // list has been received. In particular, we suppress the first "mouseover"
-   // event, to help prevent a bug that occurs where, if the mouse cursor happened
-   // to be positioned within the area where the suggestion menu were about to be
-   // displayed, that menu item would be selected (and so would be selected without
-   // any explicit gesture initiated by the user.)
+   // The suggestion display for search widgets that don't supply their own. It
+   // gives the popup a class for its Windows offset (searchSuggestPopup in
+   // themeStyles.css), and suppresses the menu's first "mouseover" event: if the
+   // mouse cursor happened to be where the suggestion menu was about to appear,
+   // the item under it would be selected without any explicit gesture.
    private static class SearchSuggestionDisplay extends DefaultSuggestionDisplay
    {
       private boolean hasHooks_ = false;
+
+      SearchSuggestionDisplay()
+      {
+         getPopupPanel().addStyleName(ThemeStyles.INSTANCE.searchSuggestPopup());
+      }
       
       @Override
       protected void showSuggestions(SuggestBox arg0, Collection<? extends Suggestion> arg1,
