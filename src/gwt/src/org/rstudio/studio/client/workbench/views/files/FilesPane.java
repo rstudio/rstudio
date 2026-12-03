@@ -136,9 +136,15 @@ public class FilesPane extends WorkbenchPane implements Files.Display
    {
       // Showing progress detaches the file list, which drops its focus. The
       // list is owed that focus once it shows a listing again, as when Enter
-      // opens a folder.
-      if (filesList_ != null && filesList_.containsFocus())
-         oweListFocus(filesList_.menuButtonHasFocus());
+      // opens a folder. So is the settings menu's focus, which its button
+      // can't take if the menu closes meanwhile.
+      if (filesList_ != null)
+      {
+         if (filesList_.menuShowing())
+            oweListFocus(true);
+         else if (filesList_.containsFocus())
+            oweListFocus(filesList_.menuButtonHasFocus());
+      }
       setProgress(true);
 
       dataSource.requestData(new ServerRequestCallback<DirectoryListing>(){
@@ -204,6 +210,10 @@ public class FilesPane extends WorkbenchPane implements Files.Display
    // taken focus since.
    private void payListFocus()
    {
+      // another listing has started since: that one pays
+      if (!filesList_.isAttached())
+         return;
+
       boolean owed = listFocusOwed_;
       boolean toMenuButton = menuButtonFocusOwed_;
       listFocusOwed_ = false;
@@ -384,9 +394,11 @@ public class FilesPane extends WorkbenchPane implements Files.Display
       // A dialog gives focus back to the element that had it when the dialog
       // opened. For the list's settings button, that element may by then be
       // hidden or replaced, or out of the document while a folder is listed.
+      // The button is not this pane's to focus when the pane is the one made
+      // for a file upload, which is never shown.
       ModalReturnFocus.registerReturnFocusHandler(element ->
       {
-         if (!filesList_.isMenuButton(element))
+         if (!isAttached() || !filesList_.isMenuButton(element))
             return false;
 
          if (filesList_.isAttached())

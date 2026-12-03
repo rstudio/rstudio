@@ -16,7 +16,7 @@ import type { Locator, Page, Route } from 'playwright';
 
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { GLOBAL_OPTIONS_DIALOG } from '@pages/global_options.page';
-import { CONFIRM_BTN } from '@pages/modals.page';
+import { CANCEL_BTN, CONFIRM_BTN } from '@pages/modals.page';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { executeCommand, getPref, setPref, clearPref } from '@utils/commands';
 import { expectHoldsFor } from '@utils/expect-holds';
@@ -105,6 +105,9 @@ async function shortenWindowUntilRoomBelow(
 // Marks the settings button now in the header, to tell it from one built to
 // replace it.
 const ORIGINAL_BUTTON = 'data-pw-original';
+
+// Set on the body once the page has started a listing of its own.
+const RELISTED = 'data-pw-relisted';
 
 // Sorts by size as a click on the Size header does, but without the focus a
 // real click moves there. A sort rebuilds the header row, whichever way the
@@ -415,6 +418,42 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     });
   });
 
+  test('the settings button keeps focus when a second listing starts as the first one shows', async ({ rstudioPage: page }) => {
+    const button = page.locator(SETTINGS_BUTTON);
+
+    // The pane restores focus once a listing has rendered. A listing started
+    // before then takes the list out of the document again, and has to
+    // restore focus itself. Start one as soon as the button is back.
+    await button.focus();
+    await page.evaluate(([selector, relisted]) => {
+      let detached = false;
+      const observer = new MutationObserver(() => {
+        const present = document.querySelector(selector) !== null;
+        if (!present)
+          detached = true;
+        if (!present || !detached)
+          return;
+
+        observer.disconnect();
+        window.rstudio!.commands.refreshFiles();
+        document.body.setAttribute(relisted, 'true');
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }, [SETTINGS_BUTTON, RELISTED]);
+
+    try {
+      await executeCommand(page, 'refreshFiles');
+      await expect(page.locator('body')).toHaveAttribute(RELISTED, 'true', { timeout: 15000 });
+      await expect(page.locator(`div[title="${FILE_NAME}"]`)).toBeVisible({ timeout: 15000 });
+
+      await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+        await expect(button, 'the button must have focus after both listings').toBeFocused();
+      });
+    } finally {
+      await page.evaluate((relisted) => document.body.removeAttribute(relisted), RELISTED);
+    }
+  });
+
   test('a file added to the folder leaves the settings button in place', async ({ rstudioPage: page }) => {
     const filesPanel = page.locator('#rstudio_workbench_panel_files');
     const button = page.locator(SETTINGS_BUTTON);
@@ -467,6 +506,29 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
 
     await clearPref(page, 'date_time_use_utc');
     await expect(modifiedCell(filesPanel, page)).not.toHaveText(/ UTC$/, { timeout: 15000 });
+  });
+
+  test('a dialog returns focus to the settings button after a file upload was offered', { tag: '@server_only' }, async ({ rstudioPage: page }) => {
+    const button = page.locator(SETTINGS_BUTTON);
+    const uploadDialog = page.getByRole('dialog', { name: 'Upload Files', exact: true });
+    const optionsDialog = page.locator(GLOBAL_OPTIONS_DIALOG);
+
+    // The upload dialog comes with a Files pane of its own, which is never
+    // shown, and must leave the button of the pane that is to that pane.
+    await executeCommand(page, 'uploadFile');
+    await expect(uploadDialog).toBeVisible({ timeout: 15000 });
+    await uploadDialog.locator(CANCEL_BTN).click();
+    await expect(uploadDialog).toHaveCount(0);
+
+    await button.focus();
+    await executeCommand(page, 'showOptions');
+    await expect(optionsDialog).toBeVisible({ timeout: 15000 });
+    await page.keyboard.press('Escape');
+    await expect(optionsDialog).toHaveCount(0);
+
+    await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+      await expect(button, 'the button must have focus after the dialog').toBeFocused();
+    });
   });
 
   test('a dialog returns focus to the file list when the settings button hid behind it', async ({ rstudioPage: page }) => {
@@ -535,13 +597,13 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     });
   });
 
-  test('the settings button reads as collapsed when its menu closes during a listing', async ({ rstudioPage: page }) => {
+  test('a settings menu closed during a listing leaves its button collapsed and focused', async ({ rstudioPage: page }) => {
     const button = page.locator(SETTINGS_BUTTON);
     const menuItem = page.getByText('Use UTC time zone', { exact: true });
 
     // A listing in progress takes the file list, and the button in its
     // header, out of the document. The menu still has to tell that button it
-    // has closed.
+    // has closed, and the button gets the menu's focus once the folder shows.
     const listing = await holdListFiles(page);
     try {
       await button.click();
@@ -558,6 +620,9 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
 
     await expect(page.locator(`div[title="${FILE_NAME}"]`)).toBeVisible({ timeout: 15000 });
     await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+      await expect(button, 'the button must have focus once the folder shows').toBeFocused();
+    });
   });
 
   // The pane reports a failed listing in a dialog and lists the home folder
@@ -569,11 +634,12 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
       const listedPath = (route: Route): string | null =>
         JSON.parse(route.request().postData() ?? '{}').params?.[0] ?? null;
 
-      // The list is back in the document, without the file of the folder
-      // that was shown before.
-      const homeFolderShows = (): Promise<boolean> => page.evaluate(([buttonSelector, name]) =>
-        document.querySelector(buttonSelector) !== null && document.querySelector(`div[title="${name}"]`) === null,
-      [SETTINGS_BUTTON, FILE_NAME]);
+      // The list is back in the document, under a breadcrumb that ends at the
+      // home folder.
+      const homeFolderShows = (): Promise<boolean> => page.evaluate((buttonSelector) => {
+        const current = document.querySelector('#rstudio_workbench_panel_files [aria-current="location"]');
+        return document.querySelector(buttonSelector) !== null && current?.getAttribute('title') === '~';
+      }, SETTINGS_BUTTON);
 
       // Fail the listing of the folder shown. The listing of the home folder
       // goes through: at once, or once released.

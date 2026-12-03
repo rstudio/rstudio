@@ -413,9 +413,8 @@ public class FilesList extends Composite
       };
       modColumn.setSortable(true);
       modColumn.setCellStyleNames(ELLIPSIS_CELL);
-      filesDataGrid_.addColumn(
-            modColumn,
-            new ModifiedColumnHeader(filesDataGrid_, constants_.modifiedText(), prefs_));
+      modifiedHeader_ = new ModifiedColumnHeader(filesDataGrid_, constants_.modifiedText(), prefs_);
+      filesDataGrid_.addColumn(modColumn, modifiedHeader_);
       filesDataGrid_.setColumnWidth(modColumn, MODIFIED_COLUMN_WIDTH_PIXELS, Unit.PX);
 
       sortHandler_.setComparator(modColumn, new FoldersOnBottomComparator() {
@@ -591,6 +590,13 @@ public class FilesList extends Composite
    public boolean menuButtonHasFocus()
    {
       return isMenuButton(DomUtils.getActiveElement());
+   }
+
+   // The menu holds focus outside the list, and gives it to its button when
+   // it closes.
+   public boolean menuShowing()
+   {
+      return modifiedHeader_.isMenuShowing();
    }
 
    // Whether an element is the Modified header's menu button: the one now in
@@ -901,6 +907,7 @@ public class FilesList extends Composite
    private final LinkColumn<FileSystemItem> nameColumn_;
    private final TextColumn<FileSystemItem> sizeColumn_;
    private final TextColumn<FileSystemItem> modifiedColumn_;
+   private ModifiedColumnHeader modifiedHeader_;
    private final UserPrefs prefs_;
    private final SortOrder order_;
    private boolean activeSortColumnAscending_ = true;

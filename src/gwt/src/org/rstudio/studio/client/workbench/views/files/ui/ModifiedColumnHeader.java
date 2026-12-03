@@ -73,11 +73,17 @@ class ModifiedColumnHeader extends ResizableHeader
          if (button != null)
             button.setAttribute("aria-expanded", "false");
 
-         // the list's cells, if the header got too narrow for the button
-         // while the menu was open
+         // The list's cells, if the header got too narrow for the button
+         // while the menu was open. Neither is there to focus during a
+         // listing: the pane does it once the list is back.
          if (ToolbarPopupMenu.focusLostOnClose(event) && !focusMenuButton())
             table_.setFocus(true);
       });
+   }
+
+   boolean isMenuShowing()
+   {
+      return menu_.isShowing();
    }
 
    static boolean isMenuButton(Element element)
