@@ -13,6 +13,8 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 
 import { expectNoFindings } from '@utils/a11y';
 import { executeCommand } from '@utils/commands';
+import { closeAndDeleteSandboxFiles, writeAndOpenFile } from '@utils/files';
+import { useSuiteSandbox } from '@utils/sandbox';
 
 const ENVIRONMENT_PANEL = '#rstudio_workbench_panel_environment';
 const FILES_PANEL = '#rstudio_workbench_panel_files';
@@ -78,6 +80,8 @@ async function unclickableCorners(page: Page, widget: string): Promise<string[]>
 }
 
 test.describe('Toolbar target size (#19786)', () => {
+  const sandbox = useSuiteSandbox();
+
   // axe opens a page of its own to merge its results, which Desktop's CDP
   // connection to Electron refuses (Target.createTarget: Not supported).
   test('Environment, Files and Console toolbar buttons are 24px targets', { tag: '@server_only' }, async ({
@@ -228,6 +232,36 @@ test.describe('Toolbar target size (#19786)', () => {
       // Logged only, so a cleanup problem can't hide the original error
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
         .catch((err: Error) => console.warn(`search box not blurred: ${err.message}`));
+    }
+  });
+
+  // The inputs' 2px bottom padding moved SuggestBox's anchor, the input's bottom
+  // edge, 2px lower; on Windows the search widgets' suggestion popups take it back.
+  test('Search suggestions open 1px below the box on Windows', { tag: '@windows_only' }, async ({
+    rstudioPage: page,
+  }) => {
+    const file = 'search_popup_offset.R';
+    const fn = 'searchPopupOffsetFn';
+    const widget = SEARCH_WIDGETS[0];
+    const input = page.locator(`${widget} input`);
+    const popup = page.locator('.gwt-SuggestBoxPopup');
+    try {
+      await writeAndOpenFile(page, sandbox.dir, file, `${fn} <- function() 1`);
+      await input.pressSequentially(fn);
+      await expect(popup).toBeVisible();
+
+      const box = await page.locator(`${widget} .search`).boundingBox();
+      const list = await popup.boundingBox();
+      expect(box, 'search box').not.toBeNull();
+      expect(list, 'suggestion popup').not.toBeNull();
+      expect(list!.y - (box!.y + box!.height), 'gap below the search box').toBeCloseTo(1, 0);
+    } finally {
+      // Logged only, so a cleanup problem can't hide the original error
+      const warn = (what: string) => (err: Error) => console.warn(`${what}: ${err.message}`);
+      await input.fill('').catch(warn('search box not emptied'));
+      await page.keyboard.press('Escape').catch(warn('Escape not pressed'));
+      await closeAndDeleteSandboxFiles(page, sandbox.dir, [file])
+        .catch(warn(`${file} not closed and deleted`));
     }
   });
 });
