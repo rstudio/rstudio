@@ -152,6 +152,7 @@ test.describe('Workbench tabs', () => {
     try {
       await page.keyboard.press('ArrowRight');
       await expect(historyTab).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator(HISTORY_PANEL)).toBeVisible();
       await expect(historyList).toBeAttached();
       await settleFocus(page);
       await expect(historyTab).toBeFocused();
@@ -160,7 +161,7 @@ test.describe('Workbench tabs', () => {
       await executeCommand(page, 'activateEnvironment');
       await expect(envTab).toHaveAttribute('aria-selected', 'true');
       await historyTab.click();
-      await expect(historyList).toBeAttached();
+      await expect(page.locator(HISTORY_PANEL)).toBeVisible();
       await settleFocus(page);
       expect(await focusInHistory()).toBe(false);
     } finally {
