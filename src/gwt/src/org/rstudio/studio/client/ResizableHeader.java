@@ -41,9 +41,9 @@ public class ResizableHeader extends Header<String>
 {
    private static class ResizableHeaderCell<U> extends AbstractCell<U>
    {
-      public ResizableHeaderCell(AbstractCellTable<?> table)
+      public ResizableHeaderCell(AbstractCellTable<?> table, String... consumedEvents)
       {
-         super();
+         super(consumedEvents);
          table_ = table;
       }
       
@@ -87,7 +87,14 @@ public class ResizableHeader extends Header<String>
    
    public ResizableHeader(AbstractCellTable<?> table, String text)
    {
-      super(new ResizableHeaderCell<>(table));
+      this(table, text, new String[0]);
+   }
+
+   // For a subclass that overrides onBrowserEvent: the table only passes it
+   // the browser events named here.
+   protected ResizableHeader(AbstractCellTable<?> table, String text, String... consumedEvents)
+   {
+      super(new ResizableHeaderCell<>(table, consumedEvents));
       
       table_ = table;
       text_ = text;

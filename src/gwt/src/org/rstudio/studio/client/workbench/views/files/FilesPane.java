@@ -336,6 +336,7 @@ public class FilesPane extends WorkbenchPane implements Files.Display
 
       // create file list and file progress
       filesList_ = new FilesList(new DisplayObserverProxy(), fileTypeRegistry_,
+            pPrefs_.get(),
             pPrefs_.get().sortFileNamesNaturally().getValue() ?
                FilesList.SortOrder.Natural :
                FilesList.SortOrder.Lexicographic);

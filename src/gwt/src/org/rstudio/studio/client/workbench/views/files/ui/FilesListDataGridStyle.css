@@ -58,6 +58,53 @@
   margin-top: -3px;
 }
 
+/* The Modified header's menu button (see ModifiedColumnHeader) lies over the
+   right end of its header cell, in room the sort button's padding leaves. It
+   is 24px square for WCAG 2.5.8. */
+.menuButtonHeader {
+  position: relative;
+}
+
+.dataGridWidget .menuButtonHeader > [role="button"] {
+  padding-right: 26px;
+}
+
+.headerMenuButton {
+  position: absolute;
+  top: 0;
+  right: 0;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  line-height: 0;
+  cursor: pointer;
+}
+
+.headerMenuButton:hover,
+.headerMenuButton[aria-expanded="true"] {
+  background: rgba(128, 128, 128, 0.25);
+}
+
+/* the header cell clips whatever is drawn outside the button */
+.headerMenuButton:focus-visible {
+  outline-offset: -2px;
+}
+
+/* RStudioDataGridStyle.css draws every img in a sorted header as a sort
+   arrow: no size, and borders that make a triangle. Undo that for the gear. */
+.dataGridWidget .headerMenuButton img {
+  width: 20px !important;
+  height: 18px !important;
+  margin: 0;
+  border: none;
+  vertical-align: middle;
+}
+
 /* The cell clips its overflow, but a text column's text sits in GWT's div
    inside the cell, which the cell's text-overflow doesn't reach. Only text
    columns get this: in the checkbox column, the div is the checkbox's height,

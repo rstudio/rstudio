@@ -36,6 +36,7 @@ import org.rstudio.studio.client.common.filetypes.FileIcon;
 import org.rstudio.studio.client.common.filetypes.FileIconResourceCell;
 import org.rstudio.studio.client.common.filetypes.FileIconResources;
 import org.rstudio.studio.client.common.filetypes.FileTypeRegistry;
+import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 import org.rstudio.studio.client.workbench.views.files.Files;
 import org.rstudio.studio.client.workbench.views.files.FilesConstants;
 import org.rstudio.studio.client.workbench.views.files.model.FileChange;
@@ -77,9 +78,11 @@ public class FilesList extends Composite
 
    public FilesList(final Files.Display.Observer observer,
                     final FileTypeRegistry fileTypeRegistry,
+                    UserPrefs prefs,
                     SortOrder order)
    {
       observer_ = observer;
+      prefs_ = prefs;
       order_ = order;
 
       // create data provider and sort handler
@@ -107,7 +110,19 @@ public class FilesList extends Composite
          {
             return "transparent";
          }
+
+         // The grid counts focus in its header as its own, and after a redraw
+         // would move it to the keyboard-selected cell.
+         @Override
+         protected boolean resetFocusOnCell()
+         {
+            if (ModifiedColumnHeader.isMenuButton(DomUtils.getActiveElement()))
+               return true;
+
+            return super.resetFocusOnCell();
+         }
       };
+      filesDataGrid_.setHeaderBuilder(new FilesListHeaderBuilder(filesDataGrid_));
             
       // The ".." row is a navigation row, never a selectable file (#19493).
       // The selection model refuses it: the event manager below keeps its
@@ -376,7 +391,9 @@ public class FilesList extends Composite
       };
       modColumn.setSortable(true);
       modColumn.setCellStyleNames(ELLIPSIS_CELL);
-      filesDataGrid_.addColumn(modColumn, new ResizableHeader(filesDataGrid_, constants_.modifiedText()));
+      filesDataGrid_.addColumn(
+            modColumn,
+            new ModifiedColumnHeader(filesDataGrid_, constants_.modifiedText(), prefs_));
       filesDataGrid_.setColumnWidth(modColumn, MODIFIED_COLUMN_WIDTH_PIXELS, Unit.PX);
 
       sortHandler_.setComparator(modColumn, new FoldersOnBottomComparator() {
@@ -842,6 +859,7 @@ public class FilesList extends Composite
    private final LinkColumn<FileSystemItem> nameColumn_;
    private final TextColumn<FileSystemItem> sizeColumn_;
    private final TextColumn<FileSystemItem> modifiedColumn_;
+   private final UserPrefs prefs_;
    private final SortOrder order_;
    private boolean activeSortColumnAscending_ = true;
    private boolean applyingProgrammaticSort_ = false;

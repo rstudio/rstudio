@@ -59,11 +59,10 @@ async function showTestFolder(page: Page, consoleActions: ConsolePaneActions): P
   return filesPanel;
 }
 
-// Tabs into the file list from the breadcrumb for the folder shown, the tab
-// stop just before it.
+// Tabs into the file list from the settings button in its Modified header, the
+// tab stop just before it.
 async function tabIntoList(page: Page, filesPanel: Locator): Promise<void> {
-  await filesPanel.getByRole('navigation', { name: 'Selected path breadcrumb' })
-    .locator('[aria-current="location"]').focus();
+  await filesPanel.getByRole('button', { name: 'File display settings' }).focus();
   await page.keyboard.press('Tab');
 }
 

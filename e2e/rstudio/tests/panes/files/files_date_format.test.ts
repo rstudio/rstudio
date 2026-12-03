@@ -2,8 +2,8 @@
 //
 // By default the Files pane Modified column formats dates according to the
 // system region (via the browser's Intl API) in the local time zone. The
-// toolbar settings (gear) menu offers two overrides, each backed by a global
-// pref consulted by StringUtil.formatDate:
+// settings (gear) menu in the Modified column's header offers two overrides,
+// each backed by a global pref consulted by StringUtil.formatDate:
 //   - "Use ISO-8601 date-time formatting" (date_time_use_iso8601)
 //   - "Use UTC time zone"                 (date_time_use_utc)
 //
@@ -16,9 +16,14 @@ import type { Locator, Page } from 'playwright';
 
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { useSuiteSandbox } from '@utils/sandbox';
-import { executeCommand, getPref, clearPref } from '@utils/commands';
+import { executeCommand, getPref, setPref, clearPref } from '@utils/commands';
+import { expectHoldsFor } from '@utils/expect-holds';
 
 const FILE_NAME = 'modified-format.txt';
+const SETTINGS_BUTTON = '#rstudio_mb_files_settings';
+
+// Outlasts the deferred focus work after the file list redraws several times over.
+const REFOCUS_WINDOW_MS = 500;
 
 // The Modified column is the 5th DataGrid column (selection, icon, name, size,
 // modified). The name cell renders as <div title="<name>">, so we find the row
@@ -28,10 +33,15 @@ function modifiedCell(filesPanel: Locator, page: Page): Locator {
   return row.locator('td').nth(4);
 }
 
-// Open the Files toolbar settings (gear) menu and click the item with the
-// given label.
+// The settings button's label must not become part of the column's name.
+function modifiedHeader(filesPanel: Locator): Locator {
+  return filesPanel.getByRole('columnheader', { name: 'Modified', exact: true });
+}
+
+// Open the Modified column header's settings (gear) menu and click the item
+// with the given label.
 async function chooseSetting(page: Page, label: string): Promise<void> {
-  await page.locator('#rstudio_mb_files_settings').click();
+  await page.locator(SETTINGS_BUTTON).click();
   await page.getByText(label, { exact: true }).click();
 }
 
@@ -72,6 +82,56 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     // zone carries no " UTC" marker.
     await expect(modifiedCell(filesPanel, page)).not.toHaveText(/^\d{4}-\d{2}-\d{2}/, { timeout: 15000 });
     await expect(modifiedCell(filesPanel, page)).not.toHaveText(/ UTC$/);
+  });
+
+  test('the settings button sits in the Modified header, beside its sort button', async ({ rstudioPage: page }) => {
+    const header = modifiedHeader(page.locator('#rstudio_workbench_panel_files'));
+
+    await expect(header.locator(SETTINGS_BUTTON)).toBeVisible();
+    // Assistive technology does not expose a control nested in the sort
+    // button, which has role="button".
+    await expect(header.locator(`[role="button"] ${SETTINGS_BUTTON}`)).toHaveCount(0);
+  });
+
+  test('opening the settings menu does not sort by Modified', async ({ rstudioPage: page }) => {
+    const header = modifiedHeader(page.locator('#rstudio_workbench_panel_files'));
+    const button = page.locator(SETTINGS_BUTTON);
+    const menuItem = page.getByText('Use UTC time zone', { exact: true });
+
+    // A click or Enter that reached the header's sort handling would set or
+    // flip aria-sort in the same event that opens the menu.
+    const sortBefore = await header.getAttribute('aria-sort');
+
+    await button.click();
+    await expect(menuItem).toBeVisible();
+    expect(await header.getAttribute('aria-sort')).toBe(sortBefore);
+    await page.keyboard.press('Escape');
+    await expect(menuItem).toBeHidden();
+    await expect(button).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(menuItem).toBeVisible();
+    expect(await header.getAttribute('aria-sort')).toBe(sortBefore);
+    await page.keyboard.press('Escape');
+    await expect(menuItem).toBeHidden();
+    await expect(button).toBeFocused();
+  });
+
+  test('the settings button keeps focus when the file list redraws', async ({ rstudioPage: page }) => {
+    const filesPanel = page.locator('#rstudio_workbench_panel_files');
+    const button = page.locator(SETTINGS_BUTTON);
+
+    // The grid rebuilds its header row, button included, on each redraw. The
+    // pref is set through the bridge so nothing else takes focus.
+    await button.focus();
+    await setPref(page, 'date_time_use_utc', true);
+    await expect(modifiedCell(filesPanel, page)).toHaveText(/ UTC$/, { timeout: 15000 });
+    await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+      await expect(button, 'the rebuilt button must have focus').toBeFocused();
+    });
+
+    await clearPref(page, 'date_time_use_utc');
+    await expect(modifiedCell(filesPanel, page)).not.toHaveText(/ UTC$/, { timeout: 15000 });
   });
 
   test('the UTC toggle renders in the UTC time zone', async ({ rstudioPage: page }) => {
