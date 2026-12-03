@@ -26,6 +26,7 @@ import org.rstudio.core.client.cellview.AriaLabeledCheckboxCell;
 import org.rstudio.core.client.cellview.ColumnSortInfo;
 import org.rstudio.core.client.cellview.LabeledBoolean;
 import org.rstudio.core.client.cellview.LinkColumn;
+import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.files.FileSystemItem;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.OperationWithInput;
@@ -43,6 +44,7 @@ import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JsArray;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
+import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.dom.client.Style.WhiteSpace;
 import com.google.gwt.event.logical.shared.ResizeEvent;
@@ -55,6 +57,7 @@ import com.google.gwt.user.cellview.client.ColumnSortList;
 import com.google.gwt.user.cellview.client.TextColumn;
 import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.ui.Composite;
+import com.google.gwt.user.client.ui.HasHorizontalAlignment;
 import com.google.gwt.user.client.ui.ResizeLayoutPanel;
 import com.google.gwt.view.client.CellPreviewEvent;
 import com.google.gwt.view.client.DefaultSelectionEventManager;
@@ -140,6 +143,7 @@ public class FilesList extends Composite
                }
             }));
       filesDataGrid_.setWidth("100%");
+      filesDataGrid_.getElement().setAttribute("aria-label", constants_.fileBrowserLabel());
 
       filesDataGrid_.getElement().getStyle().setWhiteSpace(WhiteSpace.NOWRAP);
 
@@ -239,12 +243,9 @@ public class FilesList extends Composite
             }
          };
       iconColumn.setSortable(true);
-      SafeHtmlBuilder iconHeader = new SafeHtmlBuilder();
-      iconHeader.append(SafeHtmlUtil.visuallyHiddenText(constants_.fileTypeHeaderText()));
-      // The hidden span takes up no space. When the column is sorted, the
-      // <br> gives the sort arrow's wrapper a line to center the arrow in.
-      iconHeader.appendHtmlConstant("<br/>");
-      filesDataGrid_.addColumn(iconColumn, iconHeader.toSafeHtml());
+      // the column is sized to fit its header, so it is wider than its icons
+      iconColumn.setHorizontalAlignment(HasHorizontalAlignment.ALIGN_CENTER);
+      filesDataGrid_.addColumn(iconColumn, constants_.fileTypeHeaderText());
       filesDataGrid_.setColumnWidth(iconColumn, ICON_COLUMN_WIDTH_PIXELS, Unit.PX);
 
       sortHandler_.setComparator(iconColumn, new FilesListComparator() {
@@ -345,6 +346,7 @@ public class FilesList extends Composite
          }
       };
       sizeColumn.setSortable(true);
+      sizeColumn.setCellStyleNames(ELLIPSIS_CELL);
       filesDataGrid_.addColumn(sizeColumn, new ResizableHeader(filesDataGrid_, constants_.sizeText()));
       filesDataGrid_.setColumnWidth(sizeColumn, SIZE_COLUMN_WIDTH_PIXELS, Unit.PX);
 
@@ -373,6 +375,7 @@ public class FilesList extends Composite
          }
       };
       modColumn.setSortable(true);
+      modColumn.setCellStyleNames(ELLIPSIS_CELL);
       filesDataGrid_.addColumn(modColumn, new ResizableHeader(filesDataGrid_, constants_.modifiedText()));
       filesDataGrid_.setColumnWidth(modColumn, MODIFIED_COLUMN_WIDTH_PIXELS, Unit.PX);
 
@@ -489,6 +492,17 @@ public class FilesList extends Composite
       // clear the selection
       selectNone();
 
+      // A folder's keyboard focus starts on its first row's name, not in the
+      // checkbox column, which the ".." row leaves empty. Showing the same
+      // folder again, as a refresh does, keeps the focused cell.
+      if (containingPath_ == null ||
+          !containingPath_.getPath().equals(containingPath.getPath()))
+      {
+         filesDataGrid_.setKeyboardSelectedColumn(
+               filesDataGrid_.getColumnIndex(nameColumn_), false);
+         filesDataGrid_.setKeyboardSelectedRow(0, false);
+      }
+
       // set containing path
       containingPath_ = containingPath;
       parentPath_ = containingPath_.getParentPath();
@@ -525,6 +539,22 @@ public class FilesList extends Composite
          if (item != parentPath_)
             selectionModel_.setSelected(item, true);
       }
+   }
+
+   public boolean containsFocus()
+   {
+      Element active = DomUtils.getActiveElement();
+      return active != null && DomUtils.isDescendant(active, getElement());
+   }
+
+   // Focuses the list's keyboard-selected cell as rendered now. Setting the
+   // selected row instead would make the grid hold that row's position across
+   // a listing of the same folder, rather than keep focus on the same file.
+   // It does nothing for a row far down a long listing, which the grid can't
+   // look up by index.
+   public void focus()
+   {
+      filesDataGrid_.setFocus(true);
    }
 
    public void selectNone()
@@ -829,7 +859,10 @@ public class FilesList extends Composite
    private static final int REDRAW_DELAY_MS = 100;
    // FilePathToolbar sizes its select-all checkbox layer to this column
    static final int CHECK_COLUMN_WIDTH_PIXELS = 30;
-   private static final int ICON_COLUMN_WIDTH_PIXELS = 26;
+   // wide enough for the "Type" header beside its sort icon
+   private static final int ICON_COLUMN_WIDTH_PIXELS = 56;
+   private static final String ELLIPSIS_CELL =
+         FilesListDataGridResources.INSTANCE.dataGridStyle().ellipsisCell();
    private static final int SIZE_COLUMN_WIDTH_PIXELS = 80;
    private static final int MODIFIED_COLUMN_WIDTH_PIXELS = 160;
 

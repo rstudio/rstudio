@@ -38,6 +38,17 @@
   padding: 3px 6px;
 }
 
+/* text-overflow doesn't reach text inside a child block, so set it on each box
+   that holds header text: the sort button, the text box beside the sort icon
+   when the column is sorted, and ResizableHeader's text box, which follows its
+   resize handle. */
+.dataGridWidget .dataGridHeader > [role="button"],
+.dataGridWidget .dataGridHeader > [role="button"] > div > div:last-child,
+.dataGridWidget .dataGridHeader [data-index] + div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ResizableHeader's splitter starts at the button's content top. Stretch it
    over the button's full 24px so the whole column border resizes, rather
    than its lower 6px sorting. data-index marks it here, since its class is
@@ -45,6 +56,15 @@
 .dataGridWidget .dataGridHeader [data-index] {
   height: 24px;
   margin-top: -3px;
+}
+
+/* The cell clips its overflow, but a text column's text sits in GWT's div
+   inside the cell, which the cell's text-overflow doesn't reach. Only text
+   columns get this: in the checkbox column, the div is the checkbox's height,
+   so clipping it would cut off the checkbox's focus ring. */
+.ellipsisCell > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dataGridLastColumnHeader {

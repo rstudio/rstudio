@@ -113,6 +113,7 @@ public interface FilesConstants extends com.google.gwt.i18n.client.Messages {
     String nameHeaderText();
     String fileTypeHeaderText();
     String selectedHeaderText();
+    String fileBrowserLabel();
     String symbolicLinkBadgeLabel();
     String aliasBadgeLabel();
     String shortcutBadgeLabel();
