@@ -1,7 +1,6 @@
 ## RStudio 2026.12.0 "Parrot Balsam" Release Notes
 
 ### New
-- Added the `www-max-request-size-mb` option to limit the size of request bodies that RStudio Server buffers in memory; requests with larger bodies receive HTTP 413. The default, 0, keeps bodies unlimited. The limit also applies to buffered requests to proxied applications, such as file uploads to Shiny apps, but not to streamed Files pane uploads.
 - ([#19108](https://github.com/rstudio/rstudio/issues/19108)): Application warnings now appear in separate rows, each with its own action and dismiss button. Dismissed messages stay dismissed when reconnecting to the session.
 - ([#19403](https://github.com/rstudio/rstudio/issues/19403)): On macOS, RStudio now offers to become the default application for R files, since Xcode otherwise claims `.R` files; the Global Options > General > Advanced pane also has a button for this.
 - ([#17173](https://github.com/rstudio/rstudio/issues/17173)): Open-source RStudio Desktop on macOS and Windows can now download an available update in the background and install it on restart ("Install and Restart"), instead of sending you to the download page. Administrators can keep the notification but turn off in-app installation with the `RSTUDIO_DISABLE_IN_APP_UPDATES` environment variable.
@@ -163,6 +162,7 @@
 - ([#19837](https://github.com/rstudio/rstudio/issues/19837)): Fixed an issue where RStudio could freeze in a bookdown project while indexing cross references, if pandoc was slow or never finished.
 - ([#17519](https://github.com/rstudio/rstudio/issues/17519)): Fixed an issue where RStudio Desktop dropped the command-line switches it was started with (e.g. `--user-data-dir` or `--log-level`) when it restarted itself or opened a new session window.
 - ([#19874](https://github.com/rstudio/rstudio/issues/19874)): Fixed an issue on Windows where RStudio could take a long time to start, or appear to hang on startup, when the Documents folder was redirected to a network share that could not be reached (e.g. while disconnected from a VPN), even with the `HOME` or `R_USER` environment variable set to a local folder.
+- ([#19903](https://github.com/rstudio/rstudio/issues/19903)): [Accessibility] Fixed an issue where selecting the History tab, with the arrow keys or the mouse, moved focus to the History pane's search box. Focus now stays on the tab when arrowing to it, and the Show History command still moves focus to the search box.
 
 ### Deprecated / Removed
 - ([#19608](https://github.com/rstudio/rstudio/issues/19608)): Removed the startup splash screen from RStudio Desktop, along with its "Show splash screen when RStudio is starting" preference, the Show Splash Screen command, the `RS_NO_SPLASH` environment variable, and the `--startup-delay` command-line switch. With faster startup ([#12235](https://github.com/rstudio/rstudio/issues/12235)), it is no longer needed.
