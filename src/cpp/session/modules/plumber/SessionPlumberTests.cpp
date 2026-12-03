@@ -24,6 +24,7 @@
 
 #include <gtest/gtest.h>
 
+#include <shared_core/Error.hpp>
 #include <shared_core/FilePath.hpp>
 
 #include <core/FileSerializer.hpp>
@@ -73,6 +74,16 @@ protected:
    FilePath dir(const std::string& relativePath)
    {
       return root_.completeChildPath(relativePath);
+   }
+
+   // for directories that can be listed: not being able to tell fails the test
+   bool isPublishable(const FilePath& apiDir)
+   {
+      bool publishable = false;
+      core::Error error = isPublishablePlumberApiDir(apiDir, &publishable);
+      EXPECT_FALSE(error) << error.asString();
+
+      return publishable;
    }
 
    FilePath root_;
@@ -262,7 +273,26 @@ TEST_F(SessionPlumberTest, DanglingEntrypointSymlinkIsNotPublishable)
    ASSERT_FALSE(dir("api").ensureDirectory());
    ASSERT_EQ(0, ::symlink("missing.R", dir("api/plumber.R").getAbsolutePath().c_str()));
 
-   EXPECT_FALSE(isPublishablePlumberApiDir(dir("api")));
+   EXPECT_FALSE(isPublishable(dir("api")));
+}
+
+TEST_F(SessionPlumberTest, DirectoryThatCannotBeListedIsAnErrorRatherThanNotPublishable)
+{
+   // root reads the directory whatever its mode
+   if (::geteuid() == 0)
+      GTEST_SKIP() << "directory permissions do not bind root";
+
+   write("api/plumber.R", kRoutes);
+   ASSERT_EQ(0, ::chmod(dir("api").getAbsolutePath().c_str(), 0));
+
+   bool publishable = true;
+   core::Error error = isPublishablePlumberApiDir(dir("api"), &publishable);
+
+   // TearDown has to be able to remove it
+   EXPECT_EQ(0, ::chmod(dir("api").getAbsolutePath().c_str(), 0700));
+
+   EXPECT_TRUE(error);
+   EXPECT_FALSE(publishable);
 }
 
 TEST_F(SessionPlumberTest, ApiDirIgnoresAServerYmlThatIsNotARegularFile)
@@ -284,7 +314,7 @@ TEST_F(SessionPlumberTest, DirectoryWithAnApiEntrypointIsPublishable)
    {
       std::string apiDir = "publishable-" + name;
       write(apiDir + "/" + name, "");
-      EXPECT_TRUE(isPublishablePlumberApiDir(dir(apiDir))) << "name: " << name;
+      EXPECT_TRUE(isPublishable(dir(apiDir))) << "name: " << name;
    }
 }
 
@@ -292,8 +322,16 @@ TEST_F(SessionPlumberTest, DirectoryWithoutAnApiEntrypointIsNotPublishable)
 {
    write("api/api.R", kRoutes);
 
-   EXPECT_FALSE(isPublishablePlumberApiDir(dir("api")));
-   EXPECT_FALSE(isPublishablePlumberApiDir(dir("missing")));
+   EXPECT_FALSE(isPublishable(dir("api")));
+}
+
+TEST_F(SessionPlumberTest, MissingDirectoryIsAnErrorRatherThanNotPublishable)
+{
+   bool publishable = true;
+   core::Error error = isPublishablePlumberApiDir(dir("missing"), &publishable);
+
+   EXPECT_TRUE(error);
+   EXPECT_FALSE(publishable);
 }
 
 } // namespace tests

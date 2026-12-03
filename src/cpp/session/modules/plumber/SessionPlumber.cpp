@@ -276,11 +276,24 @@ Error getPlumberPublishInfo(const json::JsonRpcRequest& request, json::JsonRpcRe
    if (error)
       return error;
 
-   FilePath apiDir = plumberApiDir(module_context::resolveAliasedPath(targetPath));
+   // the answer says what a directory holds, so it is subject to the same
+   // restriction as listing that directory
+   FilePath path = module_context::resolveAliasedPath(targetPath);
+   if (!module_context::isPathViewAllowed(path))
+      return Error(json::errc::DirectoryViewListingProhibited, ERROR_LOCATION);
+
+   FilePath apiDir = plumberApiDir(path);
+   if (!module_context::isPathViewAllowed(apiDir))
+      return Error(json::errc::DirectoryViewListingProhibited, ERROR_LOCATION);
+
+   bool publishable = false;
+   error = isPublishablePlumberApiDir(apiDir, &publishable);
+   if (error)
+      return error;
 
    json::Object result;
    result["api_dir"] = module_context::createAliasedPath(apiDir);
-   result["publishable"] = isPublishablePlumberApiDir(apiDir);
+   result["publishable"] = publishable;
    pResponse->setResult(result);
 
    return Success();
@@ -353,18 +366,16 @@ FilePath plumberApiDir(const FilePath& path)
    return fileDir;
 }
 
-bool isPublishablePlumberApiDir(const FilePath& apiDir)
+Error isPublishablePlumberApiDir(const FilePath& apiDir, bool* pPublishable)
 {
-   if (!apiDir.isDirectory())
-      return false;
+   *pPublishable = false;
 
+   // a directory that can't be listed may well hold an entrypoint, so that
+   // is an error rather than an answer
    std::vector<FilePath> children;
    Error error = apiDir.getChildren(children);
    if (error)
-   {
-      LOG_ERROR(error);
-      return false;
-   }
+      return error;
 
    // these mirror the root files rsconnect infers the 'api' app mode from,
    // which it matches without regard to case
@@ -374,11 +385,16 @@ bool isPublishablePlumberApiDir(const FilePath& apiDir)
 
    for (const FilePath& child : children)
    {
-      if (child.isRegularFile() && regex_utils::match(child.getFilename(), reApiEntrypoint))
-         return true;
+      // the name is checked first: it costs nothing, where isRegularFile()
+      // asks the filesystem about every file in the directory
+      if (regex_utils::match(child.getFilename(), reApiEntrypoint) && child.isRegularFile())
+      {
+         *pPublishable = true;
+         break;
+      }
    }
 
-   return false;
+   return Success();
 }
 
 Error initialize()

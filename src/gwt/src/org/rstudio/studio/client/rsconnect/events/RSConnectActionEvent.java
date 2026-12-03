@@ -74,11 +74,17 @@ public class RSConnectActionEvent extends GwtEvent<RSConnectActionEvent.Handler>
             selfContainedDesc, null, fromPrevious);
    }
 
+   /**
+    * @param deploymentsPath The directory whose deployment records
+    *   fromPrevious was chosen from, including when there were none to choose
+    *   from; null when the choice was to publish somewhere new.
+    */
    public static RSConnectActionEvent DeployAPIEvent(String path, 
-         int contentType, RSConnectDeploymentRecord fromPrevious)
+         int contentType, RSConnectDeploymentRecord fromPrevious,
+         String deploymentsPath)
    {
       return new RSConnectActionEvent(ACTION_TYPE_DEPLOY, 
-            contentType, path, null, null, null, fromPrevious);
+            contentType, path, null, null, null, fromPrevious, deploymentsPath);
    }
  
    private RSConnectActionEvent(int action, int contentType, String path, 
@@ -86,6 +92,17 @@ public class RSConnectActionEvent extends GwtEvent<RSConnectActionEvent.Handler>
                                RenderedDocPreview fromPreview,
                                RSConnectDeploymentRecord fromPrevious)
    {
+      this(action, contentType, path, htmlFile, selfContainedDesc,
+            fromPreview, fromPrevious, null);
+   }
+
+   private RSConnectActionEvent(int action, int contentType, String path, 
+                               String htmlFile, String selfContainedDesc, 
+                               RenderedDocPreview fromPreview,
+                               RSConnectDeploymentRecord fromPrevious,
+                               String deploymentsPath)
+   {
+      deploymentsPath_ = deploymentsPath;
       action_ = action;
       contentType_ = contentType;
       path_ = path;
@@ -122,6 +139,11 @@ public class RSConnectActionEvent extends GwtEvent<RSConnectActionEvent.Handler>
       return fromPrevious_;
    }
    
+   public String getDeploymentsPath()
+   {
+      return deploymentsPath_;
+   }
+   
    public int getContentType()
    {
       return contentType_;
@@ -156,6 +178,7 @@ public class RSConnectActionEvent extends GwtEvent<RSConnectActionEvent.Handler>
    private final RenderedDocPreview docPreview_;
    private final int action_;
    private final RSConnectDeploymentRecord fromPrevious_;
+   private final String deploymentsPath_;
    private final int contentType_;
    private final String htmlFile_;
    private final String description_;

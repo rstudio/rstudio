@@ -513,6 +513,14 @@ public class RSConnectPublishButton extends Composite
    
    private void onPublishRecordClick(final RSConnectDeploymentRecord previous)
    {
+      onPublishRecordClick(previous, false);
+   }
+
+   // newDestination tells a request to publish somewhere new from a default
+   // publish of content that has no deployments yet; previous is null in both
+   private void onPublishRecordClick(final RSConnectDeploymentRecord previous,
+                                     final boolean newDestination)
+   {
       // preflight check: if this deployment record belongs to a server that isn't registered,
       // display a friendly message
       if (previous != null && !previous.isServerRegistered())
@@ -592,7 +600,12 @@ public class RSConnectPublishButton extends Composite
          fireDeployDocEvent(previous);
          break;
       case RSConnect.CONTENT_TYPE_PLUMBER_API:
-         fireDeployApiEvent(previous);
+         // previous was chosen from the deployments of deploymentsPath_. That
+         // goes along so that it can be told when the file has since become
+         // part of another API, which those deployments say nothing about.
+         events_.fireEvent(RSConnectActionEvent.DeployAPIEvent(
+               contentPath_, contentType_, previous,
+               newDestination ? null : deploymentsPath_));
          break;
       default: 
          // should never happen 
@@ -606,6 +619,7 @@ public class RSConnectPublishButton extends Composite
       // clear existing deployment menu, if any
       publishMenu_.clearItems();
       defaultRec_ = null;
+      deploymentsPath_ = null;
 
       // if there are existing deployments, make the UI reflect that this is a
       // republish
@@ -678,7 +692,7 @@ public class RSConnectPublishButton extends Composite
                   @Override
                   public void execute()
                   {
-                     onPublishRecordClick(null);
+                     onPublishRecordClick(null, true);
                   }
                }));
       }
@@ -877,8 +891,13 @@ public class RSConnectPublishButton extends Composite
       }
 
       // avoid populating if we've already set the deployments for this path
-      // (unless we're forcefully repopulating)
-      if (populatedPath_ != null && populatedPath_.equals(contentPath_))
+      // (unless we're forcefully repopulating). An API file's path doesn't
+      // settle which directory's deployments those are, though: a _server.yml
+      // changed since can have made it part of another API, so the menu is
+      // brought up to date whenever it is about to be shown.
+      boolean isApiMenu = callback != null &&
+            contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API;
+      if (populatedPath_ != null && populatedPath_.equals(contentPath_) && !isApiMenu)
       {
          if (callback != null)
             callback.onPopupMenu(menu);
@@ -972,10 +991,10 @@ public class RSConnectPublishButton extends Composite
          public void onResponseReceived(JsArray<RSConnectDeploymentRecord> recs)
          {
             populatedPath_ = contentPath;
-            deploymentsPath_ = applicationPath;
             populating_ = false;
 
             setPreviousDeployments(recs);
+            deploymentsPath_ = applicationPath;
             if (callback != null)
                callback.onPopupMenu(menu);
          }
@@ -1018,47 +1037,6 @@ public class RSConnectPublishButton extends Composite
                   Debug.logError(error);
                }
             });
-   }
-
-   // confirm which API the file belongs to and then fire deployment event
-   private void fireDeployApiEvent(final RSConnectDeploymentRecord previous)
-   {
-      final String contentPath = contentPath_;
-      if (previous == null)
-      {
-         events_.fireEvent(RSConnectActionEvent.DeployAPIEvent(
-               contentPath, contentType_, null));
-         return;
-      }
-
-      // 'previous' was looked up for deploymentsPath_. A _server.yml added or
-      // changed since then can have made the file part of another API, and
-      // republishing would then replace the previous API's content with it.
-      plumberServer_.getPlumberPublishInfo(
-            contentPath,
-            new ServerRequestCallback<PlumberPublishInfo>()
-      {
-         @Override
-         public void onResponseReceived(PlumberPublishInfo info)
-         {
-            boolean sameApi = StringUtil.equals(info.getApiDir(), deploymentsPath_);
-            if (!sameApi)
-               populateDeployments(true);
-
-            events_.fireEvent(RSConnectActionEvent.DeployAPIEvent(
-                  contentPath, contentType_, sameApi ? previous : null));
-         }
-
-         @Override
-         public void onError(ServerError error)
-         {
-            // publish as new content: that asks where to publish, where
-            // republishing would go ahead with a record that can't be checked
-            Debug.logError(error);
-            events_.fireEvent(RSConnectActionEvent.DeployAPIEvent(
-                  contentPath, contentType_, null));
-         }
-      });
    }
 
    // fetch render output info if necessary and then fire deployment event
@@ -1128,7 +1106,8 @@ public class RSConnectPublishButton extends Composite
    private String contentPath_;
    private String applicationPath_;
 
-   // the path the deployments now in the menu were fetched for
+   // the path the deployments now in the menu were fetched for; null when
+   // the menu was built without fetching any
    private String deploymentsPath_;
    private String outputPath_;
    private int contentType_ = RSConnect.CONTENT_TYPE_NONE;

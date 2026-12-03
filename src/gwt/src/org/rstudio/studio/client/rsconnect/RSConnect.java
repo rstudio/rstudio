@@ -19,6 +19,7 @@ import java.util.List;
 
 import org.rstudio.core.client.CommandWithArg;
 import org.rstudio.core.client.JsArrayUtil;
+import org.rstudio.core.client.Debug;
 import org.rstudio.core.client.StringUtil;
 import org.rstudio.core.client.command.CommandBinder;
 import org.rstudio.core.client.dom.WindowEx;
@@ -479,17 +480,49 @@ public class RSConnect implements SessionInitEvent.Handler,
          @Override
          public void onResponseReceived(PlumberPublishInfo info)
          {
-            apiInfoPending_ = false;
-
             if (!info.isPublishable())
             {
+               apiInfoPending_ = false;
                display_.showErrorMessage(constants_.apiNotPublishable(),
                      constants_.apiMissingEntrypointMessage(info.getApiDir()));
                return;
             }
 
-            publishAsFiles(event,
-                  new RSConnectPublishSource(info.getApiDir(), info.getApiDir(), true));
+            // This is the one place that knows which directory is about to
+            // be deployed. A record chosen from another directory's
+            // deployments (the file has become part of another API since
+            // they were listed) would replace that other API's content with
+            // this one's, so this directory's own are looked up instead.
+            final String apiDir = info.getApiDir();
+            String deploymentsPath = event.getDeploymentsPath();
+            if (deploymentsPath == null || StringUtil.equals(deploymentsPath, apiDir))
+            {
+               apiInfoPending_ = false;
+               publishApiDir(event, apiDir, event.getFromPrevious());
+               return;
+            }
+
+            server_.getRSConnectDeployments(
+                  apiDir,
+                  "",
+                  new ServerRequestCallback<JsArray<RSConnectDeploymentRecord>>()
+            {
+               @Override
+               public void onResponseReceived(JsArray<RSConnectDeploymentRecord> records)
+               {
+                  apiInfoPending_ = false;
+                  publishApiDir(event, apiDir, latestDeployment(records));
+               }
+
+               @Override
+               public void onError(ServerError error)
+               {
+                  // publish as new content: that asks where to publish
+                  apiInfoPending_ = false;
+                  Debug.logError(error);
+                  publishApiDir(event, apiDir, null);
+               }
+            });
          }
 
          @Override
@@ -501,6 +534,34 @@ public class RSConnect implements SessionInitEvent.Handler,
                   error.getUserMessage());
          }
       });
+   }
+
+   private void publishApiDir(RSConnectActionEvent event,
+                              String apiDir,
+                              RSConnectDeploymentRecord previous)
+   {
+      publishAsFiles(
+            RSConnectActionEvent.DeployAPIEvent(
+                  event.getPath(), event.getContentType(), previous, apiDir),
+            new RSConnectPublishSource(apiDir, apiDir, true));
+   }
+
+   // the record the Publish button republishes to by default
+   private static RSConnectDeploymentRecord latestDeployment(
+         JsArray<RSConnectDeploymentRecord> records)
+   {
+      RSConnectDeploymentRecord latest = null;
+      for (int i = 0; i < records.length(); i++)
+      {
+         RSConnectDeploymentRecord record = records.get(i);
+         if (record == null)
+            continue;
+
+         if (latest == null || latest.getWhen() < record.getWhen())
+            latest = record;
+      }
+
+      return latest;
    }
 
    private void publishAsCode(RSConnectActionEvent event, String websiteDir, boolean isShiny)

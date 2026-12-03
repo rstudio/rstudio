@@ -55,8 +55,8 @@ PlumberFileType getPlumberFileType(const core::FilePath& filePath,
 core::FilePath plumberApiDir(const core::FilePath& path);
 
 // Whether 'apiDir' holds one of the files rsconnect needs to deploy a
-// directory as an API.
-bool isPublishablePlumberApiDir(const core::FilePath& apiDir);
+// directory as an API. An error means that couldn't be determined.
+core::Error isPublishablePlumberApiDir(const core::FilePath& apiDir, bool* pPublishable);
 
 core::Error initialize();
 

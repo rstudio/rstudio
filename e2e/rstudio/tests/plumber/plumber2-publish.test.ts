@@ -36,6 +36,8 @@ const PLUMBER2_ONLY_ROUTES = heredoc`
 
 const RUN_API_BTN =
   "xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//button[contains(., 'Run API')]";
+const FAKE_SERVER = 'plumber2-e2e';
+const FAKE_ACCOUNT = 'tester';
 const NOT_PUBLISHABLE_DIALOG = 'div.gwt-DialogBox[aria-label="API Not Publishable"]';
 const PUBLISH_DIALOG = 'div.gwt-DialogBox[aria-label="Publish to Server"]';
 
@@ -149,20 +151,52 @@ test.describe('plumber2 publishing (#16529)', () => {
     await expect(dialog).toBeHidden();
   });
 
+  // The Publish dialog only lists files once there is an account to publish
+  // to. rsconnect has no exported way to record one without contacting its
+  // server, so this leans on an internal function, and skips where rsconnect
+  // no longer has it. The account is kept out of the user's own rsconnect
+  // configuration.
+  async function withFakeAccount(body: () => Promise<void>): Promise<void> {
+    const rsconnectAvailable = await consoleActions.ensurePackage('rsconnect', 180_000);
+    test.skip(!rsconnectAvailable, 'required R package not available: rsconnect');
+
+    const canRegisterAccount = await consoleActions.evalRLogical(
+      'exists("registerAccount", envir = asNamespace("rsconnect"), mode = "function")',
+    );
+    test.skip(canRegisterAccount === false, 'rsconnect:::registerAccount is not available');
+    expect(canRegisterAccount, 'could not tell whether rsconnect can register an account').toBe(
+      true,
+    );
+
+    const configDir = path.join(sandbox.dir, 'rsconnect-config');
+    const previousConfigDir = await consoleActions.evalRString('Sys.getenv("R_USER_CONFIG_DIR")');
+    await consoleActions.executeInConsole(
+      `Sys.setenv(R_USER_CONFIG_DIR = ${rPathLiteral(configDir)})`,
+    );
+
+    try {
+      await consoleActions.executeInConsole(heredoc`
+        local({
+          rsconnect::addServer("https://connect.invalid", name = "${FAKE_SERVER}", validate = FALSE, quiet = TRUE)
+          rsconnect:::registerAccount("${FAKE_SERVER}", "${FAKE_ACCOUNT}", 1, apiKey = "not-a-key")
+        })
+      `);
+      await consoleActions.clearConsole();
+
+      await body();
+    } finally {
+      await consoleActions.executeInConsole(
+        previousConfigDir
+          ? `Sys.setenv(R_USER_CONFIG_DIR = ${rPathLiteral(previousConfigDir)})`
+          : 'Sys.unsetenv("R_USER_CONFIG_DIR")',
+      );
+    }
+  }
+
   test('publishing a route file in a subfolder deploys the _server.yml folder', async ({
     rstudioPage: page,
   }) => {
     test.setTimeout(300_000);
-    const rsconnectAvailable = await consoleActions.ensurePackage('rsconnect', 180_000);
-    test.skip(!rsconnectAvailable, 'required R package not available: rsconnect');
-
-    // The Publish dialog only lists files once there is an account to publish
-    // to. rsconnect has no exported way to record one without contacting its
-    // server, so this leans on an internal function and skips without it.
-    const canRegisterAccount = await consoleActions.evalRLogical(
-      'exists("registerAccount", envir = asNamespace("rsconnect"), mode = "function")',
-    );
-    test.skip(canRegisterAccount !== true, 'rsconnect:::registerAccount is not available');
 
     await seedSandboxFile(
       page,
@@ -176,22 +210,7 @@ test.describe('plumber2 publishing (#16529)', () => {
     );
     const routes = await seedSandboxFile(page, sandbox.dir, 'nested-api/routes/ping.R', ROUTES);
 
-    // Keep the made-up account out of the user's own rsconnect configuration.
-    const configDir = path.join(sandbox.dir, 'rsconnect-config');
-    const previousConfigDir = await consoleActions.evalRString('Sys.getenv("R_USER_CONFIG_DIR")');
-    await consoleActions.executeInConsole(
-      `Sys.setenv(R_USER_CONFIG_DIR = ${rPathLiteral(configDir)})`,
-    );
-
-    try {
-      await consoleActions.executeInConsole(heredoc`
-        local({
-          rsconnect::addServer("https://connect.invalid", name = "plumber2-e2e", validate = FALSE, quiet = TRUE)
-          rsconnect:::registerAccount("plumber2-e2e", "tester", 1, apiKey = "not-a-key")
-        })
-      `);
-      await consoleActions.clearConsole();
-
+    await withFakeAccount(async () => {
       await openFile(page, routes);
       await expect(sourceActions.sourcePane.publishBtn).toBeVisible({ timeout: 10000 });
       await sourceActions.sourcePane.publishBtn.click();
@@ -206,12 +225,94 @@ test.describe('plumber2 publishing (#16529)', () => {
 
       await dialog.locator(CANCEL_BTN).click();
       await expect(dialog).toBeHidden();
-    } finally {
-      await consoleActions.executeInConsole(
-        previousConfigDir
-          ? `Sys.setenv(R_USER_CONFIG_DIR = ${rPathLiteral(previousConfigDir)})`
-          : 'Sys.unsetenv("R_USER_CONFIG_DIR")',
+    });
+  });
+
+  test('a route file that joins another API is not republished over the first', async ({
+    rstudioPage: page,
+  }) => {
+    test.setTimeout(300_000);
+
+    const outerDir = path.join(sandbox.dir, 'outer-api');
+    await seedSandboxFile(
+      page,
+      sandbox.dir,
+      'outer-api/_server.yml',
+      heredoc`
+        engine: plumber2
+        routes:
+          - inner/ping.R
+      `,
+    );
+    const routes = await seedSandboxFile(page, sandbox.dir, 'outer-api/inner/ping.R', ROUTES);
+
+    await withFakeAccount(async () => {
+      // A record of the outer API having been published, as rsconnect leaves
+      // one in the folder it deployed.
+      const recordDir = path.join(outerDir, 'rsconnect', FAKE_SERVER, FAKE_ACCOUNT);
+      await consoleActions.executeInConsole(heredoc`
+        local({
+          dir.create(${rPathLiteral(recordDir)}, recursive = TRUE)
+          write.dcf(
+            list(
+              name = "outer-app",
+              title = "outer-app",
+              username = "${FAKE_ACCOUNT}",
+              account = "${FAKE_ACCOUNT}",
+              server = "${FAKE_SERVER}",
+              hostUrl = "https://connect.invalid",
+              appId = "1",
+              bundleId = "1",
+              url = "https://connect.invalid/content/1/",
+              version = "1"
+            ),
+            file.path(${rPathLiteral(recordDir)}, "outer-app.dcf")
+          )
+        })
+      `);
+      await consoleActions.clearConsole();
+
+      // The button offers to republish once it has found that record.
+      await openFile(page, routes);
+      await expect(sourceActions.sourcePane.publishBtn).toContainText('Republish', {
+        timeout: 20000,
+      });
+
+      // As things stand, publishing updates that content.
+      const dialog = page.locator(PUBLISH_DIALOG);
+      await sourceActions.sourcePane.publishBtn.click();
+      await installDepIfPrompted(page, 2500);
+      await expect(dialog).toBeVisible({ timeout: 20000 });
+      await expect(dialog).toContainText('inner/ping.R', { timeout: 20000 });
+      await expect(dialog).toContainText('outer-app');
+      await dialog.locator(CANCEL_BTN).click();
+      await expect(dialog).toBeHidden();
+
+      // A _server.yml nearer the file now lists it: the file belongs to that
+      // API, which has never been published. Nothing tells the button.
+      await seedSandboxFile(
+        page,
+        sandbox.dir,
+        'outer-api/inner/_server.yml',
+        heredoc`
+          engine: plumber2
+          routes:
+            - ping.R
+        `,
       );
-    }
+
+      await sourceActions.sourcePane.publishBtn.click();
+      await installDepIfPrompted(page, 2500);
+
+      // The dialog is for the inner folder, whose files are listed relative
+      // to it, and does not offer to update the outer API's content.
+      await expect(dialog).toBeVisible({ timeout: 20000 });
+      await expect(dialog).toContainText('ping.R', { timeout: 20000 });
+      await expect(dialog).not.toContainText('inner/ping.R');
+      await expect(dialog).not.toContainText('outer-app');
+
+      await dialog.locator(CANCEL_BTN).click();
+      await expect(dialog).toBeHidden();
+    });
   });
 });
