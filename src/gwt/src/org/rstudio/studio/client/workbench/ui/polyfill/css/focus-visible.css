@@ -1,5 +1,6 @@
 
-:focus-visible:not(.gwt-MenuBar), input[type="checkbox"]:focus-visible {
+:focus-visible:not(.gwt-MenuBar), input[type="checkbox"]:focus-visible,
+.search .rstudio-ImageButton:focus-visible img {
     outline: #8AA9DB solid 2px !important;
     outline-offset: -1px !important;
 }
@@ -22,5 +23,12 @@
 
 .search input:focus-visible,
 table[role="listbox"]:focus-visible {
+    outline: none !important;
+}
+
+/* A search box's clear button is a 24px target around an 11px icon. The first rule
+   rings the icon instead: a ring on the target would overhang the 18px box, and
+   24px toolbars clip it. */
+.search .rstudio-ImageButton:focus-visible {
     outline: none !important;
 }

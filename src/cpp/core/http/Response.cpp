@@ -685,6 +685,7 @@ namespace Message {
    const char * const MethodNotAllowed = "Method Not Allowed";
    const char * const ContentTooLarge = "Content Too Large";
    const char * const RangeNotSatisfiable = "Range Not Satisfyable";
+   const char * const RequestHeaderFieldsTooLarge = "Request Header Fields Too Large";
    const char * const InternalServerError = "Internal Server Error";
    const char * const NotImplemented = "Not Implemented";
    const char * const BadGateway = "Bad Gateway";
@@ -764,6 +765,10 @@ void Response::ensureStatusMessage() const
 
          case RangeNotSatisfiable:
             statusMessage_ = status::Message::RangeNotSatisfiable;
+            break;
+
+         case RequestHeaderFieldsTooLarge:
+            statusMessage_ = status::Message::RequestHeaderFieldsTooLarge;
             break;
 
          case InternalServerError:

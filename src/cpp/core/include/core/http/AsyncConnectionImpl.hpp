@@ -686,12 +686,19 @@ private:
             }
             END_LOCK_MUTEX
 
-            // error - return content too large, or bad request
+            // error - return content too large, headers too large, or bad
+            // request
             if (status == RequestParser::error)
             {
                if (requestParser_.bodyTooLarge())
                {
                   response_.setStatusCode(http::status::ContentTooLarge);
+                  writeResponseAndLinger();
+               }
+               else if (requestParser_.headersTooLarge())
+               {
+                  // the client is still sending its headers
+                  response_.setStatusCode(http::status::RequestHeaderFieldsTooLarge);
                   writeResponseAndLinger();
                }
                else
@@ -810,7 +817,13 @@ private:
       if (response)
       {
          response_.assign(*response);
-         writeResponse();
+
+         // the filter answered before any of the body was parsed, and the
+         // client may still be sending it: see writeResponseAndLinger()
+         if (request_.contentLength() > 0)
+            writeResponseAndLinger();
+         else
+            writeResponse();
       }
       else
       {

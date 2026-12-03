@@ -1075,7 +1075,7 @@ public class PaneLayoutPreferencesPane extends PreferencesPane
    // which take about NON_GRID_HEIGHT. Each row gets half of the height that
    // leaves in the dialog, capped by the window height as the dialog is, so
    // the pane fits short windows too.
-   private final static int NON_GRID_HEIGHT = 150;
+   private final static int NON_GRID_HEIGHT = 154;
    private final static int ROW_CHROME_HEIGHT = 40;
 
    // Grid cells are at least 160px tall (.paneLayoutTable in PreferencesDialog.css),

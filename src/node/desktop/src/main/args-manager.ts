@@ -30,6 +30,7 @@ import { getComponentVersions } from './utils';
 import { resolveProjectFile } from './application-launch';
 import { existsSync } from 'fs';
 import { safeError } from '../core/err';
+import { kOzonePlatformFromConfigSwitch, kOzonePlatformSwitch, switchName } from './electron-flags';
 
 // RStudio command-line switches
 export const kRunDiagnosticsOption = '--run-diagnostics';
@@ -68,6 +69,73 @@ export const options: OptionList = {
   logDir: { arg: kLogDir, env: 'RS_LOG_DIR' },
   logConfFile: { arg: kNoArg, env: 'RS_LOG_CONF_FILE' },
 };
+
+// Switches that are for the launch they were given to: an instance started from this one
+// (see relaunchSwitches) would otherwise run diagnostics again, stage the same startup
+// screen, or take an update's reopen-project marker that isn't meant for it.
+const kOneLaunchSwitches = [kRunDiagnosticsOption, kAfterFailedUpdateOption, kDelaySession, kSessionExit].map(
+  switchName,
+);
+
+/**
+ * Whether Chromium has this '--name[=value]' argument in effect as given. It doesn't when a
+ * later argument set the switch again, perhaps in a spelling that isn't carried over ('-name',
+ * or another case on Windows), or when startup replaced its value from electron-flags.conf
+ * or RSTUDIO_CHROMIUM_ARGUMENTS. Nor does a name that isn't lower case, except on Windows:
+ * elsewhere Chromium matches names by case, and those of its switches are lower case.
+ */
+function isInEffect(arg: string): boolean {
+  const name = switchName(arg);
+  const equalsIndex = arg.indexOf('=');
+  const value = equalsIndex === -1 ? '' : arg.substring(equalsIndex + 1);
+
+  // Electron looks the name up in lower case
+  return app.commandLine.hasSwitch(name) && app.commandLine.getSwitchValue(name) === value;
+}
+
+/**
+ * The switches to start another instance of RStudio with (a restart, or a new window), so
+ * that what was set up on this instance's command line, such as a user data directory or a
+ * log level, holds for that one too. `args` is this instance's command line after the
+ * executable and, in a development build, the app's directory.
+ *
+ * Arguments that aren't switches are left out: they name what this instance was to open,
+ * and the new one is told what to open through its environment.
+ */
+export function relaunchSwitches(args: readonly string[]): string[] {
+  // Chromium reads anything after a '--' as a plain argument, not a switch
+  const terminatorIndex = args.indexOf('--');
+  const beforeTerminator = terminatorIndex === -1 ? args : args.slice(0, terminatorIndex);
+
+  // the same test as setUnswitchedArgs(), so that nothing the new instance would take as a
+  // file or project to open is passed on (Chromium also reads '-name' as a switch)
+  const switches = beforeTerminator.filter((arg) => arg.startsWith('--') && isInEffect(arg));
+
+  // in lower case, as the ones in effect are known to Chromium
+  const names = switches.map((arg) => switchName(arg).toLowerCase());
+
+  const ozoneFromConfig = names.includes(kOzonePlatformFromConfigSwitch);
+
+  return switches.filter((arg, index) => {
+    const name = names[index];
+    if (kOneLaunchSwitches.includes(name)) {
+      return false;
+    }
+
+    // the new instance reads the configuration itself, and relaunches for what it asks now
+    if (ozoneFromConfig && (name === kOzonePlatformFromConfigSwitch || name === kOzonePlatformSwitch)) {
+      return false;
+    }
+
+    // the new instance is started without this one's output streams, so its log would be
+    // lost; it uses the configured destination instead (rdesktop.log, by default)
+    if (name === kLoggerType && arg.endsWith('=stderr')) {
+      return false;
+    }
+
+    return true;
+  });
+}
 
 // !IMPORTANT: If some args should early exit the application, add them to `webpack.plugins.js`
 export class ArgsManager {
