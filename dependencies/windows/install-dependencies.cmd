@@ -121,10 +121,19 @@ set OPENSSL_URL=openssl-%OPENSSL_VERSION%.zip
 set OPENSSL_FOLDER=openssl-%OPENSSL_VERSION%
 set OPENSSL_OUTPUT=
 
+:: ARM64 (with 'arm64'): its own folder, so x64's openssl-%OPENSSL_VERSION% isn't taken as ARM64's
+set OPENSSL_ARM64_URL=openssl-%OPENSSL_VERSION%-arm64.zip
+set OPENSSL_ARM64_FOLDER=openssl-%OPENSSL_VERSION%\openssl-%OPENSSL_VERSION%-release-arm64
+set OPENSSL_ARM64_OUTPUT=
+
 
 set BOOST_URL=Boost/boost-%BOOST_VERSION%-win-msvc%MSVC_TOOLSET_VERSION%.zip
 set BOOST_FOLDER=boost-%BOOST_VERSION%-win-msvc%MSVC_TOOLSET_VERSION%
 set BOOST_OUTPUT=
+
+set BOOST_ARM64_URL=Boost/boost-%BOOST_VERSION%-win-msvc%MSVC_TOOLSET_VERSION%-arm64.zip
+set BOOST_ARM64_FOLDER=boost-%BOOST_VERSION%-win-msvc%MSVC_TOOLSET_VERSION%-arm64
+set BOOST_ARM64_OUTPUT=
 
 
 set RESHACKER_URL=resource-hacker/resource_hacker.zip
@@ -166,11 +175,10 @@ set LIBCLANG_URL=libclang-windows-%LIBCLANG_VERSION%.zip
 set LIBCLANG_FOLDER=libclang\%LIBCLANG_VERSION%
 set LIBCLANG_OUTPUT=
 
-:: ARM64 libclang (with 'arm64'): from LLVM's own Windows ARM64 release
-set LIBCLANG_ARM64_NAME=clang+llvm-%LIBCLANG_ARM64_VERSION%-aarch64-pc-windows-msvc
-set LIBCLANG_ARM64_ARCHIVE=%LIBCLANG_ARM64_NAME%.tar.xz
-set LIBCLANG_ARM64_URL=https://github.com/llvm/llvm-project/releases/download/llvmorg-%LIBCLANG_ARM64_VERSION%/clang%%2Bllvm-%LIBCLANG_ARM64_VERSION%-aarch64-pc-windows-msvc.tar.xz
-set LIBCLANG_ARM64_SHA256=fa5a25df6a1405fdfb9942f4d5cc73bfc3b8b31cfd43ee2fbd43bd2e3168be01
+:: ARM64 libclang (with 'arm64'): LLVM's ARM64 libclang.dll, zipped as x64's is
+set LIBCLANG_ARM64_URL=libclang-windows-%LIBCLANG_ARM64_VERSION%-arm64.zip
+set LIBCLANG_ARM64_FOLDER=libclang\%LIBCLANG_ARM64_VERSION%
+set LIBCLANG_ARM64_OUTPUT=
 
 
 set NODEBUILD_VERSION=%RSTUDIO_NODE_VERSION%
@@ -324,63 +332,47 @@ cd /d "%WINDOWS_SCRIPTS_DIR%"
 
 if not "%ARM64%" == "1" goto :eof
 
-:: ARM64 libraries for the ARM64 rsession (make-package.bat arm64), built into
-:: WINDOWS_INSTALL_DIR beside the x64 ones: natively on ARM64, cross-compiled on x64.
+:: ARM64 libraries for the ARM64 rsession (make-package.bat arm64), downloaded
+:: beside the x64 ones as x64's are; SOCI and SQLite are built for both.
+:: The helper makes each folder before downloading, so a failed download leaves
+:: one that later runs take as installed: check a file from each archive instead.
 echo -- Installing ARM64 dependencies
-set BOOST_ARCH=arm64
-set OPENSSL_ARCH=arm64
-set SOCI_ARCH=arm64
+cd /d "%WINDOWS_INSTALL_DIR%"
 
-:: installed only once Boost's CMake package is there, which SOCI needs; b2 makes
-:: the lib folder early, so a build that stopped partway would otherwise pass
 set BOOST_ARM64_INSTALLED=1
 for %%V in (debug release) do (
-  if not exist "%WINDOWS_INSTALL_DIR%\boost-%BOOST_VERSION%-win-msvc%MSVC_TOOLSET_VERSION%-%%V-static\boostarm64\lib\cmake\Boost-%BOOST_VERSION%\BoostConfig.cmake" set BOOST_ARM64_INSTALLED=0
+  if not exist "boost-%BOOST_VERSION%-win-msvc%MSVC_TOOLSET_VERSION%-%%V-static\boostarm64\lib\cmake\Boost-%BOOST_VERSION%\BoostConfig.cmake" set BOOST_ARM64_INSTALLED=0
 )
-if "%BOOST_ARM64_INSTALLED%" == "1" (
-  echo -- ARM64 Boost is already installed
-) else (
-  pushd "%WINDOWS_SCRIPTS_DIR%install-boost"
-  R --vanilla -s -f install-boost.R --args debug static
-  if ERRORLEVEL 1 exit /b 1
-  R --vanilla -s -f install-boost.R --args release static
-  if ERRORLEVEL 1 exit /b 1
-  popd
+if "%BOOST_ARM64_INSTALLED%" == "0" if exist %BOOST_ARM64_FOLDER% rmdir /s /q %BOOST_ARM64_FOLDER%
+%RUN% install BOOST_ARM64
+for %%V in (debug release) do (
+  if not exist "boost-%BOOST_VERSION%-win-msvc%MSVC_TOOLSET_VERSION%-%%V-static\boostarm64\lib\cmake\Boost-%BOOST_VERSION%\BoostConfig.cmake" (
+    echo ^^!^^! ERROR: ARM64 Boost install failed: no %%V BoostConfig.cmake in boostarm64.
+    exit /b 1
+  )
 )
 
-if exist "%WINDOWS_INSTALL_DIR%\openssl-%OPENSSL_VERSION%\openssl-%OPENSSL_VERSION%-release-arm64\lib\libcrypto.lib" (
-  echo -- ARM64 OpenSSL is already installed
-) else (
-  pushd "%WINDOWS_SCRIPTS_DIR%install-openssl"
-  R --vanilla -s -f install-openssl.R
-  if ERRORLEVEL 1 exit /b 1
-  popd
+set OPENSSL_ARM64_INSTALLED=1
+for %%V in (debug release) do (
+  if not exist "openssl-%OPENSSL_VERSION%\openssl-%OPENSSL_VERSION%-%%V-arm64\lib\libcrypto.lib" set OPENSSL_ARM64_INSTALLED=0
+)
+if "%OPENSSL_ARM64_INSTALLED%" == "0" if exist %OPENSSL_ARM64_FOLDER% rmdir /s /q %OPENSSL_ARM64_FOLDER%
+%RUN% install OPENSSL_ARM64
+for %%V in (debug release) do (
+  if not exist "openssl-%OPENSSL_VERSION%\openssl-%OPENSSL_VERSION%-%%V-arm64\lib\libcrypto.lib" (
+    echo ^^!^^! ERROR: ARM64 OpenSSL install failed: no %%V libcrypto.lib.
+    exit /b 1
+  )
 )
 
+set SOCI_ARCH=arm64
 call "%WINDOWS_SCRIPTS_DIR%install-soci.cmd"
 if ERRORLEVEL 1 exit /b 1
 
-set "LIBCLANG_ARM64_DIR=%COMMON_INSTALL_DIR%\libclang\%LIBCLANG_ARM64_VERSION%\arm64"
-if exist "%LIBCLANG_ARM64_DIR%\libclang.dll" (
-  echo -- ARM64 libclang is already installed
-  goto :eof
-)
-echo -- Downloading %LIBCLANG_ARM64_ARCHIVE%
 cd /d "%COMMON_INSTALL_DIR%"
-curl -fL -o "%LIBCLANG_ARM64_ARCHIVE%" "%LIBCLANG_ARM64_URL%"
-if ERRORLEVEL 1 exit /b 1
-powershell -NoProfile -Command "if ((Get-FileHash -Algorithm SHA256 '%LIBCLANG_ARM64_ARCHIVE%').Hash -ne '%LIBCLANG_ARM64_SHA256%') { exit 1 }"
-if ERRORLEVEL 1 (
-  echo ^^!^^! ERROR: %LIBCLANG_ARM64_ARCHIVE% does not match its SHA-256 %LIBCLANG_ARM64_SHA256%
+if exist %LIBCLANG_ARM64_FOLDER% if not exist %LIBCLANG_ARM64_FOLDER%\arm64\libclang.dll rmdir /s /q %LIBCLANG_ARM64_FOLDER%
+%RUN% install LIBCLANG_ARM64
+if not exist %LIBCLANG_ARM64_FOLDER%\arm64\libclang.dll (
+  echo ^^!^^! ERROR: ARM64 libclang install failed: %LIBCLANG_ARM64_FOLDER%\arm64\libclang.dll not found.
   exit /b 1
 )
-:: only libclang.dll is needed from the full LLVM toolchain; Windows' own tar,
-:: not one found on PATH, reads .tar.xz without unpacking the whole archive
-if not exist "%LIBCLANG_ARM64_DIR%" mkdir "%LIBCLANG_ARM64_DIR%"
-"%SystemRoot%\System32\tar.exe" -xf "%LIBCLANG_ARM64_ARCHIVE%" --strip-components=2 -C "%LIBCLANG_ARM64_DIR%" "%LIBCLANG_ARM64_NAME%/bin/libclang.dll"
-if ERRORLEVEL 1 exit /b 1
-if not exist "%LIBCLANG_ARM64_DIR%\libclang.dll" (
-  echo ^^!^^! ERROR: libclang.dll not found in %LIBCLANG_ARM64_ARCHIVE%
-  exit /b 1
-)
-del "%LIBCLANG_ARM64_ARCHIVE%"
