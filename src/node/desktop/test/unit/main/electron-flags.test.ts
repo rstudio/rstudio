@@ -60,6 +60,7 @@ function portalVersion(inputs: Partial<FileDialogInputs>) {
     platform: 'linux',
     currentDesktop: '',
     hasRequiredVersionSwitch: false,
+    chromiumArguments: '',
     ...inputs,
   });
 }
@@ -256,6 +257,20 @@ describe('Electron flags', () => {
 
     it('leaves a required version set by the user alone', () => {
       assert.isUndefined(portalVersion({ hasRequiredVersionSwitch: true }));
+
+      for (const piece of [
+        '--xdg-portal-required-version=3',
+        '--xdg-portal-required-version',
+        '--XDG-Portal-Required-Version=4',
+      ]) {
+        assert.isUndefined(portalVersion({ chromiumArguments: `--disable-gpu ${piece}` }), piece);
+      }
+    });
+
+    it('is not affected by other Chromium arguments', () => {
+      for (const chromiumArguments of ['--disable-gpu', 'xdg-portal-required-version=3', '--xdg-portal=3']) {
+        assert.strictEqual(portalVersion({ chromiumArguments }), '4294967295', chromiumArguments);
+      }
     });
 
     it('applies only on Linux', () => {

@@ -229,6 +229,13 @@ export interface FileDialogInputs {
   currentDesktop: string;
   /** whether the command line, or electron-flags.conf, sets --xdg-portal-required-version */
   hasRequiredVersionSwitch: boolean;
+  /** the value of RSTUDIO_CHROMIUM_ARGUMENTS */
+  chromiumArguments: string;
+}
+
+/** Whether an RSTUDIO_CHROMIUM_ARGUMENTS piece sets --xdg-portal-required-version. */
+function isXdgPortalRequiredVersionChromiumArgument(piece: string): boolean {
+  return piece.startsWith('-') && switchName(piece).toLowerCase() === kXdgPortalRequiredVersionSwitch;
 }
 
 /**
@@ -245,7 +252,13 @@ export interface FileDialogInputs {
  * appeared to do nothing (https://github.com/rstudio/rstudio/issues/19908).
  */
 export function xdgPortalRequiredVersion(inputs: FileDialogInputs): string | undefined {
-  if (inputs.platform !== 'linux' || inputs.hasRequiredVersionSwitch) {
+  if (inputs.platform !== 'linux') {
+    return undefined;
+  }
+
+  // the user's own value stands, wherever it was given
+  const fromEnv = inputs.chromiumArguments.split(' ').some(isXdgPortalRequiredVersionChromiumArgument);
+  if (inputs.hasRequiredVersionSwitch || fromEnv) {
     return undefined;
   }
 

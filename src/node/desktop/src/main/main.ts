@@ -155,13 +155,13 @@ class RStudioMain {
   }
 
   // Must follow initializeAppConfig(), whose electron-flags.conf may set the
-  // switch. A value in RSTUDIO_CHROMIUM_ARGUMENTS replaces this one later (see
-  // augmentCommandLineArguments).
+  // switch.
   private initializeFileDialogs() {
     const requiredVersion = xdgPortalRequiredVersion({
       platform: process.platform,
       currentDesktop: getenv('XDG_CURRENT_DESKTOP'),
       hasRequiredVersionSwitch: app.commandLine.hasSwitch(kXdgPortalRequiredVersionSwitch),
+      chromiumArguments: getenv('RSTUDIO_CHROMIUM_ARGUMENTS'),
     });
     if (requiredVersion === undefined) {
       return;
