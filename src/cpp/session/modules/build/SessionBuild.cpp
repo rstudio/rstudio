@@ -1528,7 +1528,13 @@ private:
       if (!options_.configureArgs.empty())
          cmd += " " + options_.configureArgs;
 
-      enqueMakefileCommandString(cmd, sourcePath, buildPath);
+      // configure has no equivalent of make's -C, so an out-of-tree
+      // build directory is named on a line of its own
+      std::string preamble = "==> " + cmd + "\n";
+      if (!(buildPath == sourcePath))
+         preamble += "Build directory: " + module_context::createAliasedPath(buildPath) + "\n";
+
+      enqueBuildOutput(module_context::kCompileOutputCommand, preamble + "\n");
       successMessage_ = "\nConfigure completed";
 
       module_context::processSupervisor().runCommand(cmd,
@@ -1569,7 +1575,13 @@ private:
       // install the gcc error parser
       initErrorParser(buildPath, gccErrorParser(buildPath));
 
-      std::string make = "make";
+      // an out-of-tree build is run with make's own -C, so that the
+      // command shown in the output says which build this is
+      shell_utils::ShellCommand makeCommand("make");
+      if (!(buildPath == sourcePath))
+         makeCommand << shell_utils::EscapeFilesOnly << "-C" << buildPath;
+
+      std::string make = makeCommand;
       if (!options_.makefileArgs.empty())
          make += " " + options_.makefileArgs;
 
@@ -1588,7 +1600,7 @@ private:
          successMessage_ = "\nClean completed";
       }
 
-      enqueMakefileCommandString(cmd, sourcePath, buildPath);
+      enqueCommandString(cmd);
 
       module_context::processSupervisor().runCommand(cmd,
                                                      options,
@@ -1946,20 +1958,6 @@ private:
    {
       enqueBuildOutput(module_context::kCompileOutputCommand,
                        "==> " + cmd + "\n\n");
-   }
-
-   // The command preamble for configure and make. It names the directory
-   // they run in when that is not where the sources are, as nothing else
-   // in the output of an out-of-tree build says which build this is.
-   void enqueMakefileCommandString(const std::string& cmd,
-                                   const FilePath& sourcePath,
-                                   const FilePath& buildPath)
-   {
-      std::string preamble = "==> " + cmd + "\n";
-      if (!(buildPath == sourcePath))
-         preamble += "Build directory: " + module_context::createAliasedPath(buildPath) + "\n";
-
-      enqueBuildOutput(module_context::kCompileOutputCommand, preamble + "\n");
    }
 
    void enqueBuildErrors(const json::Array& errors)

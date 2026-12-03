@@ -107,8 +107,7 @@ test.describe('Build pane for a Makefile project', () => {
 
     // The output names the command that ran, and says when it has finished.
     // An out-of-tree build also says where it is building.
-    await expect(buildOutput).toContainText('==> make');
-    await expect(buildOutput).toContainText(/Build directory: .*confproj\/out/);
+    await expect(buildOutput).toContainText(/==> make -C '.*confproj\/out'/);
     await expect(buildOutput).toContainText('Build completed');
 
     // A makefile may rely on R_HOME to find the session's R.
@@ -129,7 +128,7 @@ test.describe('Build pane for a Makefile project', () => {
     await expect(page.locator(NO_BTN)).toBeHidden();
 
     await executeCommand(page, 'cleanAll');
-    await expect(buildOutput).toContainText('==> make clean', { timeout: 30000 });
+    await expect(buildOutput).toContainText(/==> make -C '.*confproj\/out' clean/, { timeout: 30000 });
     await expect(buildOutput).toContainText('Clean completed');
 
     // The inferred build type stays out of the project file.
@@ -157,6 +156,6 @@ test.describe('Build pane for a Makefile project', () => {
 
     // A build in the project's own directory has no need to name it.
     await expect(page.locator(BUILD_OUTPUT)).toContainText('Build completed');
-    await expect(page.locator(BUILD_OUTPUT)).not.toContainText('Build directory:');
+    await expect(page.locator(BUILD_OUTPUT)).not.toContainText('make -C');
   });
 });
