@@ -148,6 +148,8 @@ bool isWin7OrLater();
 Error makeFileHidden(const FilePath& path);
 Error copyMetafileToClipboard(const FilePath& path);
 void ensureLongPath(FilePath* pFilePath);
+
+// value and *pResult are UTF-8
 Error expandEnvironmentVariables(std::string value, std::string* pResult);
 FilePath expandComSpec();
 

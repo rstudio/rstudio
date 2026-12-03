@@ -23,6 +23,7 @@
 
 #include <core/system/Types.hpp>
 
+#include <functional>
 #include <vector>
 
 namespace rstudio {
@@ -49,6 +50,19 @@ namespace xdg {
  * resolve them against a different user, supply their name and home directory using
  * the boost::optional arguments.
  */
+
+// Resolves a path taken from one of those environment variables: expands $USER, $HOSTNAME
+// and $HOME, then a leading '~', and completes a relative path against the current
+// directory.
+//
+// 'homeDir' is not called for an absolute path that doesn't mention $HOME, because looking
+// the home directory up can be slow: on Windows it may be a Documents folder redirected to
+// a network share, and checking that an unreachable share exists takes a network timeout
+// (https://github.com/rstudio/rstudio/issues/19874). It is still called for a relative
+// path, where it is the fallback for a current directory that no longer exists.
+FilePath resolveXdgDir(const std::string& path,
+                       const boost::optional<std::string>& user,
+                       const std::function<FilePath()>& homeDir);
 
 // Returns the RStudio XDG user config directory.
 //
