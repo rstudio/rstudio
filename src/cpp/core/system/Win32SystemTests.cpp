@@ -1038,6 +1038,99 @@ TEST(Win32SystemTest, RegistryKeyGetStringValueIsUtf8)
    EXPECT_EQ("C:\\Z\xC3\xBCrich-\xE6\x97\xA5\xE6\x9C\xAC\\Caf\xC3\xA9", value);
 
    EXPECT_EQ("missing", key.getStringValue("Missing", "missing"));
+
+   // longer than the buffer the read starts with, and stored with no terminator
+   std::wstring longData(1000, L'x');
+   longData += L"日";
+   result = ::RegSetValueExW(
+         key.handle(),
+         L"Long",
+         0,
+         REG_SZ,
+         reinterpret_cast<const BYTE*>(longData.data()),
+         static_cast<DWORD>(longData.size() * sizeof(wchar_t)));
+   ASSERT_EQ(ERROR_SUCCESS, result);
+
+   error = key.getStringValue("Long", &value);
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_EQ(std::string(1000, 'x') + "\xE6\x97\xA5", value);
+}
+
+// The documented limit on a key name is 255 characters, but Windows 11 makes
+// a key with 256; keyNames() must not lose a name to either figure.
+TEST(Win32SystemTest, RegistryKeyNamesOfAnyLength)
+{
+   std::string subKey = "Software\\RStudio-Tests-" + generateUuid(false);
+   std::wstring wideSubKey = string_utils::utf8ToWide(subKey);
+
+   BOOST_SCOPE_EXIT(&wideSubKey)
+   {
+      ::RegDeleteTreeW(HKEY_CURRENT_USER, wideSubKey.c_str());
+   }
+   BOOST_SCOPE_EXIT_END
+
+   RegistryKey parent;
+   Error error = parent.create(HKEY_CURRENT_USER, subKey, KEY_READ | KEY_WRITE);
+   ASSERT_FALSE(error) << error.asString();
+
+   std::vector<std::wstring> wideNames = {
+      std::wstring(255, L'日'),
+      std::wstring(256, L'x'),
+      L"short",
+   };
+
+   // a name Windows turns down is not one keyNames() has to return
+   std::vector<std::string> expected;
+   for (const std::wstring& wideName : wideNames)
+   {
+      HKEY hChild = nullptr;
+      LONG result = ::RegCreateKeyExW(
+            parent.handle(),
+            wideName.c_str(),
+            0,
+            nullptr,
+            REG_OPTION_NON_VOLATILE,
+            KEY_READ,
+            nullptr,
+            &hChild,
+            nullptr);
+      if (result != ERROR_SUCCESS)
+         continue;
+
+      ::RegCloseKey(hChild);
+      expected.push_back(string_utils::wideToUtf8(wideName));
+   }
+   ASSERT_LE(2u, expected.size());
+
+   std::vector<std::string> names = parent.keyNames();
+   std::sort(expected.begin(), expected.end());
+   std::sort(names.begin(), names.end());
+   EXPECT_EQ(expected, names);
+}
+
+// Without the right to enumerate, RegEnumKeyExW fails the same way at every
+// index: keyNames() has to give up, not carry on to the next one.
+TEST(Win32SystemTest, RegistryKeyNamesStopOnError)
+{
+   std::string subKey = "Software\\RStudio-Tests-" + generateUuid(false);
+   std::wstring wideSubKey = string_utils::utf8ToWide(subKey);
+
+   BOOST_SCOPE_EXIT(&wideSubKey)
+   {
+      ::RegDeleteTreeW(HKEY_CURRENT_USER, wideSubKey.c_str());
+   }
+   BOOST_SCOPE_EXIT_END
+
+   {
+      RegistryKey child;
+      Error error = child.create(HKEY_CURRENT_USER, subKey + "\\Child", KEY_READ);
+      ASSERT_FALSE(error) << error.asString();
+   }
+
+   RegistryKey key;
+   Error error = key.open(HKEY_CURRENT_USER, subKey, KEY_SET_VALUE);
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_TRUE(key.keyNames().empty());
 }
 
 } // end namespace tests

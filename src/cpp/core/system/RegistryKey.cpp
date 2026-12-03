@@ -197,44 +197,48 @@ Error RegistryKey::getStringValue(std::string name, std::string *pValue)
 
 std::vector<std::string> RegistryKey::keyNames()
 {
-   if (!hKey_)
-      return std::vector<std::string>();
-
-   LONG result;
-
-   DWORD subKeys, maxLen;
-   result = ::RegQueryInfoKeyW(hKey_, nullptr, nullptr, nullptr, &subKeys, &maxLen,
-                               nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
-
-
-   std::vector<wchar_t> nameBuffer(maxLen+2);
    std::vector<std::string> results;
-   results.reserve(subKeys);
+   if (!hKey_)
+      return results;
 
-   for (DWORD i = 0; ; i++)
+   // room for the documented limit of 255 characters; Windows accepts longer
+   // names than that, so the buffer grows when one turns up
+   const std::size_t kMaxNameBuffer = 32768;
+   std::vector<wchar_t> nameBuffer(256);
+
+   DWORD index = 0;
+   while (true)
    {
       DWORD size = static_cast<DWORD>(nameBuffer.size());
       LONG result = ::RegEnumKeyExW(hKey_,
-                                    i,
+                                    index,
                                     &nameBuffer[0],
                                     &size,
                                     nullptr, nullptr, nullptr, nullptr);
-      switch (result)
+
+      // the call does not report how much room the name needs
+      if (result == ERROR_MORE_DATA && nameBuffer.size() < kMaxNameBuffer)
       {
-      case ERROR_SUCCESS:
-         results.push_back(string_utils::wideToUtf8(std::wstring(&nameBuffer[0], size)));
+         nameBuffer.resize(nameBuffer.size() * 2);
+         continue;
+      }
+
+      if (result == ERROR_NO_MORE_ITEMS)
          break;
-      case ERROR_NO_MORE_ITEMS:
-         return results;
-      default:
-         Error error = systemError(result, ERROR_LOCATION);
-         LOG_ERROR(error);
+
+      // an error here (access denied, say) comes back for every index, so
+      // moving on to the next one would never reach the end
+      if (result != ERROR_SUCCESS)
+      {
+         LOG_ERROR(systemError(result, ERROR_LOCATION));
          break;
       }
 
+      results.push_back(string_utils::wideToUtf8(std::wstring(&nameBuffer[0], size)));
+      index++;
    }
 
-   return std::vector<std::string>();
+   return results;
 }
 
 } // namespace system
