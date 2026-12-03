@@ -885,8 +885,10 @@ export type RStudioProcessSnapshot = ReadonlyMap<number, string>;
 
 /**
  * Relaunch RStudio after a full quit+restart triggered from the IDE.
- * The doRestart() flow quits Electron entirely and opens a new window without
- * our CDP flag. We wait for the old process to exit, kill the non-CDP restart
+ * The doRestart() flow quits Electron entirely and opens a new window. That
+ * instance is started with our switches, but before the old process has
+ * released the CDP port, so its own bind fails and it never serves CDP
+ * (rstudio#17519). We wait for the old process to exit, kill the restart
  * instance, and launch a fresh CDP-enabled session.
  *
  * `processesBefore` must be captured with snapshotRStudioProcesses() BEFORE
@@ -924,11 +926,11 @@ export async function relaunchAfterRestart(
   console.log(`Old RStudio exited (code ${rstudioProcess.exitCode})`);
   await browser.close().catch(() => {});
 
-  // Wait for the non-CDP restart instance to spawn
+  // Wait for the restart instance to spawn
   await sleep(5000);
 
   // Kill every RStudio process that wasn't already running when the caller
-  // took its snapshot -- i.e. the non-CDP restart instance.
+  // took its snapshot -- i.e. the restart instance.
   const processesAfter = snapshotRStudioProcesses();
   const newPids = [...processesAfter]
     .filter(([pid, start]) => processesBefore.get(pid) !== start)

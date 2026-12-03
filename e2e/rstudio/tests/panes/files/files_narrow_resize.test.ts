@@ -22,7 +22,7 @@ const MIDDLE_COLUMN_SPLITTER = '#rstudio_middle_column_splitter';
 // recomputed on every resize.
 const BOUNDARY_WIDTH = 500;
 
-// Where the drag ends. Below 260px (the Name column's 204px minimum, plus the
+// Where the drag ends. Below 260px (the Name column's 174px minimum, plus the
 // check and icon columns) the Size and Modified columns are both gone, so the
 // drag crosses every layout FilesList computes below the boundary.
 const NARROW_WIDTH = 220;
