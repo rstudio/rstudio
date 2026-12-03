@@ -304,6 +304,13 @@ FilePath makefileBuildPath(const projects::RProjectBuildOptions& options)
    return resolveBuildDir(sourcePath, options.configureBuildDir);
 }
 
+// Whether the directory holds the sources of R itself, going by the
+// template for the script that launches the R being built.
+bool isRSourceDirectory(const FilePath& sourcePath)
+{
+   return sourcePath.completeChildPath("src/scripts/R.sh.in").exists();
+}
+
 class Build : boost::noncopyable,
               public boost::enable_shared_from_this<Build>
 {
@@ -405,6 +412,17 @@ private:
       else if (config.buildType == r_util::kBuildTypeMakefile)
       {
          FilePath buildPath = makefileBuildPath(options_);
+
+         // A build of R runs the R it has just built, which warns each time
+         // it starts if R_HOME names another installation -- here, the one
+         // this session runs. Other projects keep these variables, as their
+         // makefiles may use them to find the session's R.
+         if (isRSourceDirectory(buildTargetPath))
+         {
+            for (const char* name : { "R_HOME", "R_SHARE_DIR", "R_INCLUDE_DIR", "R_DOC_DIR" })
+               core::system::unsetenv(&environment, name);
+         }
+
          options.environment = environment;
          options.workingDir = buildPath;
 

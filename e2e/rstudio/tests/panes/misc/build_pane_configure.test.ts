@@ -35,9 +35,14 @@ all: greeting.txt
 greeting.txt: greeting.in
 	sed -e "s|GREETING|@greeting@|" $< > $@
 	@echo "built greeting.txt"
+	@echo "R_HOME=[$$R_HOME]"
 
 clean:
 	rm -f greeting.txt
+`;
+
+const R_HOME_MAKEFILE = String.raw`all:
+	@echo "R_HOME=[$$R_HOME]"
 `;
 
 const RPROJ = `Version: 1.0
@@ -48,7 +53,7 @@ SaveWorkspace: Default
 
 // configure scripts are not run on Windows, where a project that has one
 // (R itself, for instance) is built some other way
-test.describe('Build pane for a configure-based project', () => {
+test.describe('Build pane for a Makefile project', () => {
   test.skip(process.platform === 'win32', 'configure projects are not inferred on Windows');
 
   const sandbox = useSuiteSandbox();
@@ -98,6 +103,9 @@ test.describe('Build pane for a configure-based project', () => {
     // Now that the build directory has a Makefile, Build runs make there.
     await executeCommand(page, 'buildAll');
     await expect(buildOutput).toContainText('built greeting.txt', { timeout: 30000 });
+
+    // A makefile may rely on R_HOME to find the session's R.
+    await expect(buildOutput).toContainText(/R_HOME=\[.+\]/);
     expect(
       await consoleActions.evalRString(`readLines(${rPathLiteral(`${buildDir}/greeting.txt`)})`),
     ).toBe('bonjour');
@@ -117,5 +125,23 @@ test.describe('Build pane for a configure-based project', () => {
     expect(
       await consoleActions.evalRLogical(`any(grepl("BuildType", readLines(${rPathLiteral(projectFile)})))`),
     ).toBe(false);
+  });
+
+  test('builds the R sources without the session R_HOME', async ({ rstudioPage: page }) => {
+    test.setTimeout(120000);
+
+    const projectDir = `${sandbox.dir.replace(/\\/g, '/')}/rsources`;
+
+    // The R it builds would warn, each time it starts, about an R_HOME
+    // naming the session's R. The launcher template marks the R sources.
+    await seedSandboxFile(page, projectDir, 'src/scripts/R.sh.in', '#!/bin/sh\n');
+    await seedSandboxFile(page, projectDir, 'Makefile', R_HOME_MAKEFILE);
+    await seedSandboxFile(page, projectDir, 'rsources.Rproj', RPROJ);
+
+    await openProject(page, `${projectDir}/rsources.Rproj`);
+    await expect(page.locator(BUILD_TAB)).toBeVisible();
+
+    await executeCommand(page, 'buildAll');
+    await expect(page.locator(BUILD_OUTPUT)).toContainText('R_HOME=[]', { timeout: 30000 });
   });
 });
