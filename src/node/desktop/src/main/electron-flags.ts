@@ -227,15 +227,11 @@ export interface FileDialogInputs {
   platform: NodeJS.Platform;
   /** the value of XDG_CURRENT_DESKTOP */
   currentDesktop: string;
-  /** whether the command line, or electron-flags.conf, sets --xdg-portal-required-version */
+  /**
+   * whether --xdg-portal-required-version is set: on the command line, in
+   * electron-flags.conf, or in RSTUDIO_CHROMIUM_ARGUMENTS
+   */
   hasRequiredVersionSwitch: boolean;
-  /** the value of RSTUDIO_CHROMIUM_ARGUMENTS */
-  chromiumArguments: string;
-}
-
-/** Whether an RSTUDIO_CHROMIUM_ARGUMENTS piece sets --xdg-portal-required-version. */
-function isXdgPortalRequiredVersionChromiumArgument(piece: string): boolean {
-  return piece.startsWith('-') && switchName(piece).toLowerCase() === kXdgPortalRequiredVersionSwitch;
 }
 
 /**
@@ -256,9 +252,8 @@ export function xdgPortalRequiredVersion(inputs: FileDialogInputs): string | und
     return undefined;
   }
 
-  // the user's own value stands, wherever it was given
-  const fromEnv = inputs.chromiumArguments.split(' ').some(isXdgPortalRequiredVersionChromiumArgument);
-  if (inputs.hasRequiredVersionSwitch || fromEnv) {
+  // the user's own value stands
+  if (inputs.hasRequiredVersionSwitch) {
     return undefined;
   }
 

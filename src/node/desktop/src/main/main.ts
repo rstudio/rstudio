@@ -154,14 +154,15 @@ class RStudioMain {
     app.commandLine.appendSwitch('enable-blink-features', 'MiddleClickAutoscroll');
   }
 
-  // Must follow initializeAppConfig(), whose electron-flags.conf may set the
-  // switch.
+  // Must follow initializeAppConfig() and Application.beforeAppReady(), which
+  // apply electron-flags.conf and RSTUDIO_CHROMIUM_ARGUMENTS: either may set
+  // the switch. That is not too late, as Electron reads the switch when it
+  // first creates a file dialog.
   private initializeFileDialogs() {
     const requiredVersion = xdgPortalRequiredVersion({
       platform: process.platform,
       currentDesktop: getenv('XDG_CURRENT_DESKTOP'),
       hasRequiredVersionSwitch: app.commandLine.hasSwitch(kXdgPortalRequiredVersionSwitch),
-      chromiumArguments: getenv('RSTUDIO_CHROMIUM_ARGUMENTS'),
     });
     if (requiredVersion === undefined) {
       return;
@@ -186,11 +187,11 @@ class RStudioMain {
       logger().logWarning(this.ozoneMessage);
     }
     this.initializeAppConfig();
-    this.initializeFileDialogs();
 
     if (!parseStatus(await rstudio.beforeAppReady())) {
       return;
     }
+    this.initializeFileDialogs();
     startupCheckpoint('before-app-ready-done');
 
     await app.whenReady();
