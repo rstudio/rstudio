@@ -60,6 +60,10 @@ void handlePing(const http::Request& request, http::Response* pResponse)
 
 const char* const kRefuseHeader = "X-Test-Refuse";
 
+// Set by the test's response filter to the kRefuseHeader value of the request
+// it was shown.
+const char* const kSeenByResponseFilterHeader = "X-Test-Seen-By-Response-Filter";
+
 // Refuses any request that carries kRefuseHeader.
 class AdmissionTestServer : public TcpIpAsyncServer
 {
@@ -212,12 +216,24 @@ protected:
             return false;
          });
 
+      server_.setResponseFilter(
+         [](const http::Request& originalRequest, http::Response* pResponse)
+         {
+            pResponse->setHeader(
+               kSeenByResponseFilterHeader,
+               originalRequest.headerValue(kRefuseHeader));
+         });
+
       error = server_.run(1);
       ASSERT_FALSE(error) << error.getSummary();
    }
 
    void TearDown() override
    {
+      // stop() assumes run() got as far as accepting connections
+      if (!server_.isRunning())
+         return;
+
       server_.stop();
       server_.waitUntilStopped();
    }
@@ -283,6 +299,10 @@ protected:
    {
       EXPECT_FALSE(response.timedOut);
       EXPECT_EQ(0u, response.text.find("HTTP/1.1 403 ")) << response.text;
+      EXPECT_NE(
+         std::string::npos,
+         response.text.find(std::string(kSeenByResponseFilterHeader) + ": 1\r\n"))
+         << response.text;
       EXPECT_EQ(0, filterCalls_.load());
       EXPECT_EQ(0, handlerCalls_.load());
       EXPECT_EQ(0, uploadCalls_.load());
