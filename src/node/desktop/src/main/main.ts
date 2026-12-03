@@ -34,8 +34,10 @@ import {
   ElectronFlagsConfig,
   isOzonePlatformSwitchName,
   kOzonePlatformSwitch,
+  kXdgPortalRequiredVersionSwitch,
   loadElectronFlags,
   planOzoneRelaunch,
+  xdgPortalRequiredVersion,
 } from './electron-flags';
 
 interface ElectronFlagsLoad {
@@ -152,6 +154,25 @@ class RStudioMain {
     app.commandLine.appendSwitch('enable-blink-features', 'MiddleClickAutoscroll');
   }
 
+  // Must follow initializeAppConfig(), whose electron-flags.conf may set the
+  // switch. A value in RSTUDIO_CHROMIUM_ARGUMENTS replaces this one later (see
+  // augmentCommandLineArguments).
+  private initializeFileDialogs() {
+    const requiredVersion = xdgPortalRequiredVersion({
+      platform: process.platform,
+      currentDesktop: getenv('XDG_CURRENT_DESKTOP'),
+      hasRequiredVersionSwitch: app.commandLine.hasSwitch(kXdgPortalRequiredVersionSwitch),
+    });
+    if (requiredVersion === undefined) {
+      return;
+    }
+
+    logger().logDebug(
+      `XDG_CURRENT_DESKTOP is not set; using GTK file dialogs (--${kXdgPortalRequiredVersionSwitch}=${requiredVersion})`,
+    );
+    app.commandLine.appendSwitch(kXdgPortalRequiredVersionSwitch, requiredVersion);
+  }
+
   private async startup(): Promise<void> {
     await this.initializeRenderingEngine();
     await this.initializeAccessibility();
@@ -165,6 +186,7 @@ class RStudioMain {
       logger().logWarning(this.ozoneMessage);
     }
     this.initializeAppConfig();
+    this.initializeFileDialogs();
 
     if (!parseStatus(await rstudio.beforeAppReady())) {
       return;
