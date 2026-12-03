@@ -957,8 +957,7 @@ public class RSConnectPublishButton extends Composite
 
       populating_ = true;
 
-      // the deployments are fetched for the content as it is now; its path and
-      // type can change (e.g. on Save As) before the answer arrives
+      // the content the lookup is started for: see isStaleApiLookup()
       final String contentPath = contentPath_;
       final int contentType = contentType_;
 
@@ -973,7 +972,7 @@ public class RSConnectPublishButton extends Composite
             @Override
             public void onResponseReceived(PlumberPublishInfo info)
             {
-               if (!isCurrentContent(contentPath, contentType))
+               if (isStaleApiLookup(contentPath, contentType))
                {
                   restartLookup();
                   return;
@@ -987,7 +986,7 @@ public class RSConnectPublishButton extends Composite
             public void onError(ServerError error)
             {
                Debug.logError(error);
-               if (!isCurrentContent(contentPath, contentType))
+               if (isStaleApiLookup(contentPath, contentType))
                {
                   restartLookup();
                   return;
@@ -1025,13 +1024,13 @@ public class RSConnectPublishButton extends Composite
          @Override
          public void onResponseReceived(JsArray<RSConnectDeploymentRecord> recs)
          {
-            if (!isCurrentContent(contentPath, contentType))
+            if (isStaleApiLookup(contentPath, contentType))
             {
                restartLookup();
                return;
             }
 
-            populatedPath_ = contentPath;
+            populatedPath_ = contentPath_;
             populating_ = false;
 
             setPreviousDeployments(recs, applicationPath);
@@ -1042,7 +1041,7 @@ public class RSConnectPublishButton extends Composite
          @Override
          public void onError(ServerError error)
          {
-            if (!isCurrentContent(contentPath, contentType))
+            if (isStaleApiLookup(contentPath, contentType))
             {
                restartLookup();
                return;
@@ -1064,17 +1063,24 @@ public class RSConnectPublishButton extends Composite
       });
    }
 
-   private boolean isCurrentContent(String contentPath, int contentType)
+   // Whether a lookup started for an API has outlived that content: it takes
+   // two requests, and the button's path or type can change (e.g. on Save As)
+   // before the second is answered. Lookups for other content take one, and
+   // are used as they always were.
+   private boolean isStaleApiLookup(String contentPath, int contentType)
    {
-      return StringUtil.equals(contentPath, contentPath_) &&
-             contentType == contentType_;
+      if (contentType != RSConnect.CONTENT_TYPE_PLUMBER_API)
+         return false;
+
+      return !StringUtil.equals(contentPath, contentPath_) ||
+             contentType != contentType_;
    }
 
-   // A lookup's answer is for content this button no longer shows. Records of
-   // other content must not become what Republish updates, so they are
-   // dropped (along with any still shown) and this content's are looked up.
-   // Whatever was waiting for the answer (a publish, or showing the menu) was
-   // asked for of the other content, and is dropped too.
+   // An API lookup's answer is for content this button no longer shows. An
+   // API's records must not become what Republish updates for that content,
+   // so they are dropped (along with any still shown) and its own are looked
+   // up. Whatever was waiting for the answer (a publish, or showing the
+   // menu) was asked for of the API, and is dropped too.
    private void restartLookup()
    {
       populating_ = false;

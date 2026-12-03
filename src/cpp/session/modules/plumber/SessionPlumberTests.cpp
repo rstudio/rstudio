@@ -76,6 +76,17 @@ protected:
       return root_.completeChildPath(relativePath);
    }
 
+   // for paths whose API directory can be worked out: not being able to
+   // fails the test
+   FilePath apiDir(const FilePath& path)
+   {
+      FilePath result;
+      core::Error error = plumberApiDir(path, &result);
+      EXPECT_FALSE(error) << error.asString();
+
+      return result;
+   }
+
    // for directories that can be listed: not being able to tell fails the test
    bool isPublishable(const FilePath& apiDir)
    {
@@ -171,21 +182,21 @@ TEST_F(SessionPlumberTest, ApiDirOfClassicPlumberFileIsItsDirectory)
 {
    FilePath plumberR = write("api/plumber.R", kRoutes);
 
-   EXPECT_EQ(dir("api"), plumberApiDir(plumberR));
+   EXPECT_EQ(dir("api"), apiDir(plumberR));
 }
 
 TEST_F(SessionPlumberTest, ApiDirOfServerYmlIsItsDirectory)
 {
    FilePath serverYml = write("api/_server.yml", "engine: plumber2\n");
 
-   EXPECT_EQ(dir("api"), plumberApiDir(serverYml));
+   EXPECT_EQ(dir("api"), apiDir(serverYml));
 }
 
 TEST_F(SessionPlumberTest, ApiDirOfADirectoryIsThatDirectory)
 {
    write("api/_server.yml", "engine: plumber2\n");
 
-   EXPECT_EQ(dir("api"), plumberApiDir(dir("api")));
+   EXPECT_EQ(dir("api"), apiDir(dir("api")));
 }
 
 TEST_F(SessionPlumberTest, ApiDirOfRoutesFileBesideServerYmlIsItsDirectory)
@@ -193,7 +204,7 @@ TEST_F(SessionPlumberTest, ApiDirOfRoutesFileBesideServerYmlIsItsDirectory)
    write("api/_server.yml", "engine: plumber2\nroutes:\n  - api.R\n");
    FilePath routes = write("api/api.R", kRoutes);
 
-   EXPECT_EQ(dir("api"), plumberApiDir(routes));
+   EXPECT_EQ(dir("api"), apiDir(routes));
 }
 
 TEST_F(SessionPlumberTest, ApiDirOfRoutedFileInSubdirectoryIsTheServerYmlDirectory)
@@ -201,7 +212,7 @@ TEST_F(SessionPlumberTest, ApiDirOfRoutedFileInSubdirectoryIsTheServerYmlDirecto
    write("api/_server.yml", "engine: plumber2\nroutes:\n  - api.R\n  - routes/users.R\n");
    FilePath routes = write("api/routes/users.R", kRoutes);
 
-   EXPECT_EQ(dir("api"), plumberApiDir(routes));
+   EXPECT_EQ(dir("api"), apiDir(routes));
 }
 
 TEST_F(SessionPlumberTest, ApiDirFollowsARoutedDirectoryRecursively)
@@ -209,7 +220,7 @@ TEST_F(SessionPlumberTest, ApiDirFollowsARoutedDirectoryRecursively)
    write("api/_server.yml", "engine: plumber2\nroutes: routes\n");
    FilePath routes = write("api/routes/v1/users.R", kRoutes);
 
-   EXPECT_EQ(dir("api"), plumberApiDir(routes));
+   EXPECT_EQ(dir("api"), apiDir(routes));
 }
 
 TEST_F(SessionPlumberTest, ApiDirIgnoresAnAncestorServerYmlThatDoesNotRouteTheFile)
@@ -217,7 +228,7 @@ TEST_F(SessionPlumberTest, ApiDirIgnoresAnAncestorServerYmlThatDoesNotRouteTheFi
    write("api/_server.yml", "engine: plumber2\nroutes:\n  - api.R\n");
    FilePath legacy = write("api/legacy/plumber.R", kRoutes);
 
-   EXPECT_EQ(dir("api/legacy"), plumberApiDir(legacy));
+   EXPECT_EQ(dir("api/legacy"), apiDir(legacy));
 }
 
 TEST_F(SessionPlumberTest, ApiDirIgnoresAnAncestorServerYmlForAnotherEngine)
@@ -225,7 +236,7 @@ TEST_F(SessionPlumberTest, ApiDirIgnoresAnAncestorServerYmlForAnotherEngine)
    write("api/_server.yml", "engine: fiery\nroutes:\n  - routes/users.R\n");
    FilePath routes = write("api/routes/users.R", kRoutes);
 
-   EXPECT_EQ(dir("api/routes"), plumberApiDir(routes));
+   EXPECT_EQ(dir("api/routes"), apiDir(routes));
 }
 
 TEST_F(SessionPlumberTest, ApiDirPrefersTheNearestServerYml)
@@ -234,7 +245,7 @@ TEST_F(SessionPlumberTest, ApiDirPrefersTheNearestServerYml)
    write("api/nested/_server.yml", "engine: plumber2\nroutes:\n  - api.R\n");
    FilePath routes = write("api/nested/api.R", kRoutes);
 
-   EXPECT_EQ(dir("api/nested"), plumberApiDir(routes));
+   EXPECT_EQ(dir("api/nested"), apiDir(routes));
 }
 
 TEST_F(SessionPlumberTest, ApiDirSkipsANeighboringServerYmlThatDoesNotRouteTheFile)
@@ -244,7 +255,7 @@ TEST_F(SessionPlumberTest, ApiDirSkipsANeighboringServerYmlThatDoesNotRouteTheFi
    write("api/nested/other.R", kRoutes);
    FilePath routes = write("api/nested/ping.R", kRoutes);
 
-   EXPECT_EQ(dir("api"), plumberApiDir(routes));
+   EXPECT_EQ(dir("api"), apiDir(routes));
 }
 
 TEST_F(SessionPlumberTest, ApiDirOfFileNoServerYmlRoutesIsItsDirectory)
@@ -252,7 +263,7 @@ TEST_F(SessionPlumberTest, ApiDirOfFileNoServerYmlRoutesIsItsDirectory)
    write("api/_server.yml", "engine: plumber2\nroutes:\n  - api.R\n");
    FilePath unlisted = write("api/unlisted.R", kRoutes);
 
-   EXPECT_EQ(dir("api"), plumberApiDir(unlisted));
+   EXPECT_EQ(dir("api"), apiDir(unlisted));
 }
 
 TEST_F(SessionPlumberTest, ApiDirIgnoresRoutesThatEscapeTheServerYmlDirectory)
@@ -263,7 +274,7 @@ TEST_F(SessionPlumberTest, ApiDirIgnoresRoutesThatEscapeTheServerYmlDirectory)
    write("api/_server.yml", "engine: plumber2\nroutes: ..\n");
    FilePath routes = write("api/routes/users.R", kRoutes);
 
-   EXPECT_EQ(dir("api/routes"), plumberApiDir(routes));
+   EXPECT_EQ(dir("api/routes"), apiDir(routes));
 }
 
 #ifndef _WIN32
@@ -295,6 +306,35 @@ TEST_F(SessionPlumberTest, DirectoryThatCannotBeListedIsAnErrorRatherThanNotPubl
    EXPECT_FALSE(publishable);
 }
 
+TEST_F(SessionPlumberTest, ServerYmlThatCannotBeReadIsAnErrorRatherThanSkipped)
+{
+   // root reads the file whatever its mode
+   if (::geteuid() == 0)
+      GTEST_SKIP() << "file permissions do not bind root";
+
+   // the outer _server.yml lists the file too: it must not be settled for
+   // while the nearer one, which may list it as well, can't be read
+   write("api/_server.yml", "engine: plumber2\nroutes: inner/routes\n");
+   FilePath serverYml = write("api/inner/_server.yml", "engine: plumber2\nroutes: routes\n");
+   FilePath routes = write("api/inner/routes/users.R", kRoutes);
+   ASSERT_EQ(0, ::chmod(serverYml.getAbsolutePath().c_str(), 0));
+
+   FilePath result;
+   core::Error error = plumberApiDir(routes, &result);
+
+   EXPECT_TRUE(error);
+   EXPECT_NE(std::string::npos, error.getMessage().find("_server.yml")) << error.getMessage();
+}
+
+TEST_F(SessionPlumberTest, ApiDirMatchesARouteOpenedThroughALink)
+{
+   write("api/_server.yml", "engine: plumber2\nroutes: routes\n");
+   write("api/routes/users.R", kRoutes);
+   ASSERT_EQ(0, ::symlink("routes", dir("api/shortcut").getAbsolutePath().c_str()));
+
+   EXPECT_EQ(dir("api"), apiDir(dir("api/shortcut/users.R")));
+}
+
 TEST_F(SessionPlumberTest, ApiDirIgnoresAServerYmlThatIsNotARegularFile)
 {
    // opening a FIFO with no writer blocks, so this test hangs rather than
@@ -303,10 +343,22 @@ TEST_F(SessionPlumberTest, ApiDirIgnoresAServerYmlThatIsNotARegularFile)
    ASSERT_EQ(0, ::mkfifo(dir("api/_server.yml").getAbsolutePath().c_str(), 0600));
    FilePath routes = write("api/routes/users.R", kRoutes);
 
-   EXPECT_EQ(dir("api/routes"), plumberApiDir(routes));
+   EXPECT_EQ(dir("api/routes"), apiDir(routes));
 }
 
 #endif // _WIN32
+
+TEST_F(SessionPlumberTest, ApiDirMatchesARouteOpenedInAnotherCase)
+{
+   write("api/_server.yml", "engine: plumber2\nroutes: routes/users.R\n");
+   write("api/routes/users.R", kRoutes);
+
+   FilePath otherCase = dir("api/routes/USERS.R");
+   if (!otherCase.exists())
+      GTEST_SKIP() << "the temporary directory is on a case-sensitive volume";
+
+   EXPECT_EQ(dir("api"), apiDir(otherCase));
+}
 
 TEST_F(SessionPlumberTest, DirectoryWithAnApiEntrypointIsPublishable)
 {

@@ -115,21 +115,51 @@ FilePath serverYmlInDir(const FilePath& dir)
    return FilePath();
 }
 
+// Whether 'filePath', a file below 'serverDir', is the route 'routePath' or
+// is inside it.
+bool routeCoversFile(const FilePath& routePath, const FilePath& filePath, const FilePath& serverDir)
+{
+   if (filePath.isWithin(routePath))
+      return true;
+
+   // The file can have been opened by another spelling of its path than the
+   // _server.yml uses: in another case, on a volume that ignores case, or
+   // through a link. The file and its directories up to the _server.yml's
+   // are then compared with the route by what they are, not how they are
+   // spelled.
+   if (!routePath.exists())
+      return false;
+
+   FilePath candidate = filePath;
+   while (!candidate.isEmpty() && candidate != serverDir)
+   {
+      if (candidate.isEquivalentTo(routePath))
+         return true;
+
+      FilePath parent = candidate.getParent();
+      if (parent == candidate)
+         break;
+
+      candidate = parent;
+   }
+
+   return false;
+}
+
 // Whether the plumber2 _server.yml at 'serverYmlPath' lists 'filePath' as a
 // route, either by name or through a directory that contains it.
-bool serverYmlRoutesFile(const FilePath& serverYmlPath, const FilePath& filePath)
+Error serverYmlRoutesFile(const FilePath& serverYmlPath, const FilePath& filePath, bool* pRoutesFile)
 {
+   *pRoutesFile = false;
+
    std::string contents;
    Error error = core::readStringFromFile(serverYmlPath, &contents);
    if (error)
-   {
-      LOG_ERROR(error);
-      return false;
-   }
+      return error;
 
    ServerYml serverYml;
    if (!parseServerYml(contents, &serverYml) || !isPlumber2ServerYml(serverYml))
-      return false;
+      return Success();
 
    FilePath serverDir = serverYmlPath.getParent();
    for (const std::string& route : serverYml.routes)
@@ -141,11 +171,14 @@ bool serverYmlRoutesFile(const FilePath& serverYmlPath, const FilePath& filePath
       if (routeError)
          continue;
 
-      if (filePath.isWithin(routePath))
-         return true;
+      if (routeCoversFile(routePath, filePath, serverDir))
+      {
+         *pRoutesFile = true;
+         break;
+      }
    }
 
-   return false;
+   return Success();
 }
 
 std::string onDetectPlumberSourceType(boost::shared_ptr<source_database::SourceDocument> pDoc)
@@ -282,7 +315,11 @@ Error getPlumberPublishInfo(const json::JsonRpcRequest& request, json::JsonRpcRe
    if (!module_context::isPathViewAllowed(path))
       return Error(json::errc::DirectoryViewListingProhibited, ERROR_LOCATION);
 
-   FilePath apiDir = plumberApiDir(path);
+   FilePath apiDir;
+   error = plumberApiDir(path, &apiDir);
+   if (error)
+      return error;
+
    if (!module_context::isPathViewAllowed(apiDir))
       return Error(json::errc::DirectoryViewListingProhibited, ERROR_LOCATION);
 
@@ -330,14 +367,20 @@ PlumberFileType getPlumberFileType(const FilePath& filePath, const std::string& 
    return PlumberFileType::PlumberNone;
 }
 
-FilePath plumberApiDir(const FilePath& path)
+Error plumberApiDir(const FilePath& path, FilePath* pApiDir)
 {
    if (path.isDirectory())
-      return path;
+   {
+      *pApiDir = path;
+      return Success();
+   }
 
+   // a classic plumber file, or a route no _server.yml lists: its own
+   // directory is deployed, and rsconnect decides what that directory is
    FilePath fileDir = path.getParent();
+   *pApiDir = fileDir;
    if (isServerYmlFilename(path.getFilename()))
-      return fileDir;
+      return Success();
 
    // a plumber2 route file belongs to the nearest _server.yml that lists it,
    // which can be above the file. A _server.yml that doesn't list the file,
@@ -351,8 +394,30 @@ FilePath plumberApiDir(const FilePath& path)
          break;
 
       FilePath serverYml = serverYmlInDir(dir);
-      if (!serverYml.isEmpty() && serverYmlRoutesFile(serverYml, path))
-         return dir;
+      if (!serverYml.isEmpty())
+      {
+         // A _server.yml that can't be read may be the one that lists the
+         // file. Carrying on would deploy some other directory, or report
+         // this one's entrypoint as missing. The client shows only the
+         // message, so that is where the path goes.
+         bool routesFile = false;
+         Error error = serverYmlRoutesFile(serverYml, path, &routesFile);
+         if (error)
+         {
+            return Error(
+                  error.getName(),
+                  error.getCode(),
+                  "Unable to read '" + module_context::createAliasedPath(serverYml) + "': " + error.getMessage(),
+                  error,
+                  ERROR_LOCATION);
+         }
+
+         if (routesFile)
+         {
+            *pApiDir = dir;
+            return Success();
+         }
+      }
 
       FilePath parent = dir.getParent();
       if (parent == dir)
@@ -361,9 +426,7 @@ FilePath plumberApiDir(const FilePath& path)
       dir = parent;
    }
 
-   // a classic plumber file, or a route no _server.yml lists: its own
-   // directory is deployed, and rsconnect decides what that directory is
-   return fileDir;
+   return Success();
 }
 
 Error isPublishablePlumberApiDir(const FilePath& apiDir, bool* pPublishable)
