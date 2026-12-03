@@ -17,6 +17,7 @@ package org.rstudio.studio.client.workbench.views.files.ui;
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.resources.ImageResource2x;
+import org.rstudio.core.client.widget.ModalReturnFocus;
 import org.rstudio.core.client.widget.ToolbarPopupMenu;
 import org.rstudio.core.client.widget.UserPrefMenuItem;
 import org.rstudio.studio.client.ResizableHeader;
@@ -69,7 +70,7 @@ class ModifiedColumnHeader extends ResizableHeader
          // mousedown closes the menu first, and must not then reopen it.
          Scheduler.get().scheduleDeferred(() -> menuShowing_ = false);
 
-         Element button = getMenuButton();
+         Element button = findMenuButton();
          if (button != null)
             button.setAttribute("aria-expanded", "false");
 
@@ -77,6 +78,18 @@ class ModifiedColumnHeader extends ResizableHeader
          // while the menu was open
          if (ToolbarPopupMenu.focusLostOnClose(event) && !focusMenuButton())
             table_.setFocus(true);
+      });
+
+      // A dialog gives focus back to the element that had it when the dialog
+      // opened. By then that button may have been hidden, or replaced.
+      ModalReturnFocus.registerReturnFocusHandler(element ->
+      {
+         if (!isMenuButton(element))
+            return false;
+
+         if (!focusMenuButton())
+            table_.setFocus(true);
+         return true;
       });
    }
 
@@ -135,7 +148,7 @@ class ModifiedColumnHeader extends ResizableHeader
       if (headerCellObserver_ != null)
          disconnect(headerCellObserver_);
 
-      Element button = getMenuButton();
+      Element button = findMenuButton();
       headerCellObserver_ = button == null ? null : observe(button.getParentElement());
    }
 
@@ -157,6 +170,8 @@ class ModifiedColumnHeader extends ResizableHeader
    // the button then, and give its room back to the sort button.
    private void onHeaderCellResized()
    {
+      // Only in the document: a listing in progress takes the list out of
+      // it, where the header cell has no width to judge by.
       Element button = getMenuButton();
       if (button == null)
          return;
@@ -241,9 +256,17 @@ class ModifiedColumnHeader extends ResizableHeader
       menu_.focus();
    }
 
+   // The button as focus can find it: in the document.
    private static Element getMenuButton()
    {
       return Document.get().getElementById(MENU_BUTTON_ID);
+   }
+
+   // The button in this header's table, which a listing in progress keeps
+   // out of the document.
+   private Element findMenuButton()
+   {
+      return DomUtils.querySelector(table_.getElement(), "#" + MENU_BUTTON_ID);
    }
 
    private final AbstractCellTable<?> table_;

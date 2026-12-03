@@ -20,7 +20,7 @@ import { CONFIRM_BTN } from '@pages/modals.page';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { executeCommand, getPref, setPref, clearPref } from '@utils/commands';
 import { expectHoldsFor } from '@utils/expect-holds';
-import { LIST_FILES_RPC } from '@utils/file-dialogs';
+import { LIST_FILES_RPC, holdListFiles } from '@utils/file-dialogs';
 import { removeSandboxFile, seedSandboxFile } from '@utils/files';
 import { sortFilesByNameAscending } from '@utils/files-pane';
 
@@ -107,12 +107,15 @@ async function shortenWindowUntilRoomBelow(
 const ORIGINAL_BUTTON = 'data-pw-original';
 
 // Sorts by size as a click on the Size header does, but without the focus a
-// real click moves there. A change of sort rebuilds the header row.
+// real click moves there. A sort rebuilds the header row, whichever way the
+// column was sorted before, so this waits for a new settings button.
 async function sortBySizeKeepingFocus(filesPanel: Locator): Promise<void> {
-  const header = filesPanel.getByRole('columnheader', { name: 'Size', exact: true });
-  const before = await header.getAttribute('aria-sort');
-  await header.getByRole('button', { name: 'Size', exact: true }).evaluate((el) => (el as HTMLElement).click());
-  await expect.poll(() => header.getAttribute('aria-sort')).not.toBe(before);
+  const button = filesPanel.locator(SETTINGS_BUTTON);
+  await button.evaluate((el, attribute) => el.setAttribute(attribute, 'true'), ORIGINAL_BUTTON);
+  await filesPanel.getByRole('columnheader', { name: 'Size', exact: true })
+    .getByRole('button', { name: 'Size', exact: true })
+    .evaluate((el) => (el as HTMLElement).click());
+  await expect(button, 'the sort has to replace the header row').not.toHaveAttribute(ORIGINAL_BUTTON, 'true');
 }
 
 // The settings button's label must not become part of the column's name.
@@ -346,10 +349,8 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     const button = page.locator(SETTINGS_BUTTON);
 
     await button.focus();
-    await button.evaluate((el, attribute) => el.setAttribute(attribute, 'true'), ORIGINAL_BUTTON);
     try {
       await sortBySizeKeepingFocus(filesPanel);
-      await expect(button, 'the sort has to replace the button').not.toHaveAttribute(ORIGINAL_BUTTON, 'true');
       await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
         await expect(button, 'the rebuilt button must have focus').toBeFocused();
       });
@@ -414,79 +415,179 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     });
   });
 
-  test('a dialog returns focus to the settings button after files change behind it', async ({ rstudioPage: page }) => {
+  test('a file added to the folder leaves the settings button in place', async ({ rstudioPage: page }) => {
+    const filesPanel = page.locator('#rstudio_workbench_panel_files');
+    const button = page.locator(SETTINGS_BUTTON);
+    const added = 'added-to-folder.txt';
+    let addedPath = '';
+
+    // The list sorts and redraws its rows for the new file. Its header row
+    // has nothing to change for that.
+    await button.evaluate((el, attribute) => el.setAttribute(attribute, 'true'), ORIGINAL_BUTTON);
+    try {
+      addedPath = await seedSandboxFile(page, sandbox.dir, added, '');
+      await expect(filesPanel.locator(`div[title="${added}"]`)).toBeAttached({ timeout: 15000 });
+      await expect(button, 'the new row must not replace the button').toHaveAttribute(ORIGINAL_BUTTON, 'true');
+    } finally {
+      await button.evaluate((el, attribute) => el.removeAttribute(attribute), ORIGINAL_BUTTON);
+      if (addedPath)
+        await removeSandboxFile(page, addedPath);
+      await expect(filesPanel.locator(`div[title="${added}"]`)).toHaveCount(0, { timeout: 15000 });
+    }
+  });
+
+  test('a dialog returns focus to the settings button after the list redraws behind it', async ({ rstudioPage: page }) => {
     const filesPanel = page.locator('#rstudio_workbench_panel_files');
     const button = page.locator(SETTINGS_BUTTON);
     const dialog = page.locator(GLOBAL_OPTIONS_DIALOG);
-    const added = 'added-behind-dialog.txt';
-    let addedPath = '';
 
-    // A dialog returns focus to the element that had it. A file added to the
-    // folder redraws the list's rows while the dialog is open, and must leave
-    // that element in the document.
+    // A dialog returns focus to the element that had it when it opened. The
+    // pref is set through the bridge, which a dialog does not block.
     await button.focus();
     await executeCommand(page, 'showOptions');
     await expect(dialog).toBeVisible({ timeout: 15000 });
     try {
-      addedPath = await seedSandboxFile(page, sandbox.dir, added, '');
-      await expect(filesPanel.locator(`div[title="${added}"]`)).toBeAttached({ timeout: 15000 });
+      await setPref(page, 'date_time_use_utc', true);
+      await expect(modifiedCell(filesPanel, page)).toHaveText(/ UTC$/, { timeout: 15000 });
     } finally {
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
     }
 
-    try {
-      await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
-        await expect(button, 'the button must have focus after the dialog').toBeFocused();
-      });
-    } finally {
-      await removeSandboxFile(page, addedPath);
-      await expect(filesPanel.locator(`div[title="${added}"]`)).toHaveCount(0, { timeout: 15000 });
-    }
+    await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+      await expect(button, 'the button must have focus after the dialog').toBeFocused();
+    });
+
+    await clearPref(page, 'date_time_use_utc');
+    await expect(modifiedCell(filesPanel, page)).not.toHaveText(/ UTC$/, { timeout: 15000 });
   });
 
-  test('a failed listing returns focus to the settings button', async ({ rstudioPage: page }) => {
+  test('a dialog returns focus to the file list when the settings button hid behind it', async ({ rstudioPage: page }) => {
+    const filesPanel = page.locator('#rstudio_workbench_panel_files');
     const button = page.locator(SETTINGS_BUTTON);
-    const errorDialog = page.locator('.gwt-DialogBox').filter({ hasText: 'File Listing Error' });
-    const listedPath = (url: string, postData: string | null): string | null =>
-      LIST_FILES_RPC.test(url) ? JSON.parse(postData ?? '{}').params?.[0] ?? null : null;
-
-    // Fail the listing of the folder shown. The pane reports that, and then
-    // lists the home folder, which goes through.
-    const failListing = async (route: Route): Promise<void> => {
-      if (listedPath(route.request().url(), route.request().postData()) === '~')
-        return route.fallback();
-
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ result: null, error: { code: 100, message: 'listing failed' } }),
-      });
-    };
+    const dialog = page.locator(GLOBAL_OPTIONS_DIALOG);
 
     await button.focus();
-    await page.route(LIST_FILES_RPC, failListing);
-    try {
-      const homeListed = page.waitForResponse((response) =>
-        listedPath(response.url(), response.request().postData()) === '~');
-      await executeCommand(page, 'refreshFiles');
-      await expect(errorDialog).toBeVisible({ timeout: 15000 });
-      await homeListed;
+    await executeCommand(page, 'showOptions');
+    await expect(dialog).toBeVisible({ timeout: 15000 });
 
-      await page.locator(CONFIRM_BTN).click();
-      await expect(errorDialog).toHaveCount(0);
-      await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
-        await expect(button, 'the button must have focus after the error').toBeFocused();
-      });
+    const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    try {
+      // The Files pane gets narrower with the window, until the Modified
+      // header has no room for the button the dialog would return focus to.
+      for (const width of [900, 800, 700, 600]) {
+        await page.setViewportSize({ width, height: size.height });
+        // let the panes take their new sizes before looking
+        await page.evaluate(() => new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }));
+        if (await button.isHidden())
+          break;
+      }
+      await expect(button, 'the window has to get narrow enough to hide the button').toBeHidden();
+
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expect(filesPanel.locator('[role="table"] td:focus-within'), 'a file cell has focus').toHaveCount(1);
     } finally {
-      await page.unroute(LIST_FILES_RPC, failListing);
-      await consoleActions.executeInConsole(
-        `.rs.api.filesPaneNavigate(${JSON.stringify(sandbox.dir)})`,
-        { wait: true },
-      );
-      await expect(page.locator(`div[title="${FILE_NAME}"]`)).toBeVisible({ timeout: 15000 });
+      if (await dialog.count() > 0)
+        await page.keyboard.press('Escape');
+      await page.setViewportSize(size);
     }
+    await expect(button).toBeVisible();
   });
+
+  test('the settings button reads as collapsed when its menu closes during a listing', async ({ rstudioPage: page }) => {
+    const button = page.locator(SETTINGS_BUTTON);
+    const menuItem = page.getByText('Use UTC time zone', { exact: true });
+
+    // A listing in progress takes the file list, and the button in its
+    // header, out of the document. The menu still has to tell that button it
+    // has closed.
+    const listing = await holdListFiles(page);
+    try {
+      await button.click();
+      await expect(menuItem).toBeVisible();
+      await executeCommand(page, 'refreshFiles');
+      await expect.poll(() => listing.held()).toBeGreaterThan(0);
+      await expect(button, 'the listing in progress detaches the button').toHaveCount(0);
+
+      await page.keyboard.press('Escape');
+      await expect(menuItem).toBeHidden();
+    } finally {
+      await listing.cleanup();
+    }
+
+    await expect(page.locator(`div[title="${FILE_NAME}"]`)).toBeVisible({ timeout: 15000 });
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  // The pane reports a failed listing in a dialog and lists the home folder
+  // meanwhile. The dialog may be dismissed before or after that listing shows.
+  for (const dismissal of ['after', 'before'] as const) {
+    test(`a failed listing returns focus to the settings button, its error dismissed ${dismissal} the home folder shows`, async ({ rstudioPage: page }) => {
+      const button = page.locator(SETTINGS_BUTTON);
+      const errorDialog = page.locator('.gwt-DialogBox').filter({ hasText: 'File Listing Error' });
+      const listedPath = (route: Route): string | null =>
+        JSON.parse(route.request().postData() ?? '{}').params?.[0] ?? null;
+
+      // The list is back in the document, without the file of the folder
+      // that was shown before.
+      const homeFolderShows = (): Promise<boolean> => page.evaluate(([buttonSelector, name]) =>
+        document.querySelector(buttonSelector) !== null && document.querySelector(`div[title="${name}"]`) === null,
+      [SETTINGS_BUTTON, FILE_NAME]);
+
+      // Fail the listing of the folder shown. The listing of the home folder
+      // goes through: at once, or once released.
+      let homeHeld = false;
+      let releaseHome = () => {};
+      const homeReleased = new Promise<void>((resolve) => (releaseHome = resolve));
+      const failListing = async (route: Route): Promise<void> => {
+        if (listedPath(route) !== '~') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ result: null, error: { code: 100, message: 'listing failed' } }),
+          });
+          return;
+        }
+
+        if (dismissal === 'before') {
+          homeHeld = true;
+          await homeReleased;
+        }
+        await route.fallback();
+      };
+
+      await button.focus();
+      await page.route(LIST_FILES_RPC, failListing);
+      try {
+        await executeCommand(page, 'refreshFiles');
+        await expect(errorDialog).toBeVisible({ timeout: 15000 });
+        if (dismissal === 'before')
+          await expect.poll(() => homeHeld, 'the home folder is being listed').toBe(true);
+        else
+          await expect.poll(homeFolderShows, { timeout: 15000 }).toBe(true);
+
+        await page.locator(CONFIRM_BTN).click();
+        await expect(errorDialog).toHaveCount(0);
+        releaseHome();
+        await expect.poll(homeFolderShows, { timeout: 15000 }).toBe(true);
+
+        await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+          await expect(button, 'the button must have focus after the error').toBeFocused();
+        });
+      } finally {
+        releaseHome();
+        await page.unroute(LIST_FILES_RPC, failListing);
+        await consoleActions.executeInConsole(
+          `.rs.api.filesPaneNavigate(${JSON.stringify(sandbox.dir)})`,
+          { wait: true },
+        );
+        await expect(page.locator(`div[title="${FILE_NAME}"]`)).toBeVisible({ timeout: 15000 });
+      }
+    });
+  }
 
   test('the UTC toggle renders in the UTC time zone', async ({ rstudioPage: page }) => {
     const filesPanel = page.locator('#rstudio_workbench_panel_files');

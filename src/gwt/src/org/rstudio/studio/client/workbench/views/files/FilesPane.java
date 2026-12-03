@@ -135,9 +135,15 @@ public class FilesPane extends WorkbenchPane implements Files.Display
    {
       // Showing progress detaches the file list, which drops its focus, so
       // the new listing takes focus back if the list had it, as it does when
-      // Enter opens a folder, and nothing else has taken focus meanwhile.
-      final boolean listHadFocus = filesList_ != null && filesList_.containsFocus();
-      final boolean menuButtonHadFocus = listHadFocus && filesList_.menuButtonHasFocus();
+      // Enter opens a folder, and nothing else has taken focus meanwhile. A
+      // listing that has just failed may still owe the list its focus.
+      final boolean listHasFocus = filesList_ != null && filesList_.containsFocus();
+      final boolean listHadFocus = listHasFocus || listFocusOwed_;
+      final boolean menuButtonHadFocus = listHasFocus
+            ? filesList_.menuButtonHasFocus()
+            : menuButtonFocusOwed_;
+      listFocusOwed_ = false;
+      menuButtonFocusOwed_ = false;
       setProgress(true);
         
       dataSource.requestData(new ServerRequestCallback<DirectoryListing>(){
@@ -179,9 +185,14 @@ public class FilesPane extends WorkbenchPane implements Files.Display
 
             if (!directory.equalTo(FileSystemItem.home()))
             {
+               // A dialog dismissed before the home folder is listed finds
+               // the list out of the document, and can't return focus to
+               // it. That listing does so instead.
+               listFocusOwed_ = listHadFocus;
+               menuButtonFocusOwed_ = menuButtonHadFocus;
                observer_.onFileNavigation(FileSystemItem.home());
             }
-         } 
+         }
       });
    }
    
@@ -398,6 +409,10 @@ public class FilesPane extends WorkbenchPane implements Files.Display
 
    private boolean needsInit = false;
    private FilesList filesList_;
+
+   // set by a failed listing for the listing of the home folder it starts
+   private boolean listFocusOwed_ = false;
+   private boolean menuButtonFocusOwed_ = false;
    private FilePathToolbar filePathToolbar_;
    private final GlobalDisplay globalDisplay_;
    private final FileDialogs fileDialogs_;
