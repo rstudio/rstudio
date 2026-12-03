@@ -1580,12 +1580,16 @@ private:
       {
          // cmd = shell_utils::join_and(makeClean, make);
          cmd = make;
+         successMessage_ = "\nBuild completed";
       }
       else if (type == "clean-all")
       {
          cmd = makeClean;
+         successMessage_ = "\nClean completed";
       }
-      
+
+      enqueCommandString(cmd);
+
       module_context::processSupervisor().runCommand(cmd,
                                                      options,
                                                      cb);

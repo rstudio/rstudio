@@ -104,6 +104,10 @@ test.describe('Build pane for a Makefile project', () => {
     await executeCommand(page, 'buildAll');
     await expect(buildOutput).toContainText('built greeting.txt', { timeout: 30000 });
 
+    // The output names the command that ran, and says when it has finished.
+    await expect(buildOutput).toContainText('==> make');
+    await expect(buildOutput).toContainText('Build completed');
+
     // A makefile may rely on R_HOME to find the session's R.
     await expect(buildOutput).toContainText(/R_HOME=\[.+\]/);
     expect(
@@ -120,6 +124,10 @@ test.describe('Build pane for a Makefile project', () => {
     await expect(page.locator(NO_BTN)).toHaveText('Use Existing');
     await page.locator(NO_BTN).click();
     await expect(page.locator(NO_BTN)).toBeHidden();
+
+    await executeCommand(page, 'cleanAll');
+    await expect(buildOutput).toContainText('==> make clean', { timeout: 30000 });
+    await expect(buildOutput).toContainText('Clean completed');
 
     // The inferred build type stays out of the project file.
     expect(
