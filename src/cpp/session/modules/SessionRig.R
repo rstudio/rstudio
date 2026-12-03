@@ -1455,7 +1455,7 @@
 #' Run rig, returning its output (stdout and stderr together) with any exit
 #' status as the "status" attribute, as system2() does. A rig that hasn't
 #' finished after 'timeout' seconds is stopped (status 124).
-.rs.addFunction("rig.run", function(rig, args, timeout = 30)
+.rs.addFunction("rig.run", function(rig, args, timeout = 15)
 {
    suppressWarnings(system2(rig, args, stdout = TRUE, stderr = TRUE, timeout = timeout))
 })
