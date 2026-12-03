@@ -221,9 +221,13 @@ public class RSConnectPublishButton extends Composite
    public void setContentPath(String contentPath, String outputPath)
    {
       // the deployments shown are another path's: Republish must not offer
-      // them for this one, whether or not its own get looked up now
+      // them for this one, whether or not its own get looked up now. Nor is
+      // the list good for this path if it comes back to it later.
       if (!StringUtil.equals(contentPath, contentPath_))
+      {
+         populatedPath_ = null;
          setPreviousDeployments(null);
+      }
 
       contentPath_ = contentPath;
       outputPath_ = outputPath;
@@ -489,11 +493,8 @@ public class RSConnectPublishButton extends Composite
       // if the publish button is clicked without the droplist ever being 
       // invoked, then we need to grab the list of existing deployments to
       // determine what the default one will be. The same goes when the list
-      // was grabbed for other content, or has been invalidated since. An
-      // API's are looked up each time: see rebuildPopupMenu().
-      if (populatedPath_ == null ||
-          !populatedPath_.equals(contentPath_) ||
-          contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API)
+      // was grabbed for other content, or has been invalidated since.
+      if (populatedPath_ == null || !populatedPath_.equals(contentPath_))
       {
          rebuildPopupMenu(new ToolbarPopupMenu.DynamicPopupMenuCallback()
          {
@@ -535,20 +536,12 @@ public class RSConnectPublishButton extends Composite
                                      final int destination)
    {
       // preflight check: if this deployment record belongs to a server that isn't registered,
-      // display a friendly message
-      if (previous != null && !previous.isServerRegistered())
-      {
-         // compute the host/server name to display; use the server alias by default, but pick up
-         // the host name instead if it's been recorded (older releases of rsconnect didn't
-         // save this information)
-         String host = previous.getServer();
-         if (!StringUtil.isNullOrEmpty(previous.getHostUrl()))
-            host = StringUtil.getAuthorityFromUrl(previous.getHostUrl());
-
-         display_.showMessage(GlobalDisplay.MSG_WARNING, 
-               constants_.hostNotRegistered(host),
-               constants_.hostNotRegisteredMessage(host));
-      }
+      // display a friendly message. An API's default deployment is the exception: previous isn't
+      // what gets republished to (see below), so RSConnect checks the record that is.
+      boolean isApiDefault = contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API &&
+            destination == PUBLISH_TO_DEFAULT;
+      if (previous != null && !previous.isServerRegistered() && !isApiDefault)
+         RSConnect.showServerNotRegistered(display_, previous);
       
       switch (contentType_)
       {
@@ -993,7 +986,7 @@ public class RSConnectPublishButton extends Composite
             {
                if (!isCurrentContent(contentPath, contentType))
                {
-                  restartLookup(callback);
+                  restartLookup();
                   return;
                }
 
@@ -1007,7 +1000,7 @@ public class RSConnectPublishButton extends Composite
                Debug.logError(error);
                if (!isCurrentContent(contentPath, contentType))
                {
-                  restartLookup(callback);
+                  restartLookup();
                   return;
                }
 
@@ -1041,7 +1034,7 @@ public class RSConnectPublishButton extends Composite
          {
             if (!isCurrentContent(contentPath, contentType))
             {
-               restartLookup(callback);
+               restartLookup();
                return;
             }
 
@@ -1058,7 +1051,7 @@ public class RSConnectPublishButton extends Composite
          {
             if (!isCurrentContent(contentPath, contentType))
             {
-               restartLookup(callback);
+               restartLookup();
                return;
             }
 
@@ -1078,12 +1071,14 @@ public class RSConnectPublishButton extends Composite
    // A lookup's answer is for content this button no longer shows. Records of
    // other content must not become what Republish updates, so they are
    // dropped (along with any still shown) and this content's are looked up.
-   private void restartLookup(ToolbarPopupMenu.DynamicPopupMenuCallback callback)
+   // Whatever was waiting for the answer (a publish, or showing the menu) was
+   // asked for of the other content, and is dropped too.
+   private void restartLookup()
    {
       populating_ = false;
       populatedPath_ = null;
       setPreviousDeployments(null);
-      rebuildPopupMenu(callback);
+      rebuildPopupMenu(null);
    }
    
    private String applicationLabel(String applicationPath)

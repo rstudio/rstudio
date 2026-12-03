@@ -11,10 +11,17 @@
 
 import * as path from 'path';
 
+import type { Page } from 'playwright';
+
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { SourcePaneActions } from '@actions/source_pane.actions';
-import { CANCEL_BTN, CONFIRM_BTN, installDepIfPrompted } from '@pages/modals.page';
+import {
+  CANCEL_BTN,
+  CONFIRM_BTN,
+  dismissBlockingModals,
+  installDepIfPrompted,
+} from '@pages/modals.page';
 import { openFile, seedSandboxFile } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
 import { rPathLiteral } from '@utils/r';
@@ -156,7 +163,7 @@ test.describe('plumber2 publishing (#16529)', () => {
   // server, so this leans on an internal function, and skips where rsconnect
   // no longer has it. The account is kept out of the user's own rsconnect
   // configuration.
-  async function withFakeAccount(body: () => Promise<void>): Promise<void> {
+  async function withFakeAccount(page: Page, body: () => Promise<void>): Promise<void> {
     const rsconnectAvailable = await consoleActions.ensurePackage('rsconnect', 180_000);
     test.skip(!rsconnectAvailable, 'required R package not available: rsconnect');
 
@@ -185,6 +192,10 @@ test.describe('plumber2 publishing (#16529)', () => {
 
       await body();
     } finally {
+      // A failed check in the body leaves the Publish dialog up, and the
+      // console can't be typed into behind it: the restore below would then
+      // time out, and report that instead of the check that failed.
+      await dismissBlockingModals(page);
       await consoleActions.executeInConsole(
         previousConfigDir
           ? `Sys.setenv(R_USER_CONFIG_DIR = ${rPathLiteral(previousConfigDir)})`
@@ -210,7 +221,7 @@ test.describe('plumber2 publishing (#16529)', () => {
     );
     const routes = await seedSandboxFile(page, sandbox.dir, 'nested-api/routes/ping.R', ROUTES);
 
-    await withFakeAccount(async () => {
+    await withFakeAccount(page, async () => {
       await openFile(page, routes);
       await expect(sourceActions.sourcePane.publishBtn).toBeVisible({ timeout: 10000 });
       await sourceActions.sourcePane.publishBtn.click();
@@ -246,7 +257,7 @@ test.describe('plumber2 publishing (#16529)', () => {
     );
     const routes = await seedSandboxFile(page, sandbox.dir, 'outer-api/inner/ping.R', ROUTES);
 
-    await withFakeAccount(async () => {
+    await withFakeAccount(page, async () => {
       // A record of the outer API having been published, as rsconnect leaves
       // one in the folder it deployed.
       const recordDir = path.join(outerDir, 'rsconnect', FAKE_SERVER, FAKE_ACCOUNT);

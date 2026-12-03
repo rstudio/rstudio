@@ -520,10 +520,12 @@ public class RSConnect implements SessionInitEvent.Handler,
                @Override
                public void onError(ServerError error)
                {
-                  // publish as new content: that asks where to publish
+                  // not knowing isn't the same as there being none: going on
+                  // would publish new content beside what was to be updated
                   apiInfoPending_ = false;
                   Debug.logError(error);
-                  publishApiDir(event, apiDir, null);
+                  display_.showErrorMessage(constants_.errorListingApplications(),
+                        constants_.couldNotDetermineAppDeployments(apiDir, error.getMessage()));
                }
             });
          }
@@ -543,10 +545,37 @@ public class RSConnect implements SessionInitEvent.Handler,
                               String apiDir,
                               RSConnectDeploymentRecord previous)
    {
+      // content can't be updated on a server no account is registered for;
+      // publishing elsewhere is what Other Destination is for
+      if (previous != null && !previous.isServerRegistered())
+      {
+         showServerNotRegistered(display_, previous);
+         return;
+      }
+
       publishAsFiles(
             RSConnectActionEvent.DeployAPIEvent(
                   event.getPath(), event.getContentType(), previous, apiDir),
             new RSConnectPublishSource(apiDir, apiDir, true));
+   }
+
+   /**
+    * Tells the user that a deployment can't be republished to, as no account
+    * is registered for its server.
+    */
+   public static void showServerNotRegistered(GlobalDisplay display,
+                                              RSConnectDeploymentRecord record)
+   {
+      // compute the host/server name to display; use the server alias by default, but pick up
+      // the host name instead if it's been recorded (older releases of rsconnect didn't
+      // save this information)
+      String host = record.getServer();
+      if (!StringUtil.isNullOrEmpty(record.getHostUrl()))
+         host = StringUtil.getAuthorityFromUrl(record.getHostUrl());
+
+      display.showMessage(GlobalDisplay.MSG_WARNING,
+            constants_.hostNotRegistered(host),
+            constants_.hostNotRegisteredMessage(host));
    }
 
    // the record the Publish button republishes to by default
