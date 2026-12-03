@@ -550,6 +550,7 @@
    buildFull = "buildFull",
    devtoolsLoadAll = "devtoolsLoadAll",
    cleanAll = "cleanAll",
+   configureBuild = "configureBuild",
    buildSourcePackage = "buildSourcePackage",
    buildBinaryPackage = "buildBinaryPackage",
    roxygenizePackage = "roxygenizePackage",

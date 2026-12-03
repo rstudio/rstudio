@@ -226,6 +226,10 @@ public class BuildPane extends WorkbenchPane
          else if (makefile)
          {
             moreMenu.addItem(commands_.cleanAll().createMenuItem(false));
+            if (sessionInfo.getBuildToolsConfigure())
+            {
+               moreMenu.addItem(commands_.configureBuild().createMenuItem(false));
+            }
             moreMenu.addSeparator();
          }
          moreMenu.addItem(commands_.buildToolsProjectSetup().createMenuItem(false));

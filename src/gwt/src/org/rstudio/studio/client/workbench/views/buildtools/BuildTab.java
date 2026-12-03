@@ -46,6 +46,8 @@ public class BuildTab extends DelayLoadWorkbenchTab<BuildPresenter>
       @Handler
       public abstract void onCleanAll();
       @Handler
+      public abstract void onConfigureBuild();
+      @Handler
       public abstract void onBuildSourcePackage();
       @Handler
       public abstract void onBuildBinaryPackage();

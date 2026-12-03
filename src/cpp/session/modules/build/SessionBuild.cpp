@@ -26,6 +26,7 @@
 #include <boost/enable_shared_from_this.hpp>
 #include <boost/algorithm/string/split.hpp>
 #include <boost/algorithm/string/join.hpp>
+#include <boost/algorithm/string/predicate.hpp>
 
 #include <core/Exec.hpp>
 #include <core/FileSerializer.hpp>
@@ -269,9 +270,39 @@ const char * const kCheckPackage = "check-package";
 const char * const kBuildAndReload = "build-all";
 const char * const kBuildIncremental = "build-incremental";
 const char * const kBuildFull = "build-full";
+const char * const kConfigure = "configure";
 const char * const kTestFile = "test-file";
 const char * const kTestShiny = "test-shiny";
 const char * const kTestShinyFile = "test-shiny-file";
+
+// Resolve a build directory as the user gives it: an aliased or absolute
+// path, or a path relative to the directory holding the sources.
+FilePath resolveBuildDir(const FilePath& sourcePath, const std::string& buildDir)
+{
+   if (buildDir.empty())
+      return sourcePath;
+
+   if (buildDir == "~" ||
+       boost::algorithm::starts_with(buildDir, "~/") ||
+       FilePath::isRootPath(buildDir))
+   {
+      return module_context::resolveAliasedPath(buildDir);
+   }
+
+   return sourcePath.completeChildPath(buildDir);
+}
+
+// The directory in which configure and make run for a Makefile project.
+// It differs from the build target path (the directory holding the sources)
+// when a configure-based project is built out-of-tree.
+FilePath makefileBuildPath(const projects::RProjectBuildOptions& options)
+{
+   FilePath sourcePath = projects::projectContext().buildTargetPath();
+   if (!r_util::isConfigureDirectory(sourcePath))
+      return sourcePath;
+
+   return resolveBuildDir(sourcePath, options.configureBuildDir);
+}
 
 class Build : boost::noncopyable,
               public boost::enable_shared_from_this<Build>
@@ -373,9 +404,14 @@ private:
       }
       else if (config.buildType == r_util::kBuildTypeMakefile)
       {
+         FilePath buildPath = makefileBuildPath(options_);
          options.environment = environment;
-         options.workingDir = buildTargetPath;
-         executeMakefileBuild(type, buildTargetPath, options, cb);
+         options.workingDir = buildPath;
+
+         if (type == kConfigure)
+            executeConfigure(buildTargetPath, buildPath, options, cb);
+         else
+            executeMakefileBuild(type, buildTargetPath, buildPath, options, cb);
       }
       else if (config.buildType == r_util::kBuildTypeWebsite)
       {
@@ -1445,26 +1481,75 @@ private:
       }
    }
 
+   void executeConfigure(const FilePath& sourcePath,
+                         const FilePath& buildPath,
+                         const core::system::ProcessOptions& options,
+                         const core::system::ProcessCallbacks& cb)
+   {
+      if (!r_util::isConfigureDirectory(sourcePath))
+      {
+         boost::format fmt("ERROR: The project directory does "
+                           "not contain a configure script\n"
+                           "so the project cannot be configured.\n\n"
+                           "Project directory: %1%\n");
+         terminateWithError(boost::str(
+                 fmt % module_context::createAliasedPath(sourcePath)));
+         return;
+      }
+
+      Error error = buildPath.ensureDirectory();
+      if (error)
+      {
+         terminateWithError("creating build directory", error);
+         return;
+      }
+
+      // like the make arguments, the configure arguments are the user's own
+      // shell text (e.g. CC=clang 'CFLAGS=-g -O2'), so they are not escaped
+      std::string cmd = shell_utils::ShellCommand(sourcePath.completeChildPath("configure"));
+      if (!options_.configureArgs.empty())
+         cmd += " " + options_.configureArgs;
+
+      enqueCommandString(cmd);
+      successMessage_ = "\nConfigure completed";
+
+      module_context::processSupervisor().runCommand(cmd,
+                                                     options,
+                                                     cb);
+   }
+
    void executeMakefileBuild(const std::string& type,
-                             const FilePath& targetPath,
+                             const FilePath& sourcePath,
+                             const FilePath& buildPath,
                              const core::system::ProcessOptions& options,
                              const core::system::ProcessCallbacks& cb)
    {
-      // validate that there is a Makefile file
-      FilePath makefilePath = targetPath.completeChildPath("Makefile");
-      if (!makefilePath.exists())
+      // validate that there is a makefile
+      if (r_util::findMakefile(buildPath).isEmpty())
       {
-         boost::format fmt ("ERROR: The build directory does "
-                            "not contain a Makefile\n"
-                            "so the target cannot be built.\n\n"
-                            "Build directory: %1%\n");
+         std::string message;
+         if (r_util::isConfigureDirectory(sourcePath))
+         {
+            message = "ERROR: The build directory has not been configured.\n"
+                      "Use Build -> Run Configure to run configure.\n\n"
+                      "Build directory: %1%\n";
+         }
+         else
+         {
+            message = "ERROR: The build directory does "
+                      "not contain a Makefile\n"
+                      "so the target cannot be built.\n\n"
+                      "Build directory: %1%\n";
+         }
+
+         boost::format fmt(message);
          terminateWithError(boost::str(
-                 fmt % module_context::createAliasedPath(targetPath)));
+                 fmt % module_context::createAliasedPath(buildPath)));
          return;
       }
 
       // install the gcc error parser
-      initErrorParser(targetPath, gccErrorParser(targetPath));
+      initErrorParser(buildPath, gccErrorParser(buildPath));
 
       std::string make = "make";
       if (!options_.makefileArgs.empty())
@@ -2022,6 +2107,65 @@ Error startBuild(const json::JsonRpcRequest& request,
 
 
 
+// Describes how a configure-based Makefile project is (or would be)
+// configured. The build directory defaults to the saved one; the client
+// passes another to ask whether that directory is already configured.
+Error getBuildConfigureContext(const json::JsonRpcRequest& request,
+                               json::JsonRpcResponse* pResponse)
+{
+   std::string buildDir;
+   Error error = json::readParams(request.params, &buildDir);
+   if (error)
+      return error;
+
+   projects::RProjectBuildOptions options;
+   error = projects::projectContext().readBuildOptions(&options);
+   if (error)
+      return error;
+
+   FilePath sourcePath = projects::projectContext().buildTargetPath();
+   FilePath buildPath = buildDir.empty()
+         ? makefileBuildPath(options)
+         : resolveBuildDir(sourcePath, buildDir);
+
+   json::Object contextJson;
+   contextJson["build_dir"] = module_context::createAliasedPath(buildPath);
+   contextJson["args"] = options.configureArgs;
+   contextJson["configured"] = !r_util::findMakefile(buildPath).isEmpty();
+   pResponse->setResult(contextJson);
+
+   return Success();
+}
+
+Error setBuildConfigureOptions(const json::JsonRpcRequest& request,
+                               json::JsonRpcResponse* /*pResponse*/)
+{
+   std::string buildDir, args;
+   Error error = json::readParams(request.params, &buildDir, &args);
+   if (error)
+      return error;
+
+   projects::RProjectBuildOptions options;
+   error = projects::projectContext().readBuildOptions(&options);
+   if (error)
+      return error;
+
+   // keep a build directory inside the source tree relative to it, so the
+   // setting survives the project being moved
+   FilePath sourcePath = projects::projectContext().buildTargetPath();
+   FilePath buildPath = resolveBuildDir(sourcePath, buildDir);
+   if (buildPath == sourcePath)
+      options.configureBuildDir = "";
+   else if (buildPath.isWithin(sourcePath))
+      options.configureBuildDir = buildPath.getRelativePath(sourcePath);
+   else
+      options.configureBuildDir = module_context::createAliasedPath(buildPath);
+
+   options.configureArgs = args;
+
+   return projects::projectContext().writeBuildOptions(options);
+}
+
 Error terminateBuild(const json::JsonRpcRequest& /*request*/,
                      json::JsonRpcResponse* pResponse)
 {
@@ -2362,6 +2506,8 @@ Error initialize()
    initBlock.addFunctions()
       (bind(registerRpcMethod, "start_build", startBuild))
       (bind(registerRpcMethod, "terminate_build", terminateBuild))
+      (bind(registerRpcMethod, "get_build_configure_context", getBuildConfigureContext))
+      (bind(registerRpcMethod, "set_build_configure_options", setBuildConfigureOptions))
       (bind(registerRpcMethod, "get_cpp_capabilities", getCppCapabilities))
       (bind(registerRpcMethod, "install_build_tools", installBuildTools))
       (bind(registerRpcMethod, "devtools_load_all_path", devtoolsLoadAllPath))

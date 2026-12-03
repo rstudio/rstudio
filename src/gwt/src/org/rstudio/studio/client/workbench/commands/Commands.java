@@ -614,6 +614,7 @@ public abstract class
    public abstract AppCommand buildFull();
    public abstract AppCommand devtoolsLoadAll();
    public abstract AppCommand cleanAll();
+   public abstract AppCommand configureBuild();
    public abstract AppCommand buildSourcePackage();
    public abstract AppCommand buildBinaryPackage();
    public abstract AppCommand roxygenizePackage();

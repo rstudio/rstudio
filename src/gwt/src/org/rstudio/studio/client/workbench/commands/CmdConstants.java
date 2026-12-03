@@ -3434,6 +3434,14 @@ public interface CmdConstants extends Constants {
     @DefaultStringValue("Clean all") // $NON-NLS-1$
     String cleanAllDesc();
     
+    // configureBuild
+    @DefaultStringValue("Run Configure...") // $NON-NLS-1$
+    String configureBuildLabel();
+    @DefaultStringValue("_Run Configure...") // $NON-NLS-1$
+    String configureBuildMenuLabel();
+    @DefaultStringValue("Run the project's configure script") // $NON-NLS-1$
+    String configureBuildDesc();
+    
     // buildSourcePackage
     @DefaultStringValue("Build _Source Package") // $NON-NLS-1$
     String buildSourcePackageMenuLabel();

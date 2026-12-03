@@ -554,6 +554,8 @@ json::Object projectBuildOptionsJson()
 
    json::Object buildOptionsJson;
    buildOptionsJson["makefile_args"] = buildOptions.makefileArgs;
+   buildOptionsJson["configure_build_dir"] = buildOptions.configureBuildDir;
+   buildOptionsJson["configure_args"] = buildOptions.configureArgs;
    buildOptionsJson["preview_website"] = buildOptions.previewWebsite;
    buildOptionsJson["live_preview_website"] = buildOptions.livePreviewWebsite;
    buildOptionsJson["website_output_format"] = buildOptions.websiteOutputFormat;
@@ -708,6 +710,8 @@ Error rProjectBuildOptionsFromJson(const json::Object& optionsJson,
    Error error = json::readObject(
        optionsJson,
        "makefile_args", pOptions->makefileArgs,
+       "configure_build_dir", pOptions->configureBuildDir,
+       "configure_args", pOptions->configureArgs,
        "preview_website", pOptions->previewWebsite,
        "live_preview_website", pOptions->livePreviewWebsite,
        "website_output_format", pOptions->websiteOutputFormat,

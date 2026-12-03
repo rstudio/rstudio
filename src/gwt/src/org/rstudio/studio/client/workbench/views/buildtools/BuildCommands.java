@@ -50,6 +50,11 @@ public class BuildCommands
          commands.buildAll().setDesc(constants_.buildAllDesc());
       }
       
+      if (!sessionInfo.getBuildToolsConfigure())
+      {
+         commands.configureBuild().remove();
+      }
+
       if (type == SessionInfo.BUILD_TOOLS_CUSTOM ||
           type == SessionInfo.BUILD_TOOLS_PACKAGE ||
           type == SessionInfo.BUILD_TOOLS_QUARTO)
