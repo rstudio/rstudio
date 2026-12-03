@@ -545,6 +545,11 @@ public class RSConnect implements SessionInitEvent.Handler,
                               String apiDir,
                               RSConnectDeploymentRecord previous)
    {
+      // the check made when the publish was requested was some requests
+      // ago, and another dialog can have been opened since
+      if (ModalDialogTracker.numModalsShowing() > 0)
+         return;
+
       // content can't be updated on a server no account is registered for;
       // publishing elsewhere is what Other Destination is for
       if (previous != null && !previous.isServerRegistered())

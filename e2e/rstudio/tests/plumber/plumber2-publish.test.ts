@@ -41,8 +41,9 @@ const PLUMBER2_ONLY_ROUTES = heredoc`
   }
 `;
 
+// By its title, which a toolbar too narrow for the button's text still has.
 const RUN_API_BTN =
-  "xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//button[contains(., 'Run API')]";
+  "xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//button[@title='Run the Plumber API']";
 const FAKE_SERVER = 'plumber2-e2e';
 const FAKE_ACCOUNT = 'tester';
 const NOT_PUBLISHABLE_DIALOG = 'div.gwt-DialogBox[aria-label="API Not Publishable"]';

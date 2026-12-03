@@ -489,6 +489,14 @@ public class RSConnectPublishButton extends Composite
       // let host know if requested
       if (onPublishInvoked_ != null)
          onPublishInvoked_.execute();
+
+      // An API's default deployment is settled by RSConnect, from the
+      // deployments of the directory it resolves: none are needed from here.
+      if (contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API)
+      {
+         onPublishRecordClick(null);
+         return;
+      }
       
       // if the publish button is clicked without the droplist ever being 
       // invoked, then we need to grab the list of existing deployments to
@@ -918,13 +926,8 @@ public class RSConnectPublishButton extends Composite
       }
 
       // avoid populating if we've already set the deployments for this path
-      // (unless we're forcefully repopulating). An API file's path doesn't
-      // settle which directory's deployments those are, though: a _server.yml
-      // changed since can have made it part of another API, so the menu is
-      // brought up to date whenever it is about to be shown.
-      boolean isApiMenu = callback != null &&
-            contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API;
-      if (populatedPath_ != null && populatedPath_.equals(contentPath_) && !isApiMenu)
+      // (unless we're forcefully repopulating)
+      if (populatedPath_ != null && populatedPath_.equals(contentPath_))
       {
          if (callback != null)
             callback.onPopupMenu(menu);
@@ -1058,8 +1061,8 @@ public class RSConnectPublishButton extends Composite
                return;
             }
 
-            // an API's menu is refreshed because the deployments listed may
-            // be another API's by now, so they don't outlast a failed refresh
+            // the deployments an API's menu lists may be another API's by
+            // now, so they don't outlast a failed refresh
             if (contentType == RSConnect.CONTENT_TYPE_PLUMBER_API)
             {
                Debug.logError(error);
