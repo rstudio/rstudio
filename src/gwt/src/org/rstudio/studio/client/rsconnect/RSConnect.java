@@ -1158,7 +1158,7 @@ public class RSConnect implements SessionInitEvent.Handler,
          public void onError(ServerError error)
          {
             display_.showErrorMessage(constants_.errorConfiguringApplication(),
-                  constants_.couldNotDetermineAppDeployments(path, error.getMessage()));
+                  constants_.couldNotDetermineAppDeployments(path, error.getUserMessage()));
          }
       });
    }

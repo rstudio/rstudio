@@ -115,6 +115,24 @@ FilePath serverYmlInDir(const FilePath& dir)
    return FilePath();
 }
 
+// Whether 'path' is a _server.yml: by its name or, on a volume that ignores
+// case, by another spelling of the name of the one its directory has.
+bool isServerYmlPath(const FilePath& path)
+{
+   std::string filename = path.getFilename();
+   if (isServerYmlFilename(filename))
+      return true;
+
+   if (!boost::algorithm::iequals(filename, "_server.yml") &&
+       !boost::algorithm::iequals(filename, "_server.yaml"))
+   {
+      return false;
+   }
+
+   FilePath serverYml = serverYmlInDir(path.getParent());
+   return !serverYml.isEmpty() && serverYml.isEquivalentTo(path);
+}
+
 // Whether 'filePath', a file below 'serverDir', is the route 'routePath' or
 // is inside it.
 bool routeCoversFile(const FilePath& routePath, const FilePath& filePath, const FilePath& serverDir)
@@ -143,7 +161,14 @@ bool routeCoversFile(const FilePath& routePath, const FilePath& filePath, const 
       candidate = parent;
    }
 
-   return false;
+   // A link to a file inside the route, or to a directory inside it, is none
+   // of those: it is what the file resolves to that the route then contains.
+   if (!filePath.exists())
+      return false;
+
+   FilePath resolvedFile(filePath.getCanonicalPath());
+   FilePath resolvedRoute(routePath.getCanonicalPath());
+   return resolvedFile.isWithin(resolvedRoute);
 }
 
 // Whether the plumber2 _server.yml at 'serverYmlPath' lists 'filePath' as a
@@ -187,7 +212,7 @@ std::string onDetectPlumberSourceType(boost::shared_ptr<source_database::SourceD
       return std::string();
 
    FilePath filePath = module_context::resolveAliasedPath(pDoc->path());
-   if (!pDoc->isRFile() && !isServerYmlFilename(filePath.getFilename()))
+   if (!pDoc->isRFile() && !isServerYmlPath(filePath))
       return std::string();
 
    switch (getPlumberFileType(filePath, pDoc->contents()))
@@ -340,7 +365,7 @@ Error getPlumberPublishInfo(const json::JsonRpcRequest& request, json::JsonRpcRe
 
 PlumberFileType getPlumberFileType(const FilePath& filePath, const std::string& contents)
 {
-   if (isServerYmlFilename(filePath.getFilename()))
+   if (isServerYmlPath(filePath))
    {
       ServerYml serverYml;
       if (parseServerYml(contents, &serverYml) && isPlumber2ServerYml(serverYml))
@@ -379,7 +404,7 @@ Error plumberApiDir(const FilePath& path, FilePath* pApiDir)
    // directory is deployed, and rsconnect decides what that directory is
    FilePath fileDir = path.getParent();
    *pApiDir = fileDir;
-   if (isServerYmlFilename(path.getFilename()))
+   if (isServerYmlPath(path))
       return Success();
 
    // a plumber2 route file belongs to the nearest _server.yml that lists it,

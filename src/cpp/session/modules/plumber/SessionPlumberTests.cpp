@@ -346,7 +346,51 @@ TEST_F(SessionPlumberTest, ApiDirIgnoresAServerYmlThatIsNotARegularFile)
    EXPECT_EQ(dir("api/routes"), apiDir(routes));
 }
 
+TEST_F(SessionPlumberTest, ApiDirMatchesALinkToARouteFile)
+{
+   write("api/_server.yml", "engine: plumber2\nroutes: routes\n");
+   write("api/routes/users.R", kRoutes);
+   ASSERT_FALSE(dir("api/shortcuts").ensureDirectory());
+   ASSERT_EQ(0, ::symlink("../routes/users.R", dir("api/shortcuts/users.R").getAbsolutePath().c_str()));
+
+   EXPECT_EQ(dir("api"), apiDir(dir("api/shortcuts/users.R")));
+}
+
+TEST_F(SessionPlumberTest, ApiDirMatchesARouteOpenedThroughALinkToANestedDirectory)
+{
+   write("api/_server.yml", "engine: plumber2\nroutes: routes\n");
+   write("api/routes/v1/users.R", kRoutes);
+   ASSERT_FALSE(dir("api/shortcuts").ensureDirectory());
+   ASSERT_EQ(0, ::symlink("../routes/v1", dir("api/shortcuts/v1").getAbsolutePath().c_str()));
+
+   EXPECT_EQ(dir("api"), apiDir(dir("api/shortcuts/v1/users.R")));
+}
+
+TEST_F(SessionPlumberTest, ApiDirIgnoresALinkToAFileTheServerYmlDoesNotList)
+{
+   write("api/_server.yml", "engine: plumber2\nroutes: routes\n");
+   write("api/routes/users.R", kRoutes);
+   write("api/other/helpers.R", kRoutes);
+   ASSERT_FALSE(dir("api/shortcuts").ensureDirectory());
+   ASSERT_EQ(0, ::symlink("../other/helpers.R", dir("api/shortcuts/helpers.R").getAbsolutePath().c_str()));
+
+   EXPECT_EQ(dir("api/shortcuts"), apiDir(dir("api/shortcuts/helpers.R")));
+}
+
 #endif // _WIN32
+
+TEST_F(SessionPlumberTest, ServerYmlOpenedInAnotherCaseIsStillAServerYml)
+{
+   const std::string contents = "engine: plumber2\nroutes: routes\n";
+   write("api/_server.yml", contents);
+
+   FilePath otherCase = dir("api/_SERVER.YML");
+   if (!otherCase.exists())
+      GTEST_SKIP() << "the temporary directory is on a case-sensitive volume";
+
+   EXPECT_EQ(PlumberFileType::Plumber2Api, getPlumberFileType(otherCase, contents));
+   EXPECT_EQ(dir("api"), apiDir(otherCase));
+}
 
 TEST_F(SessionPlumberTest, ApiDirMatchesARouteOpenedInAnotherCase)
 {

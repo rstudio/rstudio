@@ -974,7 +974,7 @@ public class RSConnectPublishButton extends Composite
             {
                if (isStaleApiLookup(contentPath, contentType))
                {
-                  restartLookup();
+                  discardStaleApiLookup();
                   return;
                }
 
@@ -988,7 +988,7 @@ public class RSConnectPublishButton extends Composite
                Debug.logError(error);
                if (isStaleApiLookup(contentPath, contentType))
                {
-                  restartLookup();
+                  discardStaleApiLookup();
                   return;
                }
 
@@ -1026,7 +1026,7 @@ public class RSConnectPublishButton extends Composite
          {
             if (isStaleApiLookup(contentPath, contentType))
             {
-               restartLookup();
+               discardStaleApiLookup();
                return;
             }
 
@@ -1043,7 +1043,7 @@ public class RSConnectPublishButton extends Composite
          {
             if (isStaleApiLookup(contentPath, contentType))
             {
-               restartLookup();
+               discardStaleApiLookup();
                return;
             }
 
@@ -1078,15 +1078,29 @@ public class RSConnectPublishButton extends Composite
 
    // An API lookup's answer is for content this button no longer shows. An
    // API's records must not become what Republish updates for that content,
-   // so they are dropped (along with any still shown) and its own are looked
-   // up. Whatever was waiting for the answer (a publish, or showing the
-   // menu) was asked for of the API, and is dropped too.
-   private void restartLookup()
+   // so they are dropped, along with any still shown. Whatever was waiting
+   // for the answer (showing the menu) was asked for of the API, and is
+   // dropped too.
+   private void discardStaleApiLookup()
    {
       populating_ = false;
-      populatedPath_ = null;
       setPreviousDeployments(null);
-      rebuildPopupMenu(null);
+
+      // another API (e.g. this one, saved under a new name) gets its own
+      // records looked up
+      if (contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API)
+      {
+         populatedPath_ = null;
+         rebuildPopupMenu(null);
+         return;
+      }
+
+      // Other content is left as a lookup with no records to show always
+      // left it. A lookup isn't started on its behalf: the button's paths
+      // needn't be that content's own (the Viewer keeps a document's while
+      // it shows an HTML widget), and it is the lookup, not the paths, that
+      // gives the content a destination to republish to.
+      populatedPath_ = contentPath_;
    }
    
    private String applicationLabel(String applicationPath)
