@@ -22,6 +22,7 @@ import path from 'path';
 import childProcess, { ChildProcess, SpawnOptions } from 'child_process';
 import { app } from 'electron';
 
+import * as Environment from '../../../src/core/environment';
 import { getenv, launchEnvironment, setenv } from '../../../src/core/environment';
 import { kProjectNone, kRStudioInitialProject, kRStudioInitialWorkingDir } from '../../../src/core/r-user-data';
 import { ApplicationLaunch, resolveProjectFile } from '../../../src/main/application-launch';
@@ -265,6 +266,22 @@ describe('ApplicationLaunch', () => {
     assert.deepEqual(launchArgs(['--logger-type=stderr', '--LOGGER-TYPE=file'], { platform: 'win32' }), [
       '--LOGGER-TYPE=file',
     ]);
+  });
+
+  it('launchRStudio leaves the same request out of the new instance environment', () => {
+    const spawnStub = sinon.stub(childProcess, 'spawn').returns({ unref: sinon.stub() } as unknown as ChildProcess);
+    const launched = launchEnvironment();
+    const launchEnvironmentStub = sinon.stub(Environment, 'launchEnvironment');
+
+    const launchedLoggerType = (loggerType: string): string | undefined => {
+      launchEnvironmentStub.returns({ ...launched, RS_LOGGER_TYPE: loggerType });
+      ApplicationLaunch.init().launchRStudio({ noProject: true });
+      return (spawnStub.lastCall.args[2] as SpawnOptions).env?.RS_LOGGER_TYPE;
+    };
+
+    assert.isUndefined(launchedLoggerType('stderr'));
+    assert.equal(launchedLoggerType('syslog'), 'syslog');
+    assert.equal(launchedLoggerType('file'), 'file');
   });
 
   it('launchRStudio opens the project found in the working directory', () => {

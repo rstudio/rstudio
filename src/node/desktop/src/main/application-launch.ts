@@ -18,7 +18,7 @@ import { spawn } from 'child_process';
 import { existsSync, readdirSync } from 'fs';
 import { kProjectNone, kRStudioInitialProject, kRStudioInitialWorkingDir } from '../core/r-user-data';
 import { MainWindow } from './main-window';
-import { relaunchSwitches } from './args-manager';
+import { options as logOptions, relaunchSwitches } from './args-manager';
 import { switchName } from './electron-flags';
 import { launchEnvironment } from '../core/environment';
 import { app } from 'electron';
@@ -90,6 +90,12 @@ export class ApplicationLaunch {
     const env = launchEnvironment();
     delete env[kRStudioInitialProject];
     delete env[kRStudioInitialWorkingDir];
+
+    // the same request as --logger-type=stderr, which relaunchSwitches() leaves out, and
+    // the variable would be read ahead of any switch
+    if (env[logOptions.loggerType.env] === 'stderr') {
+      delete env[logOptions.loggerType.env];
+    }
 
     if ('noProject' in options) {
       // ask for no project explicitly, so the session doesn't restore the last one; with no

@@ -95,8 +95,8 @@ function isInEffect(arg: string): boolean {
 
 /**
  * The switches to start another instance of RStudio with (a restart, or a new window), so
- * that what was set up on this instance's command line, such as a debugging port or a user
- * data directory, holds for that one too. `args` is this instance's command line after the
+ * that what was set up on this instance's command line, such as a user data directory or a
+ * log level, holds for that one too. `args` is this instance's command line after the
  * executable and, in a development build, the app's directory.
  *
  * Arguments that aren't switches are left out: they name what this instance was to open,
