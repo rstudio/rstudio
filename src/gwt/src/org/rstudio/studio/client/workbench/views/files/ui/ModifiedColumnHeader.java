@@ -46,6 +46,7 @@ class ModifiedColumnHeader extends ResizableHeader
    ModifiedColumnHeader(AbstractCellTable<?> table, String text, UserPrefs prefs)
    {
       super(table, text, BrowserEvents.MOUSEDOWN, BrowserEvents.KEYDOWN);
+      table_ = table;
       setHeaderStyleNames(STYLE.menuButtonHeader());
 
       // By default dates are formatted according to the system region in the
@@ -75,7 +76,7 @@ class ModifiedColumnHeader extends ResizableHeader
          // the list's cells, if the header got too narrow for the button
          // while the menu was open
          if (ToolbarPopupMenu.focusLostOnClose(event) && !focusMenuButton())
-            table.setFocus(true);
+            table_.setFocus(true);
       });
    }
 
@@ -158,11 +159,16 @@ class ModifiedColumnHeader extends ResizableHeader
 
       Element headerCell = button.getParentElement();
       boolean fits = headerCell.getOffsetWidth() >= MIN_HEADER_WIDTH_PIXELS;
+      boolean hadFocus = isMenuButton(DomUtils.getActiveElement());
       button.setPropertyBoolean("hidden", !fits);
       if (fits)
          headerCell.addClassName(STYLE.menuButtonHeader());
       else
          headerCell.removeClassName(STYLE.menuButtonHeader());
+
+      // a hidden button drops its focus; keep it in the list
+      if (!fits && hadFocus)
+         table_.setFocus(true);
    }
 
    @Override
@@ -235,6 +241,7 @@ class ModifiedColumnHeader extends ResizableHeader
       return Document.get().getElementById(MENU_BUTTON_ID);
    }
 
+   private final AbstractCellTable<?> table_;
    private final ToolbarPopupMenu menu_;
    private boolean menuShowing_ = false;
    private JavaScriptObject headerCellObserver_;

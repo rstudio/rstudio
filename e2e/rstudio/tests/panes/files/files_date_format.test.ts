@@ -207,6 +207,33 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     await expect(button).toBeVisible();
   });
 
+  test('a focused settings button hands focus to the file list when it hides', async ({ rstudioPage: page }) => {
+    const filesPanel = page.locator('#rstudio_workbench_panel_files');
+    const button = page.locator(SETTINGS_BUTTON);
+
+    const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    try {
+      // The Files pane gets narrower with the window, until the Modified
+      // header has no room for the button.
+      await button.focus();
+      for (const width of [900, 800, 700, 600]) {
+        await page.setViewportSize({ width, height: size.height });
+        // let the panes take their new sizes before looking
+        await page.evaluate(() => new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }));
+        if (await button.isHidden())
+          break;
+      }
+      await expect(button, 'the window has to get narrow enough to hide the button').toBeHidden();
+
+      await expect(filesPanel.locator('[role="table"] td:focus-within'), 'a file cell has focus').toHaveCount(1);
+    } finally {
+      await page.setViewportSize(size);
+    }
+    await expect(button).toBeVisible();
+  });
+
   test('the settings button keeps focus when the file list redraws', async ({ rstudioPage: page }) => {
     const filesPanel = page.locator('#rstudio_workbench_panel_files');
     const button = page.locator(SETTINGS_BUTTON);
@@ -257,13 +284,25 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     await expect(modifiedCell(filesPanel, page)).not.toHaveText(/^\d{4}-\d{2}-\d{2}/);
   });
 
-  test('the ISO-8601 toggle reformats to yyyy-MM-dd', async ({ rstudioPage: page }) => {
+  test('the ISO-8601 toggle reformats to yyyy-MM-dd, chosen from the keyboard', async ({ rstudioPage: page }) => {
     const filesPanel = page.locator('#rstudio_workbench_panel_files');
+    const button = page.locator(SETTINGS_BUTTON);
+    const menuItem = page.getByText('Use ISO-8601 date-time formatting', { exact: true });
 
-    await chooseSetting(page, 'Use ISO-8601 date-time formatting');
+    // The menu opens with its first item, the ISO-8601 one, selected.
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(menuItem).toBeVisible();
+    await page.keyboard.press('Enter');
 
     await expect.poll(async () => getPref(page, 'date_time_use_iso8601'), { timeout: 5000 }).toBe(true);
     // ISO-8601 with UTC (enabled in the previous test) ends with a "Z".
     await expect(modifiedCell(filesPanel, page)).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}Z$/, { timeout: 15000 });
+
+    // The menu closes, and the button has focus once the list has redrawn.
+    await expect(menuItem).toBeHidden();
+    await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+      await expect(button, 'the button must have focus after the choice').toBeFocused();
+    });
   });
 });
