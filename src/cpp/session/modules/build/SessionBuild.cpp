@@ -304,6 +304,37 @@ FilePath makefileBuildPath(const projects::RProjectBuildOptions& options)
    return resolveBuildDir(sourcePath, options.configureBuildDir);
 }
 
+// How to name a directory in a command run from the project directory:
+// relative to the project when that is shorter, to keep the Build pane's
+// output brief. Canonical paths are compared, since a ".." in a relative
+// path is resolved against the real location of the project directory.
+std::string pathFromProject(const FilePath& path)
+{
+   std::string absolutePath = path.getAbsolutePath();
+
+   FilePath projectPath(projects::projectContext().directory().getCanonicalPath());
+   FilePath canonicalPath(path.getCanonicalPath());
+   if (projectPath.isEmpty() || canonicalPath.isEmpty())
+      return absolutePath;
+
+   std::string relativePath = canonicalPath.getRelativePath(projectPath);
+   if (relativePath.empty() || relativePath.size() >= absolutePath.size())
+      return absolutePath;
+
+   return relativePath;
+}
+
+// Quote a command argument only when the shell would otherwise read it as
+// something else, so that an ordinary path is shown as it would be typed.
+std::string shellArgument(const std::string& arg)
+{
+   static const boost::regex rePlain("[A-Za-z0-9_./+@%=:,-]+");
+   if (boost::regex_match(arg, rePlain))
+      return arg;
+
+   return shell_utils::escape(arg);
+}
+
 // Whether the directory holds the sources of R itself, going by the
 // template for the script that launches the R being built.
 bool isRSourceDirectory(const FilePath& sourcePath)
@@ -1532,7 +1563,7 @@ private:
       // build directory is named on a line of its own
       std::string preamble = "==> " + cmd + "\n";
       if (!(buildPath == sourcePath))
-         preamble += "Build directory: " + module_context::createAliasedPath(buildPath) + "\n";
+         preamble += "Build directory: " + pathFromProject(buildPath) + "\n";
 
       enqueBuildOutput(module_context::kCompileOutputCommand, preamble + "\n");
       successMessage_ = "\nConfigure completed";
@@ -1575,13 +1606,17 @@ private:
       // install the gcc error parser
       initErrorParser(buildPath, gccErrorParser(buildPath));
 
-      // an out-of-tree build is run with make's own -C, so that the
-      // command shown in the output says which build this is
-      shell_utils::ShellCommand makeCommand("make");
+      // an out-of-tree build is run from the project directory with make's
+      // own -C, so that the command shown in the output says which build
+      // this is
+      core::system::ProcessOptions makeOptions = options;
+      std::string make = "make";
       if (!(buildPath == sourcePath))
-         makeCommand << shell_utils::EscapeFilesOnly << "-C" << buildPath;
+      {
+         makeOptions.workingDir = projects::projectContext().directory();
+         make += " -C " + shellArgument(pathFromProject(buildPath));
+      }
 
-      std::string make = makeCommand;
       if (!options_.makefileArgs.empty())
          make += " " + options_.makefileArgs;
 
@@ -1603,7 +1638,7 @@ private:
       enqueCommandString(cmd);
 
       module_context::processSupervisor().runCommand(cmd,
-                                                     options,
+                                                     makeOptions,
                                                      cb);
    }
 

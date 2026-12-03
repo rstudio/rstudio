@@ -68,7 +68,7 @@ test.describe('Build pane for a Makefile project', () => {
     const consoleActions = new ConsolePaneActions(page);
     const projectDir = `${sandbox.dir.replace(/\\/g, '/')}/confproj`;
     const projectFile = `${projectDir}/confproj.Rproj`;
-    const buildDir = `${projectDir}/out`;
+    const buildDir = `${projectDir}-build`;
 
     await seedSandboxFile(page, projectDir, 'configure', CONFIGURE);
     await seedSandboxFile(page, projectDir, 'Makefile.in', MAKEFILE_IN);
@@ -98,7 +98,7 @@ test.describe('Build pane for a Makefile project', () => {
 
     const buildOutput = page.locator(BUILD_OUTPUT);
     await expect(buildOutput).toContainText('--with-greeting=bonjour', { timeout: 30000 });
-    await expect(buildOutput).toContainText(/Build directory: .*confproj\/out/);
+    await expect(buildOutput).toContainText(/Build directory: \.\.\/confproj-build\s/);
     await expect(buildOutput).toContainText('Configure completed', { timeout: 30000 });
 
     // Now that the build directory has a Makefile, Build runs make there.
@@ -106,8 +106,9 @@ test.describe('Build pane for a Makefile project', () => {
     await expect(buildOutput).toContainText('built greeting.txt', { timeout: 30000 });
 
     // The output names the command that ran, and says when it has finished.
-    // An out-of-tree build also says where it is building.
-    await expect(buildOutput).toContainText(/==> make -C '.*confproj\/out'/);
+    // An out-of-tree build also says where it is building, relative to
+    // the project.
+    await expect(buildOutput).toContainText(/==> make -C \.\.\/confproj-build\s/);
     await expect(buildOutput).toContainText('Build completed');
 
     // A makefile may rely on R_HOME to find the session's R.
@@ -120,7 +121,7 @@ test.describe('Build pane for a Makefile project', () => {
     // kept as it is rather than configured again.
     await executeCommand(page, 'configureBuild');
     await expect(dialog).toBeVisible();
-    await expect(dialog.locator(BUILD_DIR_FIELD)).toHaveValue(/confproj\/out$/);
+    await expect(dialog.locator(BUILD_DIR_FIELD)).toHaveValue(/confproj-build$/);
     await expect(dialog.locator(CONFIGURE_ARGS_FIELD)).toHaveValue('--with-greeting=bonjour');
     await dialog.locator(CONFIRM_BTN).click();
     await expect(page.locator(NO_BTN)).toHaveText('Use Existing');
@@ -128,7 +129,7 @@ test.describe('Build pane for a Makefile project', () => {
     await expect(page.locator(NO_BTN)).toBeHidden();
 
     await executeCommand(page, 'cleanAll');
-    await expect(buildOutput).toContainText(/==> make -C '.*confproj\/out' clean/, { timeout: 30000 });
+    await expect(buildOutput).toContainText(/==> make -C \.\.\/confproj-build clean\s/, { timeout: 30000 });
     await expect(buildOutput).toContainText('Clean completed');
 
     // The inferred build type stays out of the project file.
