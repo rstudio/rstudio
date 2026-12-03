@@ -21,6 +21,7 @@ import com.google.gwt.core.client.Scheduler.ScheduledCommand;
 import com.google.gwt.dom.client.Document;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.Style.Unit;
+import com.google.gwt.event.shared.HandlerRegistration;
 import com.google.gwt.user.client.Command;
 import com.google.gwt.user.client.Event;
 import com.google.gwt.user.client.ui.DockLayoutPanel;
@@ -136,15 +137,9 @@ public class FilesPane extends WorkbenchPane implements Files.Display
    {
       // Showing progress detaches the file list, which drops its focus. The
       // list is owed that focus once it shows a listing again, as when Enter
-      // opens a folder. So is the settings menu's focus, which its button
-      // can't take if the menu closes meanwhile.
-      if (filesList_ != null)
-      {
-         if (filesList_.menuShowing())
-            oweListFocus(true);
-         else if (filesList_.containsFocus())
-            oweListFocus(filesList_.menuButtonHasFocus());
-      }
+      // opens a folder.
+      if (filesList_ != null && filesList_.containsFocus())
+         oweListFocus(filesList_.menuButtonHasFocus());
       setProgress(true);
 
       dataSource.requestData(new ServerRequestCallback<DirectoryListing>(){
@@ -196,6 +191,38 @@ public class FilesPane extends WorkbenchPane implements Files.Display
             }
          }
       });
+   }
+
+   // A dialog, or the settings menu, gives focus back to the element that had
+   // it before. For the list's settings button, that element may by then be
+   // hidden or replaced, or out of the document while a folder is listed.
+   // Only a pane that shows takes this on: each file upload makes a pane of
+   // its own, which never does.
+   @Override
+   protected void onLoad()
+   {
+      super.onLoad();
+
+      returnFocusRegistration_ = ModalReturnFocus.registerReturnFocusHandler(element ->
+      {
+         if (filesList_ == null || !filesList_.isMenuButton(element))
+            return false;
+
+         if (filesList_.isAttached())
+            filesList_.focusMenuButton();
+         else
+            oweListFocus(true);
+         return true;
+      });
+   }
+
+   @Override
+   protected void onUnload()
+   {
+      returnFocusRegistration_.removeHandler();
+      returnFocusRegistration_ = null;
+
+      super.onUnload();
    }
 
    // Notes that the file list gets focus once it is back in the document with
@@ -391,23 +418,6 @@ public class FilesPane extends WorkbenchPane implements Files.Display
       pPrefs_.get().dateTimeUseIso8601().addValueChangeHandler(event -> filesList_.redraw());
       pPrefs_.get().dateTimeUseUtc().addValueChangeHandler(event -> filesList_.redraw());
 
-      // A dialog gives focus back to the element that had it when the dialog
-      // opened. For the list's settings button, that element may by then be
-      // hidden or replaced, or out of the document while a folder is listed.
-      // The button is not this pane's to focus when the pane is the one made
-      // for a file upload, which is never shown.
-      ModalReturnFocus.registerReturnFocusHandler(element ->
-      {
-         if (!isAttached() || !filesList_.isMenuButton(element))
-            return false;
-
-         if (filesList_.isAttached())
-            filesList_.focusMenuButton();
-         else
-            oweListFocus(true);
-         return true;
-      });
-
       DockLayoutPanel dockPanel = new DockLayoutPanel(Unit.PX);
       dockPanel.addNorth(filePathToolbar_, filePathToolbar_.getHeight());
       dockPanel.add(filesList_);
@@ -451,6 +461,7 @@ public class FilesPane extends WorkbenchPane implements Files.Display
    // see oweListFocus
    private boolean listFocusOwed_ = false;
    private boolean menuButtonFocusOwed_ = false;
+   private HandlerRegistration returnFocusRegistration_;
    private FilePathToolbar filePathToolbar_;
    private final GlobalDisplay globalDisplay_;
    private final FileDialogs fileDialogs_;

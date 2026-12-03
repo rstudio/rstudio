@@ -22,7 +22,7 @@ import { executeCommand, getPref, setPref, clearPref } from '@utils/commands';
 import { expectHoldsFor } from '@utils/expect-holds';
 import { LIST_FILES_RPC, holdListFiles } from '@utils/file-dialogs';
 import { removeSandboxFile, seedSandboxFile } from '@utils/files';
-import { sortFilesByNameAscending } from '@utils/files-pane';
+import { narrowWindowUntilHidden, sortFilesByNameAscending } from '@utils/files-pane';
 
 const FILE_NAME = 'modified-format.txt';
 const SETTINGS_BUTTON = '#rstudio_mb_files_settings';
@@ -106,7 +106,8 @@ async function shortenWindowUntilRoomBelow(
 // replace it.
 const ORIGINAL_BUTTON = 'data-pw-original';
 
-// Set on the body once the page has started a listing of its own.
+// Set on the body once the page has started a listing of its own, and the
+// pane's deferred work for the listing before it has had its turn.
 const RELISTED = 'data-pw-relisted';
 
 // Sorts by size as a click on the Size header does, but without the focus a
@@ -196,12 +197,15 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
   });
 
   test('opening the settings menu does not sort by Modified', async ({ rstudioPage: page }) => {
-    const header = modifiedHeader(page.locator('#rstudio_workbench_panel_files'));
+    const filesPanel = page.locator('#rstudio_workbench_panel_files');
+    const header = modifiedHeader(filesPanel);
     const button = page.locator(SETTINGS_BUTTON);
     const menuItem = page.getByText('Use UTC time zone', { exact: true });
 
-    // A click or Enter that reached the header's sort handling would set or
-    // flip aria-sort in the same event that opens the menu.
+    // A click or Enter that reached the header's sort handling would set
+    // aria-sort in the same event that opens the menu. With the list sorted
+    // by another column, any sort by Modified shows there.
+    await sortFilesByNameAscending(filesPanel);
     const sortBefore = await header.getAttribute('aria-sort');
 
     await button.click();
@@ -275,7 +279,12 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
       await shortenWindowUntilRoomBelow(page, button, BUTTON_IN_MARGIN_ROOM, 3);
       expect(await roomBelow(button), 'the button is still in the window').toBeGreaterThanOrEqual(0);
 
-      await button.click();
+      // From the keyboard, with nothing scrolled first to bring the button
+      // into view, as a click may do.
+      await button.evaluate((el: HTMLElement) => el.focus({ preventScroll: true }));
+      const topFromBottom = await button.evaluate((el) => window.innerHeight - el.getBoundingClientRect().top);
+      expect(topFromBottom, 'the button starts inside the bottom margin').toBeLessThan(POPUP_BOTTOM_MARGIN);
+      await page.keyboard.press('Enter');
       await expect(isoItem).toBeInViewport({ ratio: 1 });
       await expect(utcItem).toBeInViewport({ ratio: 1 });
 
@@ -301,16 +310,7 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
       // The Files pane gets narrower with the window, until the Modified
       // header has no room for the button.
       await button.focus();
-      for (const width of [900, 800, 700, 600]) {
-        await page.setViewportSize({ width, height: size.height });
-        // let the panes take their new sizes before looking
-        await page.evaluate(() => new Promise<void>((resolve) => {
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-        }));
-        if (await button.isHidden())
-          break;
-      }
-      await expect(button, 'the window has to get narrow enough to hide the button').toBeHidden();
+      await narrowWindowUntilHidden(page, button);
 
       await expect(filesPanel.locator('[role="table"] td:focus-within'), 'a file cell has focus').toHaveCount(1);
     } finally {
@@ -421,9 +421,24 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
   test('the settings button keeps focus when a second listing starts as the first one shows', async ({ rstudioPage: page }) => {
     const button = page.locator(SETTINGS_BUTTON);
 
-    // The pane restores focus once a listing has rendered. A listing started
-    // before then takes the list out of the document again, and has to
-    // restore focus itself. Start one as soon as the button is back.
+    // The pane restores focus once a listing has rendered, from a deferred
+    // command. A listing started before then takes the list out of the
+    // document again, and has to restore focus itself. Start one as soon as
+    // the button is back, and hold its response until that command has run.
+    let listings = 0;
+    let releaseSecond = () => {};
+    const secondReleased = new Promise<void>((resolve) => (releaseSecond = resolve));
+    const answered: Promise<void>[] = [];
+    const holdSecondListing = async (route: Route): Promise<void> => {
+      listings += 1;
+      if (listings === 1)
+        return route.fallback();
+
+      const answer = secondReleased.then(() => route.continue());
+      answered.push(answer);
+      await answer;
+    };
+
     await button.focus();
     await page.evaluate(([selector, relisted]) => {
       let detached = false;
@@ -436,20 +451,31 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
 
         observer.disconnect();
         window.rstudio!.commands.refreshFiles();
-        document.body.setAttribute(relisted, 'true');
+
+        // GWT runs deferred commands from a timer, and the first listing
+        // set its timer before this one.
+        setTimeout(() => document.body.setAttribute(relisted, 'true'), 50);
       });
       observer.observe(document.body, { childList: true, subtree: true });
     }, [SETTINGS_BUTTON, RELISTED]);
 
+    await page.route(LIST_FILES_RPC, holdSecondListing);
     try {
       await executeCommand(page, 'refreshFiles');
       await expect(page.locator('body')).toHaveAttribute(RELISTED, 'true', { timeout: 15000 });
-      await expect(page.locator(`div[title="${FILE_NAME}"]`)).toBeVisible({ timeout: 15000 });
+      await expect(button, 'the second listing in progress detaches the button').toHaveCount(0);
 
+      releaseSecond();
+      await expect(page.locator(`div[title="${FILE_NAME}"]`)).toBeVisible({ timeout: 15000 });
       await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
         await expect(button, 'the button must have focus after both listings').toBeFocused();
       });
     } finally {
+      // let a held request through before removing the route, so the unroute
+      // doesn't continue it a second time
+      releaseSecond();
+      await Promise.allSettled(answered);
+      await page.unroute(LIST_FILES_RPC, holdSecondListing);
       await page.evaluate((relisted) => document.body.removeAttribute(relisted), RELISTED);
     }
   });
@@ -544,16 +570,7 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     try {
       // The Files pane gets narrower with the window, until the Modified
       // header has no room for the button the dialog would return focus to.
-      for (const width of [900, 800, 700, 600]) {
-        await page.setViewportSize({ width, height: size.height });
-        // let the panes take their new sizes before looking
-        await page.evaluate(() => new Promise<void>((resolve) => {
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-        }));
-        if (await button.isHidden())
-          break;
-      }
-      await expect(button, 'the window has to get narrow enough to hide the button').toBeHidden();
+      await narrowWindowUntilHidden(page, button);
 
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
@@ -622,6 +639,35 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     await expect(button).toHaveAttribute('aria-expanded', 'false');
     await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
       await expect(button, 'the button must have focus once the folder shows').toBeFocused();
+    });
+  });
+
+  test('a settings menu dismissed by a press elsewhere during a listing leaves focus there', async ({ rstudioPage: page }) => {
+    const filesPanel = page.locator('#rstudio_workbench_panel_files');
+    const button = page.locator(SETTINGS_BUTTON);
+    const menuItem = page.getByText('Use UTC time zone', { exact: true });
+
+    const listing = await holdListFiles(page);
+    try {
+      await button.click();
+      await expect(menuItem).toBeVisible();
+      await executeCommand(page, 'refreshFiles');
+      await expect.poll(() => listing.held()).toBeGreaterThan(0);
+      await expect(button, 'the listing in progress detaches the button').toHaveCount(0);
+
+      // On the pane's progress indicator, which takes no focus. The menu
+      // closes for a press outside it, and has no focus to give back.
+      const box = await filesPanel.boundingBox();
+      expect(box).not.toBeNull();
+      await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+      await expect(menuItem).toBeHidden();
+    } finally {
+      await listing.cleanup();
+    }
+
+    await expect(page.locator(`div[title="${FILE_NAME}"]`)).toBeVisible({ timeout: 15000 });
+    await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+      await expect(button, 'the listing must not move focus to the button').not.toBeFocused();
     });
   });
 

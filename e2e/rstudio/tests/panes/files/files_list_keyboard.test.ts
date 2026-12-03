@@ -14,7 +14,7 @@ import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { documentCloseAllNoSave, executeCommand } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { holdListFiles } from '@utils/file-dialogs';
-import { sortFilesByNameAscending } from '@utils/files-pane';
+import { narrowWindowUntilHidden, sortFilesByNameAscending } from '@utils/files-pane';
 
 const FILES_PANEL = '#rstudio_workbench_panel_files';
 const NAME_COLUMN = 2;
@@ -371,16 +371,7 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
       const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
       try {
         // The Files pane gets narrower with the window.
-        for (const width of [900, 800, 700, 600]) {
-          await page.setViewportSize({ width, height: size.height });
-          // let the panes take their new sizes before looking
-          await page.evaluate(() => new Promise<void>((resolve) => {
-            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-          }));
-          if (await settingsButton.isHidden())
-            break;
-        }
-        await expect(settingsButton, 'the window has to get narrow enough to hide the button').toBeHidden();
+        await narrowWindowUntilHidden(page, settingsButton);
 
         await expect.poll(() => focusedCell(page))
           .toEqual(expect.objectContaining({ name: 'zzz.html', column: NAME_COLUMN }));

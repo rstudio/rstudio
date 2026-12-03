@@ -17,6 +17,7 @@ package org.rstudio.studio.client.workbench.views.files.ui;
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.resources.ImageResource2x;
+import org.rstudio.core.client.widget.ModalReturnFocus;
 import org.rstudio.core.client.widget.ToolbarPopupMenu;
 import org.rstudio.core.client.widget.UserPrefMenuItem;
 import org.rstudio.studio.client.ResizableHeader;
@@ -73,17 +74,11 @@ class ModifiedColumnHeader extends ResizableHeader
          if (button != null)
             button.setAttribute("aria-expanded", "false");
 
-         // The list's cells, if the header got too narrow for the button
-         // while the menu was open. Neither is there to focus during a
-         // listing: the pane does it once the list is back.
-         if (ToolbarPopupMenu.focusLostOnClose(event) && !focusMenuButton())
-            table_.setFocus(true);
+         // By way of the Files pane, which knows what to focus when the
+         // button is hidden, or out of the document for a listing.
+         if (button != null && ToolbarPopupMenu.focusLostOnClose(event))
+            ModalReturnFocus.returnFocus(button);
       });
-   }
-
-   boolean isMenuShowing()
-   {
-      return menu_.isShowing();
    }
 
    static boolean isMenuButton(Element element)
