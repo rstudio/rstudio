@@ -37,7 +37,6 @@ import org.rstudio.studio.client.workbench.views.source.editors.text.ui.ChooseEn
 import org.rstudio.studio.client.workbench.views.source.model.SourceServerOperations;
 
 import com.google.gwt.core.client.GWT;
-import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.event.dom.client.ClickEvent;
 import com.google.gwt.event.dom.client.ClickHandler;
 import com.google.gwt.resources.client.ImageResource;
@@ -67,14 +66,16 @@ public class ProjectEditingPreferencesPane extends ProjectPreferencesPane
       numSpacesForTab_ = new NumericValueWidget(constants_.tabWidthLabel(), 1, UserPrefs.MAX_TAB_WIDTH);
       numSpacesForTab_.addStyleName(RESOURCES.styles().numberOfTabs());
       numSpacesForTab_.setWidth("48px");
-      numSpacesForTab_.getElement().getStyle().setMarginLeft(20, Unit.PX);
-      add(numSpacesForTab_);
 
-      tabCharacterWidth_ = new NumericValueWidget(constants_.tabCharacterWidthLabel(), 0, UserPrefs.MAX_TAB_WIDTH);
+      tabCharacterWidth_ = new NumericValueWidget(
+            constants_.tabCharacterWidthLabel(),
+            constants_.tabCharacterWidthDesc(),
+            0,
+            UserPrefs.MAX_TAB_WIDTH);
       tabCharacterWidth_.addStyleName(RESOURCES.styles().numberOfTabs());
       tabCharacterWidth_.setWidth("48px");
-      tabCharacterWidth_.getElement().getStyle().setMarginLeft(20, Unit.PX);
-      add(tabCharacterWidth_);
+
+      add(indent(fieldRow(numSpacesForTab_, tabCharacterWidth_)));
       
       LayoutGrid useNativePipeLabeled = new LayoutGrid(1, 2);
       useNativePipeOperator_ = new YesNoAskDefault(false);

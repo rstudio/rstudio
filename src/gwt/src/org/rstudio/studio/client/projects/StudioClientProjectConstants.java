@@ -153,6 +153,7 @@ public interface StudioClientProjectConstants extends com.google.gwt.i18n.client
     String chkSpacesForTabLabel();
     String tabWidthLabel();
     String tabCharacterWidthLabel();
+    String tabCharacterWidthDesc();
     String useNativePipeOperatorLabel();
     String chkAutoAppendNewlineLabel();
     String chkStripTrailingWhitespaceLabel();

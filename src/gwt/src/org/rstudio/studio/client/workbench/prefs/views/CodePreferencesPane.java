@@ -80,16 +80,20 @@ public class CodePreferencesPane extends PreferencesPane
       VerticalTabPanel editingPanel = new VerticalTabPanel(ElementIds.EDIT_EDITING_PREFS);
       editingPanel.add(headerLabel("Editing"));
       editingPanel.add(tight(spacesForTab_ = checkboxPref(prefs_.useSpacesForTab(),false /*defaultSpace*/)));
-      editingPanel.add(indent(tabWidth_ = numericPref(constants_.editingTabWidthLabel(), 1, UserPrefs.MAX_TAB_WIDTH,
-            prefs_.numSpacesForTab())));
+      tabWidth_ = numericPref(constants_.editingTabWidthLabel(), 1, UserPrefs.MAX_TAB_WIDTH,
+            prefs_.numSpacesForTab());
       tabWidth_.setWidth("48px");
-      editingPanel.add(indent(tabCharacterWidth_ = numericPref(
+      tabCharacterWidth_ = numericPref(
             constants_.editingTabCharacterWidthLabel(),
             constants_.editingTabCharacterWidthDesc(),
             0,
             UserPrefs.MAX_TAB_WIDTH,
-            prefs_.tabCharacterWidth())));
+            prefs_.tabCharacterWidth());
       tabCharacterWidth_.setWidth("48px");
+
+      // On one line: the pane has no height to spare for a row each when a
+      // project is open (see PreferencesDialogConstants.PANEL_CONTAINER_HEIGHT).
+      editingPanel.add(indent(fieldRow(tabWidth_, tabCharacterWidth_)));
       editingPanel.add(checkboxPref(constants_.editingAutoDetectIndentationLabel(), prefs_.autoDetectIndentation(),
             constants_.editingAutoDetectIndentationDesc()));
       editingPanel.add(checkboxPref(constants_.editingInsertMatchingLabel(), prefs_.insertMatching()));
