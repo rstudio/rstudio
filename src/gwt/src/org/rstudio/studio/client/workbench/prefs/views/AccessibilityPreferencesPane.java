@@ -59,17 +59,15 @@ public class AccessibilityPreferencesPane extends PreferencesPane
       chkScreenReaderEnabled_ = new CheckBox(constants_.chkScreenReaderLabel());
       generalPanel.add(chkScreenReaderEnabled_);
 
-      LayoutGrid assistiveToolsGrid = new LayoutGrid(2, 2);
-      
       typingStatusDelay_ = numericPref("", 1, 9999, prefs.typingStatusDelayMs());
-      assistiveToolsGrid.setWidget(0, 0, new Label(constants_.typingStatusDelayLabel()));
-      assistiveToolsGrid.setWidget(0, 1, typingStatusDelay_);
-      
-      maxOutput_ = numericPref("", 0, UserPrefs.MAX_SCREEN_READER_CONSOLE_OUTPUT, prefs.screenreaderConsoleAnnounceLimit());
-      assistiveToolsGrid.setWidget(1, 0, new Label(constants_.maxOutputLabel()));
-      assistiveToolsGrid.setWidget(1, 1, maxOutput_);
-      
-      generalPanel.add(assistiveToolsGrid);
+      maxOutput_ = numericPref("", 0, UserPrefs.MAX_SCREEN_READER_CONSOLE_OUTPUT,
+            prefs.screenreaderConsoleAnnounceLimit());
+
+      LayoutGrid.TwoColumnLayoutGridBuilder assistiveTools =
+            new LayoutGrid.TwoColumnLayoutGridBuilder();
+      assistiveTools.add(constants_.typingStatusDelayLabel(), typingStatusDelay_);
+      assistiveTools.add(constants_.maxOutputLabel(), maxOutput_);
+      generalPanel.add(assistiveTools.get());
 
       Label displayLabel = headerLabel(constants_.displayLabel());
       generalPanel.add(displayLabel);
