@@ -189,6 +189,26 @@ TEST(Win32SystemTest, ExpandRealEnvironmentVariable)
    ASSERT_TRUE(result.length() > first.length());
 }
 
+TEST(Win32SystemTest, ExpandEnvironmentVariablesIsUtf8)
+{
+   // the accented letters are in code page 1252; the last two characters of
+   // the name and of the value are in no single-byte code page
+   const wchar_t* wideName = L"RSTUDIO_TESTS_ÉTÉ_日本";
+   ASSERT_TRUE(::SetEnvironmentVariableW(wideName, L"Café-日本"));
+
+   BOOST_SCOPE_EXIT(wideName)
+   {
+      ::SetEnvironmentVariableW(wideName, nullptr);
+   }
+   BOOST_SCOPE_EXIT_END
+
+   std::string orig = "Z\xC3\xBCrich\\%RSTUDIO_TESTS_\xC3\x89T\xC3\x89_\xE6\x97\xA5\xE6\x9C\xAC%\\bin";
+   std::string result;
+   Error err = expandEnvironmentVariables(orig, &result);
+   ASSERT_FALSE(err) << err.asString();
+   EXPECT_EQ("Z\xC3\xBCrich\\Caf\xC3\xA9-\xE6\x97\xA5\xE6\x9C\xAC\\bin", result);
+}
+
 TEST(Win32SystemTest, ComSpec)
 {
    FilePath command = expandComSpec();
@@ -948,6 +968,76 @@ TEST(Win32SystemTest, RegistryKeyPathsAndNamesAreUtf8)
    if (result == ERROR_SUCCESS)
       ::RegCloseKey(hCreated);
    EXPECT_EQ(ERROR_SUCCESS, result);
+}
+
+// The values are written through the wide API directly, as above.
+TEST(Win32SystemTest, RegistryKeyGetStringValueIsUtf8)
+{
+   std::string subKey = "Software\\RStudio-Tests-" + generateUuid(false);
+   std::wstring wideSubKey = string_utils::utf8ToWide(subKey);
+
+   BOOST_SCOPE_EXIT(&wideSubKey)
+   {
+      ::RegDeleteTreeW(HKEY_CURRENT_USER, wideSubKey.c_str());
+   }
+   BOOST_SCOPE_EXIT_END
+
+   RegistryKey key;
+   Error error = key.create(HKEY_CURRENT_USER, subKey, KEY_READ | KEY_WRITE);
+   ASSERT_FALSE(error) << error.asString();
+
+   // the Rtools scan reads an install path this way
+   const wchar_t installPath[] = L"C:\\Caf\u00E9-\u65E5\u672C\\Rtools";
+   LONG result = ::RegSetValueExW(
+         key.handle(),
+         L"InstallPath",
+         0,
+         REG_SZ,
+         reinterpret_cast<const BYTE*>(installPath),
+         sizeof(installPath));
+   ASSERT_EQ(ERROR_SUCCESS, result);
+
+   std::string value;
+   error = key.getStringValue("InstallPath", &value);
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_EQ("C:\\Caf\xC3\xA9-\xE6\x97\xA5\xE6\x9C\xAC\\Rtools", value);
+
+   const wchar_t named[] = L"named";
+   result = ::RegSetValueExW(
+         key.handle(),
+         L"Caf\u00E9-\u65E5\u672C",
+         0,
+         REG_SZ,
+         reinterpret_cast<const BYTE*>(named),
+         sizeof(named));
+   ASSERT_EQ(ERROR_SUCCESS, result);
+   EXPECT_EQ("named", key.getStringValue("Caf\xC3\xA9-\xE6\x97\xA5\xE6\x9C\xAC", "missing"));
+
+   // REG_EXPAND_SZ data comes back expanded, the variable's value included
+   const wchar_t* wideVariable = L"RSTUDIO_TESTS_REGISTRY_EXPAND";
+   ASSERT_TRUE(::SetEnvironmentVariableW(wideVariable, L"C:\\Z\u00FCrich-\u65E5\u672C"));
+
+   BOOST_SCOPE_EXIT(wideVariable)
+   {
+      ::SetEnvironmentVariableW(wideVariable, nullptr);
+   }
+   BOOST_SCOPE_EXIT_END
+
+   const wchar_t expandable[] = L"%RSTUDIO_TESTS_REGISTRY_EXPAND%\\Caf\u00E9";
+   result = ::RegSetValueExW(
+         key.handle(),
+         L"Expandable",
+         0,
+         REG_EXPAND_SZ,
+         reinterpret_cast<const BYTE*>(expandable),
+         sizeof(expandable));
+   ASSERT_EQ(ERROR_SUCCESS, result);
+
+   error = key.getStringValue("Expandable", &value);
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_EQ("C:\\Z\xC3\xBCrich-\xE6\x97\xA5\xE6\x9C\xAC\\Caf\xC3\xA9", value);
+
+   EXPECT_EQ("missing", key.getStringValue("Missing", "missing"));
 }
 
 } // end namespace tests

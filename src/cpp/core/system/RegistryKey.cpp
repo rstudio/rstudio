@@ -178,54 +178,21 @@ std::string RegistryKey::getStringValue(std::string name,
 
 Error RegistryKey::getStringValue(std::string name, std::string *pValue)
 {
-   if (!hKey_)
-      return systemError(ERROR_INVALID_HANDLE, ERROR_LOCATION);
+   std::string data;
+   DWORD type = REG_NONE;
+   Error error = getValue(name, &data, &type);
+   if (error)
+      return error;
 
-   std::vector<char> buffer(256);
-   while (true)
+   if (type == REG_EXPAND_SZ)
    {
-      DWORD type;
-      DWORD size = static_cast<DWORD>(buffer.capacity());
-
-      LONG result = ::RegQueryValueEx(hKey_,
-                                      name.c_str(),
-                                      nullptr,
-                                      &type,
-                                      (LPBYTE)(&buffer[0]),
-                                      &size);
-      switch (result)
-      {
-      case ERROR_SUCCESS:
-         {
-            if (type != REG_SZ && type != REG_EXPAND_SZ)
-               return systemError(ERROR_INVALID_DATATYPE, ERROR_LOCATION);
-
-            *pValue = std::string(&buffer[0], buffer.capacity());
-
-            // REG_SZ and friends may or may not be null-terminated.
-            // So trim the string at the first null, if any.
-            size_t idxNull = pValue->find('\0');
-            if (idxNull != std::string::npos)
-               pValue->resize(idxNull);
-
-            if (type == REG_EXPAND_SZ)
-            {
-               Error error = expandEnvironmentVariables(*pValue, pValue);
-               if (error)
-                  return error;
-            }
-
-            return Success();
-         }
-
-      case ERROR_MORE_DATA:
-         buffer.reserve(size);
-         continue;
-
-      default:
-         return systemError(result, ERROR_LOCATION);
-      }
+      error = expandEnvironmentVariables(data, &data);
+      if (error)
+         return error;
    }
+
+   *pValue = data;
+   return Success();
 }
 
 std::vector<std::string> RegistryKey::keyNames()
