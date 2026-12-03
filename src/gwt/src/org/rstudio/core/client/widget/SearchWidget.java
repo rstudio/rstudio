@@ -86,6 +86,11 @@ public class SearchWidget extends Composite implements SearchDisplay
    private static class SearchSuggestionDisplay extends DefaultSuggestionDisplay
    {
       private boolean hasHooks_ = false;
+
+      SearchSuggestionDisplay()
+      {
+         getPopupPanel().addStyleName(ThemeStyles.INSTANCE.searchSuggestPopup());
+      }
       
       @Override
       protected void showSuggestions(SuggestBox arg0, Collection<? extends Suggestion> arg1,
