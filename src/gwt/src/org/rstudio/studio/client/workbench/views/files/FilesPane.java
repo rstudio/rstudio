@@ -161,25 +161,19 @@ public class FilesPane extends WorkbenchPane implements Files.Display
                
             filePathToolbar_.setPath(directory.getPath(), lastBrowseable);
             filesList_.displayFiles(directory, response.getFiles());
+            // once the new listing has rendered
             if (listHadFocus)
-            {
-               // once the new listing has rendered
-               Scheduler.get().scheduleDeferred(() ->
-               {
-                  Element active = DomUtils.getActiveElement();
-                  if (active != null && active != Document.get().getBody())
-                     return;
-
-                  if (menuButtonHadFocus)
-                     filesList_.focusMenuButton();
-                  else
-                     filesList_.focus();
-               });
-            }
+               Scheduler.get().scheduleDeferred(() -> restoreListFocus(menuButtonHadFocus));
          }
          public void onError(ServerError error)
          {
             setProgress(false);
+
+            // The list shows what it did before. Its focus goes back first,
+            // so that the dialog returns focus there when it is dismissed.
+            if (listHadFocus)
+               restoreListFocus(menuButtonHadFocus);
+
             globalDisplay_.showErrorMessage(constants_.fileListingErrorCaption(),
                                             constants_.fileListingErrorMessage(directory.getPath(), error.getUserMessage()));
 
@@ -191,6 +185,20 @@ public class FilesPane extends WorkbenchPane implements Files.Display
       });
    }
    
+   // Gives the file list back the focus it lost when a listing in progress
+   // detached it, unless something else has taken focus since.
+   private void restoreListFocus(boolean toMenuButton)
+   {
+      Element active = DomUtils.getActiveElement();
+      if (active != null && active != Document.get().getBody())
+         return;
+
+      if (toMenuButton)
+         filesList_.focusMenuButton();
+      else
+         filesList_.focus();
+   }
+
    public void updateDirectoryListing(FileChange fileAction)
    {
       if (filesList_ != null) // can be called by file_changed event

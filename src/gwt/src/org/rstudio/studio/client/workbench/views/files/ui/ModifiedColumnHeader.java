@@ -111,16 +111,18 @@ class ModifiedColumnHeader extends ResizableHeader
 
       // The table replaces the header row once it is built, which drops focus
       // from the button being replaced. Give it to the new one, unless focus
-      // has gone elsewhere by then. If the header has already got too narrow
-      // for the new one, the grid's own focus reset comes next (see
-      // resetFocusOnCell in FilesList), and gives focus to the list's cells.
+      // has gone elsewhere by then; or to the list's cells, if the header
+      // has already got too narrow for the new one.
       if (isMenuButton(DomUtils.getActiveElement()))
       {
          Scheduler.get().scheduleDeferred(() ->
          {
             Element active = DomUtils.getActiveElement();
-            if (active == null || active == Document.get().getBody())
-               focusMenuButton();
+            if (active != null && active != Document.get().getBody())
+               return;
+
+            if (!focusMenuButton())
+               table_.setFocus(true);
          });
       }
 

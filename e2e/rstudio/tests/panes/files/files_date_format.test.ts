@@ -12,12 +12,17 @@
 // locale.
 
 import { test, expect } from '@fixtures/rstudio.fixture';
-import type { Locator, Page } from 'playwright';
+import type { Locator, Page, Route } from 'playwright';
 
 import { ConsolePaneActions } from '@actions/console_pane.actions';
+import { GLOBAL_OPTIONS_DIALOG } from '@pages/global_options.page';
+import { CONFIRM_BTN } from '@pages/modals.page';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { executeCommand, getPref, setPref, clearPref } from '@utils/commands';
 import { expectHoldsFor } from '@utils/expect-holds';
+import { LIST_FILES_RPC } from '@utils/file-dialogs';
+import { removeSandboxFile, seedSandboxFile } from '@utils/files';
+import { sortFilesByNameAscending } from '@utils/files-pane';
 
 const FILE_NAME = 'modified-format.txt';
 const SETTINGS_BUTTON = '#rstudio_mb_files_settings';
@@ -95,6 +100,19 @@ async function shortenWindowUntilRoomBelow(
   }
   await expect.poll(() => roomBelow(locator), 'the window has to get short enough')
     .toBeLessThan(room);
+}
+
+// Marks the settings button now in the header, to tell it from one built to
+// replace it.
+const ORIGINAL_BUTTON = 'data-pw-original';
+
+// Sorts by size as a click on the Size header does, but without the focus a
+// real click moves there. A change of sort rebuilds the header row.
+async function sortBySizeKeepingFocus(filesPanel: Locator): Promise<void> {
+  const header = filesPanel.getByRole('columnheader', { name: 'Size', exact: true });
+  const before = await header.getAttribute('aria-sort');
+  await header.getByRole('button', { name: 'Size', exact: true }).evaluate((el) => (el as HTMLElement).click());
+  await expect.poll(() => header.getAttribute('aria-sort')).not.toBe(before);
 }
 
 // The settings button's label must not become part of the column's name.
@@ -299,34 +317,55 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     const filesPanel = page.locator('#rstudio_workbench_panel_files');
     const button = page.locator(SETTINGS_BUTTON);
 
-    // The grid rebuilds its header row, button included, on each redraw. The
-    // pref is set through the bridge so nothing else takes focus.
+    // A redraw of the rows leaves the header row, and the button in it, in
+    // place, where anything holding the button can still find it. The grid
+    // must not move focus to a cell either. The pref is set through the
+    // bridge so nothing else takes focus.
     await button.focus();
+    await button.evaluate((el, attribute) => el.setAttribute(attribute, 'true'), ORIGINAL_BUTTON);
     await watchForCellFocus(filesPanel);
     try {
       await setPref(page, 'date_time_use_utc', true);
       await expect(modifiedCell(filesPanel, page)).toHaveText(/ UTC$/, { timeout: 15000 });
       await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
-        await expect(button, 'the rebuilt button must have focus').toBeFocused();
+        await expect(button, 'the button must have focus').toBeFocused();
       });
       await expect(filesPanel, 'no file cell may take focus on the way').not.toHaveAttribute(CELL_FOCUSED, 'true');
+      await expect(button, 'the redraw must not replace the button').toHaveAttribute(ORIGINAL_BUTTON, 'true');
     } finally {
       await stopWatchingForCellFocus(page);
+      await button.evaluate((el, attribute) => el.removeAttribute(attribute), ORIGINAL_BUTTON);
     }
 
     await clearPref(page, 'date_time_use_utc');
     await expect(modifiedCell(filesPanel, page)).not.toHaveText(/ UTC$/, { timeout: 15000 });
   });
 
-  test('a redraw hands focus to the file list when the rebuilt settings button is already hidden', async ({ rstudioPage: page }) => {
+  test('the settings button keeps focus when a sort rebuilds the header', async ({ rstudioPage: page }) => {
     const filesPanel = page.locator('#rstudio_workbench_panel_files');
     const button = page.locator(SETTINGS_BUTTON);
 
-    // A header that narrows while the list redraws can have its rebuilt button
-    // hidden before the deferred work that refocuses the button runs. The
-    // grid's own focus reset then has to take the focus the button can't.
-    // Stand in for the narrowing: take the rebuilt header cell's room away,
-    // and hide its button, as soon as they are in the document.
+    await button.focus();
+    await button.evaluate((el, attribute) => el.setAttribute(attribute, 'true'), ORIGINAL_BUTTON);
+    try {
+      await sortBySizeKeepingFocus(filesPanel);
+      await expect(button, 'the sort has to replace the button').not.toHaveAttribute(ORIGINAL_BUTTON, 'true');
+      await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+        await expect(button, 'the rebuilt button must have focus').toBeFocused();
+      });
+    } finally {
+      await sortFilesByNameAscending(filesPanel);
+    }
+  });
+
+  test('a sort hands focus to the file list when the rebuilt settings button is already hidden', async ({ rstudioPage: page }) => {
+    const filesPanel = page.locator('#rstudio_workbench_panel_files');
+    const button = page.locator(SETTINGS_BUTTON);
+
+    // A header that narrows while it is rebuilt can have its new button
+    // hidden before the deferred work that refocuses the button runs. Stand
+    // in for the narrowing: take the rebuilt header cell's room away, and
+    // hide its button, as soon as they are in the document.
     await button.focus();
     await filesPanel.evaluate((panel, selector) => {
       const original = panel.querySelector(selector);
@@ -344,8 +383,8 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     }, SETTINGS_BUTTON);
 
     try {
-      await setPref(page, 'date_time_use_utc', true);
-      await expect(modifiedCell(filesPanel, page)).toHaveText(/ UTC$/, { timeout: 15000 });
+      await sortBySizeKeepingFocus(filesPanel);
+      await expect(button, 'the stand-in has to hide the rebuilt button').toBeHidden();
       await expect(filesPanel.locator('[role="table"] td:focus-within'), 'a file cell has focus').toHaveCount(1);
     } finally {
       await page.evaluate(() => {
@@ -353,11 +392,9 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
         win.__pwStopHidingRebuiltButton?.();
         delete win.__pwStopHidingRebuiltButton;
       });
+      // the next sort builds the header afresh
+      await sortFilesByNameAscending(filesPanel);
     }
-
-    // the next redraw builds the header afresh
-    await clearPref(page, 'date_time_use_utc');
-    await expect(modifiedCell(filesPanel, page)).not.toHaveText(/ UTC$/, { timeout: 15000 });
     await expect(button).toBeVisible();
   });
 
@@ -375,6 +412,80 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
     await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
       await expect(button, 'the button must have focus after the listing').toBeFocused();
     });
+  });
+
+  test('a dialog returns focus to the settings button after files change behind it', async ({ rstudioPage: page }) => {
+    const filesPanel = page.locator('#rstudio_workbench_panel_files');
+    const button = page.locator(SETTINGS_BUTTON);
+    const dialog = page.locator(GLOBAL_OPTIONS_DIALOG);
+    const added = 'added-behind-dialog.txt';
+    let addedPath = '';
+
+    // A dialog returns focus to the element that had it. A file added to the
+    // folder redraws the list's rows while the dialog is open, and must leave
+    // that element in the document.
+    await button.focus();
+    await executeCommand(page, 'showOptions');
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+    try {
+      addedPath = await seedSandboxFile(page, sandbox.dir, added, '');
+      await expect(filesPanel.locator(`div[title="${added}"]`)).toBeAttached({ timeout: 15000 });
+    } finally {
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    }
+
+    try {
+      await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+        await expect(button, 'the button must have focus after the dialog').toBeFocused();
+      });
+    } finally {
+      await removeSandboxFile(page, addedPath);
+      await expect(filesPanel.locator(`div[title="${added}"]`)).toHaveCount(0, { timeout: 15000 });
+    }
+  });
+
+  test('a failed listing returns focus to the settings button', async ({ rstudioPage: page }) => {
+    const button = page.locator(SETTINGS_BUTTON);
+    const errorDialog = page.locator('.gwt-DialogBox').filter({ hasText: 'File Listing Error' });
+    const listedPath = (url: string, postData: string | null): string | null =>
+      LIST_FILES_RPC.test(url) ? JSON.parse(postData ?? '{}').params?.[0] ?? null : null;
+
+    // Fail the listing of the folder shown. The pane reports that, and then
+    // lists the home folder, which goes through.
+    const failListing = async (route: Route): Promise<void> => {
+      if (listedPath(route.request().url(), route.request().postData()) === '~')
+        return route.fallback();
+
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ result: null, error: { code: 100, message: 'listing failed' } }),
+      });
+    };
+
+    await button.focus();
+    await page.route(LIST_FILES_RPC, failListing);
+    try {
+      const homeListed = page.waitForResponse((response) =>
+        listedPath(response.url(), response.request().postData()) === '~');
+      await executeCommand(page, 'refreshFiles');
+      await expect(errorDialog).toBeVisible({ timeout: 15000 });
+      await homeListed;
+
+      await page.locator(CONFIRM_BTN).click();
+      await expect(errorDialog).toHaveCount(0);
+      await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+        await expect(button, 'the button must have focus after the error').toBeFocused();
+      });
+    } finally {
+      await page.unroute(LIST_FILES_RPC, failListing);
+      await consoleActions.executeInConsole(
+        `.rs.api.filesPaneNavigate(${JSON.stringify(sandbox.dir)})`,
+        { wait: true },
+      );
+      await expect(page.locator(`div[title="${FILE_NAME}"]`)).toBeVisible({ timeout: 15000 });
+    }
   });
 
   test('the UTC toggle renders in the UTC time zone', async ({ rstudioPage: page }) => {

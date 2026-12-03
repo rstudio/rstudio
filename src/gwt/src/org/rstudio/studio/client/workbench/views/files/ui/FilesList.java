@@ -139,6 +139,12 @@ public class FilesList extends Composite
          }
       };
       filesDataGrid_.setHeaderBuilder(new FilesListHeaderBuilder(filesDataGrid_));
+
+      // No header here draws anything from the rows. Rebuilt with each redraw
+      // of the rows, as is the default, the Modified header's menu button
+      // would be replaced each time, and lost to whatever refers to it: its
+      // focus, or a dialog that returns focus to it.
+      filesDataGrid_.setAutoHeaderRefreshDisabled(true);
             
       // The ".." row is a navigation row, never a selectable file (#19493).
       // The selection model refuses it: the event manager below keeps its
@@ -488,9 +494,11 @@ public class FilesList extends Composite
             // delegate the sort
             sortHandler_.onColumnSort(event);
 
-            // The table redraws its headers only when rows are pushed, and sorting an empty
-            // list pushes none, so redraw them here or the sort icon and aria-sort go stale.
-            filesDataGrid_.redrawHeaders();
+            // The table redraws the headers a sort has changed only when rows are pushed, and
+            // sorting an empty list pushes none, so redraw them here or the sort icon and
+            // aria-sort go stale. A sort the list applies itself changes no header.
+            if (!applyingProgrammaticSort_)
+               filesDataGrid_.redrawHeaders();
          }
 
          private native final JsArray<ColumnSortInfo> newSortOrderArray()
