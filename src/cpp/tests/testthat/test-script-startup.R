@@ -20,7 +20,8 @@ runSessionScript <- function(blockSourceDatabase = FALSE,
                              seedPortZeroRestartContext = FALSE,
                              sessionArgs = "--program-mode=desktop",
                              localPeer = FALSE,
-                             inheritedEnv = character()) {
+                             inheritedEnv = character(),
+                             home = "home") {
    skip_if_not_installed("processx")
 
    buildDir <- Sys.getenv("TESTTHAT_OUTPUT_DIR")
@@ -40,7 +41,7 @@ runSessionScript <- function(blockSourceDatabase = FALSE,
    dir.create(root)
    on.exit(unlink(root, recursive = TRUE), add = TRUE)
    root <- normalizePath(root, winslash = "/")
-   for (path in c("data/client-state", "config", "home", "tmp"))
+   for (path in c("data/client-state", "config", home, "tmp"))
       dir.create(file.path(root, path), recursive = TRUE)
 
    # Fail during source-database initialization, after options and R startup.
@@ -85,7 +86,7 @@ runSessionScript <- function(blockSourceDatabase = FALSE,
    }
    env[c("RSTUDIO_DATA_HOME", "RSTUDIO_CONFIG_HOME", "R_USER", "HOME",
          "R_PROFILE_USER", "R_ENVIRON_USER", "TMPDIR", "TEMP", "TMP")] <-
-      file.path(root, c("data", "config", "home", "home", "no-profile",
+      file.path(root, c("data", "config", home, home, "no-profile",
                        "no-environ", "tmp", "tmp", "tmp"))
 
    # A server session won't start for a user id below this, 100 unless set,
@@ -128,14 +129,14 @@ runSessionScript <- function(blockSourceDatabase = FALSE,
 
    result <- processx::run(
       session, args,
-      wd = file.path(root, "home"),
+      wd = file.path(root, home),
       env = env,
       timeout = 30,
       error_on_status = FALSE
    )
    result$output <- paste(result$stdout, result$stderr, sep = "\n")
    result$localPeer <- localPeerPath
-   scriptOutput <- file.path(root, "home", "script-ran")
+   scriptOutput <- file.path(root, home, "script-ran")
    result$scriptRan <- file.exists(scriptOutput)
    if (result$scriptRan)
       result$scriptOutput <- readLines(scriptOutput)
@@ -146,6 +147,41 @@ test_that("run-script executes after successful initialization", {
    result <- runSessionScript()
    expect_equal(result$status, 0L, info = result$output)
    expect_true(result$scriptRan, info = result$output)
+})
+
+test_that("a session lists '~' when its home directory isn't ASCII", {
+   # R is given its home directory when it starts and keeps it, so only a
+   # session started for the test has one of the test's choosing. on Windows
+   # with R < 4.2 that directory reaches R in the native encoding, and the
+   # functions behind RStudio's list.files() and list.dirs() read the
+   # expanded path as UTF-8 (#19724)
+   home <- "caf\u00e9"
+   skip_if_not(identical(enc2utf8(enc2native(home)), home),
+               "the native encoding can't represent the home directory's name")
+
+   script <- paste(
+      "file.create('listed.txt')",
+      "dir.create('sub')",
+      "full <- .rs.listFiles('~', full.names = TRUE)",
+      "listings <- list(.rs.listFiles('~'), basename(full[file.exists(full)]), .rs.listDirs('~', full.names = FALSE))",
+      "writeLines(vapply(listings, paste, character(1), collapse = '|'), 'script-ran')",
+      sep = "; "
+   )
+
+   result <- runSessionScript(script = script, home = home)
+   expect_equal(result$status, 0L, info = result$output)
+   expect_true(result$scriptRan, info = result$output)
+
+   # the script wrote nothing to check; the failures above say why
+   if (!result$scriptRan)
+      return()
+
+   # the session may have put files of its own in the home directory
+   listings <- strsplit(result$scriptOutput, "|", fixed = TRUE)
+   info <- paste(result$scriptOutput, collapse = "\n")
+   expect_true(all(c("listed.txt", "sub") %in% listings[[1L]]), info = info)
+   expect_true(all(c("listed.txt", "sub") %in% listings[[2L]]), info = info)
+   expect_true("sub" %in% listings[[3L]], info = info)
 })
 
 test_that("a desktop session on www-port 0 publishes the port it listens on", {

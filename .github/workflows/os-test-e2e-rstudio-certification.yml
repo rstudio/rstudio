@@ -70,6 +70,8 @@ on:
     secrets:
       CONNECT_API_KEY:
         required: false
+      E2E_INSIGHTS_API_URL:
+        required: false
       AWS_E2E_REPORTS_ROLE_ARN:
         required: false
       # Every engine declares this optional, so omitting it fails nothing: each
@@ -454,6 +456,7 @@ jobs:
     uses: ./.github/workflows/os-test-e2e-rstudio-desktop-linux.yml
     secrets:
       CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
+      E2E_INSIGHTS_API_URL: ${{ secrets.E2E_INSIGHTS_API_URL }}
       AWS_E2E_REPORTS_ROLE_ARN: ${{ secrets.AWS_E2E_REPORTS_ROLE_ARN }}
       OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
     with:
@@ -482,6 +485,7 @@ jobs:
     uses: ./.github/workflows/os-test-e2e-rstudio-server-os-ubuntu-24.yml
     secrets:
       CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
+      E2E_INSIGHTS_API_URL: ${{ secrets.E2E_INSIGHTS_API_URL }}
       AWS_E2E_REPORTS_ROLE_ARN: ${{ secrets.AWS_E2E_REPORTS_ROLE_ARN }}
       OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
     with:
@@ -505,6 +509,7 @@ jobs:
     uses: ./.github/workflows/os-test-e2e-rstudio-desktop-os-macos-26-arm64.yml
     secrets:
       CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
+      E2E_INSIGHTS_API_URL: ${{ secrets.E2E_INSIGHTS_API_URL }}
       AWS_E2E_REPORTS_ROLE_ARN: ${{ secrets.AWS_E2E_REPORTS_ROLE_ARN }}
       OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
     with:
@@ -528,6 +533,7 @@ jobs:
     uses: ./.github/workflows/os-test-e2e-rstudio-desktop-os-macos-15-x86_64.yml
     secrets:
       CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
+      E2E_INSIGHTS_API_URL: ${{ secrets.E2E_INSIGHTS_API_URL }}
       AWS_E2E_REPORTS_ROLE_ARN: ${{ secrets.AWS_E2E_REPORTS_ROLE_ARN }}
       OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
     with:
@@ -553,6 +559,7 @@ jobs:
     uses: ./.github/workflows/os-test-e2e-rstudio-desktop-os-macos-27-arm64.yml
     secrets:
       CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
+      E2E_INSIGHTS_API_URL: ${{ secrets.E2E_INSIGHTS_API_URL }}
       AWS_E2E_REPORTS_ROLE_ARN: ${{ secrets.AWS_E2E_REPORTS_ROLE_ARN }}
       OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
     with:
@@ -576,6 +583,7 @@ jobs:
     uses: ./.github/workflows/os-test-e2e-rstudio-desktop-os-windows-server-2025.yml
     secrets:
       CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
+      E2E_INSIGHTS_API_URL: ${{ secrets.E2E_INSIGHTS_API_URL }}
       AWS_E2E_REPORTS_ROLE_ARN: ${{ secrets.AWS_E2E_REPORTS_ROLE_ARN }}
       OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
     with:

@@ -1076,6 +1076,24 @@ TEST(SessionRTest, VersionChecksIgnoreAGlobalVersionMethod) {
    EXPECT_TRUE(r::util::hasRequiredVersion("3.0.0"));
 }
 
+TEST(SessionRTest, ExpandFileNameTakesAndReturnsUtf8) {
+   // FilePath reads the home directory as UTF-8, so it names a directory that
+   // exists only when it is UTF-8. on Windows with R < 4.2, R_ExpandFileName()
+   // gives it in the native encoding, a code page (#19724). this session's home
+   // directory may well be ASCII; test-script-startup.R starts a session with
+   // one that isn't
+   std::string home = r::util::expandFileName("~");
+   EXPECT_NE("~", home);
+   EXPECT_TRUE(FilePath(home).isDirectory()) << home;
+
+   EXPECT_EQ(home + "/caf\xC3\xA9.txt", r::util::expandFileName("~/caf\xC3\xA9.txt"));
+
+   // only a leading '~' is expanded
+   std::vector<std::string> unexpanded = { "", "caf\xC3\xA9.txt", "caf\xC3\xA9/~", "./~/file" };
+   for (const std::string& name : unexpanded)
+      EXPECT_EQ(name, r::util::expandFileName(name));
+}
+
 TEST(SessionRTest, StrayNulCheckScopesAreEnded) {
    // an R error longjmping past a NulCheckScope skips its destructor, leaving
    // create() making NA for a nul outside any scope until the top-level
