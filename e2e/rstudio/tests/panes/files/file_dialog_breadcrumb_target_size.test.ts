@@ -109,8 +109,10 @@ test.describe('File dialog breadcrumb target size (#19786)', () => {
 
       // The breadcrumb scrolls, so the end of the path has to be scrolled into view.
       expect(crumbs.overflow, 'breadcrumb overflows').toBeGreaterThan(0);
+      // Not even by a fraction of a pixel: the bar scrolls by whole pixels, and
+      // axe counts any overlap as covering the project button (#19875).
       expect(crumbs.hiddenPx, 'current folder hidden behind the buttons (px)')
-        .toBeLessThanOrEqual(0.5);
+        .toBeLessThanOrEqual(0);
 
       const scanned = scannedNodes(results);
       expect(scanned.filter((html) => html.includes('title="Go to project directory"')),

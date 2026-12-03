@@ -58,17 +58,40 @@ namespace system {
 namespace xdg {
 namespace {
 
+// The home directory that '~' and $HOME stand for when the caller names none.
+// It has to be the one R itself uses, so that a session agrees with R run
+// outside RStudio about what '~' means.
+FilePath defaultHomeDir()
+{
+#ifdef _WIN32
+   // R takes R_USER, then HOME, then the Documents folder (getRUser() in R's
+   // src/gnuwin32/shext.c). Going straight to Documents also made startup
+   // wait on a network share that couldn't be reached
+   // (https://github.com/rstudio/rstudio/issues/19874).
+   return userHomePath("R_USER|HOME");
+#else
+   // R uses HOME here; R_USER means nothing to it outside Windows
+   return userHomePath();
+#endif
+}
+
 // expand HOME, USER, and HOSTNAME if given
 std::string expandXdgVars(const std::string& path,
                           const boost::optional<std::string>& user,
-                          const boost::optional<FilePath>& homeDir)
+                          const std::function<FilePath()>& homeDir)
 {
    std::string resolvedHostname = getHostname();
    std::string resolvedUser = user ? *user : username();
-   FilePath resolvedHome = homeDir ? *homeDir : userHomePath();
-   
+
+   // looser than what expandEnvVars() replaces ($HOMEDIR matches too), but a
+   // false positive only costs the lookup
+   bool referencesHome =
+      path.find("$HOME") != std::string::npos ||
+      path.find("${HOME}") != std::string::npos;
+
    core::system::Options environment;
-   core::system::setenv(&environment, "HOME", resolvedHome.getAbsolutePath());
+   if (referencesHome)
+      core::system::setenv(&environment, "HOME", homeDir().getAbsolutePath());
    core::system::setenv(&environment, "USER", resolvedUser);
    core::system::setenv(&environment, "HOSTNAME", resolvedHostname);
 
@@ -81,9 +104,11 @@ FilePath resolveXdgDirImpl(FilePath rstudioXdgPath,
                            const std::string& suffix = "")
 {
    // resolve aliases in the path
-   std::string expanded = expandXdgVars(rstudioXdgPath.getAbsolutePath(), user, homeDir);
-   rstudioXdgPath = FilePath::resolveAliasedPath(expanded, homeDir ? *homeDir : userHomePath());
-   
+   rstudioXdgPath = resolveXdgDir(
+         rstudioXdgPath.getAbsolutePath(),
+         user,
+         [&]() { return homeDir ? *homeDir : defaultHomeDir(); });
+
    // if a suffix was provided, use it
    if (!suffix.empty())
       rstudioXdgPath = rstudioXdgPath.completePath(suffix);
@@ -121,7 +146,7 @@ FilePath xdgDefaultDir(
    }
 #endif
 
-   FilePath resolvedHome = homeDir ? *homeDir : userHomePath();
+   FilePath resolvedHome = homeDir ? *homeDir : defaultHomeDir();
    return FilePath::resolveAliasedPath(defaultDir, resolvedHome);
 }
 
@@ -292,6 +317,23 @@ std::string logEnvInfo()
 
 } // anonymous namespace
 
+FilePath resolveXdgDir(const std::string& path,
+                       const boost::optional<std::string>& user,
+                       const std::function<FilePath()>& homeDir)
+{
+   std::string expanded = expandXdgVars(path, user, homeDir);
+
+   // an absolute path resolves to itself. a leading '~' needs the home
+   // directory, and so does a relative path: it is completed against the
+   // current directory, with the home directory as the fallback when that no
+   // longer exists
+   FilePath expandedPath(expanded);
+   if (expandedPath.isAbsolute())
+      return expandedPath;
+
+   return FilePath::resolveAliasedPath(expanded, homeDir());
+}
+
 FilePath userConfigDir(
    const boost::optional<std::string>& user,
    const boost::optional<FilePath>& homeDir)
@@ -311,13 +353,15 @@ FilePath userConfigDir(
 
 FilePath xdgUserConfigHome(const boost::optional<FilePath>& homeDir)
 {
-   FilePath resolvedHome = homeDir ? *homeDir : userHomePath();
+   FilePath resolvedHome = homeDir ? *homeDir : defaultHomeDir();
 
    // '~' and $HOME are expanded first, as for RStudio's other XDG variables;
    // the check has to precede resolveAliasedPath(), which would complete a
    // relative value against the current directory
-   std::string expanded =
-      expandXdgVars(core::system::getenv("XDG_CONFIG_HOME"), boost::none, resolvedHome);
+   std::string expanded = expandXdgVars(
+         core::system::getenv("XDG_CONFIG_HOME"),
+         boost::none,
+         [&]() { return resolvedHome; });
    bool isHomeAliased = expanded == "~" || boost::algorithm::starts_with(expanded, "~/");
    if (isHomeAliased || FilePath(expanded).isAbsolute())
       return FilePath::resolveAliasedPath(expanded, resolvedHome);

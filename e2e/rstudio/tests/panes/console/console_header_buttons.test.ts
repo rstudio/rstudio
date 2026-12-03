@@ -40,8 +40,9 @@ function visible(locator: Locator): Locator {
   return locator.filter({ visible: true });
 }
 
-// In tabbed mode the header's copy of the path is still laid out, but hidden
-// from assistive technology; the toolbar's copy is the one shown.
+// In tabbed mode the header's copy of the path is still laid out under the
+// tab panel, but hidden, visually and from assistive technology; the
+// toolbar's copy is the one shown.
 function pathLabel(page: Page): Locator {
   return visible(
     page.locator(CONSOLE_PANE).locator(`[title$="${LEAF}/"]:not([aria-hidden="true"])`),
@@ -125,6 +126,13 @@ test.describe.serial('Console pane buttons with a long working directory', () =>
       visible(pane.locator(FIND_BUTTON)),
       visible(pane.getByRole('button', { name: /^Clear console/ })),
     ]);
+
+    // The header's copy isn't shortened, so its box runs past the pane. Left
+    // visible under the tab panel, it counted as covering targets in the pane
+    // beside this one (#19875).
+    const headerCopy = pane.locator(`[title$="${LEAF}/"][aria-hidden="true"]`);
+    await expect(headerCopy).toHaveCount(1);
+    await expect(headerCopy).toBeHidden();
   });
 
   test('as the only tab, the header shortens the path and keeps every button in view', async ({

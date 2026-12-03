@@ -18,6 +18,12 @@ import { safeError } from '../core/err';
 
 export const kOzonePlatformSwitch = 'ozone-platform';
 
+// Accompanies an --ozone-platform that planOzoneRelaunch() put on the command line, to tell
+// it from one the user passed: an instance started from this one must take the platform
+// from RSTUDIO_CHROMIUM_ARGUMENTS or electron-flags.conf again, as that file may have
+// changed (see relaunchSwitches).
+export const kOzonePlatformFromConfigSwitch = 'ozone-platform-from-config';
+
 // Chromium aborts during Ozone initialization, before main.ts runs and so
 // without any log or error dialog, if it is asked for a backend it lacks.
 const kSupportedOzonePlatforms = ['x11', 'wayland'];
@@ -91,7 +97,8 @@ export function loadElectronFlags(configDirs: readonly string[]): ElectronFlagsC
   return undefined;
 }
 
-function switchName(arg: string): string {
+/** A switch's name as Chromium reads it: without its '--' or '-' prefix, or its value. */
+export function switchName(arg: string): string {
   return arg.split('=', 1)[0].replace(/^--?/, '');
 }
 
@@ -200,7 +207,7 @@ export function planOzoneRelaunch(inputs: OzonePlatformInputs): OzoneRelaunchPla
   }
 
   // first, as Chromium reads no switches after a '--' among the original arguments
-  const relaunchArgs = [switchText, ...inputs.argv.slice(1)];
+  const relaunchArgs = [switchText, `--${kOzonePlatformFromConfigSwitch}`, ...inputs.argv.slice(1)];
   return {
     relaunchArgs,
     message:
