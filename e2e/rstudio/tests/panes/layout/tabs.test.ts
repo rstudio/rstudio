@@ -367,8 +367,7 @@ test.describe('Workbench tabs', () => {
         await executeCommand(page, 'maximizeTabSet2');
         const region = page.getByRole('region', { name: 'TabSet1 minimized', exact: true });
         await page.locator(CONSOLE_INPUT).focus();
-        // Environment, the selected tab, takes no focus of its own on
-        // selection (History focuses its search box).
+        // Environment, the selected tab, takes no focus of its own on selection.
         await region.getByRole('tab', { name: 'Environment', exact: true }).click();
 
         await expect(region).toBeHidden();
