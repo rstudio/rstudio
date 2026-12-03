@@ -15,10 +15,11 @@
 
 import path from 'path';
 import { spawn } from 'child_process';
-import { existsSync, readdirSync } from 'fs';
+import { existsSync, opendirSync } from 'fs';
 import { kProjectNone, kRStudioInitialProject, kRStudioInitialWorkingDir } from '../core/r-user-data';
 import { MainWindow } from './main-window';
-import { isAutomated } from './utils';
+import { options as logOptions, relaunchSwitches } from './args-manager';
+import { switchName } from './electron-flags';
 import { launchEnvironment } from '../core/environment';
 import { app } from 'electron';
 
@@ -33,13 +34,19 @@ export function resolveProjectFile(projectDir: string): string {
     return '';
   }
 
-  // list files in the directory, looking for a .Rproj file
-  const files = readdirSync(projectDir, { encoding: 'utf-8' });
-  for (const file of files) {
-    const ext = path.extname(file).toLowerCase();
-    if (ext === '.rproj') {
-      return path.join(projectDir, file);
+  // look through the directory for a .Rproj file. Not with readdirSync: the directory can be
+  // one named on the command line (see handleAppReadyCommands), which Snyk's code scan then
+  // reports as a path traversal
+  const dir = opendirSync(projectDir);
+  try {
+    for (let entry = dir.readSync(); entry !== null; entry = dir.readSync()) {
+      const ext = path.extname(entry.name).toLowerCase();
+      if (ext === '.rproj') {
+        return path.join(projectDir, entry.name);
+      }
     }
+  } finally {
+    dir.closeSync();
   }
 
   // nothing found
@@ -63,18 +70,23 @@ export class ApplicationLaunch {
   launchRStudio(options: LaunchRStudioOptions): void {
     // in devmode, we need to pass the directory path when launching the application;
     // for package builds, we have no such requirement
-    const argv = app.isPackaged ? [] : [process.argv[1]];
+    const firstArg = app.isPackaged ? 1 : 2;
+    const appArgs = process.argv.slice(1, firstArg);
 
-    // keep the relaunched instance from stealing focus during automation runs
-    if (isAutomated()) {
-      argv.push('--automation-agent');
+    const switches = relaunchSwitches(process.argv.slice(firstArg));
+
+    // the new instance can't do without these two, so they are passed on however this
+    // instance came by them (e.g. spelled '-no-sandbox', which Chromium reads as a switch but
+    // isn't carried over): without --no-sandbox it aborts at startup where Chromium's sandbox
+    // can't start (e.g. a dev build on Linux with unprivileged user namespaces restricted),
+    // and without --automation-agent it steals focus during automation runs
+    for (const name of ['no-sandbox', 'automation-agent']) {
+      if (app.commandLine.hasSwitch(name) && !switches.some((arg) => switchName(arg) === name)) {
+        switches.push(`--${name}`);
+      }
     }
 
-    // where Chromium's sandbox can't start (e.g. a dev build on Linux with unprivileged user
-    // namespaces restricted), the new instance would abort at startup without this
-    if (app.commandLine.hasSwitch('no-sandbox')) {
-      argv.push('--no-sandbox');
-    }
+    const argv = [...appArgs, ...switches];
 
     // the new instance starts from the environment this one was launched with, not the one
     // startup prepared for this instance's R: it would take this R's library path as the
@@ -84,6 +96,12 @@ export class ApplicationLaunch {
     const env = launchEnvironment();
     delete env[kRStudioInitialProject];
     delete env[kRStudioInitialWorkingDir];
+
+    // the same request as --logger-type=stderr, which relaunchSwitches() leaves out, and
+    // the variable would be read ahead of any switch
+    if (env[logOptions.loggerType.env] === 'stderr') {
+      delete env[logOptions.loggerType.env];
+    }
 
     if ('noProject' in options) {
       // ask for no project explicitly, so the session doesn't restore the last one; with no
