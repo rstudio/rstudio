@@ -1227,8 +1227,15 @@ Error insertDocument(std::string path, int insertIndex)
    if (!module_context::isTextFile(documentPath)) 
       return systemError(boost::system::errc::illegal_byte_sequence, ERROR_LOCATION);
 
+   // a shebang line takes precedence; otherwise use the file extension, as the
+   // client does when it opens a file
+   std::string type = inferDocumentType(documentPath, std::string());
+   if (type.empty())
+      type = documentTypeFromExtension(documentPath);
+   if (type.empty())
+      type = "text";
+
    // set the doc contents to the specified file
-   std::string type = inferDocumentType(documentPath, "text");
    boost::shared_ptr<SourceDocument> pDoc(new SourceDocument(type));
    pDoc->setEncoding("UTF-8");
    Error error = pDoc->setPathAndContents(path, false);
@@ -1950,6 +1957,37 @@ SEXP rs_readSourceDocument(SEXP idSEXP)
 }
 
 } // anonymous namespace
+
+// Mirrors the extensions FileTypeRegistry (client) assigns to the document types
+// the session defines in SessionSourceDatabase.hpp. Used for documents the session
+// opens itself, before the client exists to choose their type.
+std::string documentTypeFromExtension(const FilePath& documentPath)
+{
+   std::string ext = documentPath.getExtensionLowerCase();
+
+   if (ext == ".r" || ext == ".q" || ext == ".s")
+      return kSourceDocumentTypeRSource;
+   if (ext == ".rmd" || ext == ".rmarkdown")
+      return kSourceDocumentTypeRMarkdown;
+   if (ext == ".qmd")
+      return kSourceDocumentTypeQuartoMarkdown;
+   if (ext == ".rnw" || ext == ".snw" || ext == ".nw" || ext == ".rtex")
+      return kSourceDocumentTypeSweave;
+   if (ext == ".rhtml")
+      return kSourceDocumentTypeRHTML;
+   if (ext == ".py" || ext == ".smk")
+      return kSourceDocumentTypePython;
+   if (ext == ".sql")
+      return kSourceDocumentTypeSQL;
+   if (ext == ".sh")
+      return kSourceDocumentTypeShell;
+   if (ext == ".cpp" || ext == ".cc")
+      return kSourceDocumentTypeCpp;
+   if (ext == ".js" || ext == ".ojs" || ext == ".ts")
+      return kSourceDocumentTypeJS;
+
+   return std::string();
+}
 
 Error clientInitDocuments(core::json::Array* pJsonDocs)
 {   

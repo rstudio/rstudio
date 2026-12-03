@@ -16,6 +16,7 @@
 #ifndef SESSION_SOURCE_HPP
 #define SESSION_SOURCE_HPP
 
+#include <string>
 #include <vector>
 
 #include <boost/shared_ptr.hpp>
@@ -25,6 +26,7 @@
 namespace rstudio {
 namespace core {
    class Error;
+   class FilePath;
    namespace r_util {
       class RSourceIndex;
    }
@@ -37,6 +39,10 @@ namespace modules {
 namespace source {
    
 core::Error clientInitDocuments(core::json::Array* pJsonDocs);
+
+// the source document type for a file's extension, or an empty string when
+// the extension does not map to a type the session defines
+std::string documentTypeFromExtension(const core::FilePath& documentPath);
 
 core::Error initialize();
                        
