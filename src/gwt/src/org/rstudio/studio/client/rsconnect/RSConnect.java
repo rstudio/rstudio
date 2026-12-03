@@ -464,8 +464,14 @@ public class RSConnect implements SessionInitEvent.Handler,
 
    private void publishApi(final RSConnectActionEvent event)
    {
+      // a second request arriving before the answer to the first would
+      // otherwise open a second dialog: neither sees a modal up yet
+      if (apiInfoPending_)
+         return;
+
       // the directory to deploy isn't always the file's own: a plumber2 route
       // file can live below the _server.yml that defines its API
+      apiInfoPending_ = true;
       plumberServer_.getPlumberPublishInfo(
             event.getPath(),
             new ServerRequestCallback<PlumberPublishInfo>()
@@ -473,6 +479,8 @@ public class RSConnect implements SessionInitEvent.Handler,
          @Override
          public void onResponseReceived(PlumberPublishInfo info)
          {
+            apiInfoPending_ = false;
+
             if (!info.isPublishable())
             {
                display_.showErrorMessage(constants_.apiNotPublishable(),
@@ -487,6 +495,8 @@ public class RSConnect implements SessionInitEvent.Handler,
          @Override
          public void onError(ServerError error)
          {
+            apiInfoPending_ = false;
+
             display_.showErrorMessage(constants_.apiNotPublishable(),
                   error.getUserMessage());
          }
@@ -1025,8 +1035,34 @@ public class RSConnect implements SessionInitEvent.Handler,
       }
       else if (event.getAction() == RSConnectActionEvent.ACTION_TYPE_CONFIGURE)
       {
-         configureShinyApp(FilePathUtils.dirFromFile(event.getPath()));
+         if (event.getContentType() == CONTENT_TYPE_PLUMBER_API)
+            configureApi(event.getPath());
+         else
+            configureShinyApp(FilePathUtils.dirFromFile(event.getPath()));
       }
+   }
+
+   private void configureApi(final String path)
+   {
+      // an API's deployments are recorded for the directory it was published
+      // from, which publishApi() resolves the same way
+      plumberServer_.getPlumberPublishInfo(
+            path,
+            new ServerRequestCallback<PlumberPublishInfo>()
+      {
+         @Override
+         public void onResponseReceived(PlumberPublishInfo info)
+         {
+            configureShinyApp(info.getApiDir());
+         }
+
+         @Override
+         public void onError(ServerError error)
+         {
+            display_.showErrorMessage(constants_.errorConfiguringApplication(),
+                  constants_.couldNotDetermineAppDeployments(path, error.getMessage()));
+         }
+      });
    }
 
    private void doDeployment(final RSConnectDeployInitiatedEvent event)
@@ -1366,6 +1402,7 @@ public class RSConnect implements SessionInitEvent.Handler,
    private boolean launchBrowser_ = false;
    private boolean sessionInited_ = false;
    private boolean depsPending_ = false;
+   private boolean apiInfoPending_ = false;
    private String lastDeployedServer_ = "";
 
    // incremented on each RPubs publish (to provide a unique context)

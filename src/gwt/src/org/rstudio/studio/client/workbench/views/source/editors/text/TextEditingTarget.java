@@ -127,6 +127,7 @@ import org.rstudio.studio.client.rmarkdown.model.RmdYamlData;
 import org.rstudio.studio.client.rmarkdown.model.YamlFrontMatter;
 import org.rstudio.studio.client.rmarkdown.model.YamlTree;
 import org.rstudio.studio.client.rmarkdown.ui.RmdTemplateOptionsDialog;
+import org.rstudio.studio.client.rsconnect.RSConnect;
 import org.rstudio.studio.client.rsconnect.events.RSConnectActionEvent;
 import org.rstudio.studio.client.rsconnect.events.RSConnectDeployInitiatedEvent;
 import org.rstudio.studio.client.rsconnect.model.RSConnectPublishSettings;
@@ -5880,8 +5881,13 @@ public class TextEditingTarget implements
    @Handler
    void onRsconnectConfigure()
    {
+      boolean isApi =
+            StringUtil.equals(extendedType_, SourceDocument.XT_PLUMBER_API) ||
+            StringUtil.equals(extendedType_, SourceDocument.XT_PLUMBER2_API);
+
       events_.fireEvent(RSConnectActionEvent.ConfigureAppEvent(
-            docUpdateSentinel_.getPath()));
+            docUpdateSentinel_.getPath(),
+            isApi ? RSConnect.CONTENT_TYPE_PLUMBER_API : RSConnect.CONTENT_TYPE_APP));
    }
 
    @Handler

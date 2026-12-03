@@ -35,8 +35,14 @@ namespace plumber {
 enum class PlumberFileType
 {
    PlumberNone,
+
+   // a route file plumber can run (plumber2 shares most of its annotations,
+   // so this includes plumber2 route files that use them)
    PlumberApi,
-   Plumber2ServerYml
+
+   // a plumber2 _server.yml, or a route file with annotations only plumber2
+   // has: publishable as an API, but not something plumber can run
+   Plumber2Api
 };
 
 // Classifies a document from its path and contents alone, so it also works

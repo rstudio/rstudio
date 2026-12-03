@@ -32,7 +32,7 @@
 #include <session/SessionModuleContext.hpp>
 
 #define kPlumberApiType "plumber-api"
-#define kPlumber2ServerYmlType "plumber2-server-yml"
+#define kPlumber2ApiType "plumber2-api"
 
 #define kPlumber2Engine "plumber2"
 
@@ -105,8 +105,10 @@ FilePath serverYmlInDir(const FilePath& dir)
 {
    for (const char* name : {"_server.yml", "_server.yaml"})
    {
+      // regular files only: the file is read while the editor sets up its
+      // Publish button, and opening e.g. a FIFO would block the session
       FilePath serverYml = dir.completeChildPath(name);
-      if (serverYml.exists() && !serverYml.isDirectory())
+      if (serverYml.isRegularFile())
          return serverYml;
    }
 
@@ -161,8 +163,8 @@ std::string onDetectPlumberSourceType(boost::shared_ptr<source_database::SourceD
          return std::string();
       case PlumberFileType::PlumberApi:
          return kPlumberApiType;
-      case PlumberFileType::Plumber2ServerYml:
-         return kPlumber2ServerYmlType;
+      case PlumberFileType::Plumber2Api:
+         return kPlumber2ApiType;
    }
 
    return std::string();
@@ -292,20 +294,27 @@ PlumberFileType getPlumberFileType(const FilePath& filePath, const std::string& 
    {
       ServerYml serverYml;
       if (parseServerYml(contents, &serverYml) && isPlumber2ServerYml(serverYml))
-         return PlumberFileType::Plumber2ServerYml;
+         return PlumberFileType::Plumber2Api;
 
       return PlumberFileType::PlumberNone;
    }
 
    // If there's an annotation for a plumber filter, API endpoint, or asset, we declare
    // this to be a plumber file. We don't care about details or fully checking syntax, just enough
-   // to enable plumber-specific functionality. The second group of tags are the ones only
-   // plumber2 has that can make up a route file on their own.
+   // to enable plumber-specific functionality.
    static const boost::regex rePlumberAnnotation(
-         R"(^#\*\s*@(get|put|post|filter|assets|use|delete|head|options|patch|plumber|serializer|parser|preempt|response|tag|apiTitle|apiDescription|apiTOS|apiContact|apiLicense|apiVersion|apiTag)"
-         R"(|any|connect|trace|message|statics|redirect|forward|shiny|report|authGuard|datastore)\s)");
-   return regex_utils::search(contents, rePlumberAnnotation) ?
-          PlumberFileType::PlumberApi : PlumberFileType::PlumberNone;
+         R"(^#\*\s*@(get|put|post|filter|assets|use|delete|head|options|patch|plumber|serializer|parser|preempt|response|tag|apiTitle|apiDescription|apiTOS|apiContact|apiLicense|apiVersion|apiTag)\s)");
+   if (regex_utils::search(contents, rePlumberAnnotation))
+      return PlumberFileType::PlumberApi;
+
+   // Tags that only plumber2 has and that can make up a route file on their
+   // own. Such a file can't be run with plumber, so it is not a PlumberApi.
+   static const boost::regex rePlumber2Annotation(
+         R"(^#\*\s*@(any|connect|trace|message|statics|redirect|forward|shiny|report|authGuard|datastore)\s)");
+   if (regex_utils::search(contents, rePlumber2Annotation))
+      return PlumberFileType::Plumber2Api;
+
+   return PlumberFileType::PlumberNone;
 }
 
 FilePath plumberApiDir(const FilePath& path)
@@ -313,18 +322,21 @@ FilePath plumberApiDir(const FilePath& path)
    if (path.isDirectory())
       return path;
 
-   // a _server.yml describes the directory it is in, and so does one beside
-   // the file, whatever it routes: rsconnect deploys that directory as the API
    FilePath fileDir = path.getParent();
-   if (isServerYmlFilename(path.getFilename()) || !serverYmlInDir(fileDir).isEmpty())
+   if (isServerYmlFilename(path.getFilename()))
       return fileDir;
 
-   // plumber2 route files can live below the _server.yml that lists them; an
-   // ancestor only counts if it does list this file, so that an unrelated
-   // _server.yml further up doesn't claim it
-   FilePath dir = fileDir.getParent();
+   // a plumber2 route file belongs to the nearest _server.yml that lists it,
+   // which can be above the file. A _server.yml that doesn't list the file,
+   // beside it or further up, describes some other API.
+   FilePath dir = fileDir;
    while (!dir.isEmpty())
    {
+      // on a server that restricts directory views, don't offer to publish
+      // (and so list the files of) a directory the user can't browse to
+      if (!module_context::isPathViewAllowed(dir))
+         break;
+
       FilePath serverYml = serverYmlInDir(dir);
       if (!serverYml.isEmpty() && serverYmlRoutesFile(serverYml, path))
          return dir;
@@ -336,6 +348,8 @@ FilePath plumberApiDir(const FilePath& path)
       dir = parent;
    }
 
+   // a classic plumber file, or a route no _server.yml lists: its own
+   // directory is deployed, and rsconnect decides what that directory is
    return fileDir;
 }
 
@@ -360,7 +374,7 @@ bool isPublishablePlumberApiDir(const FilePath& apiDir)
 
    for (const FilePath& child : children)
    {
-      if (!child.isDirectory() && regex_utils::match(child.getFilename(), reApiEntrypoint))
+      if (child.isRegularFile() && regex_utils::match(child.getFilename(), reApiEntrypoint))
          return true;
    }
 

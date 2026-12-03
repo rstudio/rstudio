@@ -17,6 +17,11 @@
 
 #include <string>
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include <gtest/gtest.h>
 
 #include <shared_core/FilePath.hpp>
@@ -89,16 +94,27 @@ TEST_F(SessionPlumberTest, RFileWithoutAnnotationsIsNotAnApi)
       getPlumberFileType(FilePath("/api/routes.R"), "f <- function(msg) msg\n"));
 }
 
-TEST_F(SessionPlumberTest, Plumber2OnlyAnnotationsAreRecognized)
+TEST_F(SessionPlumberTest, RFileWithOnlyPlumber2AnnotationsIsAPlumber2Api)
 {
    for (const std::string tag : {"any", "message", "statics", "redirect", "forward", "shiny", "report"})
    {
       std::string contents = "#* @" + tag + " /path\nfunction() NULL\n";
       EXPECT_EQ(
-         PlumberFileType::PlumberApi,
+         PlumberFileType::Plumber2Api,
          getPlumberFileType(FilePath("/api/routes.R"), contents))
          << "tag: " << tag;
    }
+}
+
+TEST_F(SessionPlumberTest, RFileWithSharedAndPlumber2AnnotationsIsAnApi)
+{
+   // such a file was a PlumberApi before plumber2's own tags were recognized,
+   // and keeps the editor behavior it had
+   std::string contents = std::string(kRoutes) + "\n#* @message\nfunction(message) NULL\n";
+
+   EXPECT_EQ(
+      PlumberFileType::PlumberApi,
+      getPlumberFileType(FilePath("/api/routes.R"), contents));
 }
 
 TEST_F(SessionPlumberTest, ServerYmlWithPlumber2EngineIsRecognized)
@@ -106,7 +122,7 @@ TEST_F(SessionPlumberTest, ServerYmlWithPlumber2EngineIsRecognized)
    for (const std::string name : {"_server.yml", "_server.yaml"})
    {
       EXPECT_EQ(
-         PlumberFileType::Plumber2ServerYml,
+         PlumberFileType::Plumber2Api,
          getPlumberFileType(FilePath("/api/" + name), "engine: plumber2\nroutes:\n  - api.R\n"))
          << "name: " << name;
    }
@@ -115,7 +131,7 @@ TEST_F(SessionPlumberTest, ServerYmlWithPlumber2EngineIsRecognized)
 TEST_F(SessionPlumberTest, ServerYmlEngineIsMatchedWithoutRegardToCase)
 {
    EXPECT_EQ(
-      PlumberFileType::Plumber2ServerYml,
+      PlumberFileType::Plumber2Api,
       getPlumberFileType(FilePath("/api/_server.yml"), "engine: 'Plumber2'\n"));
 }
 
@@ -210,13 +226,57 @@ TEST_F(SessionPlumberTest, ApiDirPrefersTheNearestServerYml)
    EXPECT_EQ(dir("api/nested"), plumberApiDir(routes));
 }
 
+TEST_F(SessionPlumberTest, ApiDirSkipsANeighboringServerYmlThatDoesNotRouteTheFile)
+{
+   write("api/_server.yml", "engine: plumber2\nroutes:\n  - nested/ping.R\n");
+   write("api/nested/_server.yml", "engine: plumber2\nroutes:\n  - other.R\n");
+   write("api/nested/other.R", kRoutes);
+   FilePath routes = write("api/nested/ping.R", kRoutes);
+
+   EXPECT_EQ(dir("api"), plumberApiDir(routes));
+}
+
+TEST_F(SessionPlumberTest, ApiDirOfFileNoServerYmlRoutesIsItsDirectory)
+{
+   write("api/_server.yml", "engine: plumber2\nroutes:\n  - api.R\n");
+   FilePath unlisted = write("api/unlisted.R", kRoutes);
+
+   EXPECT_EQ(dir("api"), plumberApiDir(unlisted));
+}
+
 TEST_F(SessionPlumberTest, ApiDirIgnoresRoutesThatEscapeTheServerYmlDirectory)
 {
-   write("api/_server.yml", "engine: plumber2\nroutes:\n  - ../other\n");
-   FilePath routes = write("other/users.R", kRoutes);
+   // '..' resolves to a directory that does contain the file, so only the
+   // check that a route stays below its _server.yml keeps 'api' from
+   // claiming it
+   write("api/_server.yml", "engine: plumber2\nroutes: ..\n");
+   FilePath routes = write("api/routes/users.R", kRoutes);
 
-   EXPECT_EQ(dir("other"), plumberApiDir(routes));
+   EXPECT_EQ(dir("api/routes"), plumberApiDir(routes));
 }
+
+#ifndef _WIN32
+
+TEST_F(SessionPlumberTest, DanglingEntrypointSymlinkIsNotPublishable)
+{
+   ASSERT_FALSE(dir("api").ensureDirectory());
+   ASSERT_EQ(0, ::symlink("missing.R", dir("api/plumber.R").getAbsolutePath().c_str()));
+
+   EXPECT_FALSE(isPublishablePlumberApiDir(dir("api")));
+}
+
+TEST_F(SessionPlumberTest, ApiDirIgnoresAServerYmlThatIsNotARegularFile)
+{
+   // opening a FIFO with no writer blocks, so this test hangs rather than
+   // fails if the _server.yml is read
+   ASSERT_FALSE(dir("api").ensureDirectory());
+   ASSERT_EQ(0, ::mkfifo(dir("api/_server.yml").getAbsolutePath().c_str(), 0600));
+   FilePath routes = write("api/routes/users.R", kRoutes);
+
+   EXPECT_EQ(dir("api/routes"), plumberApiDir(routes));
+}
+
+#endif // _WIN32
 
 TEST_F(SessionPlumberTest, DirectoryWithAnApiEntrypointIsPublishable)
 {

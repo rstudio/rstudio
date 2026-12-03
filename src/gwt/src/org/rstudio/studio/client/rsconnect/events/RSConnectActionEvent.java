@@ -32,10 +32,10 @@ public class RSConnectActionEvent extends GwtEvent<RSConnectActionEvent.Handler>
 
    public static final GwtEvent.Type<RSConnectActionEvent.Handler> TYPE = new GwtEvent.Type<>();
    
-   public static RSConnectActionEvent ConfigureAppEvent(String path)
+   public static RSConnectActionEvent ConfigureAppEvent(String path, int contentType)
    {
-      return new RSConnectActionEvent(ACTION_TYPE_CONFIGURE, 
-            RSConnect.CONTENT_TYPE_APP, path, null, null, null, null);
+      return new RSConnectActionEvent(ACTION_TYPE_CONFIGURE,
+            contentType, path, null, null, null, null);
    }
 
    public static RSConnectActionEvent DeployAppEvent(String path, 

@@ -27,6 +27,15 @@ const ROUTES = heredoc`
   }
 `;
 
+const PLUMBER2_ONLY_ROUTES = heredoc`
+  #* @any /ping
+  function() {
+    "pong"
+  }
+`;
+
+const RUN_API_BTN =
+  "xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//button[contains(., 'Run API')]";
 const NOT_PUBLISHABLE_DIALOG = 'div.gwt-DialogBox[aria-label="API Not Publishable"]';
 const PUBLISH_DIALOG = 'div.gwt-DialogBox[aria-label="Publish to Server"]';
 
@@ -85,6 +94,30 @@ test.describe('plumber2 publishing (#16529)', () => {
 
     await openFile(page, otherYml);
     await expect(sourceActions.sourcePane.publishBtn).toBeHidden();
+  });
+
+  test('a route file only plumber2 can run is publishable but has no Run API', async ({
+    rstudioPage: page,
+  }) => {
+    const plumber2Only = await seedSandboxFile(
+      page,
+      sandbox.dir,
+      'plumber2-only/api.R',
+      PLUMBER2_ONLY_ROUTES,
+    );
+    const shared = await seedSandboxFile(page, sandbox.dir, 'shared-routes/api.R', ROUTES);
+
+    await openFile(page, plumber2Only);
+    await expect(sourceActions.sourcePane.publishBtn).toBeVisible({ timeout: 10000 });
+
+    // The file plumber can run goes second, so that its Run API button
+    // appearing shows the first file had been given the time to get one too.
+    await openFile(page, shared);
+    await expect(page.locator(RUN_API_BTN)).toBeVisible({ timeout: 10000 });
+
+    await openFile(page, plumber2Only);
+    await expect(sourceActions.sourcePane.publishBtn).toBeVisible();
+    await expect(page.locator(RUN_API_BTN)).toBeHidden();
   });
 
   test('publishing routes with no entrypoint says what is missing', async ({
