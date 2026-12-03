@@ -246,6 +246,10 @@ export interface FileDialogInputs {
  * RStudio can still find a portal offering a file chooser, one that then fails
  * each request or opens the dialog on another display, so Open and Save
  * appeared to do nothing (https://github.com/rstudio/rstudio/issues/19908).
+ *
+ * Electron applies the switch when it first shows a dialog of its own, so an
+ * <input type="file"> used before any Open or Save dialog still goes through
+ * the portal.
  */
 export function xdgPortalRequiredVersion(inputs: FileDialogInputs): string | undefined {
   if (inputs.platform !== 'linux') {
