@@ -28,6 +28,7 @@
 #include <core/Log.hpp>
 #include <core/RegexUtils.hpp>
 #include <core/StringUtils.hpp>
+#include <core/Version.hpp>
 #include <core/system/Environment.hpp>
 
 #include <r/RExec.hpp>
@@ -56,6 +57,9 @@
 
 extern "C" {
 __declspec(dllimport) unsigned int localeCP;
+
+// declared in Rembedded.h, behind a macro whose name depends on the R version
+char* getDLLVersion(void);
 }
 
 // The last code page copied from R into our separate C runtime for R < 4.2.
@@ -182,9 +186,9 @@ std::string expandFileName(const std::string& name)
 #ifdef _WIN32
    // the home directory R expands '~' to is the one it was started with (see
    // REmbeddedWin32.cpp): UTF-8 for R >= 4.2, and the native encoding before
-   // that. asked before R_ExpandFileName() is called, as evaluating R code
-   // could reuse the buffer its result is in
-   static const bool s_nativeHome = versionTest("<", "4.2.0");
+   // that. the version is read from the R DLL, as it is there, and not by
+   // evaluating R code, which fails if an interrupt is pending
+   static const bool s_nativeHome = core::Version(getDLLVersion()) < core::Version("4.2.0");
 #endif
 
    const char* expanded = R_ExpandFileName(name.c_str());
