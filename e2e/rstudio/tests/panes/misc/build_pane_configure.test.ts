@@ -98,6 +98,7 @@ test.describe('Build pane for a Makefile project', () => {
 
     const buildOutput = page.locator(BUILD_OUTPUT);
     await expect(buildOutput).toContainText('--with-greeting=bonjour', { timeout: 30000 });
+    await expect(buildOutput).toContainText(/Build directory: .*confproj\/out/);
     await expect(buildOutput).toContainText('Configure completed', { timeout: 30000 });
 
     // Now that the build directory has a Makefile, Build runs make there.
@@ -105,7 +106,9 @@ test.describe('Build pane for a Makefile project', () => {
     await expect(buildOutput).toContainText('built greeting.txt', { timeout: 30000 });
 
     // The output names the command that ran, and says when it has finished.
+    // An out-of-tree build also says where it is building.
     await expect(buildOutput).toContainText('==> make');
+    await expect(buildOutput).toContainText(/Build directory: .*confproj\/out/);
     await expect(buildOutput).toContainText('Build completed');
 
     // A makefile may rely on R_HOME to find the session's R.
@@ -151,5 +154,9 @@ test.describe('Build pane for a Makefile project', () => {
 
     await executeCommand(page, 'buildAll');
     await expect(page.locator(BUILD_OUTPUT)).toContainText('R_HOME=[]', { timeout: 30000 });
+
+    // A build in the project's own directory has no need to name it.
+    await expect(page.locator(BUILD_OUTPUT)).toContainText('Build completed');
+    await expect(page.locator(BUILD_OUTPUT)).not.toContainText('Build directory:');
   });
 });

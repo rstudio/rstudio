@@ -1528,7 +1528,7 @@ private:
       if (!options_.configureArgs.empty())
          cmd += " " + options_.configureArgs;
 
-      enqueCommandString(cmd);
+      enqueMakefileCommandString(cmd, sourcePath, buildPath);
       successMessage_ = "\nConfigure completed";
 
       module_context::processSupervisor().runCommand(cmd,
@@ -1588,7 +1588,7 @@ private:
          successMessage_ = "\nClean completed";
       }
 
-      enqueCommandString(cmd);
+      enqueMakefileCommandString(cmd, sourcePath, buildPath);
 
       module_context::processSupervisor().runCommand(cmd,
                                                      options,
@@ -1946,6 +1946,20 @@ private:
    {
       enqueBuildOutput(module_context::kCompileOutputCommand,
                        "==> " + cmd + "\n\n");
+   }
+
+   // The command preamble for configure and make. It names the directory
+   // they run in when that is not where the sources are, as nothing else
+   // in the output of an out-of-tree build says which build this is.
+   void enqueMakefileCommandString(const std::string& cmd,
+                                   const FilePath& sourcePath,
+                                   const FilePath& buildPath)
+   {
+      std::string preamble = "==> " + cmd + "\n";
+      if (!(buildPath == sourcePath))
+         preamble += "Build directory: " + module_context::createAliasedPath(buildPath) + "\n";
+
+      enqueBuildOutput(module_context::kCompileOutputCommand, preamble + "\n");
    }
 
    void enqueBuildErrors(const json::Array& errors)
