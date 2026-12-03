@@ -590,7 +590,14 @@ public class FilesList extends Composite
 
    public boolean menuButtonHasFocus()
    {
-      return ModifiedColumnHeader.isMenuButton(DomUtils.getActiveElement());
+      return isMenuButton(DomUtils.getActiveElement());
+   }
+
+   // Whether an element is the Modified header's menu button: the one now in
+   // the header, or one a rebuilt header has since replaced.
+   public boolean isMenuButton(Element element)
+   {
+      return ModifiedColumnHeader.isMenuButton(element);
    }
 
    // Focuses the Modified header's menu button, or the list's cells when the

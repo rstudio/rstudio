@@ -34,6 +34,7 @@ import org.rstudio.core.client.command.AppCommand;
 import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.files.FileSystemItem;
 import org.rstudio.core.client.resources.ImageResource2x;
+import org.rstudio.core.client.widget.ModalReturnFocus;
 import org.rstudio.core.client.widget.Operation;
 import org.rstudio.core.client.widget.OperationWithInput;
 import org.rstudio.core.client.widget.ProgressOperationWithInput;
@@ -130,22 +131,16 @@ public class FilesPane extends WorkbenchPane implements Files.Display
       filesList_.resetColumnWidths();
    }
     
-   public void listDirectory(final FileSystemItem directory, 
+   public void listDirectory(final FileSystemItem directory,
                              ServerDataSource<DirectoryListing> dataSource)
    {
-      // Showing progress detaches the file list, which drops its focus, so
-      // the new listing takes focus back if the list had it, as it does when
-      // Enter opens a folder, and nothing else has taken focus meanwhile. A
-      // listing that has just failed may still owe the list its focus.
-      final boolean listHasFocus = filesList_ != null && filesList_.containsFocus();
-      final boolean listHadFocus = listHasFocus || listFocusOwed_;
-      final boolean menuButtonHadFocus = listHasFocus
-            ? filesList_.menuButtonHasFocus()
-            : menuButtonFocusOwed_;
-      listFocusOwed_ = false;
-      menuButtonFocusOwed_ = false;
+      // Showing progress detaches the file list, which drops its focus. The
+      // list is owed that focus once it shows a listing again, as when Enter
+      // opens a folder.
+      if (filesList_ != null && filesList_.containsFocus())
+         oweListFocus(filesList_.menuButtonHasFocus());
       setProgress(true);
-        
+
       dataSource.requestData(new ServerRequestCallback<DirectoryListing>(){
          public void onResponseReceived(DirectoryListing response)
          {
@@ -164,12 +159,12 @@ public class FilesPane extends WorkbenchPane implements Files.Display
                if (si.getActiveProjectDir() != null && !si.projectParentBrowseable())
                   lastBrowseable = si.getActiveProjectDir().getPath();
             }
-               
+
             filePathToolbar_.setPath(directory.getPath(), lastBrowseable);
             filesList_.displayFiles(directory, response.getFiles());
+
             // once the new listing has rendered
-            if (listHadFocus)
-               Scheduler.get().scheduleDeferred(() -> restoreListFocus(menuButtonHadFocus));
+            Scheduler.get().scheduleDeferred(() -> payListFocus());
          }
          public void onError(ServerError error)
          {
@@ -177,8 +172,9 @@ public class FilesPane extends WorkbenchPane implements Files.Display
 
             // The list shows what it did before. Its focus goes back first,
             // so that the dialog returns focus there when it is dismissed.
-            if (listHadFocus)
-               restoreListFocus(menuButtonHadFocus);
+            final boolean owed = listFocusOwed_;
+            final boolean toMenuButton = menuButtonFocusOwed_;
+            payListFocus();
 
             globalDisplay_.showErrorMessage(constants_.fileListingErrorCaption(),
                                             constants_.fileListingErrorMessage(directory.getPath(), error.getUserMessage()));
@@ -188,18 +184,33 @@ public class FilesPane extends WorkbenchPane implements Files.Display
                // A dialog dismissed before the home folder is listed finds
                // the list out of the document, and can't return focus to
                // it. That listing does so instead.
-               listFocusOwed_ = listHadFocus;
-               menuButtonFocusOwed_ = menuButtonHadFocus;
+               if (owed)
+                  oweListFocus(toMenuButton);
                observer_.onFileNavigation(FileSystemItem.home());
             }
          }
       });
    }
-   
-   // Gives the file list back the focus it lost when a listing in progress
-   // detached it, unless something else has taken focus since.
-   private void restoreListFocus(boolean toMenuButton)
+
+   // Notes that the file list gets focus once it is back in the document with
+   // a listing to show: in its settings button, or else in its cells.
+   private void oweListFocus(boolean toMenuButton)
    {
+      listFocusOwed_ = true;
+      menuButtonFocusOwed_ = toMenuButton;
+   }
+
+   // Gives the file list the focus it is owed, unless something else has
+   // taken focus since.
+   private void payListFocus()
+   {
+      boolean owed = listFocusOwed_;
+      boolean toMenuButton = menuButtonFocusOwed_;
+      listFocusOwed_ = false;
+      menuButtonFocusOwed_ = false;
+      if (!owed)
+         return;
+
       Element active = DomUtils.getActiveElement();
       if (active != null && active != Document.get().getBody())
          return;
@@ -370,6 +381,21 @@ public class FilesPane extends WorkbenchPane implements Files.Display
       pPrefs_.get().dateTimeUseIso8601().addValueChangeHandler(event -> filesList_.redraw());
       pPrefs_.get().dateTimeUseUtc().addValueChangeHandler(event -> filesList_.redraw());
 
+      // A dialog gives focus back to the element that had it when the dialog
+      // opened. For the list's settings button, that element may by then be
+      // hidden or replaced, or out of the document while a folder is listed.
+      ModalReturnFocus.registerReturnFocusHandler(element ->
+      {
+         if (!filesList_.isMenuButton(element))
+            return false;
+
+         if (filesList_.isAttached())
+            filesList_.focusMenuButton();
+         else
+            oweListFocus(true);
+         return true;
+      });
+
       DockLayoutPanel dockPanel = new DockLayoutPanel(Unit.PX);
       dockPanel.addNorth(filePathToolbar_, filePathToolbar_.getHeight());
       dockPanel.add(filesList_);
@@ -410,7 +436,7 @@ public class FilesPane extends WorkbenchPane implements Files.Display
    private boolean needsInit = false;
    private FilesList filesList_;
 
-   // set by a failed listing for the listing of the home folder it starts
+   // see oweListFocus
    private boolean listFocusOwed_ = false;
    private boolean menuButtonFocusOwed_ = false;
    private FilePathToolbar filePathToolbar_;

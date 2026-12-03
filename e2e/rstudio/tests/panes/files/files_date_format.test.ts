@@ -423,10 +423,17 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
 
     // The list sorts and redraws its rows for the new file. Its header row
     // has nothing to change for that.
+    await sortFilesByNameAscending(filesPanel);
     await button.evaluate((el, attribute) => el.setAttribute(attribute, 'true'), ORIGINAL_BUTTON);
     try {
       addedPath = await seedSandboxFile(page, sandbox.dir, added, '');
-      await expect(filesPanel.locator(`div[title="${added}"]`)).toBeAttached({ timeout: 15000 });
+
+      // The new row goes in at the end of the list, and is sorted into its
+      // place a moment later.
+      const names = filesPanel.locator(`div[title="${added}"], div[title="${FILE_NAME}"]`);
+      await expect.poll(() => names.evaluateAll((cells) => cells.map((cell) => cell.getAttribute('title'))), {
+        timeout: 15000,
+      }).toEqual([added, FILE_NAME]);
       await expect(button, 'the new row must not replace the button').toHaveAttribute(ORIGINAL_BUTTON, 'true');
     } finally {
       await button.evaluate((el, attribute) => el.removeAttribute(attribute), ORIGINAL_BUTTON);
@@ -495,6 +502,37 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
       await page.setViewportSize(size);
     }
     await expect(button).toBeVisible();
+  });
+
+  test('a dialog dismissed during a listing leaves its focus to the settings button', async ({ rstudioPage: page }) => {
+    const button = page.locator(SETTINGS_BUTTON);
+    const dialog = page.locator(GLOBAL_OPTIONS_DIALOG);
+
+    await button.focus();
+    await executeCommand(page, 'showOptions');
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+
+    // A listing in progress takes the file list, and the button in its
+    // header, out of the document, where the dialog can't return focus to
+    // it. The button gets it once the folder shows.
+    const listing = await holdListFiles(page);
+    try {
+      await executeCommand(page, 'refreshFiles');
+      await expect.poll(() => listing.held()).toBeGreaterThan(0);
+      await expect(button, 'the listing in progress detaches the button').toHaveCount(0);
+
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    } finally {
+      await listing.cleanup();
+      if (await dialog.count() > 0)
+        await page.keyboard.press('Escape');
+    }
+
+    await expect(page.locator(`div[title="${FILE_NAME}"]`)).toBeVisible({ timeout: 15000 });
+    await expectHoldsFor(REFOCUS_WINDOW_MS, async () => {
+      await expect(button, 'the button must have focus once the folder shows').toBeFocused();
+    });
   });
 
   test('the settings button reads as collapsed when its menu closes during a listing', async ({ rstudioPage: page }) => {

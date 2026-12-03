@@ -17,7 +17,6 @@ package org.rstudio.studio.client.workbench.views.files.ui;
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.resources.ImageResource2x;
-import org.rstudio.core.client.widget.ModalReturnFocus;
 import org.rstudio.core.client.widget.ToolbarPopupMenu;
 import org.rstudio.core.client.widget.UserPrefMenuItem;
 import org.rstudio.studio.client.ResizableHeader;
@@ -78,18 +77,6 @@ class ModifiedColumnHeader extends ResizableHeader
          // while the menu was open
          if (ToolbarPopupMenu.focusLostOnClose(event) && !focusMenuButton())
             table_.setFocus(true);
-      });
-
-      // A dialog gives focus back to the element that had it when the dialog
-      // opened. By then that button may have been hidden, or replaced.
-      ModalReturnFocus.registerReturnFocusHandler(element ->
-      {
-         if (!isMenuButton(element))
-            return false;
-
-         if (!focusMenuButton())
-            table_.setFocus(true);
-         return true;
       });
    }
 
