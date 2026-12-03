@@ -548,12 +548,15 @@ oop.inherits(RStudioEditSession, EditSession);
    };
 
    // Modes from Ace itself can't say that their leading whitespace is part of
-   // the text, the way the ones in acemode do with allowsMixedIndent().
+   // the text, the way the ones in acemode do with allowsMixedIndent(). Lua
+   // is here for another reason: its mode takes a level off by removing the
+   // characters of one, which a tab that is two levels wide is not.
    var kSpaceIndentedModes = {
       "ace/mode/coffee": true,
       "ace/mode/fortran": true,
       "ace/mode/gitignore": true,
       "ace/mode/haskell": true,
+      "ace/mode/lua": true,
       "ace/mode/sass": true
    };
 

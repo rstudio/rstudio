@@ -31,6 +31,7 @@ test.describe('Mixed indentation', () => {
     'mixed_languages.Rmd',
     'mixed_text.txt',
     'mixed_mindmap.mmd',
+    'mixed_call.lua',
     'mixed_braces.R',
     'mixed_braces_string.R',
     'mixed_fence.Rmd',
@@ -444,6 +445,30 @@ f <- function() {
     await page.keyboard.press('Enter');
     await page.keyboard.type('other');
     await expect.poll(() => editor.getLine(4)).toBe('        other');
+  });
+
+  test('Lua is indented with spaces, so that a closed call takes a level off', async ({ rstudioPage: page }) => {
+    const content = `function f()
+    print(
+end
+`;
+
+    await writeAndOpenFile(page, sandbox.dir, 'mixed_call.lua', content);
+
+    const editor = new AceEditor(page, '');
+    await expect.poll(() => editor.getValue()).toContain('print(');
+    await expect.poll(() => editor.getTabString()).toBe('    ');
+
+    // two levels would be one tab, which the mode can't take a level off
+    await editor.gotoLine(2, 10);
+    await editor.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('x)');
+    await expect.poll(() => editor.getLine(2)).toBe('        x)');
+
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('y');
+    await expect.poll(() => editor.getLine(3)).toBe('    y');
   });
 
   test('Enter between braces writes both new lines as tabs then spaces', async ({ rstudioPage: page }) => {
