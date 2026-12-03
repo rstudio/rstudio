@@ -272,13 +272,12 @@ test.describe('plumber2 publishing (#16529)', () => {
       `);
       await consoleActions.clearConsole();
 
-      // The button offers to republish once it has found that record.
       await openFile(page, routes);
-      await expect(sourceActions.sourcePane.publishBtn).toContainText('Republish', {
-        timeout: 20000,
-      });
+      await expect(sourceActions.sourcePane.publishBtn).toBeVisible({ timeout: 10000 });
 
-      // As things stand, publishing updates that content.
+      // As things stand, publishing updates that content. This also shows
+      // that the button has found the record, whether or not the toolbar is
+      // wide enough for it to say Republish.
       const dialog = page.locator(PUBLISH_DIALOG);
       await sourceActions.sourcePane.publishBtn.click();
       await installDepIfPrompted(page, 2500);

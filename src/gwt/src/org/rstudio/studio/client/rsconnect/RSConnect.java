@@ -492,10 +492,11 @@ public class RSConnect implements SessionInitEvent.Handler,
             // be deployed. A record chosen from another directory's
             // deployments (the file has become part of another API since
             // they were listed) would replace that other API's content with
-            // this one's, so this directory's own are looked up instead.
+            // this one's, so this directory's own are looked up instead. So
+            // are they when none had been looked up yet.
             final String apiDir = info.getApiDir();
-            String deploymentsPath = event.getDeploymentsPath();
-            if (deploymentsPath == null || StringUtil.equals(deploymentsPath, apiDir))
+            if (event.isNewDestination() ||
+                StringUtil.equals(event.getDeploymentsPath(), apiDir))
             {
                apiInfoPending_ = false;
                publishApiDir(event, apiDir, event.getFromPrevious());

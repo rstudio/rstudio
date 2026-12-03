@@ -480,8 +480,10 @@ public class RSConnectPublishButton extends Composite
       
       // if the publish button is clicked without the droplist ever being 
       // invoked, then we need to grab the list of existing deployments to
-      // determine what the default one will be.
-      if (defaultRec_ == null && populatedPath_ == null)
+      // determine what the default one will be. An API's are looked up each
+      // time: see rebuildPopupMenu().
+      if ((defaultRec_ == null && populatedPath_ == null) ||
+          contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API)
       {
          rebuildPopupMenu(new ToolbarPopupMenu.DynamicPopupMenuCallback()
          {
@@ -600,12 +602,18 @@ public class RSConnectPublishButton extends Composite
          fireDeployDocEvent(previous);
          break;
       case RSConnect.CONTENT_TYPE_PLUMBER_API:
+         if (newDestination)
+         {
+            events_.fireEvent(RSConnectActionEvent.DeployAPIToNewDestinationEvent(
+                  contentPath_, contentType_));
+            break;
+         }
+
          // previous was chosen from the deployments of deploymentsPath_. That
          // goes along so that it can be told when the file has since become
          // part of another API, which those deployments say nothing about.
          events_.fireEvent(RSConnectActionEvent.DeployAPIEvent(
-               contentPath_, contentType_, previous,
-               newDestination ? null : deploymentsPath_));
+               contentPath_, contentType_, previous, deploymentsPath_));
          break;
       default: 
          // should never happen 
@@ -616,10 +624,19 @@ public class RSConnectPublishButton extends Composite
    
    private void setPreviousDeployments(JsArray<RSConnectDeploymentRecord> recs)
    {
+      setPreviousDeployments(recs, null);
+   }
+
+   // deploymentsPath is the path recs were fetched for. The menu acts on that
+   // path, and not on whatever applicationPath_ is by the time it is used: a
+   // later lookup changes applicationPath_ before its own records arrive.
+   private void setPreviousDeployments(JsArray<RSConnectDeploymentRecord> recs,
+                                       final String deploymentsPath)
+   {
       // clear existing deployment menu, if any
       publishMenu_.clearItems();
       defaultRec_ = null;
-      deploymentsPath_ = null;
+      deploymentsPath_ = deploymentsPath;
 
       // if there are existing deployments, make the UI reflect that this is a
       // republish
@@ -665,16 +682,13 @@ public class RSConnectPublishButton extends Composite
                   @Override
                   public void execute()
                   {
-                     String appLabel = StringUtil.isNullOrEmpty(applicationPath_)
-                           ? constants_.thisApplication()
-                           : "'" + applicationPath_ + "'";
-                     
                      display_.showYesNoMessage(
                            GlobalDisplay.MSG_INFO,
                            constants_.clearList(),
-                           constants_.removeLocalDeploymentMessage(appLabel),
+                           constants_.removeLocalDeploymentMessage(
+                                 applicationLabel(deploymentsPath)),
                            false,
-                           () -> { forgetDeployment(); },
+                           () -> { forgetDeployment(deploymentsPath); },
                            null,
                            false);
                   }
@@ -940,13 +954,14 @@ public class RSConnectPublishButton extends Composite
 
       populating_ = true;
 
-      // the deployments are fetched for the content path as it is now; it can
-      // change (e.g. on Save As) before the answer arrives
+      // the deployments are fetched for the content as it is now; its path and
+      // type can change (e.g. on Save As) before the answer arrives
       final String contentPath = contentPath_;
+      final int contentType = contentType_;
 
       // APIs are deployed from the directory the server resolves for them,
       // which for a plumber2 route file can be above the file's own
-      if (contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API)
+      if (contentType == RSConnect.CONTENT_TYPE_PLUMBER_API)
       {
          plumberServer_.getPlumberPublishInfo(
                contentPath,
@@ -955,14 +970,26 @@ public class RSConnectPublishButton extends Composite
             @Override
             public void onResponseReceived(PlumberPublishInfo info)
             {
+               if (!isCurrentContent(contentPath, contentType))
+               {
+                  restartLookup(callback);
+                  return;
+               }
+
                applicationPath_ = info.getApiDir();
-               fetchDeployments(contentPath, menu, callback);
+               fetchDeployments(contentPath, contentType, menu, callback);
             }
 
             @Override
             public void onError(ServerError error)
             {
                Debug.logError(error);
+               if (!isCurrentContent(contentPath, contentType))
+               {
+                  restartLookup(callback);
+                  return;
+               }
+
                populating_ = false;
                if (callback != null)
                   callback.onPopupMenu(menu);
@@ -971,13 +998,14 @@ public class RSConnectPublishButton extends Composite
          return;
       }
 
-      fetchDeployments(contentPath, menu, callback);
+      fetchDeployments(contentPath, contentType, menu, callback);
    }
 
-   // fetches the deployments of applicationPath_ on behalf of contentPath, and
-   // rebuilds the menu from them
+   // fetches the deployments of applicationPath_ on behalf of the content the
+   // lookup was started for, and rebuilds the menu from them
    private void fetchDeployments(
          final String contentPath,
+         final int contentType,
          final ToolbarPopupMenu menu,
          final ToolbarPopupMenu.DynamicPopupMenuCallback callback)
    {
@@ -990,11 +1018,16 @@ public class RSConnectPublishButton extends Composite
          @Override
          public void onResponseReceived(JsArray<RSConnectDeploymentRecord> recs)
          {
+            if (!isCurrentContent(contentPath, contentType))
+            {
+               restartLookup(callback);
+               return;
+            }
+
             populatedPath_ = contentPath;
             populating_ = false;
 
-            setPreviousDeployments(recs);
-            deploymentsPath_ = applicationPath;
+            setPreviousDeployments(recs, applicationPath);
             if (callback != null)
                callback.onPopupMenu(menu);
          }
@@ -1002,17 +1035,47 @@ public class RSConnectPublishButton extends Composite
          @Override
          public void onError(ServerError error)
          {
+            if (!isCurrentContent(contentPath, contentType))
+            {
+               restartLookup(callback);
+               return;
+            }
+
             populating_ = false;
             if (callback != null)
                callback.onPopupMenu(menu);
          }
       });
    }
+
+   private boolean isCurrentContent(String contentPath, int contentType)
+   {
+      return StringUtil.equals(contentPath, contentPath_) &&
+             contentType == contentType_;
+   }
+
+   // A lookup's answer is for content this button no longer shows. Records of
+   // other content must not become what Republish updates, so they are
+   // dropped (along with any still shown) and this content's are looked up.
+   private void restartLookup(ToolbarPopupMenu.DynamicPopupMenuCallback callback)
+   {
+      populating_ = false;
+      populatedPath_ = null;
+      setPreviousDeployments(null);
+      rebuildPopupMenu(callback);
+   }
    
-   private void forgetDeployment()
+   private String applicationLabel(String applicationPath)
+   {
+      return StringUtil.isNullOrEmpty(applicationPath)
+            ? constants_.thisApplication()
+            : "'" + applicationPath + "'";
+   }
+
+   private void forgetDeployment(final String applicationPath)
    {
       server_.forgetRSConnectDeployments(
-            applicationPath_ == null ? contentPath_ : applicationPath_,
+            applicationPath == null ? contentPath_ : applicationPath,
             StringUtil.notNull(outputPath_),
             new ServerRequestCallback<VoidResponse>()
             {
@@ -1021,14 +1084,10 @@ public class RSConnectPublishButton extends Composite
                {
                   populateDeployments(true);
                   
-                  String appLabel = StringUtil.isNullOrEmpty(applicationPath_)
-                        ? constants_.thisApplication()
-                        : "'" + applicationPath_ + "'";
-                  
                   display_.showMessage(
                         GlobalDisplay.MSG_INFO,
                         constants_.clearList(),
-                        constants_.clearListMessage(appLabel));
+                        constants_.clearListMessage(applicationLabel(applicationPath)));
                }
 
                @Override
