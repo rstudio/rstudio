@@ -17,6 +17,7 @@
 
 #include "session-config.h"
 
+#include <algorithm>
 #include <vector>
 
 #include <boost/utility.hpp>
@@ -35,6 +36,7 @@
 #include <core/system/Process.hpp>
 #include <core/system/Environment.hpp>
 #include <core/system/ShellUtils.hpp>
+#include <core/r_util/RMakefileTargets.hpp>
 #include <core/r_util/RPackageInfo.hpp>
 
 #include <session/SessionOptions.hpp>
@@ -271,6 +273,8 @@ const char * const kBuildAndReload = "build-all";
 const char * const kBuildIncremental = "build-incremental";
 const char * const kBuildFull = "build-full";
 const char * const kConfigure = "configure";
+const char * const kMakeInstall = "make-install";
+const char * const kMakeTarget = "make-target";
 const char * const kTestFile = "test-file";
 const char * const kTestShiny = "test-shiny";
 const char * const kTestShinyFile = "test-shiny-file";
@@ -340,6 +344,80 @@ std::string shellArgument(const std::string& arg)
 bool isRSourceDirectory(const FilePath& sourcePath)
 {
    return sourcePath.completeChildPath("src/scripts/R.sh.in").exists();
+}
+
+// The targets worth offering to build in a Makefile project.
+std::vector<std::string> projectMakefileTargets(const FilePath& sourcePath,
+                                                const FilePath& buildPath)
+{
+   // a project which has yet to be configured has no makefile, but
+   // Makefile.in, which configure fills in to make one, has the same rules
+   FilePath makefile = r_util::findMakefile(buildPath);
+   if (makefile.isEmpty() && r_util::isConfigureDirectory(sourcePath))
+      makefile = sourcePath.completeChildPath("Makefile.in");
+
+   // bounds the work done on each request for the targets
+   const uintmax_t kMaxMakefileSize = 4 * 1024 * 1024;
+   if (makefile.isEmpty() || makefile.getSize() > kMaxMakefileSize)
+      return {};
+
+   std::string contents;
+   Error error = core::readStringFromFile(makefile, &contents);
+   if (error)
+   {
+      LOG_ERROR(error);
+      return {};
+   }
+
+   return r_util::makefileTargets(contents);
+}
+
+// The target which runs a project's tests: "test" for most projects, and
+// "check" for those which follow the GNU conventions, as R does.
+std::string makefileTestTarget(const std::vector<std::string>& targets)
+{
+   for (const char* name : { "test", "check" })
+   {
+      if (std::find(targets.begin(), targets.end(), name) != targets.end())
+         return name;
+   }
+
+   return "test";
+}
+
+const std::size_t kMaxRecentMakeTargets = 5;
+
+FilePath recentMakeTargetsPath()
+{
+   return projects::projectContext().scratchPath().completeChildPath("build_make_targets");
+}
+
+// What the user last asked make for with Make Target, most recent first.
+std::vector<std::string> recentMakeTargets()
+{
+   std::vector<std::string> targets;
+   FilePath path = recentMakeTargetsPath();
+   if (!path.exists())
+      return targets;
+
+   Error error = core::readStringVectorFromFile(path, &targets);
+   if (error)
+      LOG_ERROR(error);
+
+   return targets;
+}
+
+void addRecentMakeTarget(const std::string& target)
+{
+   std::vector<std::string> targets = recentMakeTargets();
+   targets.erase(std::remove(targets.begin(), targets.end(), target), targets.end());
+   targets.insert(targets.begin(), target);
+   if (targets.size() > kMaxRecentMakeTargets)
+      targets.resize(kMaxRecentMakeTargets);
+
+   Error error = core::writeStringVectorToFile(recentMakeTargetsPath(), targets);
+   if (error)
+      LOG_ERROR(error);
 }
 
 class Build : boost::noncopyable,
@@ -460,7 +538,7 @@ private:
          if (type == kConfigure)
             executeConfigure(buildTargetPath, buildPath, options, cb);
          else
-            executeMakefileBuild(type, buildTargetPath, buildPath, options, cb);
+            executeMakefileBuild(type, subType, buildTargetPath, buildPath, options, cb);
       }
       else if (config.buildType == r_util::kBuildTypeWebsite)
       {
@@ -1574,6 +1652,7 @@ private:
    }
 
    void executeMakefileBuild(const std::string& type,
+                             const std::string& subType,
                              const FilePath& sourcePath,
                              const FilePath& buildPath,
                              const core::system::ProcessOptions& options,
@@ -1633,6 +1712,38 @@ private:
       {
          cmd = makeClean;
          successMessage_ = "\nClean completed";
+      }
+      else if (type == kTestPackage)
+      {
+         std::string target = makefileTestTarget(projectMakefileTargets(sourcePath, buildPath));
+         cmd = make + " " + target;
+         successMessage_ = "\nTests completed";
+      }
+      else if (type == kMakeInstall)
+      {
+         cmd = make + " install";
+         successMessage_ = "\nInstall completed";
+      }
+      else if (type == kMakeTarget)
+      {
+         // like the make arguments, this is the user's own shell text: it
+         // may name several targets, or set variables (check TESTS='a b')
+         std::string target = string_utils::trimWhitespace(subType);
+         if (target.empty())
+         {
+            terminateWithError("ERROR: No target to make was given.\n");
+            return;
+         }
+
+         addRecentMakeTarget(target);
+         cmd = make + " " + target;
+         successMessage_ = "\nmake " + target + " completed";
+      }
+      else
+      {
+         terminateWithError("ERROR: Makefile projects do not support "
+                            "this build (" + type + ").\n");
+         return;
       }
 
       enqueCommandString(cmd);
@@ -2235,6 +2346,27 @@ Error setBuildConfigureOptions(const json::JsonRpcRequest& request,
    return projects::projectContext().writeBuildOptions(options);
 }
 
+// What Make Target can offer: the targets found in the project's makefile,
+// and the ones the user last asked for.
+Error getBuildMakeTargets(const json::JsonRpcRequest& /*request*/,
+                          json::JsonRpcResponse* pResponse)
+{
+   projects::RProjectBuildOptions options;
+   Error error = projects::projectContext().readBuildOptions(&options);
+   if (error)
+      return error;
+
+   FilePath sourcePath = projects::projectContext().buildTargetPath();
+   FilePath buildPath = makefileBuildPath(options);
+
+   json::Object targetsJson;
+   targetsJson["targets"] = json::toJsonArray(projectMakefileTargets(sourcePath, buildPath));
+   targetsJson["recent"] = json::toJsonArray(recentMakeTargets());
+   pResponse->setResult(targetsJson);
+
+   return Success();
+}
+
 Error terminateBuild(const json::JsonRpcRequest& /*request*/,
                      json::JsonRpcResponse* pResponse)
 {
@@ -2577,6 +2709,7 @@ Error initialize()
       (bind(registerRpcMethod, "terminate_build", terminateBuild))
       (bind(registerRpcMethod, "get_build_configure_context", getBuildConfigureContext))
       (bind(registerRpcMethod, "set_build_configure_options", setBuildConfigureOptions))
+      (bind(registerRpcMethod, "get_build_make_targets", getBuildMakeTargets))
       (bind(registerRpcMethod, "get_cpp_capabilities", getCppCapabilities))
       (bind(registerRpcMethod, "install_build_tools", installBuildTools))
       (bind(registerRpcMethod, "devtools_load_all_path", devtoolsLoadAllPath))

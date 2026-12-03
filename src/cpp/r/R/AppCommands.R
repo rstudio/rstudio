@@ -551,6 +551,8 @@
    devtoolsLoadAll = "devtoolsLoadAll",
    cleanAll = "cleanAll",
    configureBuild = "configureBuild",
+   makeInstall = "makeInstall",
+   makeTarget = "makeTarget",
    buildSourcePackage = "buildSourcePackage",
    buildBinaryPackage = "buildBinaryPackage",
    roxygenizePackage = "roxygenizePackage",

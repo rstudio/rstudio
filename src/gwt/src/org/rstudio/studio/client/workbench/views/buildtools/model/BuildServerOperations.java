@@ -48,6 +48,10 @@ public interface BuildServerOperations extends QuartoServerOperations
                                  String args,
                                  ServerRequestCallback<Void> requestCallback);
 
+   // the targets Make Target can offer: those found in the project's
+   // makefile, and the ones the user last asked for
+   void getBuildMakeTargets(ServerRequestCallback<BuildMakeTargets> requestCallback);
+
    // terminate any running build
    void terminateBuild(ServerRequestCallback<Boolean> requestCallback);
    

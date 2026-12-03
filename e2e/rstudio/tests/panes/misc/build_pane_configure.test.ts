@@ -1,6 +1,6 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
-import { YES_BTN, CONFIRM_BTN, NO_BTN } from '@pages/modals.page';
+import { YES_BTN, CONFIRM_BTN, CANCEL_BTN, NO_BTN } from '@pages/modals.page';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { rPathLiteral } from '@utils/r';
 import { executeCommand, openProject } from '@utils/commands';
@@ -12,6 +12,10 @@ const BUILD_OUTPUT = '#rstudio_workbench_panel_build .ace_editor';
 const BUILD_DIR_FIELD = '#rstudio_tbb_text_configure_build_dir';
 const CONFIGURE_ARGS_FIELD = '#rstudio_configure_build_args';
 const CONFIGURE_DIALOG = 'div.gwt-DialogBox[aria-label="Run Configure"]';
+const BUILD_MORE_MENU = '#rstudio_build_more_menubutton';
+const MAKE_TARGET_DIALOG = 'div.gwt-DialogBox[aria-label="Make Target"]';
+const MAKE_TARGET_FIELD = '#rstudio_make_target';
+const MAKE_TARGET_SUGGESTIONS = '#rstudio_make_target_suggestions option';
 
 // A stand-in for an autoconf configure script: it generates the Makefile
 // from Makefile.in in the directory it is run from, which need not be the
@@ -37,12 +41,27 @@ greeting.txt: greeting.in
 	@echo "built greeting.txt"
 	@echo "R_HOME=[$$R_HOME]"
 
+check: all
+	@echo "checked greeting.txt"
+
+install: all
+	@echo "installed greeting.txt"
+
+docs:
+	@echo "wrote docs for $(AUDIENCE)"
+
 clean:
 	rm -f greeting.txt
 `;
 
 const R_HOME_MAKEFILE = String.raw`all:
 	@echo "R_HOME=[$$R_HOME]"
+
+test:
+	@echo "tested the sources"
+
+check:
+	@echo "checked the sources"
 `;
 
 const RPROJ = `Version: 1.0
@@ -128,9 +147,54 @@ test.describe('Build pane for a Makefile project', () => {
     await page.locator(NO_BTN).click();
     await expect(page.locator(NO_BTN)).toBeHidden();
 
+    // Test runs the target of the makefile which runs the tests: with no
+    // "test" target, that is "check".
+    await executeCommand(page, 'testPackage');
+    await expect(buildOutput).toContainText(/==> make -C \.\.\/confproj-build check\s/, { timeout: 30000 });
+    await expect(buildOutput).toContainText('checked greeting.txt');
+    await expect(buildOutput).toContainText('Tests completed');
+
+    await executeCommand(page, 'makeInstall');
+    await expect(buildOutput).toContainText(/==> make -C \.\.\/confproj-build install\s/, { timeout: 30000 });
+    await expect(buildOutput).toContainText('installed greeting.txt');
+    await expect(buildOutput).toContainText('Install completed');
+
+    // Make Target suggests the targets of the makefile, and not the files
+    // it builds.
+    const targetDialog = page.locator(MAKE_TARGET_DIALOG);
+    const suggestions = targetDialog.locator(MAKE_TARGET_SUGGESTIONS);
+    await executeCommand(page, 'makeTarget');
+    await expect(targetDialog).toBeVisible();
+    expect(
+      await suggestions.evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value)),
+    ).toEqual(['all', 'check', 'install', 'docs', 'clean']);
+
+    // What is typed goes to make as it is, so it can also set variables.
+    await expect(targetDialog.locator(CONFIRM_BTN)).toBeDisabled();
+    await targetDialog.locator(MAKE_TARGET_FIELD).fill('docs AUDIENCE=everyone');
+    await targetDialog.locator(CONFIRM_BTN).click();
+    await expect(buildOutput).toContainText(/==> make -C \.\.\/confproj-build docs AUDIENCE=everyone\s/, {
+      timeout: 30000,
+    });
+    await expect(buildOutput).toContainText('wrote docs for everyone');
+    await expect(buildOutput).toContainText('make docs AUDIENCE=everyone completed');
+
     await executeCommand(page, 'cleanAll');
     await expect(buildOutput).toContainText(/==> make -C \.\.\/confproj-build clean\s/, { timeout: 30000 });
     await expect(buildOutput).toContainText('Clean completed');
+
+    // The target can be made again from the Build pane's More menu, and is
+    // the first of the suggestions the next time.
+    await page.locator(BUILD_MORE_MENU).click();
+    await page.getByRole('menuitem', { name: 'make docs AUDIENCE=everyone' }).click();
+    await expect(buildOutput).toContainText('wrote docs for everyone', { timeout: 30000 });
+    await expect(buildOutput).toContainText('make docs AUDIENCE=everyone completed');
+
+    await executeCommand(page, 'makeTarget');
+    await expect(targetDialog).toBeVisible();
+    await expect(suggestions.first()).toHaveAttribute('value', 'docs AUDIENCE=everyone');
+    await targetDialog.locator(CANCEL_BTN).click();
+    await expect(targetDialog).toBeHidden();
 
     // The inferred build type stays out of the project file.
     expect(
@@ -158,5 +222,12 @@ test.describe('Build pane for a Makefile project', () => {
     // A build in the project's own directory has no need to name it.
     await expect(page.locator(BUILD_OUTPUT)).toContainText('Build completed');
     await expect(page.locator(BUILD_OUTPUT)).not.toContainText('make -C');
+
+    // A makefile with a "test" target is tested with it, whatever else
+    // it has.
+    await executeCommand(page, 'testPackage');
+    await expect(page.locator(BUILD_OUTPUT)).toContainText(/==> make test\s/, { timeout: 30000 });
+    await expect(page.locator(BUILD_OUTPUT)).toContainText('tested the sources');
+    await expect(page.locator(BUILD_OUTPUT)).toContainText('Tests completed');
   });
 });

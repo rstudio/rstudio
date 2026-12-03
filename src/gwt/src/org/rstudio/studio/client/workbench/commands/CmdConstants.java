@@ -3442,6 +3442,22 @@ public interface CmdConstants extends Constants {
     @DefaultStringValue("Run the project's configure script") // $NON-NLS-1$
     String configureBuildDesc();
     
+    // makeInstall
+    @DefaultStringValue("Make Install") // $NON-NLS-1$
+    String makeInstallLabel();
+    @DefaultStringValue("_Install") // $NON-NLS-1$
+    String makeInstallMenuLabel();
+    @DefaultStringValue("Install what the project builds (make install)") // $NON-NLS-1$
+    String makeInstallDesc();
+    
+    // makeTarget
+    @DefaultStringValue("Make Target...") // $NON-NLS-1$
+    String makeTargetLabel();
+    @DefaultStringValue("_Make Target...") // $NON-NLS-1$
+    String makeTargetMenuLabel();
+    @DefaultStringValue("Run make for a target of the project's makefile") // $NON-NLS-1$
+    String makeTargetDesc();
+    
     // buildSourcePackage
     @DefaultStringValue("Build _Source Package") // $NON-NLS-1$
     String buildSourcePackageMenuLabel();

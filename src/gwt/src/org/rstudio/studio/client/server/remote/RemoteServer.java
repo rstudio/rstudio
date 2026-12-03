@@ -183,6 +183,7 @@ import org.rstudio.studio.client.workbench.projects.RenvAction;
 import org.rstudio.studio.client.workbench.snippets.model.SnippetData;
 import org.rstudio.studio.client.workbench.views.buildtools.model.BookdownFormats;
 import org.rstudio.studio.client.workbench.views.buildtools.model.BuildConfigureContext;
+import org.rstudio.studio.client.workbench.views.buildtools.model.BuildMakeTargets;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatConsoleWaitEvent;
 import org.rstudio.studio.client.workbench.views.chat.server.ChatServerOperations;
 import org.rstudio.studio.client.workbench.views.connections.model.ConnectionId;
@@ -5187,6 +5188,12 @@ public class RemoteServer implements Server
    }
 
    @Override
+   public void getBuildMakeTargets(ServerRequestCallback<BuildMakeTargets> requestCallback)
+   {
+      sendRequest(RPC_SCOPE, GET_BUILD_MAKE_TARGETS, requestCallback);
+   }
+
+   @Override
    public void terminateBuild(ServerRequestCallback<Boolean> requestCallback)
    {
       sendRequest(RPC_SCOPE, TERMINATE_BUILD, requestCallback);
@@ -7717,6 +7724,7 @@ public class RemoteServer implements Server
    private static final String TERMINATE_BUILD = "terminate_build";
    private static final String GET_BUILD_CONFIGURE_CONTEXT = "get_build_configure_context";
    private static final String SET_BUILD_CONFIGURE_OPTIONS = "set_build_configure_options";
+   private static final String GET_BUILD_MAKE_TARGETS = "get_build_make_targets";
    private static final String DEVTOOLS_LOAD_ALL_PATH = "devtools_load_all_path";
 
    private static final String LIST_ENVIRONMENT = "list_environment";

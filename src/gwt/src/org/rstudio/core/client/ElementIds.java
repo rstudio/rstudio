@@ -205,6 +205,8 @@ public class ElementIds
 
    public final static String NEW_PROJECT_DIRECTORY = "directory_name";
    public final static String CONFIGURE_BUILD_ARGS = "configure_build_args";
+   public final static String MAKE_TARGET = "make_target";
+   public final static String MAKE_TARGET_SUGGESTIONS = "make_target_suggestions";
    public final static String NEW_WORKTREE_BRANCH = "new_worktree_branch";
    public final static String NEW_WORKTREE_DIRECTORY = "new_worktree_directory";
    public final static String NEW_BRANCH_NAME = "new_branch_name";

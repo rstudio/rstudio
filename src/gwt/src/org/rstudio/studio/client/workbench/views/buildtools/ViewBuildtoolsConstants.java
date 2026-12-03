@@ -50,4 +50,10 @@ public interface ViewBuildtoolsConstants extends com.google.gwt.i18n.client.Mess
     String alreadyConfiguredMessage(String buildDir);
     String configureAgainLabel();
     String useExistingConfigurationLabel();
+    String testProjectLabel();
+    String testProjectDesc();
+    String makeTargetCaption();
+    String makeTargetButtonCaption();
+    String makeTargetLabel();
+    String makeRecentTargetLabel(String target);
 }
