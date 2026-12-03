@@ -46,6 +46,7 @@
 #include <shared_core/FilePath.hpp>
 #include <shared_core/SafeConvert.hpp>
 #include <shared_core/system/User.hpp>
+#include <shared_core/system/Win32StringUtils.hpp>
 
 #include <core/Algorithm.hpp>
 #include <core/Log.hpp>
@@ -1043,25 +1044,26 @@ Error expandEnvironmentVariables(std::string value, std::string* pResult)
       return Success();
    }
 
-   DWORD sizeRequired = ::ExpandEnvironmentStrings(value.c_str(), nullptr, 0);
+   std::wstring wideValue = string_utils::utf8ToWide(value);
+   DWORD sizeRequired = ::ExpandEnvironmentStringsW(wideValue.c_str(), nullptr, 0);
    if (!sizeRequired)
    {
       return LAST_SYSTEM_ERROR();
    }
 
-   std::vector<char> buffer(sizeRequired);
-   auto result = ::ExpandEnvironmentStrings(value.c_str(),
-                                           &buffer[0],
-                                           static_cast<DWORD>(buffer.capacity()));
+   std::vector<wchar_t> buffer(sizeRequired);
+   auto result = ::ExpandEnvironmentStringsW(wideValue.c_str(),
+                                            &buffer[0],
+                                            static_cast<DWORD>(buffer.size()));
 
    if (!result)
    {
       return LAST_SYSTEM_ERROR();
    }
-   else if (result > buffer.capacity())
+   else if (result > buffer.size())
       return systemError(ERROR_MORE_DATA, ERROR_LOCATION); // not expected
 
-   *pResult = std::string(&buffer[0]);
+   *pResult = string_utils::wideToUtf8(std::wstring(&buffer[0]));
    return Success();
 }
 

@@ -18,18 +18,20 @@ import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JsArray;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
+import com.google.gwt.dom.client.Document;
+import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.user.client.Command;
 import com.google.gwt.user.client.Event;
 import com.google.gwt.user.client.ui.DockLayoutPanel;
 import com.google.gwt.user.client.ui.MenuItem;
 import com.google.gwt.user.client.ui.Widget;
-import com.google.gwt.user.client.ui.PopupPanel.PositionCallback;
 import com.google.inject.Inject;
 import com.google.inject.Provider;
 
 import org.rstudio.core.client.cellview.ColumnSortInfo;
 import org.rstudio.core.client.command.AppCommand;
+import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.files.FileSystemItem;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.Operation;
@@ -131,6 +133,10 @@ public class FilesPane extends WorkbenchPane implements Files.Display
    public void listDirectory(final FileSystemItem directory, 
                              ServerDataSource<DirectoryListing> dataSource)
    {
+      // Showing progress detaches the file list, which drops its focus, so
+      // the new listing takes focus back if the list had it, as it does when
+      // Enter opens a folder, and nothing else has taken focus meanwhile.
+      final boolean listHadFocus = filesList_ != null && filesList_.containsFocus();
       setProgress(true);
         
       dataSource.requestData(new ServerRequestCallback<DirectoryListing>(){
@@ -153,7 +159,17 @@ public class FilesPane extends WorkbenchPane implements Files.Display
             }
                
             filePathToolbar_.setPath(directory.getPath(), lastBrowseable);
-            filesList_.displayFiles(directory, response.getFiles()); 
+            filesList_.displayFiles(directory, response.getFiles());
+            if (listHadFocus)
+            {
+               // once the new listing has rendered
+               Scheduler.get().scheduleDeferred(() ->
+               {
+                  Element active = DomUtils.getActiveElement();
+                  if (active == null || active == Document.get().getBody())
+                     filesList_.focus();
+               });
+            }
          }
          public void onError(ServerError error)
          {
@@ -257,15 +273,8 @@ public class FilesPane extends WorkbenchPane implements Files.Display
        
        menu.addItem(new MenuItem(editLabel, true, onEdit));
        menu.addItem(new MenuItem(openLabel, true, onBrowse));
-       
-       menu.setPopupPositionAndShow(new PositionCallback() {
-          @Override
-          public void setPosition(int offsetWidth, int offsetHeight)
-          {
-             Event event = Event.getCurrentEvent();
-             PopupPositioner.setPopupPosition(menu, event.getClientX(), event.getClientY());
-          }
-       });
+
+       showFileChoice(menu);
    }
 
    @Override
@@ -284,15 +293,39 @@ public class FilesPane extends WorkbenchPane implements Files.Display
        
        menu.addItem(new MenuItem(editLabel, true, onView));
        menu.addItem(new MenuItem(importLabel, true, onImport));
-       
-       menu.setPopupPositionAndShow(new PositionCallback() {
-          @Override
-          public void setPosition(int offsetWidth, int offsetHeight)
-          {
-             Event event = Event.getCurrentEvent();
-             PopupPositioner.setPopupPosition(menu, event.getClientX(), event.getClientY());
-          }
-       });
+
+       showFileChoice(menu);
+   }
+
+   // Shows a file's menu of ways to open it where the click on its name was.
+   // Enter on the name has no pointer position, so the menu then shows below
+   // the focused name and takes focus, which it gives back when it closes. It
+   // gives it back at once, since a chosen item can open a dialog right away,
+   // which returns focus where it found it: to the name if it's still shown,
+   // else to the list's selected cell, as after a redraw.
+   private void showFileChoice(final ToolbarPopupMenu menu)
+   {
+      Event event = Event.getCurrentEvent();
+      if (event.getTypeInt() != Event.ONKEYDOWN)
+      {
+         menu.setPopupPositionAndShow((offsetWidth, offsetHeight) ->
+            PopupPositioner.setPopupPosition(menu, event.getClientX(), event.getClientY()));
+         return;
+      }
+
+      final Element name = DomUtils.getActiveElement();
+      menu.addCloseHandler(closeEvent ->
+      {
+         if (!ToolbarPopupMenu.focusLostOnClose(closeEvent))
+            return;
+         if (Document.get().getBody().isOrHasChild(name))
+            name.focus();
+         else
+            filesList_.focus();
+      });
+      menu.setPopupPositionAndShow((offsetWidth, offsetHeight) ->
+         PopupPositioner.setPopupPosition(menu, name.getAbsoluteLeft(), name.getAbsoluteBottom()));
+      menu.focus();
    }
    
    @Override 
