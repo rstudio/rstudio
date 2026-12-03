@@ -11,6 +11,7 @@ import type { Page } from '@playwright/test';
 
 import { test, expect } from '@fixtures/rstudio.fixture';
 
+import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { expectNoFindings } from '@utils/a11y';
 import { executeCommand } from '@utils/commands';
 import { closeAndDeleteSandboxFiles, writeAndOpenFile } from '@utils/files';
@@ -44,6 +45,9 @@ const SEARCH_WIDGETS = [
   '#rstudio_code_search_widget',
   `${ENVIRONMENT_PANEL} [id^="rstudio_sw_environment"]`,
 ];
+// Help's Find in Topic, a FindTextBox, which lays out its input differently.
+// It shows once the Help pane has a topic.
+const FIND_IN_TOPIC = '[id^="rstudio_sw_help_find_in_topic"]';
 // Text no file, function or object matches, so no suggestion list opens
 const NO_MATCH_TEXT = 'zqxjzqxj';
 
@@ -80,8 +84,6 @@ async function unclickableCorners(page: Page, widget: string): Promise<string[]>
 }
 
 test.describe('Toolbar target size (#19786)', () => {
-  const sandbox = useSuiteSandbox();
-
   // axe opens a page of its own to merge its results, which Desktop's CDP
   // connection to Electron refuses (Target.createTarget: Not supported).
   test('Environment, Files and Console toolbar buttons are 24px targets', { tag: '@server_only' }, async ({
@@ -200,15 +202,19 @@ test.describe('Toolbar target size (#19786)', () => {
   // On Windows itself, where only Desktop runs, so axe runs in legacy mode, in
   // the page itself. Environment's search box sits under the List/Grid view menu,
   // and the Windows-only 1px lift left it 23px of clear space from that menu
-  // instead of 24px.
+  // instead of 24px. Find in Topic fails the same way when a button is above it.
   test('Search boxes keep 24px spacing on Windows', { tag: '@windows_only' }, async ({
     rstudioPage: page,
   }) => {
+    const widgets = [...SEARCH_WIDGETS, FIND_IN_TOPIC];
+    await new ConsolePaneActions(page).executeInConsole('help("mean")', { wait: true });
+    await executeCommand(page, 'activateHelp');
     await executeCommand(page, 'activateEnvironment');
+    await expect(page.locator(`${FIND_IN_TOPIC} input`)).toBeVisible();
     await expect(page.locator('body.windows'), 'body has the windows class').toHaveCount(1);
     try {
       // A first focus stretches the input across its box by padding it.
-      for (const widget of SEARCH_WIDGETS) {
+      for (const widget of widgets) {
         const input = page.locator(`${widget} input`);
         await input.focus();
         const inputBox = await input.boundingBox();
@@ -219,14 +225,12 @@ test.describe('Toolbar target size (#19786)', () => {
           .toBeGreaterThanOrEqual(searchBox!.width - 1);
       }
 
-      const results = await new AxeBuilder({ page })
-        .setLegacyMode()
-        .include(`${SEARCH_WIDGETS[0]} input`)
-        .include(`${SEARCH_WIDGETS[1]} input`)
-        .withRules(['target-size'])
-        .analyze();
+      const axe = new AxeBuilder({ page }).setLegacyMode().withRules(['target-size']);
+      for (const widget of widgets)
+        axe.include(`${widget} input`);
+      const results = await axe.analyze();
       expect(scannedHtml(results).filter((html) => html.startsWith('<input')), 'inputs scanned')
-        .toHaveLength(SEARCH_WIDGETS.length);
+        .toHaveLength(widgets.length);
       expectNoFindings(results);
     } finally {
       // Logged only, so a cleanup problem can't hide the original error
@@ -235,33 +239,41 @@ test.describe('Toolbar target size (#19786)', () => {
     }
   });
 
-  // The inputs' 2px bottom padding moved SuggestBox's anchor, the input's bottom
-  // edge, 2px lower; on Windows the search widgets' suggestion popups take it back.
-  test('Search suggestions open 1px below the box on Windows', { tag: '@windows_only' }, async ({
-    rstudioPage: page,
-  }) => {
-    const file = 'search_popup_offset.R';
-    const fn = 'searchPopupOffsetFn';
-    const widget = SEARCH_WIDGETS[0];
-    const input = page.locator(`${widget} input`);
-    const popup = page.locator('.gwt-SuggestBoxPopup');
-    try {
-      await writeAndOpenFile(page, sandbox.dir, file, `${fn} <- function() 1`);
-      await input.pressSequentially(fn);
-      await expect(popup).toBeVisible();
+  // Only this test needs a sandbox, whose setup changes R's working directory
+  test.describe('Windows search suggestions', () => {
+    const sandbox = useSuiteSandbox();
 
-      const box = await page.locator(`${widget} .search`).boundingBox();
-      const list = await popup.boundingBox();
-      expect(box, 'search box').not.toBeNull();
-      expect(list, 'suggestion popup').not.toBeNull();
-      expect(list!.y - (box!.y + box!.height), 'gap below the search box').toBeCloseTo(1, 0);
-    } finally {
-      // Logged only, so a cleanup problem can't hide the original error
-      const warn = (what: string) => (err: Error) => console.warn(`${what}: ${err.message}`);
-      await input.fill('').catch(warn('search box not emptied'));
-      await page.keyboard.press('Escape').catch(warn('Escape not pressed'));
-      await closeAndDeleteSandboxFiles(page, sandbox.dir, [file])
-        .catch(warn(`${file} not closed and deleted`));
-    }
+    // The inputs' 2px bottom padding moved SuggestBox's anchor, the input's bottom
+    // edge, 2px lower; on Windows the search widgets' suggestion popups take it back.
+    test('Search suggestions open 1px below the box on Windows', { tag: '@windows_only' }, async ({
+      rstudioPage: page,
+    }) => {
+      const file = 'search_popup_offset.R';
+      const fn = 'searchPopupOffsetFn';
+      const widget = SEARCH_WIDGETS[0];
+      const input = page.locator(`${widget} input`);
+      const popup = page.locator('.gwt-SuggestBoxPopup');
+      try {
+        await writeAndOpenFile(page, sandbox.dir, file, `${fn} <- function() 1`);
+        await input.pressSequentially(fn);
+        await expect(popup).toBeVisible();
+
+        const box = await page.locator(`${widget} .search`).boundingBox();
+        const list = await popup.boundingBox();
+        expect(box, 'search box').not.toBeNull();
+        expect(list, 'suggestion popup').not.toBeNull();
+        // 1px, give or take rounding at fractional scales; it was 3px before the fix
+        const gap = list!.y - (box!.y + box!.height);
+        expect(gap, 'gap below the search box').toBeGreaterThan(0);
+        expect(gap, 'gap below the search box').toBeLessThan(2);
+      } finally {
+        // Logged only, so a cleanup problem can't hide the original error
+        const warn = (what: string) => (err: Error) => console.warn(`${what}: ${err.message}`);
+        await input.fill('').catch(warn('search box not emptied'));
+        await page.keyboard.press('Escape').catch(warn('Escape not pressed'));
+        await closeAndDeleteSandboxFiles(page, sandbox.dir, [file])
+          .catch(warn(`${file} not closed and deleted`));
+      }
+    });
   });
 });
