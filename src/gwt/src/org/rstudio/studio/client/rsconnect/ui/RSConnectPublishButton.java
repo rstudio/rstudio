@@ -220,15 +220,6 @@ public class RSConnectPublishButton extends Composite
    
    public void setContentPath(String contentPath, String outputPath)
    {
-      // the deployments shown are another path's: Republish must not offer
-      // them for this one, whether or not its own get looked up now. Nor is
-      // the list good for this path if it comes back to it later.
-      if (!StringUtil.equals(contentPath, contentPath_))
-      {
-         populatedPath_ = null;
-         setPreviousDeployments(null);
-      }
-
       contentPath_ = contentPath;
       outputPath_ = outputPath;
       if (isVisible())
@@ -378,9 +369,6 @@ public class RSConnectPublishButton extends Composite
       contentType_ = contentType;
       if (oldType != contentType)
       {
-         // deployments of the content as another type aren't this type's
-         setPreviousDeployments(null);
-
          // moving to a document type: get its deployment status 
          if (contentType == RSConnect.CONTENT_TYPE_DOCUMENT ||
              contentType == RSConnect.CONTENT_TYPE_APP ||
@@ -500,9 +488,8 @@ public class RSConnectPublishButton extends Composite
       
       // if the publish button is clicked without the droplist ever being 
       // invoked, then we need to grab the list of existing deployments to
-      // determine what the default one will be. The same goes when the list
-      // was grabbed for other content, or has been invalidated since.
-      if (populatedPath_ == null || !populatedPath_.equals(contentPath_))
+      // determine what the default one will be.
+      if (defaultRec_ == null && populatedPath_ == null)
       {
          rebuildPopupMenu(new ToolbarPopupMenu.DynamicPopupMenuCallback()
          {
@@ -1199,12 +1186,6 @@ public class RSConnectPublishButton extends Composite
    // the path the deployments now in the menu were fetched for; null when
    // the menu was built without fetching any
    private String deploymentsPath_;
-
-   // what a publish request asks to publish to: the most recent deployment
-   // if there is one, a deployment picked from the menu, or new content
-   private static final int PUBLISH_TO_DEFAULT = 0;
-   private static final int PUBLISH_TO_RECORD = 1;
-   private static final int PUBLISH_TO_NEW = 2;
    private String outputPath_;
    private int contentType_ = RSConnect.CONTENT_TYPE_NONE;
    private String populatedPath_;
@@ -1224,5 +1205,12 @@ public class RSConnectPublishButton extends Composite
    private final String host_;
    private HandlerRegistrations registrations_;
    private static boolean anyRmdRenderPending_ = false;
+
+   // what a publish request asks to publish to: the most recent deployment
+   // if there is one, a deployment picked from the menu, or new content
+   private static final int PUBLISH_TO_DEFAULT = 0;
+   private static final int PUBLISH_TO_RECORD = 1;
+   private static final int PUBLISH_TO_NEW = 2;
+
    private static final RsconnectConstants constants_ = GWT.create(RsconnectConstants.class);
 }

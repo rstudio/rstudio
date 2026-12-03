@@ -16,6 +16,7 @@ import type { Page } from 'playwright';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { SourcePaneActions } from '@actions/source_pane.actions';
+import { executeInConsoleChecked } from '@pages/console_pane.page';
 import {
   CANCEL_BTN,
   CONFIRM_BTN,
@@ -176,14 +177,19 @@ test.describe('plumber2 publishing (#16529)', () => {
       true,
     );
 
+    // The value to put back is kept in R: read out through the console it
+    // would come back as R prints it, and an unset variable could not be told
+    // from an empty one.
     const configDir = path.join(sandbox.dir, 'rsconnect-config');
-    const previousConfigDir = await consoleActions.evalRString('Sys.getenv("R_USER_CONFIG_DIR")');
-    await consoleActions.executeInConsole(
-      `Sys.setenv(R_USER_CONFIG_DIR = ${rPathLiteral(configDir)})`,
-    );
+    await executeInConsoleChecked(page, heredoc`
+      local({
+        options(plumber2.e2e.config.dir = Sys.getenv("R_USER_CONFIG_DIR", unset = NA_character_))
+        Sys.setenv(R_USER_CONFIG_DIR = ${rPathLiteral(configDir)})
+      })
+    `);
 
     try {
-      await consoleActions.executeInConsole(heredoc`
+      await executeInConsoleChecked(page, heredoc`
         local({
           rsconnect::addServer("https://connect.invalid", name = "${FAKE_SERVER}", validate = FALSE, quiet = TRUE)
           rsconnect:::registerAccount("${FAKE_SERVER}", "${FAKE_ACCOUNT}", 1, apiKey = "not-a-key")
@@ -197,11 +203,16 @@ test.describe('plumber2 publishing (#16529)', () => {
       // console can't be typed into behind it: the restore below would then
       // time out, and report that instead of the check that failed.
       await dismissBlockingModals(page);
-      await consoleActions.executeInConsole(
-        previousConfigDir
-          ? `Sys.setenv(R_USER_CONFIG_DIR = ${rPathLiteral(previousConfigDir)})`
-          : 'Sys.unsetenv("R_USER_CONFIG_DIR")',
-      );
+      await consoleActions.executeInConsole(heredoc`
+        local({
+          previous <- getOption("plumber2.e2e.config.dir", NA_character_)
+          if (is.na(previous))
+            Sys.unsetenv("R_USER_CONFIG_DIR")
+          else
+            Sys.setenv(R_USER_CONFIG_DIR = previous)
+          options(plumber2.e2e.config.dir = NULL)
+        })
+      `);
     }
   }
 
@@ -262,7 +273,7 @@ test.describe('plumber2 publishing (#16529)', () => {
       // A record of the outer API having been published, as rsconnect leaves
       // one in the folder it deployed.
       const recordDir = path.join(outerDir, 'rsconnect', FAKE_SERVER, FAKE_ACCOUNT);
-      await consoleActions.executeInConsole(heredoc`
+      await executeInConsoleChecked(page, heredoc`
         local({
           dir.create(${rPathLiteral(recordDir)}, recursive = TRUE)
           write.dcf(
