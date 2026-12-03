@@ -66,6 +66,41 @@ function scannedHtml(results: AxeResults): string[] {
     .map((node) => node.html);
 }
 
+// Checks search boxes on Windows, where only Desktop runs, so axe runs in legacy
+// mode, in the page itself. axe only measures against buttons that happen to be
+// above an input, so the input's center is also checked against its toolbar's top
+// edge: 12px from there keeps a 24px circle clear of any button in the row above.
+async function expectWindowsSearchSpacing(page: Page, widgets: string[]): Promise<void> {
+  for (const widget of widgets) {
+    // A first focus stretches the input across its box by padding it.
+    const input = page.locator(`${widget} input`);
+    await input.focus();
+    const inputBox = await input.boundingBox();
+    const searchBox = await page.locator(`${widget} .search`).boundingBox();
+    expect(inputBox, `${widget} input`).not.toBeNull();
+    expect(searchBox, `${widget} box`).not.toBeNull();
+    expect(inputBox!.width, `${widget} focused input spans its box`)
+      .toBeGreaterThanOrEqual(searchBox!.width - 1);
+
+    const clearance = await input.evaluate((el) => {
+      const toolbar = el.closest('[role="toolbar"]');
+      const r = el.getBoundingClientRect();
+      return toolbar ? r.top + r.height / 2 - toolbar.getBoundingClientRect().top : null;
+    });
+    expect(clearance, `${widget} toolbar`).not.toBeNull();
+    expect(clearance!, `${widget} input center below the toolbar's top edge`)
+      .toBeGreaterThanOrEqual(12);
+  }
+
+  const axe = new AxeBuilder({ page }).setLegacyMode().withRules(['target-size']);
+  for (const widget of widgets)
+    axe.include(`${widget} input`);
+  const results = await axe.analyze();
+  expect(scannedHtml(results).filter((html) => html.startsWith('<input')), 'inputs scanned')
+    .toHaveLength(widgets.length);
+  expectNoFindings(results);
+}
+
 // Corners of a search box's clear button that a click doesn't reach, as when
 // a toolbar clips the button. axe goes by the button's box, so it misses this.
 async function unclickableCorners(page: Page, widget: string): Promise<string[]> {
@@ -199,39 +234,22 @@ test.describe('Toolbar target size (#19786)', () => {
     }
   });
 
-  // On Windows itself, where only Desktop runs, so axe runs in legacy mode, in
-  // the page itself. Environment's search box sits under the List/Grid view menu,
-  // and the Windows-only 1px lift left it 23px of clear space from that menu
-  // instead of 24px. Find in Topic fails the same way when a button is above it.
+  // Environment's search box sits under the List/Grid view menu, and the
+  // Windows-only 1px lift left it 23px of clear space from that menu instead of
+  // 24px. Find in Topic fails the same way when a button is above it. Help is
+  // activated last, as it may share a tabset with Environment.
   test('Search boxes keep 24px spacing on Windows', { tag: '@windows_only' }, async ({
     rstudioPage: page,
   }) => {
-    const widgets = [...SEARCH_WIDGETS, FIND_IN_TOPIC];
-    await new ConsolePaneActions(page).executeInConsole('help("mean")', { wait: true });
-    await executeCommand(page, 'activateHelp');
-    await executeCommand(page, 'activateEnvironment');
-    await expect(page.locator(`${FIND_IN_TOPIC} input`)).toBeVisible();
     await expect(page.locator('body.windows'), 'body has the windows class').toHaveCount(1);
     try {
-      // A first focus stretches the input across its box by padding it.
-      for (const widget of widgets) {
-        const input = page.locator(`${widget} input`);
-        await input.focus();
-        const inputBox = await input.boundingBox();
-        const searchBox = await page.locator(`${widget} .search`).boundingBox();
-        expect(inputBox, `${widget} input`).not.toBeNull();
-        expect(searchBox, `${widget} box`).not.toBeNull();
-        expect(inputBox!.width, `${widget} focused input spans its box`)
-          .toBeGreaterThanOrEqual(searchBox!.width - 1);
-      }
+      await executeCommand(page, 'activateEnvironment');
+      await expectWindowsSearchSpacing(page, SEARCH_WIDGETS);
 
-      const axe = new AxeBuilder({ page }).setLegacyMode().withRules(['target-size']);
-      for (const widget of widgets)
-        axe.include(`${widget} input`);
-      const results = await axe.analyze();
-      expect(scannedHtml(results).filter((html) => html.startsWith('<input')), 'inputs scanned')
-        .toHaveLength(widgets.length);
-      expectNoFindings(results);
+      await new ConsolePaneActions(page).executeInConsole('help("mean")', { wait: true });
+      await executeCommand(page, 'activateHelp');
+      await expect(page.locator(`${FIND_IN_TOPIC} input`)).toBeVisible();
+      await expectWindowsSearchSpacing(page, [FIND_IN_TOPIC]);
     } finally {
       // Logged only, so a cleanup problem can't hide the original error
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
