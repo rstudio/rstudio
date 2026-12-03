@@ -45534,11 +45534,38 @@ var EditSession = /** @class */ (function () {
         this.$replaceRowIndent(row, indent, this.getIndentString(columns, row));
     };
     EditSession.prototype.$replaceRowIndent = function (row, oldIndent, newIndent) {
-        var common = 0;
-        while (common < oldIndent.length && oldIndent[common] === newIndent[common])
-            common++;
-        if (common < oldIndent.length || common < newIndent.length)
+        if (this.getIndentColumns(oldIndent) !== this.getIndentColumns(newIndent)) {
+            var common = 0;
+            while (common < oldIndent.length && oldIndent[common] === newIndent[common])
+                common++;
             this.replace(new Range(row, common, row, oldIndent.length), newIndent.slice(common));
+            return;
+        }
+        var oldEnd = oldIndent.length;
+        var newEnd = newIndent.length;
+        while (oldEnd > 0) {
+            var oldStart = oldEnd - 1;
+            var newStart = newEnd - 1;
+            var oldColumn = this.getIndentColumns(oldIndent.slice(0, oldStart));
+            var newColumn = this.getIndentColumns(newIndent.slice(0, newStart));
+            while (oldColumn !== newColumn) {
+                if (oldColumn > newColumn) {
+                    oldStart--;
+                    oldColumn = this.getIndentColumns(oldIndent.slice(0, oldStart));
+                }
+                else {
+                    newStart--;
+                    newColumn = this.getIndentColumns(newIndent.slice(0, newStart));
+                }
+            }
+            var stretch = newIndent.slice(newStart, newEnd);
+            if (stretch !== oldIndent.slice(oldStart, oldEnd)) {
+                this.doc.insertInLine({ row: row, column: oldEnd }, stretch);
+                this.doc.removeInLine(row, oldStart, oldEnd);
+            }
+            oldEnd = oldStart;
+            newEnd = newStart;
+        }
     };
     EditSession.prototype.isTabStop = function (position) {
         var spaces = this.$useSoftTabs || this.$indentsWithSpaces(position.row);
@@ -49876,7 +49903,7 @@ var Editor = /** @class */ (function () {
         session.$tokenizeThrough(cursor.row);
         if (!session.getUseMixedIndent(cursor.row))
             return false;
-        if (session.$startsInString(cursor.row))
+        if (session.$startsInString(cursor.row) || session.$startsInHereDocument(cursor.row))
             return false;
         var size = session.getIndentSize();
         var column = session.getIndentColumns(before);
@@ -50031,6 +50058,8 @@ var Editor = /** @class */ (function () {
             session.$tokenizeThrough(position.row);
         if (session.getUseMixedIndent(position.row)) {
             var inIndent = /^[ \t]*$/.test(line.slice(0, position.column));
+            if (inIndent && session.$startsInHereDocument(position.row))
+                return this.insert("\t");
             if (!inIndent || session.$continuesString(position.row))
                 return this.insert(lang.stringRepeat(" ", size - column % size));
             if (!range.isEmpty()) {

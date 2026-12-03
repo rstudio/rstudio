@@ -225,6 +225,38 @@ echo b
     await expect.poll(() => editor.getValue()).toBe(content.replace('        cat', '\t    cat'));
   });
 
+  test('Tab in a here-document inserts a tab character', async ({ rstudioPage: page }) => {
+    const content = `\`\`\`{sh}
+cat <<-EOF
+one
+EOF
+echo b
+\`\`\`
+`;
+
+    await writeAndOpenFile(page, sandbox.dir, 'mixed_heredoc.Rmd', content);
+
+    const editor = new AceEditor(page, '');
+    await expect.poll(() => editor.getValue()).toContain('cat <<-EOF');
+    await expect.poll(() => editor.getTabString()).toBe('    ');
+
+    // the shell strips tabs, and only tabs, from the text after '<<-' and
+    // from the line that ends it; the command after it is indented as usual
+    await editor.focus();
+    for (const line of [3, 4, 5]) {
+      await editor.gotoLine(line, 0);
+      await page.keyboard.press('Tab');
+    }
+
+    await expect.poll(() => editor.getValue()).toBe(`\`\`\`{sh}
+cat <<-EOF
+\tone
+\tEOF
+    echo b
+\`\`\`
+`);
+  });
+
   test('a snippet is indented with tabs then spaces', async ({ rstudioPage: page }) => {
     const content = `f <- function() {
     fun

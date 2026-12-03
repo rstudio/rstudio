@@ -1880,21 +1880,16 @@ var RCodeModel = function(session, tokenizer,
                }
                else
                {
-                  // Return indent up to next token position.
-                  // Note that in hard tab mode, the tab character only counts
-                  // as a single character unfortunately. What we really want
-                  // is the screen column, but what we have is the document
-                  // column, which we can't convert to screen column without
-                  // copy-and-pasting a bunch of code from layer/text.js.
-                  // As a shortcut, we just pull off the leading whitespace
-                  // from the line and include it verbatim in the new indent.
-                  // This strategy works fine unless there is a tab in the
-                  // line that comes after a non-whitespace character, which
-                  // seems like it should be rare.
+                  // Return indent up to next token position. The leading
+                  // whitespace of the line is included verbatim in the new
+                  // indent, and the rest is measured in screen columns: a
+                  // tab between the brace and the token is one character,
+                  // and several columns.
                   var line = this.$getLine(nextTokenPos.row);
                   var leadingIndent = line.replace(/[^\s].*$/, '');
 
-                  var indentWidth = nextTokenPos.column - leadingIndent.length;
+                  var tokenColumn = session.getIndentColumns(line.substring(0, nextTokenPos.column));
+                  var indentWidth = tokenColumn - session.getIndentColumns(leadingIndent);
 
                   // 'tab' is only a tab character when a tab is one level of
                   // indentation; otherwise (soft tabs, or mixed indentation)

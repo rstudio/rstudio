@@ -80,6 +80,7 @@ var tests = [
   { mode: "r", vertical: true, lines: ["f <- function() {", "    if (x) {", T + "plot(x,"], expected: T + "     " },
   { mode: "r", vertical: true, lines: ["f <- function() {", "    if (x) {", T + "while (y) {", T + "    plot(x,"], expected: T + T + " " },
   { mode: "r", vertical: true, lines: ["f <- function() {", "    if (x) {", T + "while (y) {", T + "    plot(xx,", T + T + " yy,"], expected: T + T + " " },
+  { mode: "r", vertical: true, lines: ["fn(" + T + "x,"], expected: T },
 
   // C++: the same levels
   { mode: "cpp", lines: ["void f() {"], expected: "    " },
@@ -98,6 +99,7 @@ var tests = [
   { mode: "cpp", vertical: true, lines: ["void f() {", "    if (x) {", T + "while (y) {", T + "    foo(a,"], expected: T + T },
   { mode: "cpp", vertical: true, lines: ["void f() {", "    if (x) {", T + "for (int i = 0;"], expected: T + "     " },
   { mode: "cpp", lines: ["void f() {", "    if (x) {", T + "foo(a,"], expected: T + "    " },
+  { mode: "cpp", lines: ["void f() {", T + "std::cout << x"], then: "<<", expected: T + T + "  " },
 
   // C++: leaving a continued #define removes one level, not one character
   { mode: "cpp", lines: ["    #define A \\", T + "b"], expected: "    " },

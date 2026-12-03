@@ -102,11 +102,13 @@ var $alignCase                 = true; // case 'a':
 
             var doc = session.getDocument();
             var oldIndent = this.$getIndent(line);
-            var newIndent = new Array(index + 1).join(" ");
+            // the token's column on the screen, which a tab in front of
+            // it makes more than its index
+            var newIndent = this.codeModel.$alignTo(prevLine, index);
 
             doc.replace(
                new Range(row, 0, row, oldIndent.length),
-               newIndent
+               session.normalizeIndent(newIndent, row)
             );
 
             return true;
