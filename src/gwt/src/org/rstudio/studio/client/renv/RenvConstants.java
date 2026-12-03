@@ -56,6 +56,7 @@ public interface RenvConstants extends Messages {
     String arm64BuildLabel();
     String x64BuildLabel();
     String rVersionX64OnlyNote(String version);
+    String rVersionArm64CheckFailedNote(String version);
     String rVersionUnavailable(String version);
     String rVersionCheckFailed(String version);
     String chooseRVersionCaption();

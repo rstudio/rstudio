@@ -41,7 +41,7 @@ public class RenvRVersionManagerTests extends GWTTestCase
 
       assertEquals(Arrays.asList("arm64", "x86_64"), check.offered);
       assertEquals(Arrays.asList("x86_64"), check.available);
-      assertFalse(check.unknown);
+      assertEquals(Collections.emptyList(), check.unchecked);
    }
 
    public void testOffersRigsDefaultWhereThereIsNoChoiceOfBuild()
@@ -51,7 +51,7 @@ public class RenvRVersionManagerTests extends GWTTestCase
 
       assertEquals(Arrays.asList(""), check.offered);
       assertEquals(Arrays.asList(""), check.available);
-      assertFalse(check.unknown);
+      assertEquals(Collections.emptyList(), check.unchecked);
    }
 
    public void testFindsNoBuildWhenRigHasNone()
@@ -61,7 +61,7 @@ public class RenvRVersionManagerTests extends GWTTestCase
             " {\"architecture\": \"x86_64\", \"status\": \"unavailable\"}]");
 
       assertEquals(Collections.emptyList(), check.available);
-      assertFalse(check.unknown);
+      assertEquals(Collections.emptyList(), check.unchecked);
    }
 
    public void testNotesABuildRigCouldNotBeAskedAbout()
@@ -71,7 +71,34 @@ public class RenvRVersionManagerTests extends GWTTestCase
             " {\"architecture\": \"x86_64\", \"status\": \"unknown\"}]");
 
       assertEquals(Arrays.asList("arm64"), check.available);
-      assertTrue(check.unknown);
+      assertEquals(Arrays.asList("x86_64"), check.unchecked);
+   }
+
+   public void testOffersABuildRigHasWhenAnotherCouldNotBeChecked()
+   {
+      RenvRVersionManager.BuildCheck check = check(
+            "[{\"architecture\": \"arm64\", \"status\": \"unknown\"}," +
+            " {\"architecture\": \"x86_64\", \"status\": \"available\"}]");
+
+      assertEquals(RenvRVersionManager.CheckOutcome.CHOOSE_BUILD, RenvRVersionManager.outcome(check));
+   }
+
+   public void testReportsTheCheckFailedWhenNoBuildCouldBeChecked()
+   {
+      RenvRVersionManager.BuildCheck check = check(
+            "[{\"architecture\": \"arm64\", \"status\": \"unknown\"}," +
+            " {\"architecture\": \"x86_64\", \"status\": \"unavailable\"}]");
+
+      assertEquals(RenvRVersionManager.CheckOutcome.CHECK_FAILED, RenvRVersionManager.outcome(check));
+   }
+
+   public void testReportsUnavailableWhenRigHasNoBuild()
+   {
+      RenvRVersionManager.BuildCheck check = check(
+            "[{\"architecture\": \"arm64\", \"status\": \"unavailable\"}," +
+            " {\"architecture\": \"x86_64\", \"status\": \"unavailable\"}]");
+
+      assertEquals(RenvRVersionManager.CheckOutcome.UNAVAILABLE, RenvRVersionManager.outcome(check));
    }
 
    private static RenvRVersionManager.BuildCheck check(String json)

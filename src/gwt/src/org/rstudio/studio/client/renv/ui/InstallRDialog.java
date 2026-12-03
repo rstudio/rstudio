@@ -61,9 +61,11 @@ public class InstallRDialog extends ModalDialog<InstallRDialog.Choice>
     * @param offered the builds this machine runs, native first ("" alone
     *                where there's no choice)
     * @param available those of 'offered' that rig has the version for
+    * @param unchecked those of 'offered' that rig couldn't be asked about
     */
    public InstallRDialog(String version, String directory,
                           List<String> offered, List<String> available,
+                          List<String> unchecked,
                           ProgressOperationWithInput<Choice> operation)
    {
       super(constants_.installRCaption(version), Roles.getDialogRole(), operation);
@@ -92,14 +94,16 @@ public class InstallRDialog extends ModalDialog<InstallRDialog.Choice>
 
       defaultArchitecture_ = available.isEmpty() ? "" : available.get(0);
       if (offered.size() > 1)
-         contents_.add(createBuildChoice(version, offered, available));
+         contents_.add(createBuildChoice(version, offered, available, unchecked));
 
       updateOkButton();
    }
 
-   // One radio button per build; a build rig doesn't have is shown but can't
-   // be chosen, with a note when that leaves only the emulated x64 build.
-   private Widget createBuildChoice(String version, List<String> offered, List<String> available)
+   // One radio button per build; a build rig doesn't have, or couldn't be asked
+   // about, is shown but can't be chosen, with a note when that leaves only
+   // the emulated x64 build.
+   private Widget createBuildChoice(String version, List<String> offered,
+                                    List<String> available, List<String> unchecked)
    {
       RES.styles().ensureInjected();
 
@@ -123,7 +127,9 @@ public class InstallRDialog extends ModalDialog<InstallRDialog.Choice>
 
       if (!available.contains(offered.get(0)) && available.contains("x86_64"))
       {
-         Label note = new Label(constants_.rVersionX64OnlyNote(version));
+         Label note = new Label(unchecked.contains(offered.get(0))
+               ? constants_.rVersionArm64CheckFailedNote(version)
+               : constants_.rVersionX64OnlyNote(version));
          note.addStyleName(RES.styles().buildNote());
          choices.add(note);
       }
