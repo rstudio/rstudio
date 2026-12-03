@@ -36,9 +36,11 @@ import org.rstudio.studio.client.application.events.DeploymentRecordsUpdatedEven
 import org.rstudio.studio.client.application.events.EventBus;
 import org.rstudio.studio.client.common.FilePathUtils;
 import org.rstudio.studio.client.common.GlobalDisplay;
+import org.rstudio.studio.client.common.plumber.model.PlumberServerOperations;
 import org.rstudio.studio.client.common.rpubs.events.RPubsUploadStatusEvent;
 import org.rstudio.studio.client.htmlpreview.model.HTMLPreviewResult;
 import org.rstudio.studio.client.plumber.model.PlumberAPIParams;
+import org.rstudio.studio.client.plumber.model.PlumberPublishInfo;
 import org.rstudio.studio.client.quarto.QuartoHelper;
 import org.rstudio.studio.client.quarto.model.QuartoConfig;
 import org.rstudio.studio.client.rmarkdown.model.RMarkdownServerOperations;
@@ -146,6 +148,7 @@ public class RSConnectPublishButton extends Composite
    
    @Inject
    public void initialize(RSConnectServerOperations server,
+                          PlumberServerOperations plumberServer,
                           RMarkdownServerOperations rmdServer,
                           EventBus events, 
                           Commands commands,
@@ -155,6 +158,7 @@ public class RSConnectPublishButton extends Composite
                           PlotPublishMRUList plotMru)
    {
       server_ = server;
+      plumberServer_ = plumberServer;
       rmdServer_ = rmdServer;
       events_ = events;
       commands_ = commands;
@@ -885,13 +889,11 @@ public class RSConnectPublishButton extends Composite
       applicationPath_ = contentPath_;
       boolean parent = false;
 
-      // if this is a Shiny application or API and an .R file is being invoked, check
+      // if this is a Shiny application and an .R file is being invoked, check
       // for deployments of its parent path (single-file apps have
-      // CONTENT_TYPE_APP_SINGLE and their own deployment records; APIs are always deployed
-      // via parent path)
-      if ((contentType_ == RSConnect.CONTENT_TYPE_APP || 
-            contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API) &&
-          StringUtil.getExtension(contentPath_).equalsIgnoreCase("r")) 
+      // CONTENT_TYPE_APP_SINGLE and their own deployment records)
+      if (contentType_ == RSConnect.CONTENT_TYPE_APP &&
+          StringUtil.getExtension(contentPath_).equalsIgnoreCase("r"))
          parent = true;
       
       if (contentType_ == RSConnect.CONTENT_TYPE_WEBSITE)
@@ -918,15 +920,57 @@ public class RSConnectPublishButton extends Composite
       }
 
       populating_ = true;
+
+      // the deployments are fetched for the content path as it is now; it can
+      // change (e.g. on Save As) before the answer arrives
+      final String contentPath = contentPath_;
+
+      // APIs are deployed from the directory the server resolves for them,
+      // which for a plumber2 route file can be above the file's own
+      if (contentType_ == RSConnect.CONTENT_TYPE_PLUMBER_API)
+      {
+         plumberServer_.getPlumberPublishInfo(
+               contentPath,
+               new ServerRequestCallback<PlumberPublishInfo>()
+         {
+            @Override
+            public void onResponseReceived(PlumberPublishInfo info)
+            {
+               applicationPath_ = info.getApiDir();
+               fetchDeployments(contentPath, menu, callback);
+            }
+
+            @Override
+            public void onError(ServerError error)
+            {
+               Debug.logError(error);
+               populating_ = false;
+               if (callback != null)
+                  callback.onPopupMenu(menu);
+            }
+         });
+         return;
+      }
+
+      fetchDeployments(contentPath, menu, callback);
+   }
+
+   // fetches the deployments of applicationPath_ on behalf of contentPath, and
+   // rebuilds the menu from them
+   private void fetchDeployments(
+         final String contentPath,
+         final ToolbarPopupMenu menu,
+         final ToolbarPopupMenu.DynamicPopupMenuCallback callback)
+   {
       server_.getRSConnectDeployments(
-            applicationPath_, 
+            applicationPath_,
             outputPath_ == null ? "" : outputPath_,
             new ServerRequestCallback<JsArray<RSConnectDeploymentRecord>>()
       {
          @Override
          public void onResponseReceived(JsArray<RSConnectDeploymentRecord> recs)
          {
-            populatedPath_ = contentPath_;
+            populatedPath_ = contentPath;
             populating_ = false;
 
             setPreviousDeployments(recs);
@@ -1029,6 +1073,7 @@ public class RSConnectPublishButton extends Composite
    private ToolbarMenuButton publishMenuButton_;
 
    private RSConnectServerOperations server_;
+   private PlumberServerOperations plumberServer_;
    private RMarkdownServerOperations rmdServer_;
    private EventBus events_;
    private Commands commands_;

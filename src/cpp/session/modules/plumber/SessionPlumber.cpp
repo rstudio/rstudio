@@ -21,6 +21,10 @@
 #include <core/FileSerializer.hpp>
 #include <core/YamlUtil.hpp>
 
+#include <boost/algorithm/string/predicate.hpp>
+
+#include <yaml-cpp/yaml.h>
+
 #include <r/RExec.hpp>
 
 #include <session/SessionRUtil.hpp>
@@ -28,6 +32,9 @@
 #include <session/SessionModuleContext.hpp>
 
 #define kPlumberApiType "plumber-api"
+#define kPlumber2ServerYmlType "plumber2-server-yml"
+
+#define kPlumber2Engine "plumber2"
 
 using namespace rstudio::core;
 
@@ -38,30 +45,126 @@ namespace plumber {
 
 namespace {
 
-PlumberFileType getPlumberFileType(const std::string& contents)
+// The parts of a _server.yml the IDE reads. 'engine' names the package that
+// serves the API; 'routes' is plumber2's list of route files and directories,
+// relative to the _server.yml.
+struct ServerYml
 {
-   // If there's an annotation for a plumber filter, API endpoint, or asset, we declare
-   // this to be a plumber file. We don't care about details or fully checking syntax, just enough
-   // to enable plumber-specific functionality.
-   static const boost::regex rePlumberAnnotation(
-         R"(^#\*\s*@(get|put|post|filter|assets|use|delete|head|options|patch|plumber|serializer|parser|preempt|response|tag|apiTitle|apiDescription|apiTOS|apiContact|apiLicense|apiVersion|apiTag)\s)");
-   return regex_utils::search(contents, rePlumberAnnotation) ? 
-          PlumberFileType::PlumberApi : PlumberFileType::PlumberNone;
+   std::string engine;
+   std::vector<std::string> routes;
+};
+
+bool isServerYmlFilename(const std::string& filename)
+{
+   return filename == "_server.yml" || filename == "_server.yaml";
+}
+
+bool parseServerYml(const std::string& contents, ServerYml* pServerYml)
+{
+   try
+   {
+      YAML::Node node = YAML::Load(contents);
+      if (!node.IsMap())
+         return false;
+
+      YAML::Node engine = node["engine"];
+      if (engine.IsScalar())
+         pServerYml->engine = engine.as<std::string>();
+
+      YAML::Node routes = node["routes"];
+      if (routes.IsScalar())
+      {
+         pServerYml->routes.push_back(routes.as<std::string>());
+      }
+      else if (routes.IsSequence())
+      {
+         for (const YAML::Node& route : routes)
+         {
+            if (route.IsScalar())
+               pServerYml->routes.push_back(route.as<std::string>());
+         }
+      }
+
+      return true;
+   }
+   catch (const YAML::Exception&)
+   {
+      // a file that is mid-edit is routinely invalid; it just isn't a
+      // recognizable _server.yml yet
+      return false;
+   }
+}
+
+bool isPlumber2ServerYml(const ServerYml& serverYml)
+{
+   return boost::algorithm::iequals(serverYml.engine, kPlumber2Engine);
+}
+
+// The _server.yml in 'dir', or an empty path if it has none.
+FilePath serverYmlInDir(const FilePath& dir)
+{
+   for (const char* name : {"_server.yml", "_server.yaml"})
+   {
+      FilePath serverYml = dir.completeChildPath(name);
+      if (serverYml.exists() && !serverYml.isDirectory())
+         return serverYml;
+   }
+
+   return FilePath();
+}
+
+// Whether the plumber2 _server.yml at 'serverYmlPath' lists 'filePath' as a
+// route, either by name or through a directory that contains it.
+bool serverYmlRoutesFile(const FilePath& serverYmlPath, const FilePath& filePath)
+{
+   std::string contents;
+   Error error = core::readStringFromFile(serverYmlPath, &contents);
+   if (error)
+   {
+      LOG_ERROR(error);
+      return false;
+   }
+
+   ServerYml serverYml;
+   if (!parseServerYml(contents, &serverYml) || !isPlumber2ServerYml(serverYml))
+      return false;
+
+   FilePath serverDir = serverYmlPath.getParent();
+   for (const std::string& route : serverYml.routes)
+   {
+      // only files below the _server.yml are deployed with it, so a route
+      // pointing elsewhere can't make this the file's API
+      FilePath routePath;
+      Error routeError = serverDir.completeChildPath(route, routePath);
+      if (routeError)
+         continue;
+
+      if (filePath.isWithin(routePath))
+         return true;
+   }
+
+   return false;
 }
 
 std::string onDetectPlumberSourceType(boost::shared_ptr<source_database::SourceDocument> pDoc)
 {
-   if (!pDoc->path().empty() && pDoc->isRFile())
+   if (pDoc->path().empty())
+      return std::string();
+
+   FilePath filePath = module_context::resolveAliasedPath(pDoc->path());
+   if (!pDoc->isRFile() && !isServerYmlFilename(filePath.getFilename()))
+      return std::string();
+
+   switch (getPlumberFileType(filePath, pDoc->contents()))
    {
-      PlumberFileType type = getPlumberFileType(pDoc->contents());
-      switch(type)
-      {
-         case PlumberFileType::PlumberNone:
-            return std::string();
-         case PlumberFileType::PlumberApi:
-            return kPlumberApiType;
-      }
+      case PlumberFileType::PlumberNone:
+         return std::string();
+      case PlumberFileType::PlumberApi:
+         return kPlumberApiType;
+      case PlumberFileType::Plumber2ServerYml:
+         return kPlumber2ServerYmlType;
    }
+
    return std::string();
 }
 
@@ -164,7 +267,105 @@ Error createPlumberAPI(const json::JsonRpcRequest& request, json::JsonRpcRespons
    return Success();
 }
 
+Error getPlumberPublishInfo(const json::JsonRpcRequest& request, json::JsonRpcResponse* pResponse)
+{
+   std::string targetPath;
+   Error error = json::readParams(request.params, &targetPath);
+   if (error)
+      return error;
+
+   FilePath apiDir = plumberApiDir(module_context::resolveAliasedPath(targetPath));
+
+   json::Object result;
+   result["api_dir"] = module_context::createAliasedPath(apiDir);
+   result["publishable"] = isPublishablePlumberApiDir(apiDir);
+   pResponse->setResult(result);
+
+   return Success();
+}
+
 } // anonymous namespace
+
+PlumberFileType getPlumberFileType(const FilePath& filePath, const std::string& contents)
+{
+   if (isServerYmlFilename(filePath.getFilename()))
+   {
+      ServerYml serverYml;
+      if (parseServerYml(contents, &serverYml) && isPlumber2ServerYml(serverYml))
+         return PlumberFileType::Plumber2ServerYml;
+
+      return PlumberFileType::PlumberNone;
+   }
+
+   // If there's an annotation for a plumber filter, API endpoint, or asset, we declare
+   // this to be a plumber file. We don't care about details or fully checking syntax, just enough
+   // to enable plumber-specific functionality. The second group of tags are the ones only
+   // plumber2 has that can make up a route file on their own.
+   static const boost::regex rePlumberAnnotation(
+         R"(^#\*\s*@(get|put|post|filter|assets|use|delete|head|options|patch|plumber|serializer|parser|preempt|response|tag|apiTitle|apiDescription|apiTOS|apiContact|apiLicense|apiVersion|apiTag)"
+         R"(|any|connect|trace|message|statics|redirect|forward|shiny|report|authGuard|datastore)\s)");
+   return regex_utils::search(contents, rePlumberAnnotation) ?
+          PlumberFileType::PlumberApi : PlumberFileType::PlumberNone;
+}
+
+FilePath plumberApiDir(const FilePath& path)
+{
+   if (path.isDirectory())
+      return path;
+
+   // a _server.yml describes the directory it is in, and so does one beside
+   // the file, whatever it routes: rsconnect deploys that directory as the API
+   FilePath fileDir = path.getParent();
+   if (isServerYmlFilename(path.getFilename()) || !serverYmlInDir(fileDir).isEmpty())
+      return fileDir;
+
+   // plumber2 route files can live below the _server.yml that lists them; an
+   // ancestor only counts if it does list this file, so that an unrelated
+   // _server.yml further up doesn't claim it
+   FilePath dir = fileDir.getParent();
+   while (!dir.isEmpty())
+   {
+      FilePath serverYml = serverYmlInDir(dir);
+      if (!serverYml.isEmpty() && serverYmlRoutesFile(serverYml, path))
+         return dir;
+
+      FilePath parent = dir.getParent();
+      if (parent == dir)
+         break;
+
+      dir = parent;
+   }
+
+   return fileDir;
+}
+
+bool isPublishablePlumberApiDir(const FilePath& apiDir)
+{
+   if (!apiDir.isDirectory())
+      return false;
+
+   std::vector<FilePath> children;
+   Error error = apiDir.getChildren(children);
+   if (error)
+   {
+      LOG_ERROR(error);
+      return false;
+   }
+
+   // these mirror the root files rsconnect infers the 'api' app mode from,
+   // which it matches without regard to case
+   static const boost::regex reApiEntrypoint(
+         R"(^(?:(?:plumber|entrypoint)\.r|_server\.ya?ml)$)",
+         boost::regex::icase);
+
+   for (const FilePath& child : children)
+   {
+      if (!child.isDirectory() && regex_utils::match(child.getFilename(), reApiEntrypoint))
+         return true;
+   }
+
+   return false;
+}
 
 Error initialize()
 {
@@ -175,7 +376,8 @@ Error initialize()
 
    ExecBlock initBlock;
    initBlock.addFunctions()
-      (bind(registerRpcMethod, "create_plumber_api", createPlumberAPI));
+      (bind(registerRpcMethod, "create_plumber_api", createPlumberAPI))
+      (bind(registerRpcMethod, "get_plumber_publish_info", getPlumberPublishInfo));
 
    return initBlock.execute();
 }

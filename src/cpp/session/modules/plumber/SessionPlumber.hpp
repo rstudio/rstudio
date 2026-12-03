@@ -16,11 +16,14 @@
 #ifndef SESSION_PLUMBER_HPP
 #define SESSION_PLUMBER_HPP
 
+#include <string>
+
 #include <shared_core/json/Json.hpp>
 
 namespace rstudio {
 namespace core {
    class Error;
+   class FilePath;
 }
 }
 
@@ -32,8 +35,22 @@ namespace plumber {
 enum class PlumberFileType
 {
    PlumberNone,
-   PlumberApi
+   PlumberApi,
+   Plumber2ServerYml
 };
+
+// Classifies a document from its path and contents alone, so it also works
+// for unsaved edits.
+PlumberFileType getPlumberFileType(const core::FilePath& filePath,
+                                   const std::string& contents);
+
+// The directory to deploy when publishing the API that 'path' (a route file,
+// a _server.yml, or a directory) belongs to.
+core::FilePath plumberApiDir(const core::FilePath& path);
+
+// Whether 'apiDir' holds one of the files rsconnect needs to deploy a
+// directory as an API.
+bool isPublishablePlumberApiDir(const core::FilePath& apiDir);
 
 core::Error initialize();
 

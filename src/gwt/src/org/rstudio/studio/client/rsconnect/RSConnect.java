@@ -37,10 +37,12 @@ import org.rstudio.studio.client.application.events.EventBus;
 import org.rstudio.studio.client.common.FilePathUtils;
 import org.rstudio.studio.client.common.GlobalDisplay;
 import org.rstudio.studio.client.common.dependencies.DependencyManager;
+import org.rstudio.studio.client.common.plumber.model.PlumberServerOperations;
 import org.rstudio.studio.client.common.rpubs.RPubsUploader;
 import org.rstudio.studio.client.common.rpubs.model.RPubsServerOperations;
 import org.rstudio.studio.client.common.rpubs.ui.RPubsUploadDialog;
 import org.rstudio.studio.client.common.satellite.Satellite;
+import org.rstudio.studio.client.plumber.model.PlumberPublishInfo;
 import org.rstudio.studio.client.quarto.model.QuartoConfig;
 import org.rstudio.studio.client.rsconnect.events.RSConnectActionEvent;
 import org.rstudio.studio.client.rsconnect.events.RSConnectDeployInitiatedEvent;
@@ -112,6 +114,7 @@ public class RSConnect implements SessionInitEvent.Handler,
                     DependencyManager dependencyManager,
                     Binder binder,
                     RSConnectServerOperations server,
+                    PlumberServerOperations plumberServer,
                     SourceServerOperations sourceServer,
                     RPubsServerOperations rpubsServer,
                     RSAccountConnector connector,
@@ -124,6 +127,7 @@ public class RSConnect implements SessionInitEvent.Handler,
       dependencyManager_ = dependencyManager;
       session_ = session;
       server_ = server;
+      plumberServer_ = plumberServer;
       sourceServer_ = sourceServer;
       rpubsServer_ = rpubsServer;
       events_ = events;
@@ -324,7 +328,7 @@ public class RSConnect implements SessionInitEvent.Handler,
 
 
             case CONTENT_TYPE_PLUMBER_API:
-               publishAsCode(event, null, false);
+               publishApi(event);
                break;
          }
       }
@@ -453,39 +457,67 @@ public class RSConnect implements SessionInitEvent.Handler,
          }
          else
          {
-            publishAsCode(event, null, false);
+            publishApi(event);
          }
       }
    }
 
+   private void publishApi(final RSConnectActionEvent event)
+   {
+      // the directory to deploy isn't always the file's own: a plumber2 route
+      // file can live below the _server.yml that defines its API
+      plumberServer_.getPlumberPublishInfo(
+            event.getPath(),
+            new ServerRequestCallback<PlumberPublishInfo>()
+      {
+         @Override
+         public void onResponseReceived(PlumberPublishInfo info)
+         {
+            if (!info.isPublishable())
+            {
+               display_.showErrorMessage(constants_.apiNotPublishable(),
+                     constants_.apiMissingEntrypointMessage(info.getApiDir()));
+               return;
+            }
+
+            publishAsFiles(event,
+                  new RSConnectPublishSource(info.getApiDir(), info.getApiDir(), true));
+         }
+
+         @Override
+         public void onError(ServerError error)
+         {
+            display_.showErrorMessage(constants_.apiNotPublishable(),
+                  error.getUserMessage());
+         }
+      });
+   }
+
    private void publishAsCode(RSConnectActionEvent event, String websiteDir, boolean isShiny)
    {
-      boolean isAPI = event.getContentType() == CONTENT_TYPE_PLUMBER_API;
-
       RSConnectPublishSource source = null;
       if (event.getContentType() == CONTENT_TYPE_APP ||
-          event.getContentType() == CONTENT_TYPE_APP_SINGLE ||
-          isAPI)
+          event.getContentType() == CONTENT_TYPE_APP_SINGLE)
       {
          if (StringUtil.getExtension(event.getPath()).equalsIgnoreCase("r"))
          {
             FileSystemItem rFile = FileSystemItem.createFile(event.getPath());
 
-            // use the directory for the deployment record when publishing APIs or
+            // use the directory for the deployment record when publishing
             // directory-based apps; use the file itself when publishing
             // single-file apps
             source = new RSConnectPublishSource(rFile.getParentPathString(),
                   event.getContentType() == CONTENT_TYPE_APP_SINGLE ?
                         rFile.getName() :
                         rFile.getParentPathString(),
-                        isAPI);
+                        false);
 
          }
          else
          {
             source = new RSConnectPublishSource(event.getPath(),
                   event.getPath(),
-                  isAPI);
+                  false);
          }
       }
       else
@@ -1321,6 +1353,7 @@ public class RSConnect implements SessionInitEvent.Handler,
    private final GlobalDisplay display_;
    private final Session session_;
    private final RSConnectServerOperations server_;
+   private final PlumberServerOperations plumberServer_;
    private final RPubsServerOperations rpubsServer_;
    private final SourceServerOperations sourceServer_;
    private final DependencyManager dependencyManager_;
