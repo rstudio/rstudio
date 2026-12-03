@@ -175,5 +175,5 @@
 - Copilot Language Server 1.570.0
 - Node.js 24.22.3 (GitHub Copilot, Posit Assistant)
 - Quarto 1.11.9
-- Electron 44.12.0
+- Electron 44.12.1
 
