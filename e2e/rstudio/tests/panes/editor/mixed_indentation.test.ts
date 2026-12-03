@@ -16,6 +16,7 @@ test.describe('Mixed indentation', () => {
     'use_spaces_for_tab',
     'num_spaces_for_tab',
     'tab_character_width',
+    'auto_detect_indentation',
     'reindent_on_paste',
     'continue_comments_on_newline',
   ];
@@ -46,6 +47,9 @@ test.describe('Mixed indentation', () => {
     await setPref(page, 'use_spaces_for_tab', false);
     await setPref(page, 'num_spaces_for_tab', 4);
     await setPref(page, 'tab_character_width', 8);
+
+    // detection would replace these settings in a file indented with spaces
+    await setPref(page, 'auto_detect_indentation', false);
   });
 
   test.afterAll(async ({ rstudioPage: page }) => {
