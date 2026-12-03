@@ -730,6 +730,12 @@ test.describe.serial('Files pane date/time format settings (#5908)', () => {
       } finally {
         releaseHome();
         await page.unroute(LIST_FILES_RPC, failListing);
+
+        // Left up by a failure above, the error dialog would keep the
+        // console from taking the command below, and that would be the
+        // failure reported.
+        if (await errorDialog.count() > 0)
+          await page.locator(CONFIRM_BTN).click();
         await consoleActions.executeInConsole(
           `.rs.api.filesPaneNavigate(${JSON.stringify(sandbox.dir)})`,
           { wait: true },
