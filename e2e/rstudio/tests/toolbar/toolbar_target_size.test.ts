@@ -6,6 +6,7 @@
 // tabindex=-1, so the scans fail on either result.
 
 import AxeBuilder from '@axe-core/playwright';
+import axe from 'axe-core';
 import type { AxeResults } from 'axe-core';
 import type { Page } from '@playwright/test';
 
@@ -144,17 +145,22 @@ test.describe('Toolbar target size (#19786)', () => {
       for (const widget of SEARCH_WIDGETS)
         expect(await unclickableCorners(page, widget), `${widget} corners`).toEqual([]);
 
-      // Windows lifts search boxes 1px, and the clear buttons are moved back down
-      // so the 24px main toolbar doesn't clip them. Only the buttons are scanned:
-      // the lift also leaves an input short of spacing, a separate item on #19786.
+      // Windows lifts search boxes 1px. The clear buttons are moved back down so
+      // the 24px main toolbar doesn't clip them, and the inputs reach 2px lower so
+      // they keep their spacing from the toolbar row above.
       await page.evaluate(() => document.body.classList.add('windows'));
       const windowsResults = await new AxeBuilder({ page })
-        .include(`${SEARCH_WIDGETS[0]} button`)
-        .include(`${SEARCH_WIDGETS[1]} button`)
+        .include(SEARCH_WIDGETS[0])
+        .include(SEARCH_WIDGETS[1])
         .withRules(['target-size'])
         .analyze();
+      const windowsScanned = scannedHtml(windowsResults);
       expect(
-        scannedHtml(windowsResults).filter((html) => html.includes('rstudio-ImageButton')),
+        windowsScanned.filter((html) => html.startsWith('<input')),
+        'inputs scanned with the windows class',
+      ).toHaveLength(SEARCH_WIDGETS.length);
+      expect(
+        windowsScanned.filter((html) => html.includes('rstudio-ImageButton')),
         'clear buttons scanned with the windows class',
       ).toHaveLength(SEARCH_WIDGETS.length);
       expectNoFindings(windowsResults);
@@ -186,5 +192,29 @@ test.describe('Toolbar target size (#19786)', () => {
       }
       await page.keyboard.press('Escape').catch(warn('Escape not pressed'));
     }
+  });
+
+  // On Windows itself, where only Desktop runs. AxeBuilder can't run there (see
+  // above), so axe-core is injected into the page and run directly. Environment's
+  // search box sits under the List/Grid view menu, and the Windows-only 1px lift
+  // left it 23px of clear space from that menu instead of 24px.
+  test('Environment search box keeps 24px spacing on Windows', { tag: '@windows_only' }, async ({
+    rstudioPage: page,
+  }) => {
+    await executeCommand(page, 'activateEnvironment');
+    const input = `${SEARCH_WIDGETS[1]} input`;
+    await expect(page.locator(input)).toBeVisible();
+    await expect(page.locator('body.windows'), 'body has the windows class').toHaveCount(1);
+
+    await page.evaluate(axe.source);
+    const results = await page.evaluate(
+      (selector) => (window as unknown as { axe: typeof axe }).axe.run(selector, {
+        runOnly: { type: 'rule', values: ['target-size'] },
+      }),
+      input,
+    );
+    expect(scannedHtml(results).filter((html) => html.startsWith('<input')), 'input scanned')
+      .toHaveLength(1);
+    expectNoFindings(results);
   });
 });
