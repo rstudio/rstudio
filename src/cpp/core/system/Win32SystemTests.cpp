@@ -26,7 +26,9 @@
 #include <core/system/RegistryKey.hpp>
 #include <core/system/System.hpp>
 #include <shared_core/FilePath.hpp>
+#include <shared_core/system/Win32StringUtils.hpp>
 #include <boost/algorithm/string/predicate.hpp>
+#include <boost/scope_exit.hpp>
 
 #include "Win32SystemDetail.hpp"
 
@@ -185,6 +187,26 @@ TEST(Win32SystemTest, ExpandRealEnvironmentVariable)
    ASSERT_TRUE(boost::algorithm::starts_with(result, first));
    // assume non-empty path, seems safe
    ASSERT_TRUE(result.length() > first.length());
+}
+
+TEST(Win32SystemTest, ExpandEnvironmentVariablesIsUtf8)
+{
+   // the accented letters are in code page 1252; the last two characters of
+   // the name and of the value are in no single-byte code page
+   const wchar_t* wideName = L"RSTUDIO_TESTS_ÉTÉ_日本";
+   ASSERT_TRUE(::SetEnvironmentVariableW(wideName, L"Café-日本"));
+
+   BOOST_SCOPE_EXIT(wideName)
+   {
+      ::SetEnvironmentVariableW(wideName, nullptr);
+   }
+   BOOST_SCOPE_EXIT_END
+
+   std::string orig = "Z\xC3\xBCrich\\%RSTUDIO_TESTS_\xC3\x89T\xC3\x89_\xE6\x97\xA5\xE6\x9C\xAC%\\bin";
+   std::string result;
+   Error err = expandEnvironmentVariables(orig, &result);
+   ASSERT_FALSE(err) << err.asString();
+   EXPECT_EQ("Z\xC3\xBCrich\\Caf\xC3\xA9-\xE6\x97\xA5\xE6\x9C\xAC\\bin", result);
 }
 
 TEST(Win32SystemTest, ComSpec)
@@ -860,6 +882,255 @@ TEST(Win32SystemTest, RegistryKeyRoundTripsStringValuesAsStored)
    }
 
    EXPECT_EQ(ERROR_SUCCESS, ::RegDeleteKeyA(HKEY_CURRENT_USER, subKey.c_str()));
+}
+
+// The other side of each check goes through the wide API directly. A key made
+// and then reopened through the ANSI API round-trips under the same wrong
+// name, so RegistryKey checked against itself would pass either way.
+TEST(Win32SystemTest, RegistryKeyPathsAndNamesAreUtf8)
+{
+   std::string subKey = "Software\\RStudio-Tests-" + generateUuid(false);
+   std::wstring wideSubKey = string_utils::utf8ToWide(subKey);
+
+   BOOST_SCOPE_EXIT(&wideSubKey)
+   {
+      ::RegDeleteTreeW(HKEY_CURRENT_USER, wideSubKey.c_str());
+   }
+   BOOST_SCOPE_EXIT_END
+
+   RegistryKey parent;
+   Error error = parent.create(HKEY_CURRENT_USER, subKey, KEY_READ | KEY_WRITE);
+   ASSERT_FALSE(error) << error.asString();
+
+   // the accented letter is in code page 1252; the last two characters are in
+   // no single-byte code page
+   std::string name = "Caf\xC3\xA9-\xE6\x97\xA5\xE6\x9C\xAC";
+   const wchar_t* wideName = L"Caf\u00E9-\u65E5\u672C";
+   const wchar_t marker[] = L"marker";
+
+   HKEY hChild = nullptr;
+   LONG result = ::RegCreateKeyExW(
+         parent.handle(),
+         wideName,
+         0,
+         nullptr,
+         REG_OPTION_NON_VOLATILE,
+         KEY_READ | KEY_WRITE,
+         nullptr,
+         &hChild,
+         nullptr);
+   ASSERT_EQ(ERROR_SUCCESS, result);
+
+   result = ::RegSetValueExW(
+         hChild,
+         L"Marker",
+         0,
+         REG_SZ,
+         reinterpret_cast<const BYTE*>(marker),
+         sizeof(marker));
+   ::RegCloseKey(hChild);
+   ASSERT_EQ(ERROR_SUCCESS, result);
+
+   std::vector<std::string> names = parent.keyNames();
+   ASSERT_EQ(1u, names.size());
+   EXPECT_EQ(name, names[0]);
+
+   std::string data;
+   DWORD type = REG_NONE;
+
+   {
+      RegistryKey child;
+      error = child.open(HKEY_CURRENT_USER, subKey + "\\" + name, KEY_READ);
+      ASSERT_FALSE(error) << error.asString();
+      error = child.getValue("Marker", &data, &type);
+      ASSERT_FALSE(error) << error.asString();
+      EXPECT_EQ("marker", data);
+   }
+
+   // a name from keyNames() opens its key, which is how the Rtools scan uses it
+   {
+      RegistryKey child;
+      error = child.open(parent.handle(), names[0], KEY_READ);
+      ASSERT_FALSE(error) << error.asString();
+      error = child.getValue("Marker", &data, &type);
+      ASSERT_FALSE(error) << error.asString();
+      EXPECT_EQ("marker", data);
+   }
+
+   {
+      RegistryKey created;
+      error = created.create(HKEY_CURRENT_USER, subKey + "\\Z\xC3\xBCrich", KEY_READ | KEY_WRITE);
+      ASSERT_FALSE(error) << error.asString();
+   }
+
+   HKEY hCreated = nullptr;
+   result = ::RegOpenKeyExW(parent.handle(), L"Z\u00FCrich", 0, KEY_READ, &hCreated);
+   if (result == ERROR_SUCCESS)
+      ::RegCloseKey(hCreated);
+   EXPECT_EQ(ERROR_SUCCESS, result);
+}
+
+// The values are written through the wide API directly, as above.
+TEST(Win32SystemTest, RegistryKeyGetStringValueIsUtf8)
+{
+   std::string subKey = "Software\\RStudio-Tests-" + generateUuid(false);
+   std::wstring wideSubKey = string_utils::utf8ToWide(subKey);
+
+   BOOST_SCOPE_EXIT(&wideSubKey)
+   {
+      ::RegDeleteTreeW(HKEY_CURRENT_USER, wideSubKey.c_str());
+   }
+   BOOST_SCOPE_EXIT_END
+
+   RegistryKey key;
+   Error error = key.create(HKEY_CURRENT_USER, subKey, KEY_READ | KEY_WRITE);
+   ASSERT_FALSE(error) << error.asString();
+
+   // the Rtools scan reads an install path this way
+   const wchar_t installPath[] = L"C:\\Caf\u00E9-\u65E5\u672C\\Rtools";
+   LONG result = ::RegSetValueExW(
+         key.handle(),
+         L"InstallPath",
+         0,
+         REG_SZ,
+         reinterpret_cast<const BYTE*>(installPath),
+         sizeof(installPath));
+   ASSERT_EQ(ERROR_SUCCESS, result);
+
+   std::string value;
+   error = key.getStringValue("InstallPath", &value);
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_EQ("C:\\Caf\xC3\xA9-\xE6\x97\xA5\xE6\x9C\xAC\\Rtools", value);
+
+   const wchar_t named[] = L"named";
+   result = ::RegSetValueExW(
+         key.handle(),
+         L"Caf\u00E9-\u65E5\u672C",
+         0,
+         REG_SZ,
+         reinterpret_cast<const BYTE*>(named),
+         sizeof(named));
+   ASSERT_EQ(ERROR_SUCCESS, result);
+   EXPECT_EQ("named", key.getStringValue("Caf\xC3\xA9-\xE6\x97\xA5\xE6\x9C\xAC", "missing"));
+
+   // REG_EXPAND_SZ data comes back expanded, the variable's value included
+   const wchar_t* wideVariable = L"RSTUDIO_TESTS_REGISTRY_EXPAND";
+   ASSERT_TRUE(::SetEnvironmentVariableW(wideVariable, L"C:\\Z\u00FCrich-\u65E5\u672C"));
+
+   BOOST_SCOPE_EXIT(wideVariable)
+   {
+      ::SetEnvironmentVariableW(wideVariable, nullptr);
+   }
+   BOOST_SCOPE_EXIT_END
+
+   const wchar_t expandable[] = L"%RSTUDIO_TESTS_REGISTRY_EXPAND%\\Caf\u00E9";
+   result = ::RegSetValueExW(
+         key.handle(),
+         L"Expandable",
+         0,
+         REG_EXPAND_SZ,
+         reinterpret_cast<const BYTE*>(expandable),
+         sizeof(expandable));
+   ASSERT_EQ(ERROR_SUCCESS, result);
+
+   error = key.getStringValue("Expandable", &value);
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_EQ("C:\\Z\xC3\xBCrich-\xE6\x97\xA5\xE6\x9C\xAC\\Caf\xC3\xA9", value);
+
+   EXPECT_EQ("missing", key.getStringValue("Missing", "missing"));
+
+   // longer than the buffer the read starts with, and stored with no terminator
+   std::wstring longData(1000, L'x');
+   longData += L"日";
+   result = ::RegSetValueExW(
+         key.handle(),
+         L"Long",
+         0,
+         REG_SZ,
+         reinterpret_cast<const BYTE*>(longData.data()),
+         static_cast<DWORD>(longData.size() * sizeof(wchar_t)));
+   ASSERT_EQ(ERROR_SUCCESS, result);
+
+   error = key.getStringValue("Long", &value);
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_EQ(std::string(1000, 'x') + "\xE6\x97\xA5", value);
+}
+
+// The documented limit on a key name is 255 characters, but Windows 11 makes
+// a key with 256; keyNames() must not lose a name to either figure.
+TEST(Win32SystemTest, RegistryKeyNamesOfAnyLength)
+{
+   std::string subKey = "Software\\RStudio-Tests-" + generateUuid(false);
+   std::wstring wideSubKey = string_utils::utf8ToWide(subKey);
+
+   BOOST_SCOPE_EXIT(&wideSubKey)
+   {
+      ::RegDeleteTreeW(HKEY_CURRENT_USER, wideSubKey.c_str());
+   }
+   BOOST_SCOPE_EXIT_END
+
+   RegistryKey parent;
+   Error error = parent.create(HKEY_CURRENT_USER, subKey, KEY_READ | KEY_WRITE);
+   ASSERT_FALSE(error) << error.asString();
+
+   std::vector<std::wstring> wideNames = {
+      std::wstring(255, L'日'),
+      std::wstring(256, L'x'),
+      L"short",
+   };
+
+   // a name Windows turns down is not one keyNames() has to return
+   std::vector<std::string> expected;
+   for (const std::wstring& wideName : wideNames)
+   {
+      HKEY hChild = nullptr;
+      LONG result = ::RegCreateKeyExW(
+            parent.handle(),
+            wideName.c_str(),
+            0,
+            nullptr,
+            REG_OPTION_NON_VOLATILE,
+            KEY_READ,
+            nullptr,
+            &hChild,
+            nullptr);
+      if (result != ERROR_SUCCESS)
+         continue;
+
+      ::RegCloseKey(hChild);
+      expected.push_back(string_utils::wideToUtf8(wideName));
+   }
+   ASSERT_LE(2u, expected.size());
+
+   std::vector<std::string> names = parent.keyNames();
+   std::sort(expected.begin(), expected.end());
+   std::sort(names.begin(), names.end());
+   EXPECT_EQ(expected, names);
+}
+
+// Without the right to enumerate, RegEnumKeyExW fails the same way at every
+// index: keyNames() has to give up, not carry on to the next one.
+TEST(Win32SystemTest, RegistryKeyNamesStopOnError)
+{
+   std::string subKey = "Software\\RStudio-Tests-" + generateUuid(false);
+   std::wstring wideSubKey = string_utils::utf8ToWide(subKey);
+
+   BOOST_SCOPE_EXIT(&wideSubKey)
+   {
+      ::RegDeleteTreeW(HKEY_CURRENT_USER, wideSubKey.c_str());
+   }
+   BOOST_SCOPE_EXIT_END
+
+   {
+      RegistryKey child;
+      Error error = child.create(HKEY_CURRENT_USER, subKey + "\\Child", KEY_READ);
+      ASSERT_FALSE(error) << error.asString();
+   }
+
+   RegistryKey key;
+   Error error = key.open(HKEY_CURRENT_USER, subKey, KEY_SET_VALUE);
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_TRUE(key.keyNames().empty());
 }
 
 } // end namespace tests

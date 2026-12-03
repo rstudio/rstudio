@@ -70,6 +70,7 @@ jobs:
     uses: ./.github/workflows/os-test-e2e-rstudio-desktop-linux.yml
     secrets:
       CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
+      E2E_INSIGHTS_API_URL: ${{ secrets.E2E_INSIGHTS_API_URL }}
     with:
       os: ubuntu-24-x86_64
       arch: x86_64
