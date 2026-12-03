@@ -61,6 +61,7 @@ void addToSystemPath(const T& path, bool prepend)
    prepend ? prependToSystemPath(path) : appendToSystemPath(path);
 }
 
+// expands a leading '~' as R does; 'name' and the result are UTF-8
 std::string expandFileName(const std::string& name);
    
 std::string fixPath(const std::string& path);
