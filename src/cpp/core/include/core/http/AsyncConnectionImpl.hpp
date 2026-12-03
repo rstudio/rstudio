@@ -725,7 +725,13 @@ private:
                if (admissionHandler_ && !admissionHandler_(
                      AsyncConnectionImpl<SocketType>::shared_from_this(), &request_))
                {
-                  writeResponse();
+                  // none of the body has been parsed, and the client may
+                  // still be sending it: see writeResponseAndLinger()
+                  if (request_.contentLength() > 0)
+                     writeResponseAndLinger();
+                  else
+                     writeResponse();
+
                   return;
                }
 
