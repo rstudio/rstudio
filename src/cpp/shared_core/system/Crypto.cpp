@@ -342,8 +342,13 @@ Error random(uint32_t in_length, std::vector<unsigned char>& out_randomData)
 {
    out_randomData.resize(in_length);
 
-   if (!RAND_bytes(&out_randomData[0], in_length))
+   // RAND_bytes answers 1 for success, and 0 or -1 otherwise. on failure the
+   // buffer is not random, so it is not handed back
+   if (RAND_bytes(out_randomData.data(), in_length) != 1)
+   {
+      out_randomData.clear();
       return getLastCryptoError(ERROR_LOCATION);
+   }
 
    return Success();
 }

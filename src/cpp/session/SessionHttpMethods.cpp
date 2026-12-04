@@ -828,21 +828,11 @@ bool verifyRequestSignature(const core::http::Request& request)
    // ensure specified signature is valid. postback requests are signed with
    // a secret this session generated (since the sender does not have access
    // to the private key of rserver), and all others with rserver's key
-   Error error;
-   if (request.headerValue("X-Session-Postback") == "1")
-   {
-      error = server_core::sessions::verifyRequestSignatureWithSecret(
-         options().sessionPostbackSecret(),
-         expectedUser,
-         request);
-   }
-   else
-   {
-      error = server_core::sessions::verifyRequestSignature(
-         options().signingKey(),
-         expectedUser,
-         request);
-   }
+   Error error = server_core::sessions::verifySessionRequestSignature(
+      options().signingKey(),
+      options().sessionPostbackSecret(),
+      expectedUser,
+      request);
 
    if (error)
    {

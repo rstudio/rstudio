@@ -313,6 +313,17 @@ Error verifyRequestSignatureWithSecret(const std::string& secret,
       true);
 }
 
+Error verifySessionRequestSignature(const std::string& rsaPublicKey,
+                                    const std::string& postbackSecret,
+                                    const std::string& expectedUser,
+                                    const http::Request& request)
+{
+   if (request.headerValue(kRStudioSessionPostback) == "1")
+      return verifyRequestSignatureWithSecret(postbackSecret, expectedUser, request);
+
+   return verifyRequestSignature(rsaPublicKey, expectedUser, request);
+}
+
 Error signCSRFBypass(const std::string& rsaPrivateKey,
                      http::Request& request)
 {

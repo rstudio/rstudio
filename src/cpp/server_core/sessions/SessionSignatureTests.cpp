@@ -41,14 +41,20 @@ const char* const kOtherSecret = "the postback secret of another session";
 const char* const kSystemUserHeader = "X-RStudioSystemUserIdentity";
 const char* const kDisplayUserHeader = "X-RStudioUserIdentity";
 
-// a request as a session sends one to itself (see sendSessionRequest)
-void initPostbackRequest(http::Request* pRequest)
+// a request as rserver sends one to a session
+void initServerRequest(http::Request* pRequest)
 {
    pRequest->setMethod("POST");
    pRequest->setUri("/rpc/askpass_completed");
-   pRequest->setHeader("X-Session-Postback", "1");
    pRequest->setHeader(kDisplayUserHeader, kUser);
    pRequest->setBody(R"({"method":"askpass_completed","params":["hunter2"]})");
+}
+
+// a request as a session sends one to itself (see sendSessionRequest)
+void initPostbackRequest(http::Request* pRequest)
+{
+   initServerRequest(pRequest);
+   pRequest->setHeader(kRStudioSessionPostback, "1");
 }
 
 std::string httpDateFromNow(int seconds)
@@ -163,7 +169,7 @@ TEST(SessionSignatureTest, KeyPairSignatureVerifiesAndIsNotInterchangeable)
    ASSERT_FALSE(core::system::crypto::generateRsaKeyPair(&publicKey, &privateKey));
 
    http::Request request;
-   initPostbackRequest(&request);
+   initServerRequest(&request);
    request.setHeader(kSystemUserHeader, "alice-system");
    ASSERT_FALSE(signRequest(privateKey, request));
 
@@ -184,6 +190,41 @@ TEST(SessionSignatureTest, KeyPairSignatureVerifiesAndIsNotInterchangeable)
    ASSERT_FALSE(signRequestWithSecret(publicKey, forged));
    EXPECT_TRUE(verifyRequestSignature(publicKey, kUser, forged));
    EXPECT_TRUE(verifyRequestSignatureWithSecret(kSecret, kUser, forged));
+}
+
+// What a session does with a request: the marker picks the credential, and a
+// request passes only when signed with the one its marker names.
+TEST(SessionSignatureTest, SessionRequestIsVerifiedWithTheCredentialItsMarkerNames)
+{
+   std::string publicKey, privateKey;
+   ASSERT_FALSE(core::system::crypto::generateRsaKeyPair(&publicKey, &privateKey));
+
+   http::Request fromServer;
+   initServerRequest(&fromServer);
+   ASSERT_FALSE(signRequest(privateKey, fromServer));
+   EXPECT_FALSE(verifySessionRequestSignature(publicKey, kSecret, kUser, fromServer));
+
+   http::Request postback;
+   initPostbackRequest(&postback);
+   ASSERT_FALSE(signRequestWithSecret(kSecret, postback));
+   EXPECT_FALSE(verifySessionRequestSignature(publicKey, kSecret, kUser, postback));
+
+   // the same signatures under the other marker
+   fromServer.setHeader(kRStudioSessionPostback, "1");
+   EXPECT_TRUE(verifySessionRequestSignature(publicKey, kSecret, kUser, fromServer));
+   postback.setHeader(kRStudioSessionPostback, "0");
+   EXPECT_TRUE(verifySessionRequestSignature(publicKey, kSecret, kUser, postback));
+
+   // the public key is no secret: a postback signed with it as one is refused
+   http::Request forged;
+   initPostbackRequest(&forged);
+   ASSERT_FALSE(signRequestWithSecret(publicKey, forged));
+   EXPECT_TRUE(verifySessionRequestSignature(publicKey, kSecret, kUser, forged));
+
+   // and a session with no secret takes no postbacks at all
+   postback.setHeader(kRStudioSessionPostback, "1");
+   EXPECT_TRUE(verifySessionRequestSignature(publicKey, std::string(), kUser, postback));
+   EXPECT_FALSE(verifySessionRequestSignature(publicKey, kSecret, kUser, postback));
 }
 
 } // namespace sessions

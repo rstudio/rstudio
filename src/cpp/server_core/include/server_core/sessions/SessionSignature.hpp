@@ -21,6 +21,9 @@
 
 #define kRStudioMessageSignature          "X-RS-Message-Signature"
 
+// set to "1" on a request that a session sends to itself (sendSessionRequest)
+#define kRStudioSessionPostback           "X-Session-Postback"
+
 namespace rstudio {
 namespace server_core {
 namespace sessions {
@@ -49,6 +52,15 @@ core::Error signRequestWithSecret(const std::string& secret,
 core::Error verifyRequestSignatureWithSecret(const std::string& secret,
                                              const std::string& expectedUser,
                                              const core::http::Request& request);
+
+// Verifies a request that reached a session: one marked as the session's own
+// (kRStudioSessionPostback) against the session's postback secret, and any
+// other against rserver's public key. The marker is the sender's claim, so
+// neither credential is ever tried in place of the other.
+core::Error verifySessionRequestSignature(const std::string& rsaPublicKey,
+                                          const std::string& postbackSecret,
+                                          const std::string& expectedUser,
+                                          const core::http::Request& request);
 
 // Signs the X-RS-CSRF-Bypass header value and sets X-RS-CSRF-Bypass-Sig on the request.
 // No-op if X-RS-CSRF-Bypass is not present.
