@@ -14,7 +14,10 @@
  */
 package org.rstudio.studio.client.plumber.model;
 
+import org.rstudio.studio.client.rsconnect.model.RSConnectDeploymentRecord;
+
 import com.google.gwt.core.client.JavaScriptObject;
+import com.google.gwt.core.client.JsArray;
 
 public class PlumberPublishInfo extends JavaScriptObject
 {
@@ -31,5 +34,10 @@ public class PlumberPublishInfo extends JavaScriptObject
    // (plumber.R, entrypoint.R, or _server.yml).
    public final native boolean isPublishable() /*-{
       return !!this.publishable;
+   }-*/;
+
+   // The deployments recorded for the API directory.
+   public final native JsArray<RSConnectDeploymentRecord> getDeployments() /*-{
+      return this.deployments || [];
    }-*/;
 }

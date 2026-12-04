@@ -3,8 +3,8 @@
 // A plumber2 API is defined by a _server.yml that names its engine and lists
 // its route files, which can sit in subfolders. The Publish button is offered
 // on the _server.yml as well as on route files, and publishing a route file
-// deploys the folder of the _server.yml that lists it rather than the file's
-// own folder.
+// deploys the nearest folder at or above it that has a _server.yml rather
+// than the file's own folder.
 //
 // Nothing here reaches a Connect server: the tests stop at what the IDE
 // decides before a deployment starts.
@@ -45,6 +45,8 @@ const PLUMBER2_ONLY_ROUTES = heredoc`
 // By its title, which a toolbar too narrow for the button's text still has.
 const RUN_API_BTN =
   "xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//button[@title='Run the Plumber API']";
+const DEPLOYMENTS_MENU_BTN =
+  "xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//*[starts-with(@id,'rstudio_show_deployments_editor')]";
 const FAKE_SERVER = 'plumber2-e2e';
 const FAKE_ACCOUNT = 'tester';
 const NOT_PUBLISHABLE_DIALOG = 'div.gwt-DialogBox[aria-label="API Not Publishable"]';
@@ -298,6 +300,13 @@ test.describe('plumber2 publishing (#16529)', () => {
       await openFile(page, routes);
       await expect(sourceActions.sourcePane.publishBtn).toBeVisible({ timeout: 10000 });
 
+      // The button's menu lists the deployment of the folder above the file.
+      const listedDeployment = page.locator('.gwt-MenuItem', { hasText: 'outer-app' });
+      await page.locator(DEPLOYMENTS_MENU_BTN).click();
+      await expect(listedDeployment).toBeVisible({ timeout: 10000 });
+      await page.keyboard.press('Escape');
+      await expect(listedDeployment).toBeHidden();
+
       // As things stand, publishing updates that content: the dialog names
       // it, and has no title to ask for. It hides that field as it is given
       // the deployment to update, which is what the checks further down
@@ -313,8 +322,8 @@ test.describe('plumber2 publishing (#16529)', () => {
       await dialog.locator(CANCEL_BTN).click();
       await expect(dialog).toBeHidden();
 
-      // A _server.yml nearer the file now lists it: the file belongs to that
-      // API, which has never been published. Nothing tells the button.
+      // The file's own folder now has a _server.yml: the file belongs to
+      // that API, which has never been published. Nothing tells the button.
       await seedSandboxFile(
         page,
         sandbox.dir,

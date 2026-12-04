@@ -5674,11 +5674,13 @@ public class RemoteServer implements Server
    @Override
    public void forgetRSConnectDeployments(String sourceFile,
                                           String outputFile,
+                                          boolean sourceIsAppDir,
                                           ServerRequestCallback<VoidResponse> requestCallback)
    {
       JSONArray params = new JSONArrayBuilder()
             .add(sourceFile)
             .add(outputFile)
+            .add(sourceIsAppDir)
             .get();
 
       sendRequest(RPC_SCOPE, FORGET_RSCONNECT_DEPLOYMENTS, params, requestCallback);

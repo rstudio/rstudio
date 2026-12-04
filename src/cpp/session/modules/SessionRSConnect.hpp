@@ -16,9 +16,14 @@
 #ifndef SESSION_RSCONNECT_HPP
 #define SESSION_RSCONNECT_HPP
 
+#include <string>
+
 namespace rstudio {
 namespace core {
    class Error;
+namespace json {
+   class Value;
+}
 }
 }
  
@@ -26,6 +31,12 @@ namespace rstudio {
 namespace session {
 namespace modules { 
 namespace rsconnect {
+
+// The deployment records of the content at 'sourcePath' (an aliased path),
+// as the get_rsconnect_deployments RPC returns them: always an array.
+core::Error deployments(const std::string& sourcePath,
+                        const std::string& rpubsUploadId,
+                        core::json::Value* pDeployments);
 
 core::Error initialize();
                        

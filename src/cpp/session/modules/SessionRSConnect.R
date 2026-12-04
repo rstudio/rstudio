@@ -37,13 +37,13 @@
   variables
 })
 
-.rs.addJsonRpcHandler("forget_rsconnect_deployments", function(sourcePath, outputPath)
+.rs.addJsonRpcHandler("forget_rsconnect_deployments", function(sourcePath, outputPath, sourceIsAppDir = FALSE)
 {
   # for R files, assume that the containing directory is treated as the
-  # application path as opposed to the file itself. a directory is already
-  # an application path, whatever its name ends with
+  # application path as opposed to the file itself. a caller that is sending
+  # the application's directory says so, as its name can end with ".R" too
   ext <- tolower(tools::file_ext(sourcePath))
-  if (identical(ext, "r") && !utils::file_test("-d", sourcePath))
+  if (identical(ext, "r") && !isTRUE(sourceIsAppDir))
     sourcePath <- dirname(sourcePath)
 
   rsconnect::forgetDeployment(appPath = sourcePath, force = TRUE)

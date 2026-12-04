@@ -19,7 +19,6 @@ import java.util.List;
 
 import org.rstudio.core.client.CommandWithArg;
 import org.rstudio.core.client.JsArrayUtil;
-import org.rstudio.core.client.Debug;
 import org.rstudio.core.client.StringUtil;
 import org.rstudio.core.client.command.CommandBinder;
 import org.rstudio.core.client.dom.WindowEx;
@@ -492,42 +491,21 @@ public class RSConnect implements SessionInitEvent.Handler,
             // be deployed. A record picked from another directory's
             // deployments (the file has become part of another API since
             // they were listed) would replace that other API's content with
-            // this one's, so this directory's own are looked up instead. They
-            // are also what a publish that picked no record goes by: the
-            // rsconnect package, without which there are none to find, is
-            // known to be installed by now.
-            final String apiDir = info.getApiDir();
-            if (event.isNewDestination() ||
-                StringUtil.equals(event.getDeploymentsPath(), apiDir))
+            // this one's, so the most recent of this directory's own is used
+            // instead. That is also what a publish that picked no record
+            // goes by: the rsconnect package, without which there are none
+            // to find, is known to be installed by now.
+            apiInfoPending_ = false;
+            String apiDir = info.getApiDir();
+            RSConnectDeploymentRecord previous = null;
+            if (!event.isNewDestination())
             {
-               apiInfoPending_ = false;
-               publishApiDir(event, apiDir, event.getFromPrevious());
-               return;
+               previous = StringUtil.equals(event.getDeploymentsPath(), apiDir)
+                     ? event.getFromPrevious()
+                     : latestDeployment(info.getDeployments());
             }
 
-            server_.getRSConnectDeployments(
-                  apiDir,
-                  "",
-                  new ServerRequestCallback<JsArray<RSConnectDeploymentRecord>>()
-            {
-               @Override
-               public void onResponseReceived(JsArray<RSConnectDeploymentRecord> records)
-               {
-                  apiInfoPending_ = false;
-                  publishApiDir(event, apiDir, latestDeployment(records));
-               }
-
-               @Override
-               public void onError(ServerError error)
-               {
-                  // not knowing isn't the same as there being none: going on
-                  // would publish new content beside what was to be updated
-                  apiInfoPending_ = false;
-                  Debug.logError(error);
-                  display_.showErrorMessage(constants_.errorListingApplications(),
-                        constants_.couldNotDetermineAppDeployments(apiDir, error.getMessage()));
-               }
-            });
+            publishApiDir(event, apiDir, previous);
          }
 
          @Override
@@ -545,8 +523,8 @@ public class RSConnect implements SessionInitEvent.Handler,
                               String apiDir,
                               RSConnectDeploymentRecord previous)
    {
-      // the check made when the publish was requested was some requests
-      // ago, and another dialog can have been opened since
+      // the check made when the publish was requested was a request ago,
+      // and another dialog can have been opened since
       if (ModalDialogTracker.numModalsShowing() > 0)
          return;
 
