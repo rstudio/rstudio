@@ -1092,6 +1092,28 @@ Error detectZipFileOverwrites(const FilePath& uploadedZipFile,
    return Success();
 }
 
+// The upload form posts to a hidden iframe, and FileUploadDialog reads the
+// iframe's document back as HTML. A JSON response is rendered (wrapped in a
+// <pre>) rather than handed over as-is, so errors must be written the way the
+// upload result is: as text/html, with the JSON escaped.
+void setUploadJsonRpcError(const Error& error, http::Response* pResponse)
+{
+   json::JsonRpcResponse jsonRpcResponse;
+   jsonRpcResponse.setError(error);
+   std::stringstream responseStream;
+   jsonRpcResponse.write(responseStream);
+
+   pResponse->setNoCacheHeaders();
+   pResponse->setContentType("text/html");
+   pResponse->setApiError(error.getSummary());
+   Error bodyError = pResponse->setBody(string_utils::jsonHtmlEscape(responseStream.str()));
+   if (bodyError)
+   {
+      LOG_ERROR(bodyError);
+      pResponse->setError(http::status::InternalServerError, bodyError.getMessage());
+   }
+}
+
 bool validateUploadedFile(uintmax_t fileSize, http::Response* pResponse)
 {
    // get limit
@@ -1110,7 +1132,7 @@ bool validateUploadedFile(uintmax_t fileSize, http::Response* pResponse)
       Error fileTooLargeError = systemError(boost::system::errc::file_too_large,
                                             ERROR_LOCATION);
 
-      json::setJsonRpcError(fileTooLargeError, pResponse);
+      setUploadJsonRpcError(fileTooLargeError, pResponse);
 
       return false;
    }
@@ -1220,7 +1242,7 @@ bool handleFileUploadRequestAsync(const http::Request& request,
    {
       LOG_ERROR(error);
       pUploadState->tmpFile.removeIfExists();
-      json::setJsonRpcError(error, &response);
+      setUploadJsonRpcError(error, &response);
       cleanupState();
       cont(&response);
    };
@@ -1228,7 +1250,7 @@ bool handleFileUploadRequestAsync(const http::Request& request,
    auto writeParamError = [&]()
    {
       pUploadState->tmpFile.removeIfExists();
-      json::setJsonRpcError(Error(json::errc::ParamInvalid, ERROR_LOCATION), &response);
+      setUploadJsonRpcError(Error(json::errc::ParamInvalid, ERROR_LOCATION), &response);
       cleanupState();
       cont(&response);
    };

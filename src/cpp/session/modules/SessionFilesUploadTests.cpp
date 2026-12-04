@@ -181,6 +181,7 @@ struct UploadResult
    std::vector<bool> keepGoing;
    int responses = 0;
    int errorCode = 0;
+   std::string contentType;
    core::json::Object token;
 };
 
@@ -202,6 +203,7 @@ UploadResult upload(const core::http::Request& request,
    {
       ++result.responses;
       responseBody = pResponse->body();
+      result.contentType = pResponse->contentType();
    };
 
    std::size_t start = 0;
@@ -602,6 +604,10 @@ TEST(SessionFilesUploadTest, HandlerRejectsAnUploadWithNoFileChosen)
    EXPECT_EQ(std::vector<bool>({ false }), result.keepGoing);
    EXPECT_EQ(1, result.responses);
    EXPECT_EQ(static_cast<int>(core::json::errc::ParamInvalid), result.errorCode);
+
+   // FileUploadDialog reads the response from an iframe, and can only parse
+   // it when it is text/html
+   EXPECT_EQ("text/html", result.contentType);
    EXPECT_TRUE(result.token.isEmpty());
 
    EXPECT_EQ(filesBefore, uploadedFileCount());
