@@ -142,6 +142,118 @@ TEST(SessionRTest, RFunctionFailedCallSetsResultToNil) {
    EXPECT_EQ(stopSEXP, resultSEXP);
 }
 
+TEST(SessionRTest, AbandonedEvaluationsDontReportAnEarlierError) {
+   // an evaluation abandoned to top level by a restart or an interrupt writes
+   // no error message, so the one R holds belongs to some earlier error
+   r::sexp::Protect protect;
+
+   // executeString() catches the error, leaving its message as R's last
+   auto leaveAStaleError = []()
+   {
+      ASSERT_TRUE(r::exec::executeString("stop('a stale error')"));
+      ASSERT_NE(std::string::npos, r::exec::getErrorMessage().find("a stale error"));
+   };
+
+   // the error says the evaluation was abandoned, and R's last message is
+   // still the one from before it
+   auto expectAbandoned = [](const Error& error)
+   {
+      EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+      std::string message = error.getProperty("errormsg");
+      EXPECT_EQ(std::string::npos, message.find("a stale error")) << message;
+      EXPECT_NE(std::string::npos, message.find("abandoned")) << message;
+      EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find("a stale error"))
+            << r::exec::getErrorMessage();
+   };
+
+   leaveAStaleError();
+   SEXP resultSEXP = R_GlobalEnv;
+   Error error = r::exec::evaluateString("base::invokeRestart('abort')", &resultSEXP, &protect);
+   expectAbandoned(error);
+   EXPECT_EQ(R_NilValue, resultSEXP);
+
+   resultSEXP = R_GlobalEnv;
+   error = r::exec::RFunction("base:::invokeRestart", "abort")
+         .call(&resultSEXP, &protect);
+   expectAbandoned(error);
+   EXPECT_EQ(R_NilValue, resultSEXP);
+
+   // a call that leaves the error handler in place
+   error = r::exec::RFunction("base:::invokeRestart", "abort").callUnsafe();
+   expectAbandoned(error);
+
+   // code run by executeSafely()
+   SEXP abortSEXP = R_NilValue;
+   error = r::exec::parseString("base::invokeRestart('abort')", &abortSEXP, &protect);
+   ASSERT_FALSE(error) << error.asString();
+
+   error = r::exec::executeSafely([&]()
+   {
+      Rf_eval(VECTOR_ELT(abortSEXP, 0), R_GlobalEnv);
+   });
+   expectAbandoned(error);
+
+#ifndef _WIN32
+   // an interrupt; Rf_onintr() is R's own path for a pending one (on Windows,
+   // R_ProcessEvents() runs it, and would run session events). the tests run
+   // inside R's initialization, which suspends interrupts
+   Rboolean interruptsWereSuspended = R_interrupts_suspended;
+   R_interrupts_suspended = static_cast<Rboolean>(false);
+   error = r::exec::executeSafely([]()
+   {
+      r::exec::setInterruptsPending(true);
+      Rf_onintr();
+   });
+   R_interrupts_suspended = interruptsWereSuspended;
+   r::exec::setInterruptsPending(false);
+   expectAbandoned(error);
+#endif
+
+   // an R error still reports its own message, which is then R's last; so
+   // does a repeat of it, when the message R holds is already that one
+   for (int i = 0; i < 2; i++)
+   {
+      resultSEXP = R_GlobalEnv;
+      error = r::exec::RFunction("base:::stop", "boom")
+            .call(&resultSEXP, &protect);
+      EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+      EXPECT_NE(std::string::npos, error.getProperty("errormsg").find("boom")) << error.asString();
+      EXPECT_EQ(R_NilValue, resultSEXP);
+      EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find("boom")) << r::exec::getErrorMessage();
+
+      error = r::exec::executeSafely([]()
+      {
+         Rf_error("bang");
+      });
+      EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+      EXPECT_NE(std::string::npos, error.getProperty("errormsg").find("bang")) << error.asString();
+      EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find("bang")) << r::exec::getErrorMessage();
+   }
+
+   // an evaluation that succeeds leaves R's last message as it was
+   leaveAStaleError();
+   int sum = 0;
+   error = r::exec::evaluateString("1L + 1L", &sum);
+   EXPECT_FALSE(error) << error.asString();
+   EXPECT_EQ(2, sum);
+   EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find("a stale error"))
+         << r::exec::getErrorMessage();
+
+   error = r::exec::executeSafely([]() {});
+   EXPECT_FALSE(error) << error.asString();
+   EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find("a stale error"))
+         << r::exec::getErrorMessage();
+
+   // the cost of telling the two apart: R code an evaluation runs can't read
+   // the message from before it, which is cleared until the evaluation ends
+   std::string messageWhileEvaluating = "unset";
+   error = r::exec::evaluateString("base::geterrmessage()", &messageWhileEvaluating);
+   EXPECT_FALSE(error) << error.asString();
+   EXPECT_EQ("", messageWhileEvaluating);
+   EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find("a stale error"))
+         << r::exec::getErrorMessage();
+}
+
 // matcher for the guard failure produced by off-main-thread RFunction use;
 // checking the message distinguishes it from unrelated evaluation errors,
 // which share the CodeExecutionError code
@@ -1303,14 +1415,11 @@ TEST(SessionRTest, InvokeRpcHandlerAnswersARequestAnRErrorInterrupted) {
          << responseError.getProperty("errormsg");
 
    // what geterrmessage() returns in R, which the backstop clears while a
-   // handler runs and then restores
+   // handler runs and then restores; read directly, as an evaluation clears
+   // it while it runs too
    auto lastErrorMessage = []()
    {
-      std::string message;
-      Error error = r::exec::evaluateString("base::geterrmessage()", &message);
-      if (error)
-         return error.asString();
-      return message;
+      return r::exec::getErrorMessage();
    };
 
 #ifndef _WIN32
