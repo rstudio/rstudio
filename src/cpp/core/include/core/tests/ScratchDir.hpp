@@ -35,6 +35,26 @@ inline FilePath scratchDir()
    return dir;
 }
 
+#ifdef _WIN32
+// dir as reached through this machine's administrative share (C:/dir becomes
+// //localhost/C$/dir). That is a network path served over SMB, so it behaves
+// as a file server's share does without needing one. Empty when the share
+// can't be reached (the process isn't an administrator, or the machine shares
+// nothing); a test that needs it should skip then.
+inline FilePath loopbackSharePath(const FilePath& dir)
+{
+   std::string path = dir.getAbsolutePath();
+   if (path.size() < 3 || path[1] != ':' || path[2] != '/')
+      return FilePath();
+
+   FilePath sharePath("//localhost/" + path.substr(0, 1) + "$" + path.substr(2));
+   if (!sharePath.isDirectory())
+      return FilePath();
+
+   return sharePath;
+}
+#endif
+
 } // namespace tests
 } // namespace core
 } // namespace rstudio

@@ -840,6 +840,178 @@ TEST(FileSerializerTest, WriteStringAtomicReplacesFileHeldOpenForRead)
    dir.remove();
 }
 
+#ifdef RSTUDIO_UNIT_TESTS_ENABLED
+
+namespace {
+
+// Turns the injected failure off again however the test ends.
+struct PosixRenameFailureReset
+{
+   ~PosixRenameFailureReset()
+   {
+      setAtomicWritePosixRenameFailureForTesting(ERROR_SUCCESS);
+   }
+};
+
+} // anonymous namespace
+
+// A filesystem without the POSIX-semantics rename (a network share) refuses
+// it on every write, and each refusal there costs round trips to the server.
+// Once a directory has refused, later writes into it go straight to the
+// legacy rename; another directory may be on another filesystem, so it is
+// still asked.
+TEST(FileSerializerTest, WriteStringAtomicRemembersUnsupportedPosixRename)
+{
+   PosixRenameFailureReset reset;
+   FilePath dir = scratchDir();
+
+   for (DWORD code : { ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED })
+   {
+      FilePath codeDir = dir.completePath(std::to_string(code));
+      FilePath subDir = codeDir.completePath("sub");
+      ASSERT_FALSE(subDir.ensureDirectory());
+      FilePath codePath = codeDir.completePath("state.json");
+
+      setAtomicWritePosixRenameFailureForTesting(code);
+      int attempts = atomicWritePosixRenameAttemptsForTesting();
+
+      ASSERT_FALSE(writeStringToFileAtomic(codePath, "one\n"));
+      ASSERT_FALSE(writeStringToFileAtomic(codePath, "two\n"));
+      ASSERT_FALSE(writeStringToFileAtomic(codeDir.completePath("other.json"), "three\n"));
+      EXPECT_EQ(1, atomicWritePosixRenameAttemptsForTesting() - attempts);
+
+      std::string readback;
+      EXPECT_FALSE(readStringFromFile(codePath, &readback));
+      EXPECT_EQ("two\n", readback);
+      EXPECT_EQ(0, countAtomicWriteTempFiles(codeDir));
+
+      ASSERT_FALSE(writeStringToFileAtomic(subDir.completePath("state.json"), "four\n"));
+      EXPECT_EQ(2, atomicWritePosixRenameAttemptsForTesting() - attempts);
+   }
+
+   dir.remove();
+}
+
+// A refusal with any other code says nothing about the filesystem (a filter
+// driver or a file in use answers that way too), so the POSIX rename is tried
+// again on the next write.
+TEST(FileSerializerTest, WriteStringAtomicRetriesPosixRenameAfterOtherFailures)
+{
+   PosixRenameFailureReset reset;
+   FilePath dir = scratchDir();
+   FilePath filePath = dir.completePath("state.json");
+
+   setAtomicWritePosixRenameFailureForTesting(ERROR_ACCESS_DENIED);
+
+   // each write may make more than one attempt: the legacy rename is retried
+   // too when something (a scanner) briefly holds the file
+   for (const char* contents : { "one\n", "two\n" })
+   {
+      int attempts = atomicWritePosixRenameAttemptsForTesting();
+      ASSERT_FALSE(writeStringToFileAtomic(filePath, contents));
+      EXPECT_GT(atomicWritePosixRenameAttemptsForTesting(), attempts);
+   }
+
+   std::string readback;
+   EXPECT_FALSE(readStringFromFile(filePath, &readback));
+   EXPECT_EQ("two\n", readback);
+
+   dir.remove();
+}
+
+// The same against a real network path, with nothing injected: the SMB
+// redirector that serves this machine's administrative share refuses the
+// POSIX rename as it does for a file server's share. The first write may ask
+// more than once (a scanner can hold the new file briefly), but once it has
+// been told the rename is unsupported, later writes don't ask at all.
+TEST(FileSerializerTest, WriteStringAtomicAsksNetworkShareForPosixRenameOnce)
+{
+   FilePath dir = scratchDir();
+   FilePath shareDir = tests::loopbackSharePath(dir);
+   if (shareDir.isEmpty())
+   {
+      dir.remove();
+      GTEST_SKIP() << "no access to the administrative share for " << dir.getAbsolutePath();
+   }
+
+   FilePath filePath = shareDir.completePath("state.json");
+   FilePath localPath = dir.completePath("state.json");
+   std::string readback;
+
+   int attempts = atomicWritePosixRenameAttemptsForTesting();
+   Error error = writeStringToFileAtomic(filePath, "one\n");
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_GT(atomicWritePosixRenameAttemptsForTesting(), attempts);
+   EXPECT_FALSE(readStringFromFile(localPath, &readback));
+   EXPECT_EQ("one\n", readback);
+   EXPECT_EQ(0, countAtomicWriteTempFiles(dir));
+
+   // anything else (a redirector that supports the rename, a filter driver
+   // with an answer of its own) is rightly not remembered
+   DWORD code = atomicWritePosixRenameLastCodeForTesting();
+   if (code != ERROR_INVALID_PARAMETER && code != ERROR_NOT_SUPPORTED)
+   {
+      dir.remove();
+      GTEST_SKIP() << "the share answered the POSIX rename with Win32 code " << code;
+   }
+
+   attempts = atomicWritePosixRenameAttemptsForTesting();
+   for (const char* contents : { "two\n", "three\n" })
+   {
+      error = writeStringToFileAtomic(filePath, contents);
+      ASSERT_FALSE(error) << error.asString();
+      EXPECT_FALSE(readStringFromFile(localPath, &readback));
+      EXPECT_EQ(contents, readback);
+      EXPECT_EQ(0, countAtomicWriteTempFiles(dir));
+   }
+   EXPECT_EQ(attempts, atomicWritePosixRenameAttemptsForTesting());
+
+   dir.remove();
+}
+
+// In a directory that has refused the POSIX rename, the legacy rename is the
+// only one tried, and its failure is the write's: a target another program
+// holds open is reported and left alone.
+TEST(FileSerializerTest, WriteStringAtomicAfterRememberedRefusalReportsLockedTarget)
+{
+   PosixRenameFailureReset reset;
+   FilePath dir = scratchDir();
+   FilePath filePath = dir.completePath("state.json");
+
+   setAtomicWritePosixRenameFailureForTesting(ERROR_INVALID_PARAMETER);
+   ASSERT_FALSE(writeStringToFileAtomic(filePath, "original\n"));
+
+   // as a program does that doesn't let others delete or rename the file
+   HANDLE hOther = ::CreateFileW(
+      filePath.getAbsolutePathW().c_str(),
+      GENERIC_READ,
+      FILE_SHARE_READ | FILE_SHARE_WRITE,
+      nullptr,
+      OPEN_EXISTING,
+      FILE_ATTRIBUTE_NORMAL,
+      nullptr);
+   ASSERT_NE(INVALID_HANDLE_VALUE, hOther);
+
+   AtomicWriteOptions options;
+   options.maxRetrySeconds = 0;
+
+   int attempts = atomicWritePosixRenameAttemptsForTesting();
+   Error error = writeStringToFileAtomic(filePath, "replaced\n", string_utils::LineEndingPassthrough, options);
+   ::CloseHandle(hOther);
+
+   EXPECT_TRUE(error);
+   EXPECT_EQ(attempts, atomicWritePosixRenameAttemptsForTesting());
+
+   std::string readback;
+   EXPECT_FALSE(readStringFromFile(filePath, &readback));
+   EXPECT_EQ("original\n", readback);
+   EXPECT_EQ(0, countAtomicWriteTempFiles(dir));
+
+   dir.remove();
+}
+
+#endif // RSTUDIO_UNIT_TESTS_ENABLED
+
 // Neither rename replaces a read-only file, and both answer
 // ERROR_ACCESS_DENIED as they may for a file in use; the attribute tells them
 // apart, so the write fails at once rather than retrying until the deadline.

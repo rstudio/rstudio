@@ -15,6 +15,9 @@
 
 #include <core/FileUtils.hpp>
 
+#include <string>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 #include <shared_core/FilePath.hpp>
@@ -42,6 +45,46 @@ TEST(FileUtilsTest, FirstUnusedPath)
 
    EXPECT_FALSE(root.removeIfExists());
 }
+
+TEST(FileUtilsTest, ParentForUpwardSearchIsTheParent)
+{
+   FilePath dir;
+   ASSERT_FALSE(FilePath::tempFilePath(dir));
+   EXPECT_EQ(dir.getParent().getAbsolutePath(), parentForUpwardSearch(dir).getAbsolutePath());
+}
+
+#ifdef _WIN32
+
+TEST(FileUtilsTest, ParentForUpwardSearchEndsAtUncShareRoot)
+{
+   EXPECT_TRUE(parentForUpwardSearch(FilePath("//server/share")).isEmpty());
+   EXPECT_TRUE(parentForUpwardSearch(FilePath("//server/share/")).isEmpty());
+   EXPECT_TRUE(parentForUpwardSearch(FilePath("\\\\server\\share$")).isEmpty());
+   EXPECT_TRUE(parentForUpwardSearch(FilePath("//server")).isEmpty());
+   EXPECT_TRUE(parentForUpwardSearch(FilePath("//server/")).isEmpty());
+
+   EXPECT_EQ("//server/share", parentForUpwardSearch(FilePath("//server/share/project")).getAbsolutePath());
+   EXPECT_EQ("//server/share/project", parentForUpwardSearch(FilePath("\\\\server\\share\\project\\R")).getAbsolutePath());
+   EXPECT_EQ("C:/", parentForUpwardSearch(FilePath("C:/Users")).getAbsolutePath());
+}
+
+// The loop of a search for a file in the parent directories: it has to look
+// in the share root, and at nothing above it.
+TEST(FileUtilsTest, UpwardSearchFromUncPathEndsAtShareRoot)
+{
+   std::vector<std::string> visited;
+   for (FilePath dir("//server/share/project/R"); !dir.isEmpty(); dir = parentForUpwardSearch(dir))
+      visited.push_back(dir.getAbsolutePath());
+
+   std::vector<std::string> expected = {
+      "//server/share/project/R",
+      "//server/share/project",
+      "//server/share"
+   };
+   EXPECT_EQ(expected, visited);
+}
+
+#endif // _WIN32
 
 } // namespace tests
 } // namespace file_utils
