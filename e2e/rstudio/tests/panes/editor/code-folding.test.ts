@@ -607,11 +607,12 @@ code_2 <- 3
 
   // YAML's fold mode finds the widget of a key that a blank line separates
   // from its value only as it works out the blank row, and working out the
-  // value's row writes the blank row's cache entry as well. Were a click on
-  // the value's line number to fill in the cache as a click on a fold widget
-  // does, the gutter would find the blank row's entry in place and never work
-  // that row out, leaving the key without its widget.
-  test('a click elsewhere in the gutter after a tokenizer update leaves the fold widgets alone', async ({
+  // value's row writes the blank row's cache entry as well. So the cache is
+  // right only when the gutter fills it in, row by row: were a click beside
+  // the value to have the value's row worked out on its own, the gutter would
+  // find the blank row's entry in place and never work that row out, leaving
+  // the key without its widget.
+  test('gutter clicks beside a YAML value after a tokenizer update keep its key foldable', async ({
     rstudioPage: page,
   }) => {
     const content = heredoc`
@@ -630,7 +631,7 @@ code_2 <- 3
     await expect.poll(keyWidget).toBe('start');
 
     // (as above: the update and the clicks in one task, with events built by hand)
-    const cached = await page.evaluate(() => {
+    const result = await page.evaluate(() => {
       const editor = window.rstudio!.documents.activeEditor() as unknown as FoldEditor;
       const session = editor.session;
       const cell = Array.from(editor.container.querySelectorAll('.ace_gutter-cell')).find(
@@ -640,10 +641,7 @@ code_2 <- 3
       const number = document.createRange();
       number.selectNodeContents(cell.firstChild!);
       const numberRect = number.getBoundingClientRect();
-
-      session.bgTokenizer.fireUpdateEvent(0, session.getLength());
-      // (the line number, then the strip for markers at the gutter's left edge)
-      for (const clientX of [numberRect.left + numberRect.width / 2, cellRect.left + 1]) {
+      const clickAt = (clientX: number) =>
         cell.dispatchEvent(
           new MouseEvent('click', {
             bubbles: true,
@@ -651,11 +649,24 @@ code_2 <- 3
             clientY: cellRect.top + cellRect.height / 2,
           }),
         );
-      }
-      return session.foldWidgets.filter((widget) => widget != null).length;
+
+      session.bgTokenizer.fireUpdateEvent(0, session.getLength());
+
+      // The line number, then the strip for markers at the gutter's left edge:
+      // Ace's handler does not read the cache for these.
+      clickAt(numberRect.left + numberRect.width / 2);
+      clickAt(cellRect.left + 1);
+      const cachedOutsideFoldColumn = session.foldWidgets.filter((widget) => widget != null).length;
+
+      // The fold widget column, which is empty on the value's row.
+      clickAt(cellRect.right - 2);
+      const keyWidgetAfterFoldColumn = session.foldWidgets[0];
+
+      return { cachedOutsideFoldColumn, keyWidgetAfterFoldColumn };
     });
 
-    expect(cached).toBe(0);
+    expect(result.cachedOutsideFoldColumn).toBe(0);
+    expect(result.keyWidgetAfterFoldColumn).toBe('start');
     await expect.poll(keyWidget).toBe('start');
   });
 });

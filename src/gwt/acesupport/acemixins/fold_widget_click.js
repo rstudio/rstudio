@@ -25,22 +25,25 @@
 // until that frame a row looks as if it had no widget and the click does
 // nothing: no fold, no error.
 //
-// The listener below fills in the entry for the clicked row, the way the
-// gutter does, before Ace's handler reads it. It depends on these Ace
-// internals, which should be re-verified when updating Ace (the test in
-// e2e/rstudio/tests/panes/editor/code-folding.test.ts fails if they stop
-// working):
+// The listener below renders the editor at once when the clicked row has no
+// entry, so that the gutter has put the entries back by the time Ace's handler
+// reads them: the click is handled as it would have been a frame later. It
+// depends on these Ace internals, which should be re-verified when updating
+// Ace (the tests in e2e/rstudio/tests/panes/editor/code-folding.test.ts fail
+// if they stop working):
 //
 // - the 'editor' event that 'ace/config' signals for each new Editor;
 // - the 'gutterclick' handler that 'ace/mouse/fold_handler' registers before
 //   that event, which a capturing listener runs ahead of;
-// - the gutter layer's 'getRegion', which that handler goes by.
+// - the gutter layer's 'getRegion', which that handler goes by;
+// - the renderer's 'updateFull(true)' rendering the gutter before it returns.
 //
-// A click elsewhere in the gutter must leave the cache alone. Asking a fold
-// mode for one row's widget is not free of side effects: the indentation-based
-// modes (YAML's among them) also write the entries of the rows next to it, and
-// an entry written that way keeps the gutter from working the row out itself
-// as it renders.
+// Do not fill in the clicked row's entry from 'session.getFoldWidget(row)'
+// instead. The indentation-based fold modes (YAML's among them) also write
+// the entries of the rows next to the one they are asked about, and are right
+// only when asked row by row from the top, as the gutter asks. An entry
+// written out of turn keeps the gutter from working that row out as it
+// renders, and a widget that only that row would have found is then missing.
 //
 // Ace's keyboard gutter handler reads the cache the same way; it is left
 // alone here. This can go once Ace's own handler fills in the cache:
@@ -64,7 +67,7 @@ config.on("editor", function(editor) {
 
       var row = e.getDocumentPosition().row;
       if (foldWidgets[row] == null)
-         foldWidgets[row] = session.getFoldWidget(row);
+         editor.renderer.updateFull(true);
    }, true);
 });
 
