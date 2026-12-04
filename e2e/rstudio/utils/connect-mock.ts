@@ -172,7 +172,10 @@ export class ConnectMock {
       try {
         answer = this.answer(method, resource, url.searchParams, Buffer.concat(chunks));
       } catch (err) {
-        answer = { status: 500, body: { code: 1, error: String(err) } };
+        // The reason goes to the run's log and stays out of the response,
+        // which the code scan reads as leaking an error to the client.
+        console.error(`[connect-mock] ${method} ${resource} failed:`, err);
+        answer = { status: 500, body: { code: 1, error: 'The mock could not answer; see the run log.' } };
       }
 
       // A request the mock has no answer for most likely means rsconnect
