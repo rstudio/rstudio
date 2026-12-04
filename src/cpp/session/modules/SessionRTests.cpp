@@ -78,6 +78,70 @@ TEST(SessionRTest, RFunctionErrorsDontSetResultToNull) {
    EXPECT_EQ(R_NilValue, result);
 }
 
+TEST(SessionRTest, RFunctionFailedCallSetsResultToNil) {
+   // callers may read the result of a failed call (after only logging the
+   // error, say), so it must hold R's NULL: not the function, which call()
+   // looks up before calling it, and not what the caller had put there
+   r::sexp::Protect protect;
+
+   SEXP resultSEXP = R_NilValue;
+   Error error = r::exec::RFunction("base:::stop", "boom")
+         .call(&resultSEXP, &protect);
+   EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+   EXPECT_EQ(R_NilValue, resultSEXP);
+
+   resultSEXP = R_GlobalEnv;
+   error = r::exec::RFunction("base:::stop", "boom")
+         .call(&resultSEXP, &protect);
+   EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+   EXPECT_EQ(R_NilValue, resultSEXP);
+
+   // a call that leaves the error handler in place
+   resultSEXP = R_GlobalEnv;
+   error = r::exec::RFunction("base:::stop", "boom")
+         .call(R_GlobalEnv, false, &resultSEXP, &protect);
+   EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+   EXPECT_EQ(R_NilValue, resultSEXP);
+
+   // a function given as an object, which evaluates to itself
+   SEXP stopSEXP = R_NilValue;
+   error = r::exec::evaluateString("base::stop", &stopSEXP, &protect);
+   ASSERT_FALSE(error) << error.asString();
+
+   resultSEXP = R_GlobalEnv;
+   error = r::exec::RFunction(stopSEXP)
+         .addParam("boom")
+         .call(&resultSEXP, &protect);
+   EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+   EXPECT_EQ(R_NilValue, resultSEXP);
+
+   // a function that doesn't exist
+   resultSEXP = R_GlobalEnv;
+   error = r::exec::RFunction("NoSuchFunction")
+         .call(&resultSEXP, &protect);
+   EXPECT_TRUE(error == r::errc::SymbolNotFoundError) << error.asString();
+   EXPECT_EQ(R_NilValue, resultSEXP);
+
+   // a function made on another thread, which call() refuses
+   std::unique_ptr<r::exec::RFunction> pFunction;
+   std::thread([&pFunction]()
+   {
+      pFunction.reset(new r::exec::RFunction("getwd"));
+   }).join();
+
+   resultSEXP = R_GlobalEnv;
+   error = pFunction->call(&resultSEXP, &protect);
+   EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+   EXPECT_EQ(R_NilValue, resultSEXP);
+
+   // a call that succeeds still returns its value, here a function
+   resultSEXP = R_NilValue;
+   error = r::exec::RFunction("base:::identity", stopSEXP)
+         .call(&resultSEXP, &protect);
+   EXPECT_FALSE(error) << error.asString();
+   EXPECT_EQ(stopSEXP, resultSEXP);
+}
+
 // matcher for the guard failure produced by off-main-thread RFunction use;
 // checking the message distinguishes it from unrelated evaluation errors,
 // which share the CodeExecutionError code
