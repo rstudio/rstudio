@@ -919,6 +919,47 @@ TEST(FileSerializerTest, WriteStringAtomicRetriesPosixRenameAfterOtherFailures)
    dir.remove();
 }
 
+// In a directory that has refused the POSIX rename, the legacy rename is the
+// only one tried, and its failure is the write's: a target another program
+// holds open is reported and left alone.
+TEST(FileSerializerTest, WriteStringAtomicAfterRememberedRefusalReportsLockedTarget)
+{
+   PosixRenameFailureReset reset;
+   FilePath dir = scratchDir();
+   FilePath filePath = dir.completePath("state.json");
+
+   setAtomicWritePosixRenameFailureForTesting(ERROR_INVALID_PARAMETER);
+   ASSERT_FALSE(writeStringToFileAtomic(filePath, "original\n"));
+
+   // as a program does that doesn't let others delete or rename the file
+   HANDLE hOther = ::CreateFileW(
+      filePath.getAbsolutePathW().c_str(),
+      GENERIC_READ,
+      FILE_SHARE_READ | FILE_SHARE_WRITE,
+      nullptr,
+      OPEN_EXISTING,
+      FILE_ATTRIBUTE_NORMAL,
+      nullptr);
+   ASSERT_NE(INVALID_HANDLE_VALUE, hOther);
+
+   AtomicWriteOptions options;
+   options.maxRetrySeconds = 0;
+
+   int attempts = atomicWritePosixRenameAttemptsForTesting();
+   Error error = writeStringToFileAtomic(filePath, "replaced\n", string_utils::LineEndingPassthrough, options);
+   ::CloseHandle(hOther);
+
+   EXPECT_TRUE(error);
+   EXPECT_EQ(attempts, atomicWritePosixRenameAttemptsForTesting());
+
+   std::string readback;
+   EXPECT_FALSE(readStringFromFile(filePath, &readback));
+   EXPECT_EQ("original\n", readback);
+   EXPECT_EQ(0, countAtomicWriteTempFiles(dir));
+
+   dir.remove();
+}
+
 #endif // RSTUDIO_UNIT_TESTS_ENABLED
 
 // Neither rename replaces a read-only file, and both answer
