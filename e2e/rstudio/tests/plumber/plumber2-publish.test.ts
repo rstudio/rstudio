@@ -23,6 +23,7 @@ import {
   dismissBlockingModals,
   installDepIfPrompted,
 } from '@pages/modals.page';
+import { saveDocument } from '@utils/commands';
 import { openFile, seedSandboxFile } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
 import { rPathLiteral } from '@utils/r';
@@ -42,11 +43,18 @@ const PLUMBER2_ONLY_ROUTES = heredoc`
   }
 `;
 
+const SHINY_APP = heredoc`
+  library(shiny)
+
+  shinyApp(fluidPage("pong"), function(input, output) {})
+`;
+
 // By its title, which a toolbar too narrow for the button's text still has.
 const RUN_API_BTN =
   "xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//button[@title='Run the Plumber API']";
 const DEPLOYMENTS_MENU_BTN =
   "xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//*[starts-with(@id,'rstudio_show_deployments_editor')]";
+const MIDDLE_COLUMN_SPLITTER = '#rstudio_middle_column_splitter';
 const FAKE_SERVER = 'plumber2-e2e';
 const FAKE_ACCOUNT = 'tester';
 const NOT_PUBLISHABLE_DIALOG = 'div.gwt-DialogBox[aria-label="API Not Publishable"]';
@@ -218,6 +226,50 @@ test.describe('plumber2 publishing (#16529)', () => {
     }
   }
 
+  // A record of the content in 'appDir' having been published as 'name', as
+  // rsconnect leaves one in the folder it deployed. Needs the fake account.
+  async function writeDeploymentRecord(page: Page, appDir: string, name: string): Promise<void> {
+    const recordDir = path.join(appDir, 'rsconnect', FAKE_SERVER, FAKE_ACCOUNT);
+    await executeInConsoleChecked(page, heredoc`
+      local({
+        dir.create(${rPathLiteral(recordDir)}, recursive = TRUE)
+        write.dcf(
+          list(
+            name = "${name}",
+            title = "${name}",
+            username = "${FAKE_ACCOUNT}",
+            account = "${FAKE_ACCOUNT}",
+            server = "${FAKE_SERVER}",
+            hostUrl = "https://connect.invalid",
+            appId = "1",
+            bundleId = "1",
+            url = "https://connect.invalid/content/1/",
+            version = "1"
+          ),
+          file.path(${rPathLiteral(recordDir)}, "${name}.dcf")
+        )
+      })
+    `);
+    await consoleActions.clearConsole();
+  }
+
+  async function sourceColumnEdge(page: Page): Promise<{ x: number; y: number }> {
+    const box = await page.locator(MIDDLE_COLUMN_SPLITTER).boundingBox();
+    if (!box)
+      throw new Error('Middle column splitter has no bounding box; is it rendered?');
+
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  }
+
+  // Drags the right edge of the column the Source pane is in to 'x'.
+  async function dragSourceColumnEdgeTo(page: Page, x: number): Promise<void> {
+    const edge = await sourceColumnEdge(page);
+    await page.mouse.move(edge.x, edge.y);
+    await page.mouse.down();
+    await page.mouse.move(x, edge.y, { steps: 10 });
+    await page.mouse.up();
+  }
+
   test('publishing a route file in a subfolder deploys the _server.yml folder', async ({
     rstudioPage: page,
   }) => {
@@ -272,30 +324,7 @@ test.describe('plumber2 publishing (#16529)', () => {
     const routes = await seedSandboxFile(page, sandbox.dir, 'outer-api/inner/ping.R', ROUTES);
 
     await withFakeAccount(page, async () => {
-      // A record of the outer API having been published, as rsconnect leaves
-      // one in the folder it deployed.
-      const recordDir = path.join(outerDir, 'rsconnect', FAKE_SERVER, FAKE_ACCOUNT);
-      await executeInConsoleChecked(page, heredoc`
-        local({
-          dir.create(${rPathLiteral(recordDir)}, recursive = TRUE)
-          write.dcf(
-            list(
-              name = "outer-app",
-              title = "outer-app",
-              username = "${FAKE_ACCOUNT}",
-              account = "${FAKE_ACCOUNT}",
-              server = "${FAKE_SERVER}",
-              hostUrl = "https://connect.invalid",
-              appId = "1",
-              bundleId = "1",
-              url = "https://connect.invalid/content/1/",
-              version = "1"
-            ),
-            file.path(${rPathLiteral(recordDir)}, "outer-app.dcf")
-          )
-        })
-      `);
-      await consoleActions.clearConsole();
+      await writeDeploymentRecord(page, outerDir, 'outer-app');
 
       await openFile(page, routes);
       await expect(sourceActions.sourcePane.publishBtn).toBeVisible({ timeout: 10000 });
@@ -349,6 +378,79 @@ test.describe('plumber2 publishing (#16529)', () => {
 
       await dialog.locator(CANCEL_BTN).click();
       await expect(dialog).toBeHidden();
+    });
+  });
+
+  test('a route file that becomes a Shiny app is not republished over the API', async ({
+    rstudioPage: page,
+  }) => {
+    test.setTimeout(300_000);
+
+    const apiDir = path.join(sandbox.dir, 'api-to-shiny');
+    await seedSandboxFile(
+      page,
+      sandbox.dir,
+      'api-to-shiny/_server.yml',
+      heredoc`
+        engine: plumber2
+        routes:
+          - routes/ping.R
+      `,
+    );
+    const routes = await seedSandboxFile(page, sandbox.dir, 'api-to-shiny/routes/ping.R', ROUTES);
+
+    await withFakeAccount(page, async () => {
+      await writeDeploymentRecord(page, apiDir, 'api-app');
+
+      await openFile(page, routes);
+      const publishBtn = sourceActions.sourcePane.publishBtn;
+      await expect(publishBtn).toBeVisible({ timeout: 10000 });
+
+      // The button looks its deployments up again when its content changes
+      // only while it shows its caption, which goes by them. So the editor
+      // is narrowed until the toolbar has given the caption up.
+      const edgeBefore = (await sourceColumnEdge(page)).x;
+      try {
+        await expect(async () => {
+          await dragSourceColumnEdgeTo(page, (await sourceColumnEdge(page)).x - 60);
+          await expect(publishBtn).toHaveText('', { useInnerText: true, timeout: 1000 });
+        }).toPass({ timeout: 30000 });
+
+        // Listing the deployments leaves the button holding the API's, which
+        // are those of the folder above the file.
+        const listedDeployment = page.locator('.gwt-MenuItem', { hasText: 'api-app' });
+        await page.locator(DEPLOYMENTS_MENU_BTN).click();
+        await expect(listedDeployment).toBeVisible({ timeout: 10000 });
+        await page.keyboard.press('Escape');
+        await expect(listedDeployment).toBeHidden();
+
+        // The file becomes a Shiny app, which is published from its own
+        // folder and has never been.
+        await page.evaluate((contents) => {
+          window.rstudio?.documents.activeEditor()?.setValue(contents, -1);
+        }, SHINY_APP);
+        await saveDocument(page);
+        await expect(page.locator(RUN_API_BTN)).toBeHidden({ timeout: 10000 });
+        await expect(publishBtn).toBeVisible();
+
+        await publishBtn.click();
+        await installDepIfPrompted(page);
+
+        // The dialog publishes new content: the API's deployment is not the
+        // app's to update.
+        const dialog = page.locator(PUBLISH_DIALOG);
+        await expect(dialog).toBeVisible({ timeout: 20000 });
+        await expect(dialog.getByText('Title:', { exact: true })).toBeVisible();
+        await expect(dialog).toContainText('ping.R', { timeout: 20000 });
+        await expect(dialog).not.toContainText('api-app');
+
+        await dialog.locator(CANCEL_BTN).click();
+        await expect(dialog).toBeHidden();
+      } finally {
+        // the edge can't be dragged from behind a dialog a failed check left
+        await dismissBlockingModals(page);
+        await dragSourceColumnEdgeTo(page, edgeBefore);
+      }
     });
   });
 });

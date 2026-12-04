@@ -1129,7 +1129,7 @@ public class RSConnect implements SessionInitEvent.Handler,
          @Override
          public void onResponseReceived(PlumberPublishInfo info)
          {
-            configureShinyApp(info.getApiDir());
+            configureShinyApp(info.getApiDir(), info.getDeployments());
          }
 
          @Override

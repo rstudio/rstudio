@@ -369,7 +369,14 @@ public class RSConnectPublishButton extends Composite
       contentType_ = contentType;
       if (oldType != contentType)
       {
-         // moving to a document type: get its deployment status 
+         // moving away from an API: erase the deployment list. It is that of
+         // the directory resolved for the API, which other content at the
+         // same path needn't be published from, and it would otherwise be
+         // kept while the caption (and so the lookup below) is turned off.
+         if (oldType == RSConnect.CONTENT_TYPE_PLUMBER_API)
+            setPreviousDeployments(null);
+
+         // moving to a document type: get its deployment status
          if (contentType == RSConnect.CONTENT_TYPE_DOCUMENT ||
              contentType == RSConnect.CONTENT_TYPE_APP ||
              contentType == RSConnect.CONTENT_TYPE_APP_SINGLE ||
@@ -972,6 +979,16 @@ public class RSConnectPublishButton extends Composite
             @Override
             public void onResponseReceived(PlumberPublishInfo info)
             {
+               // The button shows other content by now, which isn't
+               // published from the API's directory: these are not its
+               // deployments. Nothing is recorded as looked up, so its own
+               // are fetched when they are next needed.
+               if (contentType_ != RSConnect.CONTENT_TYPE_PLUMBER_API)
+               {
+                  onDeploymentsError(menu, callback);
+                  return;
+               }
+
                applicationPath_ = info.getApiDir();
                onDeploymentsReceived(info.getDeployments(), info.getApiDir(), true, menu, callback);
             }
