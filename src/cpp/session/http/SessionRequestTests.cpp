@@ -45,45 +45,15 @@ const char* const kUri = kLocalUriLocationPrefix kPostbackUriScope "openfile";
 const char* const kSecret = "the postback secret of this session";
 const char* const kOtherSecret = "the postback secret of another session";
 
-// Sets an environment variable for a test, or unsets it when given no value,
-// and puts back what was there.
-class ScopedEnv
-{
-public:
-   ScopedEnv(const std::string& name, const std::string& value)
-      : name_(name),
-        previous_(core::system::getenv(name))
-   {
-      set(value);
-   }
-
-   ~ScopedEnv()
-   {
-      set(previous_);
-   }
-
-private:
-   void set(const std::string& value)
-   {
-      if (value.empty())
-         core::system::unsetenv(name_);
-      else
-         core::system::setenv(name_, value);
-   }
-
-   std::string name_;
-   std::string previous_;
-};
-
 } // anonymous namespace
 
 // What rpostback does: it is handed the session's port and secret through the
 // environment, and the session checks its request as it would any postback.
 TEST(SessionRequestTest, TcpRequestIsSignedWithThePostbackSecret)
 {
-   ScopedEnv port(kRSessionStandalonePortNumber, "4242");
-   ScopedEnv secret(kRSessionPostbackSecret, kSecret);
-   ScopedEnv noSharedSecret("RS_SHARED_SECRET", std::string());
+   core::system::EnvironmentScope port(kRSessionStandalonePortNumber, "4242");
+   core::system::EnvironmentScope secret(kRSessionPostbackSecret, kSecret);
+   core::system::EnvironmentScope noSharedSecret("RS_SHARED_SECRET", "");
 
    core::http::Request request;
    std::string tcpipPort;
@@ -102,9 +72,9 @@ TEST(SessionRequestTest, TcpRequestIsSignedWithThePostbackSecret)
 // A process that the session didn't start has no secret, and sends nothing.
 TEST(SessionRequestTest, TcpRequestIsNotPreparedWithoutACredential)
 {
-   ScopedEnv port(kRSessionStandalonePortNumber, "4242");
-   ScopedEnv noSecret(kRSessionPostbackSecret, std::string());
-   ScopedEnv noSharedSecret("RS_SHARED_SECRET", std::string());
+   core::system::EnvironmentScope port(kRSessionStandalonePortNumber, "4242");
+   core::system::EnvironmentScope noSecret(kRSessionPostbackSecret, "");
+   core::system::EnvironmentScope noSharedSecret("RS_SHARED_SECRET", "");
 
    core::http::Request request;
    std::string tcpipPort;
@@ -116,9 +86,9 @@ TEST(SessionRequestTest, TcpRequestIsNotPreparedWithoutACredential)
 // A desktop session's shared secret takes the signature's place.
 TEST(SessionRequestTest, TcpRequestCarriesTheSharedSecretWhenThereIsOne)
 {
-   ScopedEnv port(kRSessionStandalonePortNumber, "4242");
-   ScopedEnv secret(kRSessionPostbackSecret, kSecret);
-   ScopedEnv sharedSecret("RS_SHARED_SECRET", "the shared secret");
+   core::system::EnvironmentScope port(kRSessionStandalonePortNumber, "4242");
+   core::system::EnvironmentScope secret(kRSessionPostbackSecret, kSecret);
+   core::system::EnvironmentScope sharedSecret("RS_SHARED_SECRET", "the shared secret");
 
    core::http::Request request;
    std::string tcpipPort;
