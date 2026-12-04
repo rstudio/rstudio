@@ -184,6 +184,20 @@ TEST(CryptoTest, RsaSigningVerificationRoundtrip)
    EXPECT_EQ(kRsaKeySizeBits / 8, sig.size());
 }
 
+TEST(CryptoTest, ConstantTimeEqualsComparesBytes)
+{
+   using core::system::crypto::constantTimeEquals;
+
+   EXPECT_TRUE(constantTimeEquals("", ""));
+   EXPECT_TRUE(constantTimeEquals("signature", "signature"));
+   EXPECT_TRUE(constantTimeEquals(std::string("a\0b", 3), std::string("a\0b", 3)));
+
+   EXPECT_FALSE(constantTimeEquals("signature", "signaturf"));
+   EXPECT_FALSE(constantTimeEquals("signature", "signatur"));
+   EXPECT_FALSE(constantTimeEquals("", "signature"));
+   EXPECT_FALSE(constantTimeEquals(std::string("a\0b", 3), std::string("a\0c", 3)));
+}
+
 TEST(CryptoTest, Sha256Hashing)
 {
    // Generated with openssl sha256 -hex.

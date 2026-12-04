@@ -90,13 +90,13 @@ inline core::Error sendSessionRequest(const std::string& uri,
 #ifdef RSTUDIO_SERVER
       else
       {
-         // otherwise, we need to authenticate via message signing with RSA crypto
-         core::Error error = server_core::sessions::signRequest(
-                  core::system::getenv("RSTUDIO_SESSION_RSA_PRIVATE_KEY"),
-                  request);
+         // otherwise, we need to authenticate by signing the message with the
+         // secret that the session generated for its own requests
+         core::Error error = server_core::sessions::signRequestWithSecret(
+            core::system::getenv(kRSessionPostbackSecret),
+            request);
          if (error)
             return error;
-
       }
 #endif
 

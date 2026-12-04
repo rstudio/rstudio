@@ -13,6 +13,8 @@
  *
  */
 
+#include <functional>
+
 #include <shared_core/Error.hpp>
 #include <core/http/HeaderCookieConstants.hpp>
 #include <core/http/Util.hpp>
@@ -31,9 +33,54 @@ using namespace core::system;
 #define kRStudioSystemUserIdentity      "X-RStudioSystemUserIdentity"
 #define kRStudioUserIdentityDisplay     "X-RStudioUserIdentity"
 
-Error signRequest(const std::string& rsaPrivateKey,
-                  http::Request& request,
-                  bool includeUsername)
+namespace {
+
+typedef std::function<Error(const std::string& payload, std::string* pSignature)> SignFunction;
+typedef std::function<Error(const std::string& payload, const std::string& signature)> VerifyFunction;
+
+Error hmacSign(const std::string& secret,
+               const std::string& payload,
+               std::string* pSignature)
+{
+   // anyone can compute a MAC under an empty key, so it authenticates nobody
+   if (secret.empty())
+   {
+      return systemError(boost::system::errc::permission_denied,
+                         "No secret available for request signature",
+                         ERROR_LOCATION);
+   }
+
+   std::vector<unsigned char> hmac;
+   Error error = crypto::HMAC_SHA2(payload, secret, &hmac);
+   if (error)
+      return error;
+
+   pSignature->assign(hmac.begin(), hmac.end());
+   return Success();
+}
+
+Error hmacVerify(const std::string& secret,
+                 const std::string& payload,
+                 const std::string& signature)
+{
+   std::string expected;
+   Error error = hmacSign(secret, payload, &expected);
+   if (error)
+      return error;
+
+   if (!crypto::constantTimeEquals(signature, expected))
+   {
+      return systemError(boost::system::errc::permission_denied,
+                         "Request signature does not match",
+                         ERROR_LOCATION);
+   }
+
+   return Success();
+}
+
+Error signRequestWith(const SignFunction& sign,
+                      http::Request& request,
+                      bool includeUsername)
 {
    std::string username;
    if (includeUsername)
@@ -62,7 +109,7 @@ Error signRequest(const std::string& rsaPrivateKey,
 
    // calculate message signature
    std::string signature;
-   Error error = crypto::rsaSign(payload, rsaPrivateKey, &signature);
+   Error error = sign(payload, &signature);
    if (error)
       return error;
 
@@ -80,17 +127,10 @@ Error signRequest(const std::string& rsaPrivateKey,
    return Success();
 }
 
-Error verifyRequestSignature(const std::string& rsaPublicKey,
-                             const http::Request& request,
-                             bool includeUsername)
-{
-   return verifyRequestSignature(rsaPublicKey, std::string(), request, includeUsername);
-}
-
-Error verifyRequestSignature(const std::string& rsaPublicKey,
-                             const std::string& expectedUser,
-                             const http::Request& request,
-                             bool includeUsername)
+Error verifyRequestSignatureWith(const VerifyFunction& verify,
+                                 const std::string& expectedUser,
+                                 const http::Request& request,
+                                 bool includeUsername)
 {
    // get signature from request
    std::string signature = request.headerValue(kRStudioMessageSignature);
@@ -191,7 +231,7 @@ Error verifyRequestSignature(const std::string& rsaPublicKey,
       std::string payload = includeUsername ? username + "\n" : std::string();
       payload += (date + "\n" + request.body());
 
-      error = core::system::crypto::rsaVerify(payload, decodedSignature, rsaPublicKey);
+      error = verify(payload, decodedSignature);
       if (error)
          return error;
    }
@@ -202,16 +242,75 @@ Error verifyRequestSignature(const std::string& rsaPublicKey,
       std::string payload1 = systemUsername + "\n" + date + "\n" + request.body();
       std::string payload2 = displayUsername + "\n" + date + "\n" + request.body();
 
-      error = core::system::crypto::rsaVerify(payload1, decodedSignature, rsaPublicKey);
+      error = verify(payload1, decodedSignature);
       if (error)
       {
-         error = core::system::crypto::rsaVerify(payload2, decodedSignature, rsaPublicKey);
+         error = verify(payload2, decodedSignature);
          if (error)
             return error;
       }
    }
 
    return Success();
+}
+
+} // anonymous namespace
+
+Error signRequest(const std::string& rsaPrivateKey,
+                  http::Request& request,
+                  bool includeUsername)
+{
+   return signRequestWith(
+      [&](const std::string& payload, std::string* pSignature) {
+         return crypto::rsaSign(payload, rsaPrivateKey, pSignature);
+      },
+      request,
+      includeUsername);
+}
+
+Error verifyRequestSignature(const std::string& rsaPublicKey,
+                             const http::Request& request,
+                             bool includeUsername)
+{
+   return verifyRequestSignature(rsaPublicKey, std::string(), request, includeUsername);
+}
+
+Error verifyRequestSignature(const std::string& rsaPublicKey,
+                             const std::string& expectedUser,
+                             const http::Request& request,
+                             bool includeUsername)
+{
+   return verifyRequestSignatureWith(
+      [&](const std::string& payload, const std::string& signature) {
+         return crypto::rsaVerify(payload, signature, rsaPublicKey);
+      },
+      expectedUser,
+      request,
+      includeUsername);
+}
+
+Error signRequestWithSecret(const std::string& secret,
+                            http::Request& request)
+{
+   return signRequestWith(
+      [&](const std::string& payload, std::string* pSignature) {
+         return hmacSign(secret, payload, pSignature);
+      },
+      request,
+      true);
+}
+
+Error verifyRequestSignatureWithSecret(const std::string& secret,
+                                       const std::string& expectedUser,
+                                       const http::Request& request)
+{
+   return verifyRequestSignatureWith(
+      [&](const std::string& payload, const std::string& signature) {
+         return hmacVerify(secret, payload, signature);
+      },
+      expectedUser,
+      request,
+      true);
 }
 
 Error signCSRFBypass(const std::string& rsaPrivateKey,

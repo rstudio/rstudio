@@ -38,6 +38,18 @@ core::Error verifyRequestSignature(const std::string& rsaPublicKey,
                                    const core::http::Request& request,
                                    bool includeUsername = true);
 
+// The same signature, made and checked with one secret that both ends hold
+// (HMAC-SHA256) in place of a key pair. For a sender that could read the
+// receiver's private key anyway, as a session's own child processes can. An
+// empty expectedUser accepts either username header, and an empty secret
+// signs and verifies nothing.
+core::Error signRequestWithSecret(const std::string& secret,
+                                  core::http::Request& request);
+
+core::Error verifyRequestSignatureWithSecret(const std::string& secret,
+                                             const std::string& expectedUser,
+                                             const core::http::Request& request);
+
 // Signs the X-RS-CSRF-Bypass header value and sets X-RS-CSRF-Bypass-Sig on the request.
 // No-op if X-RS-CSRF-Bypass is not present.
 core::Error signCSRFBypass(const std::string& rsaPrivateKey,

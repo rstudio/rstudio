@@ -27,6 +27,7 @@
 #include <openssl/hmac.h>
 #include <openssl/bio.h>
 #include <openssl/buffer.h>
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/rand.h>
@@ -154,6 +155,15 @@ Error HMAC_SHA2(const std::string& data,
    {
       return getLastCryptoError(ERROR_LOCATION);
    }
+}
+
+bool constantTimeEquals(const std::string& lhs,
+                        const std::string& rhs)
+{
+   if (lhs.size() != rhs.size())
+      return false;
+
+   return CRYPTO_memcmp(lhs.data(), rhs.data(), lhs.size()) == 0;
 }
 
 Error sha256(const std::string& message,
