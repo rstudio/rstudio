@@ -696,10 +696,14 @@ TEST(SessionFilesUploadTest, HandlerIgnoresAnUploadAbandonedBeforeItsFirstChunk)
 
 TEST(SessionFilesUploadTest, ResponsesEscapeMarkupForTheBrowser)
 {
-   // unzip's output can end up in an error message, and the browser parses
-   // the response as HTML before FileUploadDialog reads it back
+   // the browser parses the response as HTML before FileUploadDialog reads it
+   // back, so markup in an error message must not survive literally; the
+   // markup goes in the error's own message, which is what reaches the body
+   // (a description is an error property, and is not part of the summary)
    const std::string message = "unzip: <b>a.txt</b> & b.txt";
-   Error error = core::systemError(boost::system::errc::io_error, message, ERROR_LOCATION);
+   Error error(boost::system::errc::make_error_code(boost::system::errc::io_error),
+               message,
+               ERROR_LOCATION);
    core::json::JsonRpcResponse jsonRpcResponse;
    jsonRpcResponse.setError(error);
 
