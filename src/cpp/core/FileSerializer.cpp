@@ -585,9 +585,11 @@ Error writeTempFile(TempFile* pTemp,
 }
 
 #ifdef RSTUDIO_UNIT_TESTS_ENABLED
-// See the *ForTesting functions.
-DWORD s_atomicWritePosixRenameCode = ERROR_SUCCESS;
-int s_atomicWritePosixRenameAttempts = 0;
+// See the *ForTesting functions. These are compiled into release builds too,
+// where writes come from several threads at once, so each thread has its own:
+// a test injects, writes and counts on one thread.
+thread_local DWORD s_atomicWritePosixRenameCode = ERROR_SUCCESS;
+thread_local int s_atomicWritePosixRenameAttempts = 0;
 #endif
 
 // The directories where the POSIX rename was refused as unsupported. A

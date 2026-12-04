@@ -132,6 +132,7 @@ void setAtomicWriteRenameFailureForTesting(int errnoValue);
 // fail with the given Win32 error code, as it does on a filesystem without
 // support for it (a network share), which a test has no means of mounting. 0
 // turns the failure off. The count is of every attempt, failed ones included.
+// Both apply to the calling thread only.
 void setAtomicWritePosixRenameFailureForTesting(unsigned long code);
 int atomicWritePosixRenameAttemptsForTesting();
 #endif

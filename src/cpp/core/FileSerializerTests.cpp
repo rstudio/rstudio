@@ -902,11 +902,15 @@ TEST(FileSerializerTest, WriteStringAtomicRetriesPosixRenameAfterOtherFailures)
    FilePath filePath = dir.completePath("state.json");
 
    setAtomicWritePosixRenameFailureForTesting(ERROR_ACCESS_DENIED);
-   int attempts = atomicWritePosixRenameAttemptsForTesting();
 
-   ASSERT_FALSE(writeStringToFileAtomic(filePath, "one\n"));
-   ASSERT_FALSE(writeStringToFileAtomic(filePath, "two\n"));
-   EXPECT_EQ(2, atomicWritePosixRenameAttemptsForTesting() - attempts);
+   // each write may make more than one attempt: the legacy rename is retried
+   // too when something (a scanner) briefly holds the file
+   for (const char* contents : { "one\n", "two\n" })
+   {
+      int attempts = atomicWritePosixRenameAttemptsForTesting();
+      ASSERT_FALSE(writeStringToFileAtomic(filePath, contents));
+      EXPECT_GT(atomicWritePosixRenameAttemptsForTesting(), attempts);
+   }
 
    std::string readback;
    EXPECT_FALSE(readStringFromFile(filePath, &readback));
