@@ -16,11 +16,13 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <vector>
 
 #include <boost/date_time/posix_time/posix_time.hpp>
 
 #include <shared_core/Error.hpp>
 
+#include <core/http/HeaderCookieConstants.hpp>
 #include <core/http/Request.hpp>
 #include <core/http/Util.hpp>
 #include <core/system/Crypto.hpp>
@@ -83,6 +85,48 @@ protected:
 
 std::string SessionSignatureTest::s_publicKey;
 std::string SessionSignatureTest::s_privateKey;
+
+const char* const kUser = "alice";
+const char* const kSecret = "the postback secret of this session";
+const char* const kOtherSecret = "the postback secret of another session";
+
+// a request as a session sends one to itself (see sendSessionRequest)
+void initPostbackRequest(http::Request& request)
+{
+   request.setMethod("POST");
+   request.setUri("/rpc/askpass_completed");
+   request.setBody(R"({"method":"askpass_completed","params":["hunter2"]})");
+   request.setHeader(kDisplayIdentityHeader, kUser);
+   request.setHeader(kSessionPostbackHeader, "1");
+}
+
+std::string httpDateFromNow(int seconds)
+{
+   return http::util::httpDate(
+         boost::posix_time::second_clock::universal_time() +
+         boost::posix_time::seconds(seconds));
+}
+
+// Signs for kUser as signRequestWithSecret does, but with a date of the
+// test's choosing, which the signer itself takes from nobody.
+void signWithSecretAt(const std::string& secret,
+                      const std::string& date,
+                      http::Request& request)
+{
+   std::string payload = std::string(kUser) + "\n" + date + "\n" + request.body();
+
+   std::vector<unsigned char> hmac;
+   Error error = core::system::crypto::HMAC_SHA2(payload, secret, &hmac);
+   ASSERT_FALSE(error) << error.asString();
+
+   std::string signature;
+   error = core::system::crypto::base64Encode(hmac, signature);
+   ASSERT_FALSE(error) << error.asString();
+
+   request.setHeader(kSystemIdentityHeader, kUser);
+   request.setHeader("Date", date);
+   request.setHeader(kRStudioMessageSignature, signature);
+}
 
 } // anonymous namespace
 
@@ -170,6 +214,189 @@ TEST_F(SessionSignatureTest, SignatureWithoutUserVerifiesAndReplacesDate)
    expectDateStampedBetween(request, before, after);
    EXPECT_FALSE(request.containsHeader(kSystemIdentityHeader));
    EXPECT_FALSE(verifyRequestSignature(s_publicKey, request, false));
+}
+
+TEST_F(SessionSignatureTest, SecretSignatureVerifies)
+{
+   http::Request request;
+   initPostbackRequest(request);
+
+   Error error = signRequestWithSecret(kSecret, kUser, request);
+   ASSERT_FALSE(error) << error.asString();
+
+   EXPECT_EQ(request.headerValue(kSystemIdentityHeader), kUser);
+   EXPECT_FALSE(request.headerValue(kRStudioMessageSignature).empty());
+   EXPECT_FALSE(verifyRequestSignatureWithSecret(kSecret, kUser, request));
+
+   // no expected user: a session running as root takes the request's word
+   EXPECT_FALSE(verifyRequestSignatureWithSecret(kSecret, std::string(), request));
+}
+
+// What signRequest does with the headers a request arrives with, a signature
+// made with a secret does too.
+TEST_F(SessionSignatureTest, SecretSignatureReplacesIdentityAndDateOnRequest)
+{
+   http::Request request;
+   initPostbackRequest(request);
+   request.setHeader(kSystemIdentityHeader, "bob");
+   request.setHeader("Date", httpDateFromNow(30));
+
+   boost::posix_time::ptime before = boost::posix_time::second_clock::universal_time();
+   Error error = signRequestWithSecret(kSecret, kUser, request);
+   boost::posix_time::ptime after = boost::posix_time::second_clock::universal_time();
+   ASSERT_FALSE(error) << error.asString();
+
+   EXPECT_EQ(request.headerValue(kSystemIdentityHeader), kUser);
+   expectDateStampedBetween(request, before, after);
+   EXPECT_FALSE(verifyRequestSignatureWithSecret(kSecret, kUser, request));
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(kSecret, "bob", request));
+}
+
+TEST_F(SessionSignatureTest, SecretSignatureRejectsAnotherSecret)
+{
+   http::Request request;
+   initPostbackRequest(request);
+   ASSERT_FALSE(signRequestWithSecret(kOtherSecret, kUser, request));
+
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(kSecret, kUser, request));
+}
+
+TEST_F(SessionSignatureTest, SecretSignatureRejectsChangedBody)
+{
+   http::Request request;
+   initPostbackRequest(request);
+   ASSERT_FALSE(signRequestWithSecret(kSecret, kUser, request));
+
+   request.setBody(R"({"method":"askpass_completed","params":["hunter3"]})");
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(kSecret, kUser, request));
+}
+
+TEST_F(SessionSignatureTest, SecretSignatureRejectsChangedUser)
+{
+   http::Request request;
+   initPostbackRequest(request);
+   ASSERT_FALSE(signRequestWithSecret(kSecret, kUser, request));
+
+   // signed for alice, but the session belongs to bob
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(kSecret, "bob", request));
+
+   // and a request relabelled as bob's no longer matches what was signed
+   request.setHeader(kSystemIdentityHeader, "bob");
+   request.setHeader(kDisplayIdentityHeader, "bob");
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(kSecret, "bob", request));
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(kSecret, std::string(), request));
+}
+
+TEST_F(SessionSignatureTest, SecretSignatureRejectsChangedDate)
+{
+   http::Request request;
+   initPostbackRequest(request);
+   ASSERT_FALSE(signRequestWithSecret(kSecret, kUser, request));
+
+   // still fresh, but not the date that was signed
+   request.setHeader("Date", httpDateFromNow(10));
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(kSecret, kUser, request));
+}
+
+// The signer only signs for the present, so a request that is stale and
+// still correctly signed has to be made by hand. An hour is past any window a
+// session allows.
+TEST_F(SessionSignatureTest, SecretSignatureRejectsStaleRequest)
+{
+   http::Request fresh;
+   initPostbackRequest(fresh);
+   signWithSecretAt(kSecret, httpDateFromNow(0), fresh);
+   EXPECT_FALSE(verifyRequestSignatureWithSecret(kSecret, kUser, fresh));
+
+   http::Request stale;
+   initPostbackRequest(stale);
+   signWithSecretAt(kSecret, httpDateFromNow(-3600), stale);
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(kSecret, kUser, stale));
+}
+
+TEST_F(SessionSignatureTest, SecretSignatureRequiresSignatureAndUser)
+{
+   http::Request unsignedRequest;
+   initPostbackRequest(unsignedRequest);
+   unsignedRequest.setHeader("Date", httpDateFromNow(0));
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(kSecret, kUser, unsignedRequest));
+
+   http::Request request;
+   initPostbackRequest(request);
+   EXPECT_TRUE(signRequestWithSecret(kSecret, std::string(), request));
+   EXPECT_FALSE(request.containsHeader(kRStudioMessageSignature));
+   EXPECT_FALSE(request.containsHeader(kSystemIdentityHeader));
+}
+
+// A session that failed to generate its secret holds an empty one, and so
+// does a process that was not started by the session.
+TEST_F(SessionSignatureTest, EmptySecretSignsAndVerifiesNothing)
+{
+   http::Request request;
+   initPostbackRequest(request);
+   EXPECT_TRUE(signRequestWithSecret(std::string(), kUser, request));
+   EXPECT_FALSE(request.containsHeader(kRStudioMessageSignature));
+
+   ASSERT_FALSE(signRequestWithSecret(kSecret, kUser, request));
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(std::string(), kUser, request));
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(std::string(), std::string(), request));
+}
+
+// rserver's requests keep their key pair, and each kind of signature is
+// rejected where the other is expected.
+TEST_F(SessionSignatureTest, KeyPairAndSecretSignaturesAreNotInterchangeable)
+{
+   http::Request fromServer;
+   initRequest(kUser, fromServer);
+   ASSERT_FALSE(signRequest(s_privateKey, kUser, fromServer));
+
+   EXPECT_FALSE(verifyRequestSignature(s_publicKey, kUser, fromServer));
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(kSecret, kUser, fromServer));
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(s_publicKey, kUser, fromServer));
+
+   http::Request postback;
+   initPostbackRequest(postback);
+   ASSERT_FALSE(signRequestWithSecret(kSecret, kUser, postback));
+   EXPECT_TRUE(verifyRequestSignature(s_publicKey, kUser, postback));
+
+   // a sender that knows only the public key cannot pass it off as the secret
+   http::Request forged;
+   initPostbackRequest(forged);
+   ASSERT_FALSE(signRequestWithSecret(s_publicKey, kUser, forged));
+   EXPECT_TRUE(verifyRequestSignature(s_publicKey, kUser, forged));
+   EXPECT_TRUE(verifyRequestSignatureWithSecret(kSecret, kUser, forged));
+}
+
+// What a session does with a request: the marker picks the credential, and a
+// request passes only when signed with the one its marker names.
+TEST_F(SessionSignatureTest, SessionRequestIsVerifiedWithTheCredentialItsMarkerNames)
+{
+   http::Request fromServer;
+   initRequest(kUser, fromServer);
+   ASSERT_FALSE(signRequest(s_privateKey, kUser, fromServer));
+   EXPECT_FALSE(verifySessionRequestSignature(s_publicKey, kSecret, kUser, fromServer));
+
+   http::Request postback;
+   initPostbackRequest(postback);
+   ASSERT_FALSE(signRequestWithSecret(kSecret, kUser, postback));
+   EXPECT_FALSE(verifySessionRequestSignature(s_publicKey, kSecret, kUser, postback));
+
+   // the same signatures under the other marker
+   fromServer.setHeader(kSessionPostbackHeader, "1");
+   EXPECT_TRUE(verifySessionRequestSignature(s_publicKey, kSecret, kUser, fromServer));
+   postback.setHeader(kSessionPostbackHeader, "0");
+   EXPECT_TRUE(verifySessionRequestSignature(s_publicKey, kSecret, kUser, postback));
+
+   // the public key is no secret: a postback signed with it as one is refused
+   http::Request forged;
+   initPostbackRequest(forged);
+   ASSERT_FALSE(signRequestWithSecret(s_publicKey, kUser, forged));
+   EXPECT_TRUE(verifySessionRequestSignature(s_publicKey, kSecret, kUser, forged));
+
+   // and a session with no secret takes no postbacks at all
+   postback.setHeader(kSessionPostbackHeader, "1");
+   EXPECT_TRUE(verifySessionRequestSignature(s_publicKey, std::string(), kUser, postback));
+   EXPECT_FALSE(verifySessionRequestSignature(s_publicKey, kSecret, kUser, postback));
 }
 
 } // namespace sessions

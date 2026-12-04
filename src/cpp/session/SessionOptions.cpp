@@ -450,15 +450,23 @@ core::ProgramStatus Options::read(int argc, char * const argv[], std::ostream& o
 
    if (verifySignatures_)
    {
-      // generate our own signing key to be used when posting back to ourselves
-      // this key is kept secret within this process and any child processes,
-      // and only allows communication from this rsession process and its children
-      error = core::system::crypto::generateRsaKeyPair(&sessionRsaPublicKey_, &sessionRsaPrivateKey_);
-      if (error)
-         LOG_ERROR(error);
+      // generate our own secret to sign requests with when posting back to
+      // ourselves. it is known only to this process and its child processes
+      // (rpostback among them, which is why it is in the environment), so it
+      // only allows communication from this rsession process and its children.
+      // on failure it stays empty, and no postback request verifies
+      std::vector<unsigned char> secret;
+      error = core::system::crypto::random(32, secret);
+      if (!error)
+         error = core::system::crypto::base64Encode(secret, sessionPostbackSecret_);
 
-      core::system::setenv(kRSessionRsaPublicKey, sessionRsaPublicKey_);
-      core::system::setenv(kRSessionRsaPrivateKey, sessionRsaPrivateKey_);
+      if (error)
+      {
+         LOG_ERROR(error);
+         sessionPostbackSecret_.clear();
+      }
+
+      core::system::setenv(kRSessionPostbackSecret, sessionPostbackSecret_);
    }
 
    // load cran options from repos.conf
