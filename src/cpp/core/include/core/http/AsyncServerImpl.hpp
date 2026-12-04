@@ -668,7 +668,15 @@ private:
          [this](boost::shared_ptr<AsyncConnectionImpl<typename ProtocolType::socket>> connection,
                 http::Request* request)
          {
-            return validateRequest(&connection->socket(), *request, &connection->response());
+            http::Response& response = connection->response();
+            if (validateRequest(&connection->socket(), *request, &response))
+               return true;
+
+            // a refusal that set no status must not read as success
+            if (response.statusCode() == http::status::Ok)
+               response.setStatusCode(http::status::Forbidden);
+
+            return false;
          }
       ));
 

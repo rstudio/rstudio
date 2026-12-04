@@ -60,6 +60,9 @@ void handlePing(const http::Request& request, http::Response* pResponse)
 
 const char* const kRefuseHeader = "X-Test-Refuse";
 
+// Alongside kRefuseHeader, has the server refuse without setting a response.
+const char* const kRefuseSilentlyHeader = "X-Test-Refuse-Silently";
+
 // Set by the test's response filter to the kRefuseHeader value of the request
 // it was shown.
 const char* const kSeenByResponseFilterHeader = "X-Test-Seen-By-Response-Filter";
@@ -73,7 +76,8 @@ const std::string kMultipartBody =
    "hello\r\n"
    "--boundary--\r\n";
 
-// Refuses any request that carries kRefuseHeader.
+// Refuses any request that carries kRefuseHeader, with a 403 unless it also
+// carries kRefuseSilentlyHeader.
 class AdmissionTestServer : public TcpIpAsyncServer
 {
 public:
@@ -87,7 +91,9 @@ protected:
       if (!request.containsHeader(kRefuseHeader))
          return true;
 
-      pResponse->setStatusCode(http::status::Forbidden);
+      if (!request.containsHeader(kRefuseSilentlyHeader))
+         pResponse->setStatusCode(http::status::Forbidden);
+
       return false;
    }
 };
@@ -343,6 +349,15 @@ TEST_F(AsyncServerAdmission, AdmittedRequestReachesFilterAndHandler)
 TEST_F(AsyncServerAdmission, RefusedRequestSkipsFilterAndHandler)
 {
    expectRefused(post("/", refuseHeader(), "", 0));
+}
+
+// A response starts out as 200, which a refusal must not be sent as.
+TEST_F(AsyncServerAdmission, RefusalThatSetsNoResponseIsForbidden)
+{
+   const std::string headers =
+      refuseHeader() + std::string(kRefuseSilentlyHeader) + ": 1\r\n";
+
+   expectRefused(post("/", headers, "", 0));
 }
 
 // The declared megabyte never arrives. A server that buffered the body before
