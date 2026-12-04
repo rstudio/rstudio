@@ -25,9 +25,17 @@ namespace rstudio {
 namespace server_core {
 namespace sessions {
 
+// Signs a request to a session that username owns, and names that user in the
+// X-RStudioSystemUserIdentity header. Neither the username nor the date is
+// read from the request: one forwarded for a client still carries that
+// client's headers (rstudio-pro#13876).
 core::Error signRequest(const std::string& rsaPrivateKey,
-                        core::http::Request& request,
-                        bool includeUsername = true);
+                        const std::string& username,
+                        core::http::Request& request);
+
+// Signs a request that names no user, such as one to the Job Launcher.
+core::Error signRequestWithoutUser(const std::string& rsaPrivateKey,
+                                   core::http::Request& request);
 
 core::Error verifyRequestSignature(const std::string& rsaPublicKey,
                                    const core::http::Request& request,

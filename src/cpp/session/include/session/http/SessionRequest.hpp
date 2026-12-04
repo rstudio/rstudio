@@ -56,7 +56,8 @@ inline core::Error sendSessionRequest(const std::string& uri,
    request.setHeader("Accept", "*/*");
    request.setHeader("Connection", "close");
    request.setHeader("X-Session-Postback", "1");
-   request.setHeader(kRStudioUserIdentityDisplay, core::system::username());
+   const std::string username = core::system::username();
+   request.setHeader(kRStudioUserIdentityDisplay, username);
 
    // generate random CSRF token for request
    std::string token = core::system::generateUuid();
@@ -93,6 +94,7 @@ inline core::Error sendSessionRequest(const std::string& uri,
          // otherwise, we need to authenticate via message signing with RSA crypto
          core::Error error = server_core::sessions::signRequest(
                   core::system::getenv("RSTUDIO_SESSION_RSA_PRIVATE_KEY"),
+                  username,
                   request);
          if (error)
             return error;

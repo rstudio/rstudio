@@ -31,34 +31,19 @@ using namespace core::system;
 #define kRStudioSystemUserIdentity      "X-RStudioSystemUserIdentity"
 #define kRStudioUserIdentityDisplay     "X-RStudioUserIdentity"
 
-Error signRequest(const std::string& rsaPrivateKey,
-                  http::Request& request,
-                  bool includeUsername)
+namespace {
+
+// payloadPrefix is what the signature covers ahead of the date and the body
+Error signRequestPayload(const std::string& rsaPrivateKey,
+                         const std::string& payloadPrefix,
+                         http::Request& request)
 {
-   std::string username;
-   if (includeUsername)
-   {
-      // get request username - this MUST be set
-      // we prefer the system username if present, falling back to the display username
-      username = request.headerValue(kRStudioSystemUserIdentity);
-      if (username.empty())
-         username = request.headerValue(kRStudioUserIdentityDisplay);
+   // including the date in message signatures prevents replay attacks, so it
+   // has to be the time of signing
+   std::string date = http::util::httpDate();
+   request.setHeader("Date", date);
 
-      if (username.empty())
-         return systemError(boost::system::errc::permission_denied, "No user specified", ERROR_LOCATION);
-   }
-
-   // get request date - stamp our own if it is not present
-   // including the date in message signatures prevents replay attacks
-   std::string date = request.headerValue("Date");
-   if (date.empty())
-   {
-      date = http::util::httpDate();
-      request.setHeader("Date", date);
-   }
-
-   std::string payload = includeUsername ? username + "\n" : std::string();
-   payload += (date + "\n" + request.body());
+   std::string payload = payloadPrefix + date + "\n" + request.body();
 
    // calculate message signature
    std::string signature;
@@ -78,6 +63,32 @@ Error signRequest(const std::string& rsaPrivateKey,
    // stamp signature on the request
    request.setHeader(kRStudioMessageSignature, signatureHeader);
    return Success();
+}
+
+} // anonymous namespace
+
+Error signRequest(const std::string& rsaPrivateKey,
+                  const std::string& username,
+                  http::Request& request)
+{
+   if (username.empty())
+   {
+      return systemError(boost::system::errc::permission_denied,
+                         "No user specified",
+                         ERROR_LOCATION);
+   }
+
+   // a session looks for the signed name in the identity headers, and the
+   // display identity can be a different name under proxied authentication
+   request.setHeader(kRStudioSystemUserIdentity, username);
+
+   return signRequestPayload(rsaPrivateKey, username + "\n", request);
+}
+
+Error signRequestWithoutUser(const std::string& rsaPrivateKey,
+                             http::Request& request)
+{
+   return signRequestPayload(rsaPrivateKey, std::string(), request);
 }
 
 Error verifyRequestSignature(const std::string& rsaPublicKey,
