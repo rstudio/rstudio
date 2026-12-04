@@ -103,6 +103,7 @@ import org.rstudio.studio.client.packrat.model.PackratPackageAction;
 import org.rstudio.studio.client.packrat.model.PackratPrerequisites;
 import org.rstudio.studio.client.packrat.model.PackratStatus;
 import org.rstudio.studio.client.panmirror.server.PanmirrorZoteroCollectionSpec;
+import org.rstudio.studio.client.plumber.model.PlumberPublishInfo;
 import org.rstudio.studio.client.plumber.model.PlumberRunCmd;
 import org.rstudio.studio.client.projects.model.NewPackageOptions;
 import org.rstudio.studio.client.projects.model.NewProjectContext;
@@ -5607,6 +5608,18 @@ public class RemoteServer implements Server
    }
 
    @Override
+   public void getPlumberPublishInfo(String path,
+                                     ServerRequestCallback<PlumberPublishInfo> requestCallback)
+   {
+      JSONArray params = new JSONArray();
+      params.set(0, new JSONString(path));
+      sendRequest(RPC_SCOPE,
+            GET_PLUMBER_PUBLISH_INFO,
+            params,
+            requestCallback);
+   }
+
+   @Override
    public void getRSConnectAccountList(
          ServerRequestCallback<JsArray<RSConnectAccount>> requestCallback)
    {
@@ -5688,11 +5701,13 @@ public class RemoteServer implements Server
    @Override
    public void forgetRSConnectDeployments(String sourceFile,
                                           String outputFile,
+                                          boolean sourceIsAppDir,
                                           ServerRequestCallback<VoidResponse> requestCallback)
    {
       JSONArray params = new JSONArrayBuilder()
             .add(sourceFile)
             .add(outputFile)
+            .add(sourceIsAppDir)
             .get();
 
       sendRequest(RPC_SCOPE, FORGET_RSCONNECT_DEPLOYMENTS, params, requestCallback);
@@ -7769,6 +7784,7 @@ public class RemoteServer implements Server
    private static final String CREATE_PLUMBER_API = "create_plumber_api";
    private static final String GET_PLUMBER_VIEWER_TYPE = "get_plumber_viewer_type";
    private static final String GET_PLUMBER_RUN_CMD = "get_plumber_run_cmd";
+   private static final String GET_PLUMBER_PUBLISH_INFO = "get_plumber_publish_info";
 
    private static final String GET_RSCONNECT_ACCOUNT_LIST = "get_rsconnect_account_list";
    private static final String REMOVE_RSCONNECT_ACCOUNT = "remove_rsconnect_account";

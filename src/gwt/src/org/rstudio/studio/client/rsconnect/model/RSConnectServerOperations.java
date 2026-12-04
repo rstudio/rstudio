@@ -41,8 +41,11 @@ public interface RSConnectServerOperations extends QuartoServerOperations
    void getRSConnectDeployments(String sourceFile, String outputFile,
                ServerRequestCallback<JsArray<RSConnectDeploymentRecord>> requestCallback); 
    
+   // sourceIsAppDir: sourceFile is the application's directory, and not a
+   // file the application's directory is to be worked out from
    void forgetRSConnectDeployments(String sourceFile,
                                    String outputFile,
+                                   boolean sourceIsAppDir,
                                    ServerRequestCallback<VoidResponse> requestCallback);
    
    void getDeploymentFiles(String target, 
