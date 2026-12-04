@@ -105,18 +105,14 @@ var tests = [
   { mode: "cpp", lines: ["    #define A \\", T + "b"], expected: "    " },
   { mode: "cpp", lines: [T + "#define A \\", T + "    b"], expected: T },
 
-  // YAML and Python: a tab is not valid there, so the levels stay spaces
-  { mode: "yaml", lines: ["a:", "    b:", "        c:"], expected: "        " },
-  { mode: "yaml", lines: ["a:", "    b: ["], expected: "        " },
-  { mode: "python", lines: ["def f(x):", "    if x:"], expected: "        " },
-  { mode: "python", lines: ["def f(x):", "    if x:", "        y = 1"], expected: "        " },
-
-  // Python: a file that is indented with tabs loses one of them after 'return'
-  { mode: "python", lines: ["def f(x):", T + "if x:", T + T + "return 1"], expected: T },
+  // YAML and Python don't opt in: a tab under spaces is an error in both. The
+  // indent size is not in force, and a level is one tab, as without it.
+  { mode: "yaml", lines: ["a:", T + "b: ["], expected: T + T },
   { mode: "python", lines: ["def f(x):", T + "if x:"], expected: T + T },
+  { mode: "python", lines: ["def f(x):", T + "if x:", T + T + "return 1"], expected: T },
 
-  // Python: with spaces for the Tab key, a level is those spaces as before
-  { mode: "python", softTabs: true, lines: ["def f(x):", T + "if x:"], expected: T + "    " }
+  // Python: with spaces for the Tab key, a level is those spaces
+  { mode: "python", softTabs: true, lines: ["def f(x):", "    if x:"], expected: "        " }
 
 ];
 
@@ -142,7 +138,7 @@ function runTest(test) {
   } else if (test.mode === "yaml") {
     session.setMode(new YamlMode());
   } else if (test.mode === "python") {
-    session.setMode(new PythonMode(false, session));
+    session.setMode(new PythonMode());
   } else {
     // as in autoindent_test_cpp.html: behaviours insert text of their own
     editor.setBehavioursEnabled(false);

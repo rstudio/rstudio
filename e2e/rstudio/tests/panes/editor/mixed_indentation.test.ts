@@ -7,9 +7,10 @@ import { writeAndOpenFile, closeAndDeleteSandboxFiles } from '@utils/files';
 
 // Mixed indentation, the style of R's own sources: a tab character is 8
 // columns wide but one level of indentation is 4, so indentation is written
-// with as many tabs as fit, followed by spaces. It is what the editor does
-// when tabs are not replaced by spaces and the tab character width differs
-// from the tab width.
+// with as many tabs as fit, followed by spaces. It is what the editor does in
+// R and C/C++ files when tabs are not replaced by spaces and the tab character
+// width differs from the tab width. In any other file leading whitespace may
+// be data, and a level of indentation is one tab, as wide as the tab width.
 test.describe('Mixed indentation', () => {
   const sandbox = useSuiteSandbox();
   const prefs = [
@@ -32,10 +33,12 @@ test.describe('Mixed indentation', () => {
     'mixed_text.txt',
     'mixed_mindmap.mmd',
     'mixed_call.lua',
+    'mixed_script.py',
     'mixed_braces.R',
     'mixed_braces_string.R',
-    'mixed_fence.Rmd',
-    'mixed_fence_unindented.Rmd',
+    'mixed_levels.cpp',
+    'mixed_spaces.R',
+    'mixed_spaces.py',
     '.gitignore',
     'Makefile',
     'GNUmakefile',
@@ -192,7 +195,7 @@ z
   test('Reindent Lines leaves the text of a here-document alone', async ({ rstudioPage: page }) => {
     const content = `\`\`\`{sh}
         echo a
-        cat <<EOF
+cat <<EOF
         one
 
 two
@@ -205,11 +208,10 @@ echo b
 
     const editor = new AceEditor(page, '');
     await expect.poll(() => editor.getValue()).toContain('cat <<EOF');
-    await expect.poll(() => editor.getTabString()).toBe('    ');
 
     // from the command (line 3) through the one after its text: the command
-    // is indented like the one above it, written as a tab, and the text and
-    // the line that ends it stay what the shell is to read
+    // is indented like the one above it, and the text and the line that ends
+    // it stay what the shell is to read
     await editor.gotoLine(3, 0);
     await editor.focus();
     for (let i = 0; i < 5; i++)
@@ -217,49 +219,7 @@ echo b
     await page.keyboard.press('Shift+End');
     await executeCommand(page, 'reindent');
 
-    await expect.poll(() => editor.getValue()).toBe(content.replace('        cat', '\tcat'));
-
-    // Tab on the command through the line that ends its text: the command
-    // moves a level in, and the here-document stays where it is
-    await editor.gotoLine(3, 0);
-    for (let i = 0; i < 4; i++)
-      await page.keyboard.press('Shift+ArrowDown');
-    await page.keyboard.press('Shift+End');
-    await page.keyboard.press('Tab');
-
-    await expect.poll(() => editor.getValue()).toBe(content.replace('        cat', '\t    cat'));
-  });
-
-  test('Tab in a here-document inserts a tab character', async ({ rstudioPage: page }) => {
-    const content = `\`\`\`{sh}
-cat <<-EOF
-one
-EOF
-echo b
-\`\`\`
-`;
-
-    await writeAndOpenFile(page, sandbox.dir, 'mixed_heredoc.Rmd', content);
-
-    const editor = new AceEditor(page, '');
-    await expect.poll(() => editor.getValue()).toContain('cat <<-EOF');
-    await expect.poll(() => editor.getTabString()).toBe('    ');
-
-    // the shell strips tabs, and only tabs, from the text after '<<-' and
-    // from the line that ends it; the command after it is indented as usual
-    await editor.focus();
-    for (const line of [3, 4, 5]) {
-      await editor.gotoLine(line, 0);
-      await page.keyboard.press('Tab');
-    }
-
-    await expect.poll(() => editor.getValue()).toBe(`\`\`\`{sh}
-cat <<-EOF
-\tone
-\tEOF
-    echo b
-\`\`\`
-`);
+    await expect.poll(() => editor.getValue()).toBe(content.replace('cat <<EOF', '        cat <<EOF'));
   });
 
   test('a snippet is indented with tabs then spaces', async ({ rstudioPage: page }) => {
@@ -329,7 +289,7 @@ cat <<-EOF
 `);
   });
 
-  test('YAML, Python and fenced examples keep the spaces they are indented with', async ({ rstudioPage: page }) => {
+  test('an R Markdown document keeps the whitespace it is given', async ({ rstudioPage: page }) => {
     const content = `---
 output:
     html_document:
@@ -360,53 +320,58 @@ f <- function() {
 
     const editor = new AceEditor(page, '');
     await expect.poll(() => editor.getValue()).toContain('html_document');
-    await expect.poll(() => editor.getTabString()).toBe('    ');
 
-    // a fenced block, after '        example' (line 22): it is quoted text
+    // A tab in front of a chunk fence, in the YAML header or under the spaces
+    // of a Python block changes what the text means, and a mode opts in for a
+    // whole document. So a level is one tab here, as wide as the tab width.
+    await expect.poll(() => editor.getTabString()).toBe('\t');
+    expect(await editor.getTabSize()).toBe(4);
+
+    // a fenced block, after '        example' (line 22)
     await editor.gotoLine(22, 15);
     await editor.focus();
     await editor.paste('\n        more');
     await expect.poll(() => editor.getLine(22)).toBe('        more');
 
-    // R, after '    if (x) {' (line 15): two levels are a tab, as elsewhere
-    await editor.gotoLine(15, 12);
-    await page.keyboard.press('Enter');
-    await expect.poll(() => editor.getLine(15)).toBe('\t');
+    // R, after '        y' (line 16): in an R file these would become a tab
+    await editor.gotoLine(16, 9);
+    await editor.paste('\n        z');
+    await expect.poll(() => editor.getLine(16)).toBe('        z');
 
-    // Python, after '        y = 1' (line 10): a tab under spaces is a TabError
+    // Python, after '        y = 1' (line 10)
     await editor.gotoLine(10, 13);
     await page.keyboard.press('Enter');
     await expect.poll(() => editor.getLine(10)).toBe('        ');
-    await page.keyboard.press('Tab');
-    await expect.poll(() => editor.getLine(10)).toBe('            ');
-    await page.keyboard.press('Backspace');
-    await expect.poll(() => editor.getLine(10)).toBe('        ');
 
-    // YAML, after '        toc: true' (line 4): a tab is not valid indentation,
-    // on the line that opens a block scalar either
+    // YAML, after '        toc: true' (line 4)
     await editor.gotoLine(4, 17);
     await editor.paste('\n        description: |\n            text');
     await expect.poll(() => editor.getLine(4)).toBe('        description: |');
     expect(await editor.getLine(5)).toBe('            text');
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('Tab');
-    await expect.poll(() => editor.getLine(6)).toMatch(/^ +$/);
   });
 
-  // in a fixed-width record columns are counted in characters, and leading
-  // spaces are part of a pattern in a .gitignore
-  for (const textFile of ['mixed_text.txt', '.gitignore']) {
-    test(`${textFile} keeps the spaces it is given`, async ({ rstudioPage: page }) => {
+  // In a fixed-width record columns are counted in characters, leading spaces
+  // are part of a pattern in a .gitignore, the depth of a Mermaid mindmap node
+  // is the length of its whitespace, and Python raises TabError for a tab
+  // under spaces. None of these modes says its indentation can be written
+  // another way, and neither do the modes that come with Ace (Lua).
+  const otherFiles = ['mixed_text.txt', '.gitignore', 'mixed_mindmap.mmd', 'mixed_call.lua', 'mixed_script.py'];
+  for (const otherFile of otherFiles) {
+    test(`${otherFile} keeps the spaces it is given`, async ({ rstudioPage: page }) => {
       const content = `record
 
 `;
 
       await setPref(page, 'reindent_on_paste', false);
-      await writeAndOpenFile(page, sandbox.dir, textFile, content);
+      await writeAndOpenFile(page, sandbox.dir, otherFile, content);
 
       const editor = new AceEditor(page, '');
       await expect.poll(() => editor.getValue()).toContain('record');
-      await expect.poll(() => editor.getTabString()).toBe('    ');
+
+      // as without a tab character width: a level is one tab, drawn as wide
+      // as the tab width
+      await expect.poll(() => editor.getTabString()).toBe('\t');
+      expect(await editor.getTabSize()).toBe(4);
 
       await editor.gotoLine(2, 0);
       await editor.focus();
@@ -415,60 +380,72 @@ f <- function() {
 
       await editor.gotoLine(3, 0);
       await page.keyboard.press('Tab');
-      await page.keyboard.press('Tab');
-      await expect.poll(() => editor.getLine(2)).toBe('        ');
+      await expect.poll(() => editor.getLine(2)).toBe('\t');
     });
   }
 
-  test('a Mermaid mindmap keeps the spaces its levels are counted in', async ({ rstudioPage: page }) => {
-    const content = `mindmap
-    root
-        child
+  test('a C++ file is indented with tabs then spaces', async ({ rstudioPage: page }) => {
+    const content = `void f() {
+    if (x) {
+    }
+}
 `;
 
-    await writeAndOpenFile(page, sandbox.dir, 'mixed_mindmap.mmd', content);
+    await writeAndOpenFile(page, sandbox.dir, 'mixed_levels.cpp', content);
 
     const editor = new AceEditor(page, '');
-    await expect.poll(() => editor.getValue()).toContain('child');
+    await expect.poll(() => editor.getValue()).toContain('if (x)');
     await expect.poll(() => editor.getTabString()).toBe('    ');
+    expect(await editor.getTabSize()).toBe(8);
 
-    // a tab is one character, so a node behind one would read as shallower
-    // than its parent
-    await editor.gotoLine(2, 8);
+    // Enter after '    if (x) {' (line 2): two levels are eight columns, a tab
+    await editor.gotoLine(2, 12);
     await editor.focus();
     await page.keyboard.press('Enter');
-    await page.keyboard.press('Tab');
-    await page.keyboard.type('sibling');
-    await expect.poll(() => editor.getLine(2)).toBe('        sibling');
+    await expect.poll(() => editor.getLine(2)).toBe('\t');
 
-    await editor.gotoLine(4, 13);
-    await page.keyboard.press('Enter');
-    await page.keyboard.type('other');
-    await expect.poll(() => editor.getLine(4)).toBe('        other');
+    await page.keyboard.press('Tab');
+    await expect.poll(() => editor.getLine(2)).toBe('\t    ');
   });
 
-  test('Lua is indented with spaces, so that a closed call takes a level off', async ({ rstudioPage: page }) => {
-    const content = `function f()
-    print(
-end
+  test('with spaces for Tab, a level is the tab width in every file', async ({ rstudioPage: page }) => {
+    const content = `record
+
 `;
 
-    await writeAndOpenFile(page, sandbox.dir, 'mixed_call.lua', content);
+    await setPref(page, 'use_spaces_for_tab', true);
 
-    const editor = new AceEditor(page, '');
-    await expect.poll(() => editor.getValue()).toContain('print(');
-    await expect.poll(() => editor.getTabString()).toBe('    ');
+    try {
+      // Ace indents by the indent size only in a mode that opts in, and by
+      // the tab size in any other: there the tab size has to be the tab
+      // width, or Tab would insert as many spaces as a tab character is wide.
+      await writeAndOpenFile(page, sandbox.dir, 'mixed_spaces.py', content);
 
-    // two levels would be one tab, which the mode can't take a level off
-    await editor.gotoLine(2, 10);
-    await editor.focus();
-    await page.keyboard.press('Enter');
-    await page.keyboard.type('x)');
-    await expect.poll(() => editor.getLine(2)).toBe('        x)');
+      const python = new AceEditor(page, '');
+      await expect.poll(() => python.getValue()).toContain('record');
+      await expect.poll(() => python.getTabString()).toBe('    ');
+      expect(await python.getTabSize()).toBe(4);
 
-    await page.keyboard.press('Enter');
-    await page.keyboard.type('y');
-    await expect.poll(() => editor.getLine(3)).toBe('    y');
+      await python.gotoLine(2, 0);
+      await python.focus();
+      await page.keyboard.press('Tab');
+      await expect.poll(() => python.getLine(1)).toBe('    ');
+
+      // an R file has both sizes: a tab that is already there is drawn wider
+      await writeAndOpenFile(page, sandbox.dir, 'mixed_spaces.R', content);
+
+      const r = new AceEditor(page, '');
+      await expect.poll(() => r.getValue()).toContain('record');
+      await expect.poll(() => r.getTabString()).toBe('    ');
+      expect(await r.getTabSize()).toBe(8);
+
+      await r.gotoLine(2, 0);
+      await r.focus();
+      await page.keyboard.press('Tab');
+      await expect.poll(() => r.getLine(1)).toBe('    ');
+    } finally {
+      await setPref(page, 'use_spaces_for_tab', false);
+    }
   });
 
   test('Enter between braces writes both new lines as tabs then spaces', async ({ rstudioPage: page }) => {
@@ -511,67 +488,6 @@ end
     await expect.poll(() => stringEditor.getLine(3)).toBe('        }"');
   });
 
-  test('Reindent Lines keeps the spaces in front of a chunk fence', async ({ rstudioPage: page }) => {
-    // a chunk in a list item: its fences are found after four spaces, and
-    // not after the tab that four columns are written as here
-    const content = `- item
-
-    \`\`\`{sh}
-    echo a
-    echo b
-    \`\`\`
-
-prose
-`;
-
-    await setPref(page, 'num_spaces_for_tab', 2);
-    await setPref(page, 'tab_character_width', 4);
-
-    try {
-      await writeAndOpenFile(page, sandbox.dir, 'mixed_fence.Rmd', content);
-
-      const editor = new AceEditor(page, '');
-      await expect.poll(() => editor.getValue()).toContain('echo b');
-      await expect.poll(() => editor.getTabString()).toBe('  ');
-
-      // the second command (line 5) and the fence under it
-      await editor.gotoLine(5, 0);
-      await editor.focus();
-      await page.keyboard.press('Shift+ArrowDown');
-      await page.keyboard.press('Shift+End');
-      await executeCommand(page, 'reindent');
-
-      await expect.poll(() => editor.getValue()).toBe(content.replace('    echo b', '\techo b'));
-
-      // A fence at the margin is indented like the command above it, as it
-      // is without mixed indentation. In spaces it still ends the chunk.
-      const unindented = `\`\`\`{sh}
-    echo a
-    echo b
-\`\`\`
-
-prose
-`;
-
-      await writeAndOpenFile(page, sandbox.dir, 'mixed_fence_unindented.Rmd', unindented);
-
-      const other = new AceEditor(page, '');
-      await expect.poll(() => other.getValue()).toContain('prose');
-
-      await other.gotoLine(3, 0);
-      await other.focus();
-      await page.keyboard.press('Shift+ArrowDown');
-      await page.keyboard.press('Shift+End');
-      await executeCommand(page, 'reindent');
-
-      await expect.poll(() => other.getLine(2)).toBe('\techo b');
-      await expect.poll(() => other.getLine(3)).toBe('    \`\`\`');
-    } finally {
-      await setPref(page, 'num_spaces_for_tab', 4);
-      await setPref(page, 'tab_character_width', 8);
-    }
-  });
-
   // 'Makefile' is one of the names RStudio forces tabs for; 'GNUmakefile' only
   // has the editor mode to say that its recipe lines start with a tab
   for (const makefile of ['Makefile', 'GNUmakefile']) {
@@ -586,6 +502,9 @@ prose
       const editor = new AceEditor(page, '');
       await expect.poll(() => editor.getValue()).toContain('echo hello');
       await expect.poll(() => editor.getTabString()).toBe('\t');
+
+      // a level is one tab whatever its size, so it is drawn at its own width
+      expect(await editor.getTabSize()).toBe(8);
 
       await editor.gotoLine(3, 0);
       await editor.focus();

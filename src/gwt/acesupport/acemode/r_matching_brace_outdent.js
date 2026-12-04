@@ -32,7 +32,7 @@ define("mode/r_matching_brace_outdent", ["require", "exports", "module"], functi
       if (!session.getUseMixedIndent() || session.$continuesString(row))
          return indent;
 
-      return session.normalizeIndent(indent, row);
+      return session.normalizeIndent(indent);
    }
 
    (function() {
