@@ -495,6 +495,7 @@ json::Object projectConfigJson(const r_util::RProjectConfig& config)
    configJson["enable_code_indexing"] = config.enableCodeIndexing;
    configJson["use_spaces_for_tab"] = config.useSpacesForTab;
    configJson["num_spaces_for_tab"] = config.numSpacesForTab;
+   configJson["tab_character_width"] = config.tabCharacterWidth;
    configJson["use_native_pipe_operator"] = config.useNativePipeOperator;
    configJson["auto_append_newline"] = config.autoAppendNewline;
    configJson["strip_trailing_whitespace"] = config.stripTrailingWhitespace;
@@ -884,6 +885,14 @@ Error writeProjectConfig(const json::Object& configJson)
    // explicit empty string from the Appearance pane clears the project override
    config.editorTheme = resolveWrittenEditorTheme(existingConfig.editorTheme, configJson);
 
+   // tab character width -- likewise, a missing key preserves the existing value
+   error = json::getOptionalParam(configJson,
+                                  "tab_character_width",
+                                  existingConfig.tabCharacterWidth,
+                                  &(config.tabCharacterWidth));
+   if (error)
+      return error;
+
    // project id
    config.projectId = existingConfig.projectId;
 
@@ -943,8 +952,14 @@ Error writeProjectOptions(const json::JsonRpcRequest& request,
    if (error)
       return error;
 
-   // read the build options
+   // read the build options. start from the stored ones: the configure
+   // settings are not part of the project options the client sends (they
+   // are set with set_build_configure_options), and must survive this write
    RProjectBuildOptions buildOptions;
+   error = s_projectContext.readBuildOptions(&buildOptions);
+   if (error)
+      LOG_ERROR(error);
+
    error = rProjectBuildOptionsFromJson(buildOptionsJson, &buildOptions);
    if (error)
       return error;

@@ -440,6 +440,7 @@ oop.inherits(GitDiffSplitView, SplitDiffView);
 
    this.syncTabSize = function() {
       this.baseEditor.session.setTabSize(this.liveEditor.session.getTabSize());
+      this.baseEditor.session.setIndentSize(this.liveEditor.session.getOption("indentSize"));
    };
 
    // Both sides wrap at the live editor's effective wrap column, whether that

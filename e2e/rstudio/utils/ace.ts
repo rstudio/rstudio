@@ -98,6 +98,7 @@ export namespace Ace {
     // (e.g. an open raw string) save the tokenizer stack instead
     getState(row: number): string | string[];
     getTabString(): string;
+    getTabSize(): number;
     getTokens(row: number): unknown[];
     getTokenAt(row: number, column: number): unknown | null;
     getMarkers(inFront?: boolean): Record<string, unknown>;
@@ -143,6 +144,7 @@ export namespace Ace {
     isRowFullyVisible(row: number): boolean;
     find(needle: string): void;
     insert(text: string): void;
+    onPaste(text: string): void;
     navigateLineEnd(): void;
     navigateFileEnd(): void;
     selectAll(): void;

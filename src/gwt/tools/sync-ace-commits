@@ -3,10 +3,11 @@ set -ex
 
 # Pin both the fork and source revision used to generate the shipped bundles.
 # Based on rstudio/parrot-balsam, including the already-shipped tokenizer
-# fixes from rstudio/rstudio-ace#13, bounded diff refinement for #19218, and
-# the gutter keyboard fix for #13787.
+# fixes from rstudio/rstudio-ace#13, bounded diff refinement for #19218, the
+# gutter keyboard fix for #13787, and the indentSize option for #19876
+# (rstudio/rstudio-ace#17).
 REPOSITORY=https://github.com/rstudio/rstudio-ace.git
-REVISION=38c24e50885725d999b59f2278b7a5b87a3cf8f4
+REVISION=2fa2a80bd8418ada245cccb4ebbdf0f673c2c945
 
 TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${TOOLS_DIR}"

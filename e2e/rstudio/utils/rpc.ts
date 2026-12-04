@@ -1,4 +1,4 @@
-import { errors, expect, type Page, type Request, type Response } from '@playwright/test';
+import { errors, expect, type Page, type Request, type Response, type Route } from '@playwright/test';
 import { TIMEOUTS } from '@utils/constants';
 import { DeadlineError, withDeadline } from '@utils/deadline';
 
@@ -96,6 +96,49 @@ export function waitForRpcResponse(
       return body;
     })
     .finally(() => page.off('response', onResponse));
+}
+
+/** Holds back the page's RPCs of one method; see `holdRpc`. */
+export interface HeldRpc {
+  /** Send on the RPCs held so far, and stop holding new ones. */
+  release(): Promise<void>;
+}
+
+/**
+ * Hold back every `method` RPC the page sends from now on, unsent, until
+ * released: for putting the answers a page waits on in a known order.
+ * Release in a `finally`, or a failed test leaves later ones without the RPC.
+ */
+export async function holdRpc(page: Page, method: string): Promise<HeldRpc> {
+  let holding = true;
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+
+  const continued: Promise<void>[] = [];
+  const pattern = `**/rpc/${method}`;
+  const handler = async (route: Route): Promise<void> => {
+    if (!holding)
+      return route.fallback();
+
+    const request = opened.then(() => route.continue());
+    continued.push(request);
+    await request;
+  };
+  await page.route(pattern, handler);
+
+  return {
+    async release(): Promise<void> {
+      holding = false;
+      open();
+
+      // Let the held requests through before removing the route: an unroute
+      // continues them itself, and a request can't be continued twice.
+      await Promise.allSettled(continued);
+      await page.unroute(pattern, handler);
+    },
+  };
 }
 
 const RPC_METHOD = /\/rpc\/([A-Za-z0-9_]+)(?:\?|$)/;

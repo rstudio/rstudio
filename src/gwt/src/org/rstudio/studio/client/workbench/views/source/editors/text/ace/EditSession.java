@@ -124,6 +124,23 @@ public class EditSession extends JavaScriptObject
       this.setTabSize(tabSize);
    }-*/;
 
+   public native final int getIndentSize() /*-{
+      return this.getIndentSize();
+   }-*/;
+
+   public native final void setIndentSize(int indentSize) /*-{
+      this.setIndentSize(indentSize);
+   }-*/;
+
+   public native final void normalizeRowIndents(int startRow, int endRow) /*-{
+      this.normalizeRowIndents(startRow, endRow);
+   }-*/;
+
+   // Whether the mode has rows that can be indented with tabs then spaces.
+   public native final boolean modeAllowsMixedIndent() /*-{
+      return !this.modeAllowsMixedIndent || this.modeAllowsMixedIndent();
+   }-*/;
+
    /**
     * Number of rows
     */

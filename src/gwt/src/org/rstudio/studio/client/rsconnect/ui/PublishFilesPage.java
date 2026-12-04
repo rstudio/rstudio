@@ -26,6 +26,7 @@ import org.rstudio.studio.client.rsconnect.model.RSConnectPublishSource;
 import org.rstudio.studio.client.rsconnect.ui.RSConnectDeploy.ServerType;
 
 import com.google.gwt.resources.client.ImageResource;
+import com.google.gwt.user.client.Command;
 import com.google.gwt.user.client.ui.Widget;
 
 public class PublishFilesPage 
@@ -102,7 +103,23 @@ public class PublishFilesPage
    {
       contents_.onActivate(indicator);
    }
-   
+
+   /**
+    * Whether an account to publish to is selected.
+    */
+   public boolean hasAccount()
+   {
+      return contents_.hasAccount();
+   }
+
+   /**
+    * Set a command to run when the selected account may have changed.
+    */
+   public void setOnAccountChanged(Command cmd)
+   {
+      contents_.setOnAccountChanged(cmd);
+   }
+
    @Override
    protected Widget createWidget()
    {
