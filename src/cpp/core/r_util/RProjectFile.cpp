@@ -27,6 +27,7 @@
 #include <shared_core/SafeConvert.hpp>
 
 #include <core/FileSerializer.hpp>
+#include <core/FileUtils.hpp>
 #include <core/RegexUtils.hpp>
 #include <core/StringUtils.hpp>
 #include <core/YamlUtil.hpp>
@@ -1613,6 +1614,9 @@ FilePath websiteRootDirectory(const FilePath& filePath)
    {
       if (r_util::isWebsiteDirectory(dir))
          return dir;
+
+      if (file_utils::isUncShareRoot(dir))
+         break;
 
       dir = dir.getParent();
    }

@@ -840,6 +840,83 @@ TEST(FileSerializerTest, WriteStringAtomicReplacesFileHeldOpenForRead)
    dir.remove();
 }
 
+#ifdef RSTUDIO_UNIT_TESTS_ENABLED
+
+namespace {
+
+// Turns the injected failure off again however the test ends.
+struct PosixRenameFailureReset
+{
+   ~PosixRenameFailureReset()
+   {
+      setAtomicWritePosixRenameFailureForTesting(ERROR_SUCCESS);
+   }
+};
+
+} // anonymous namespace
+
+// A filesystem without the POSIX-semantics rename (a network share) refuses
+// it on every write, and each refusal there costs round trips to the server.
+// Once a directory has refused, later writes into it go straight to the
+// legacy rename; another directory may be on another filesystem, so it is
+// still asked.
+TEST(FileSerializerTest, WriteStringAtomicRemembersUnsupportedPosixRename)
+{
+   PosixRenameFailureReset reset;
+   FilePath dir = scratchDir();
+
+   for (DWORD code : { ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED })
+   {
+      FilePath codeDir = dir.completePath(std::to_string(code));
+      FilePath subDir = codeDir.completePath("sub");
+      ASSERT_FALSE(subDir.ensureDirectory());
+      FilePath codePath = codeDir.completePath("state.json");
+
+      setAtomicWritePosixRenameFailureForTesting(code);
+      int attempts = atomicWritePosixRenameAttemptsForTesting();
+
+      ASSERT_FALSE(writeStringToFileAtomic(codePath, "one\n"));
+      ASSERT_FALSE(writeStringToFileAtomic(codePath, "two\n"));
+      ASSERT_FALSE(writeStringToFileAtomic(codeDir.completePath("other.json"), "three\n"));
+      EXPECT_EQ(1, atomicWritePosixRenameAttemptsForTesting() - attempts);
+
+      std::string readback;
+      EXPECT_FALSE(readStringFromFile(codePath, &readback));
+      EXPECT_EQ("two\n", readback);
+      EXPECT_EQ(0, countAtomicWriteTempFiles(codeDir));
+
+      ASSERT_FALSE(writeStringToFileAtomic(subDir.completePath("state.json"), "four\n"));
+      EXPECT_EQ(2, atomicWritePosixRenameAttemptsForTesting() - attempts);
+   }
+
+   dir.remove();
+}
+
+// A refusal with any other code says nothing about the filesystem (a filter
+// driver or a file in use answers that way too), so the POSIX rename is tried
+// again on the next write.
+TEST(FileSerializerTest, WriteStringAtomicRetriesPosixRenameAfterOtherFailures)
+{
+   PosixRenameFailureReset reset;
+   FilePath dir = scratchDir();
+   FilePath filePath = dir.completePath("state.json");
+
+   setAtomicWritePosixRenameFailureForTesting(ERROR_ACCESS_DENIED);
+   int attempts = atomicWritePosixRenameAttemptsForTesting();
+
+   ASSERT_FALSE(writeStringToFileAtomic(filePath, "one\n"));
+   ASSERT_FALSE(writeStringToFileAtomic(filePath, "two\n"));
+   EXPECT_EQ(2, atomicWritePosixRenameAttemptsForTesting() - attempts);
+
+   std::string readback;
+   EXPECT_FALSE(readStringFromFile(filePath, &readback));
+   EXPECT_EQ("two\n", readback);
+
+   dir.remove();
+}
+
+#endif // RSTUDIO_UNIT_TESTS_ENABLED
+
 // Neither rename replaces a read-only file, and both answer
 // ERROR_ACCESS_DENIED as they may for a file in use; the attribute tells them
 // apart, so the write fails at once rather than retrying until the deadline.

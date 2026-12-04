@@ -41,6 +41,7 @@
 #include <core/Settings.hpp>
 #include <core/DateTime.hpp>
 #include <core/FileSerializer.hpp>
+#include <core/FileUtils.hpp>
 #include <core/markdown/Markdown.hpp>
 #include <core/system/FileScanner.hpp>
 #include <core/IncrementalCommand.hpp>
@@ -1983,6 +1984,9 @@ bool isUnmonitoredPackageSourceFile(const FilePath& filePath)
             return false;
          }
       }
+
+      if (file_utils::isUncShareRoot(dir))
+         break;
 
       dir = dir.getParent();
    }

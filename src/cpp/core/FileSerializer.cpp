@@ -584,6 +584,41 @@ Error writeTempFile(TempFile* pTemp,
    return Success();
 }
 
+#ifdef RSTUDIO_UNIT_TESTS_ENABLED
+// See the *ForTesting functions.
+DWORD s_atomicWritePosixRenameCode = ERROR_SUCCESS;
+int s_atomicWritePosixRenameAttempts = 0;
+#endif
+
+// The directories where the POSIX rename was refused as unsupported. A
+// refusal is remembered because asking again is not free: a network share
+// refuses every time, at the cost of several round trips to the server per
+// write. Kept per directory, as that is the unit that can't span filesystems.
+// Leaked, as writes may still be in flight during static teardown.
+std::set<std::string>& s_noPosixRenameDirectories = make_leaked<std::set<std::string>>();
+boost::mutex& s_noPosixRenameDirectoriesMutex = make_leaked<boost::mutex>();
+
+bool isPosixRenameUnsupportedIn(const std::string& dir)
+{
+   bool unsupported = false;
+   LOCK_MUTEX(s_noPosixRenameDirectoriesMutex)
+   {
+      unsupported = s_noPosixRenameDirectories.count(dir) != 0;
+   }
+   END_LOCK_MUTEX
+
+   return unsupported;
+}
+
+void setPosixRenameUnsupportedIn(const std::string& dir)
+{
+   LOCK_MUTEX(s_noPosixRenameDirectoriesMutex)
+   {
+      s_noPosixRenameDirectories.insert(dir);
+   }
+   END_LOCK_MUTEX
+}
+
 // Rename tempPath over targetPath with POSIX semantics, which (unlike the
 // legacy rename) supersedes a target that another process has open with
 // FILE_SHARE_DELETE, as our readers do; they keep reading the old contents.
@@ -591,6 +626,15 @@ Error writeTempFile(TempFile* pTemp,
 // it fails with ERROR_INVALID_PARAMETER or ERROR_NOT_SUPPORTED.
 bool posixRename(const FilePath& tempPath, const FilePath& targetPath, DWORD* pCode)
 {
+#ifdef RSTUDIO_UNIT_TESTS_ENABLED
+   s_atomicWritePosixRenameAttempts++;
+   if (s_atomicWritePosixRenameCode != ERROR_SUCCESS)
+   {
+      *pCode = s_atomicWritePosixRenameCode;
+      return false;
+   }
+#endif
+
    HANDLE hFile = ::CreateFileW(
       tempPath.getAbsolutePathW().c_str(),
       DELETE,
@@ -684,10 +728,12 @@ Error replaceFile(const FilePath& tempPath,
    if (options.durable)
       flags |= MOVEFILE_WRITE_THROUGH;
 
+   std::string targetDir = targetPath.getParent().getAbsolutePath();
+   bool posixSupported = !isPosixRenameUnsupportedIn(targetDir);
+
    // A target that another process holds open without FILE_SHARE_DELETE
    // (indexers, antivirus and backup software do so briefly) can't be replaced
    // until it's closed; retry for a while.
-   bool posixSupported = true;
    ptime deadline = microsec_clock::universal_time() + seconds(std::max(options.maxRetrySeconds, 0));
    while (true)
    {
@@ -696,7 +742,11 @@ Error replaceFile(const FilePath& tempPath,
       if (posixSupported)
       {
          renamed = posixRename(tempPath, targetPath, &code);
-         posixSupported = renamed || (code != ERROR_INVALID_PARAMETER && code != ERROR_NOT_SUPPORTED);
+         if (!renamed && (code == ERROR_INVALID_PARAMETER || code == ERROR_NOT_SUPPORTED))
+         {
+            posixSupported = false;
+            setPosixRenameUnsupportedIn(targetDir);
+         }
       }
 
       // Any failure other than a target in use gets the legacy rename as well:
@@ -1120,6 +1170,20 @@ void setAtomicWriteWriteFailureForTesting(int errnoValue)
 void setAtomicWriteRenameFailureForTesting(int errnoValue)
 {
    s_atomicWriteRenameErrno = errnoValue;
+}
+
+#endif
+
+#if defined(RSTUDIO_UNIT_TESTS_ENABLED) && defined(_WIN32)
+
+void setAtomicWritePosixRenameFailureForTesting(unsigned long code)
+{
+   s_atomicWritePosixRenameCode = code;
+}
+
+int atomicWritePosixRenameAttemptsForTesting()
+{
+   return s_atomicWritePosixRenameAttempts;
 }
 
 #endif

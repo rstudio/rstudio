@@ -45,6 +45,13 @@ Error writeFile(const FilePath& filePath, const std::string& content);
 bool isWindowsReservedName(const std::string& name);
 #endif
 
+// True when dir is the root of a Windows UNC share (//server/share), or the
+// server above it. Nothing above a share can be stat'ed, and each attempt is
+// a failed round trip to the server, so a search that walks up through parent
+// directories should end here. Always false off Windows, where a path that
+// starts with two slashes is an ordinary local one.
+bool isUncShareRoot(const FilePath& dir);
+
 Error copyDirectory(const FilePath& sourceDirectory,
                     const FilePath& targetDirectory);
 

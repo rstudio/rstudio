@@ -13,6 +13,7 @@
  *
  */
 
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 
@@ -205,6 +206,23 @@ bool isWindowsReservedName(const std::string& name)
    return false;
 }
 #endif
+
+bool isUncShareRoot(const FilePath& dir)
+{
+#ifdef _WIN32
+   // the forward-slash form, whichever separator the path was written with
+   std::string path = dir.getAbsolutePath();
+   if (path.size() < 3 || path[0] != '/' || path[1] != '/' || path[2] == '/')
+      return false;
+
+   // past the prefix, //server/share has one separator and //server none; a
+   // trailing separator doesn't start another component
+   std::size_t last = path.find_last_not_of('/');
+   return std::count(path.begin() + 2, path.begin() + last + 1, '/') <= 1;
+#else
+   return false;
+#endif
+}
 
 Error copyDirectory(const FilePath& sourceDirectory,
                     const FilePath& targetDirectory)

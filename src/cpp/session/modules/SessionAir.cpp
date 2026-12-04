@@ -23,6 +23,7 @@
 #include <core/Exec.hpp>
 #include <core/FileInfo.hpp>
 #include <core/FileSerializer.hpp>
+#include <core/FileUtils.hpp>
 #include <core/system/FileChangeEvent.hpp>
 
 #include <r/RExec.hpp>
@@ -155,6 +156,9 @@ FilePath findAirTomlPath(const core::FilePath& documentPath)
       }
 
       if (parentPath.getParent() == homeParent)
+         return FilePath();
+
+      if (file_utils::isUncShareRoot(parentPath))
          return FilePath();
 
       auto path = parentPath.getAbsolutePath();
