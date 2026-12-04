@@ -116,6 +116,7 @@ public interface ThemeStyles extends CssResource
    String searchBoxContainer2();
    String searchBox();
    String clearSearch();
+   String searchSuggestPopup();
 
    String dialogAnchorPanel();
    String dialogBottomPanel();

@@ -56,7 +56,8 @@ var PythonHighlightRules = require("mode/python_highlight_rules").PythonHighligh
 var PythonFoldMode = require("ace/mode/folding/pythonic").FoldMode;
 var Range = require("ace/range").Range;
 
-var Mode = function() {
+var Mode = function(suppressHighlighting, session) {
+    this.$session = session;
     this.HighlightRules = PythonHighlightRules;
     this.foldingRules = new PythonFoldMode("\\:");
 };
@@ -71,6 +72,11 @@ oop.inherits(Mode, TextMode);
       return "Python";
    };
 
+   // Python raises TabError for a block indented with tabs under spaces
+   this.allowsMixedIndent = function(state) {
+      return false;
+   };
+
    this.getNextLineIndent = function(state, line, tab, row) {
 
       var indent = this.$getIndent(line);
@@ -81,12 +87,17 @@ oop.inherits(Mode, TextMode);
 
       // detect lines ending with something that should increase indent
       // (nominally, these are open brackets and ':')
+      // where the Tab key is a tab, a tab in the file is one level, however
+      // many spaces 'tab' is
+      var session = this.$session;
+      var usesTabs = !!session && !session.getUseSoftTabs() && /\t$/.test(indent);
+
       if (/[{([:]\s*(?:$|[#])/.test(line))
-         indent += tab;
+         indent += usesTabs ? "\t" : tab;
 
       // decrease indent following things that 'end' a scope
       if (/^\s*(?:break|continue|pass|raise|return)\b/.test(line))
-         indent = indent.substring(0, indent.length - tab.length);
+         indent = indent.substring(0, indent.length - (usesTabs ? 1 : tab.length));
 
       return indent;
 

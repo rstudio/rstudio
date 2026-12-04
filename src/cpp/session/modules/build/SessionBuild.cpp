@@ -17,6 +17,7 @@
 
 #include "session-config.h"
 
+#include <algorithm>
 #include <vector>
 
 #include <boost/utility.hpp>
@@ -26,6 +27,7 @@
 #include <boost/enable_shared_from_this.hpp>
 #include <boost/algorithm/string/split.hpp>
 #include <boost/algorithm/string/join.hpp>
+#include <boost/algorithm/string/predicate.hpp>
 
 #include <core/Exec.hpp>
 #include <core/FileSerializer.hpp>
@@ -34,6 +36,7 @@
 #include <core/system/Process.hpp>
 #include <core/system/Environment.hpp>
 #include <core/system/ShellUtils.hpp>
+#include <core/r_util/RMakefileTargets.hpp>
 #include <core/r_util/RPackageInfo.hpp>
 
 #include <session/SessionOptions.hpp>
@@ -269,9 +272,153 @@ const char * const kCheckPackage = "check-package";
 const char * const kBuildAndReload = "build-all";
 const char * const kBuildIncremental = "build-incremental";
 const char * const kBuildFull = "build-full";
+const char * const kConfigure = "configure";
+const char * const kMakeInstall = "make-install";
+const char * const kMakeTarget = "make-target";
 const char * const kTestFile = "test-file";
 const char * const kTestShiny = "test-shiny";
 const char * const kTestShinyFile = "test-shiny-file";
+
+// Resolve a build directory as the user gives it: an aliased or absolute
+// path, or a path relative to the directory holding the sources.
+FilePath resolveBuildDir(const FilePath& sourcePath, const std::string& buildDir)
+{
+   if (buildDir.empty())
+      return sourcePath;
+
+   if (buildDir == "~" ||
+       boost::algorithm::starts_with(buildDir, "~/") ||
+       FilePath::isRootPath(buildDir))
+   {
+      return module_context::resolveAliasedPath(buildDir);
+   }
+
+   return sourcePath.completeChildPath(buildDir);
+}
+
+// The directory in which configure and make run for a Makefile project.
+// It differs from the build target path (the directory holding the sources)
+// when a configure-based project is built out-of-tree.
+FilePath makefileBuildPath(const projects::RProjectBuildOptions& options)
+{
+   FilePath sourcePath = projects::projectContext().buildTargetPath();
+   if (!r_util::isConfigureDirectory(sourcePath))
+      return sourcePath;
+
+   return resolveBuildDir(sourcePath, options.configureBuildDir);
+}
+
+// How to name a directory in a command run from the project directory:
+// relative to the project when that is shorter, to keep the Build pane's
+// output brief. Canonical paths are compared, since a ".." in a relative
+// path is resolved against the real location of the project directory.
+std::string pathFromProject(const FilePath& path)
+{
+   std::string absolutePath = path.getAbsolutePath();
+
+   FilePath projectPath(projects::projectContext().directory().getCanonicalPath());
+   FilePath canonicalPath(path.getCanonicalPath());
+   if (projectPath.isEmpty() || canonicalPath.isEmpty())
+      return absolutePath;
+
+   std::string relativePath = canonicalPath.getRelativePath(projectPath);
+   if (relativePath.empty() || relativePath.size() >= absolutePath.size())
+      return absolutePath;
+
+   return relativePath;
+}
+
+// Quote a command argument only when the shell would otherwise read it as
+// something else, so that an ordinary path is shown as it would be typed.
+std::string shellArgument(const std::string& arg)
+{
+   static const boost::regex rePlain("[A-Za-z0-9_./+@%=:,-]+");
+   if (boost::regex_match(arg, rePlain))
+      return arg;
+
+   return shell_utils::escape(arg);
+}
+
+// Whether the directory holds the sources of R itself, going by the
+// template for the script that launches the R being built.
+bool isRSourceDirectory(const FilePath& sourcePath)
+{
+   return sourcePath.completeChildPath("src/scripts/R.sh.in").exists();
+}
+
+// The targets worth offering to build in a Makefile project.
+std::vector<std::string> projectMakefileTargets(const FilePath& sourcePath,
+                                                const FilePath& buildPath)
+{
+   // a project which has yet to be configured has no makefile, but
+   // Makefile.in, which configure fills in to make one, has the same rules
+   FilePath makefile = r_util::findMakefile(buildPath);
+   if (makefile.isEmpty() && r_util::isConfigureDirectory(sourcePath))
+      makefile = sourcePath.completeChildPath("Makefile.in");
+
+   // bounds the work done on each request for the targets
+   const uintmax_t kMaxMakefileSize = 4 * 1024 * 1024;
+   if (makefile.isEmpty() || makefile.getSize() > kMaxMakefileSize)
+      return {};
+
+   std::string contents;
+   Error error = core::readStringFromFile(makefile, &contents);
+   if (error)
+   {
+      LOG_ERROR(error);
+      return {};
+   }
+
+   return r_util::makefileTargets(contents);
+}
+
+// The target which runs a project's tests: "test" for most projects, and
+// "check" for those which follow the GNU conventions, as R does.
+std::string makefileTestTarget(const std::vector<std::string>& targets)
+{
+   for (const char* name : { "test", "check" })
+   {
+      if (std::find(targets.begin(), targets.end(), name) != targets.end())
+         return name;
+   }
+
+   return "test";
+}
+
+const std::size_t kMaxRecentMakeTargets = 5;
+
+FilePath recentMakeTargetsPath()
+{
+   return projects::projectContext().scratchPath().completeChildPath("build_make_targets");
+}
+
+// What the user last asked make for with Make Target, most recent first.
+std::vector<std::string> recentMakeTargets()
+{
+   std::vector<std::string> targets;
+   FilePath path = recentMakeTargetsPath();
+   if (!path.exists())
+      return targets;
+
+   Error error = core::readStringVectorFromFile(path, &targets);
+   if (error)
+      LOG_ERROR(error);
+
+   return targets;
+}
+
+void addRecentMakeTarget(const std::string& target)
+{
+   std::vector<std::string> targets = recentMakeTargets();
+   targets.erase(std::remove(targets.begin(), targets.end(), target), targets.end());
+   targets.insert(targets.begin(), target);
+   if (targets.size() > kMaxRecentMakeTargets)
+      targets.resize(kMaxRecentMakeTargets);
+
+   Error error = core::writeStringVectorToFile(recentMakeTargetsPath(), targets);
+   if (error)
+      LOG_ERROR(error);
+}
 
 class Build : boost::noncopyable,
               public boost::enable_shared_from_this<Build>
@@ -373,9 +520,25 @@ private:
       }
       else if (config.buildType == r_util::kBuildTypeMakefile)
       {
+         FilePath buildPath = makefileBuildPath(options_);
+
+         // A build of R runs the R it has just built, which warns each time
+         // it starts if R_HOME names another installation -- here, the one
+         // this session runs. Other projects keep these variables, as their
+         // makefiles may use them to find the session's R.
+         if (isRSourceDirectory(buildTargetPath))
+         {
+            for (const char* name : { "R_HOME", "R_SHARE_DIR", "R_INCLUDE_DIR", "R_DOC_DIR" })
+               core::system::unsetenv(&environment, name);
+         }
+
          options.environment = environment;
-         options.workingDir = buildTargetPath;
-         executeMakefileBuild(type, buildTargetPath, options, cb);
+         options.workingDir = buildPath;
+
+         if (type == kConfigure)
+            executeConfigure(buildTargetPath, buildPath, options, cb);
+         else
+            executeMakefileBuild(type, subType, buildTargetPath, buildPath, options, cb);
       }
       else if (config.buildType == r_util::kBuildTypeWebsite)
       {
@@ -1445,28 +1608,94 @@ private:
       }
    }
 
+   void executeConfigure(const FilePath& sourcePath,
+                         const FilePath& buildPath,
+                         const core::system::ProcessOptions& options,
+                         const core::system::ProcessCallbacks& cb)
+   {
+      if (!r_util::isConfigureDirectory(sourcePath))
+      {
+         boost::format fmt("ERROR: The project directory does "
+                           "not contain a configure script\n"
+                           "so the project cannot be configured.\n\n"
+                           "Project directory: %1%\n");
+         terminateWithError(boost::str(
+                 fmt % module_context::createAliasedPath(sourcePath)));
+         return;
+      }
+
+      Error error = buildPath.ensureDirectory();
+      if (error)
+      {
+         terminateWithError("creating build directory", error);
+         return;
+      }
+
+      // like the make arguments, the configure arguments are the user's own
+      // shell text (e.g. CC=clang 'CFLAGS=-g -O2'), so they are not escaped
+      std::string cmd = shell_utils::ShellCommand(sourcePath.completeChildPath("configure"));
+      if (!options_.configureArgs.empty())
+         cmd += " " + options_.configureArgs;
+
+      // configure has no equivalent of make's -C, so an out-of-tree
+      // build directory is named on a line of its own
+      std::string preamble = "==> " + cmd + "\n";
+      if (!(buildPath == sourcePath))
+         preamble += "Build directory: " + pathFromProject(buildPath) + "\n";
+
+      enqueBuildOutput(module_context::kCompileOutputCommand, preamble + "\n");
+      successMessage_ = "\nConfigure completed";
+
+      module_context::processSupervisor().runCommand(cmd,
+                                                     options,
+                                                     cb);
+   }
+
    void executeMakefileBuild(const std::string& type,
-                             const FilePath& targetPath,
+                             const std::string& subType,
+                             const FilePath& sourcePath,
+                             const FilePath& buildPath,
                              const core::system::ProcessOptions& options,
                              const core::system::ProcessCallbacks& cb)
    {
-      // validate that there is a Makefile file
-      FilePath makefilePath = targetPath.completeChildPath("Makefile");
-      if (!makefilePath.exists())
+      // validate that there is a makefile
+      if (r_util::findMakefile(buildPath).isEmpty())
       {
-         boost::format fmt ("ERROR: The build directory does "
-                            "not contain a Makefile\n"
-                            "so the target cannot be built.\n\n"
-                            "Build directory: %1%\n");
+         std::string message;
+         if (r_util::isConfigureDirectory(sourcePath))
+         {
+            message = "ERROR: The build directory has not been configured.\n"
+                      "Use Build -> Run Configure to run configure.\n\n"
+                      "Build directory: %1%\n";
+         }
+         else
+         {
+            message = "ERROR: The build directory does "
+                      "not contain a Makefile\n"
+                      "so the target cannot be built.\n\n"
+                      "Build directory: %1%\n";
+         }
+
+         boost::format fmt(message);
          terminateWithError(boost::str(
-                 fmt % module_context::createAliasedPath(targetPath)));
+                 fmt % module_context::createAliasedPath(buildPath)));
          return;
       }
 
       // install the gcc error parser
-      initErrorParser(targetPath, gccErrorParser(targetPath));
+      initErrorParser(buildPath, gccErrorParser(buildPath));
 
+      // an out-of-tree build is run from the project directory with make's
+      // own -C, so that the command shown in the output says which build
+      // this is
+      core::system::ProcessOptions makeOptions = options;
       std::string make = "make";
+      if (!(buildPath == sourcePath))
+      {
+         makeOptions.workingDir = projects::projectContext().directory();
+         make += " -C " + shellArgument(pathFromProject(buildPath));
+      }
+
       if (!options_.makefileArgs.empty())
          make += " " + options_.makefileArgs;
 
@@ -1477,14 +1706,50 @@ private:
       {
          // cmd = shell_utils::join_and(makeClean, make);
          cmd = make;
+         successMessage_ = "\nBuild completed";
       }
       else if (type == "clean-all")
       {
          cmd = makeClean;
+         successMessage_ = "\nClean completed";
       }
-      
+      else if (type == kTestPackage)
+      {
+         std::string target = makefileTestTarget(projectMakefileTargets(sourcePath, buildPath));
+         cmd = make + " " + target;
+         successMessage_ = "\nTests completed";
+      }
+      else if (type == kMakeInstall)
+      {
+         cmd = make + " install";
+         successMessage_ = "\nInstall completed";
+      }
+      else if (type == kMakeTarget)
+      {
+         // like the make arguments, this is the user's own shell text: it
+         // may name several targets, or set variables (check TESTS='a b')
+         std::string target = string_utils::trimWhitespace(subType);
+         if (target.empty())
+         {
+            terminateWithError("ERROR: No target to make was given.\n");
+            return;
+         }
+
+         addRecentMakeTarget(target);
+         cmd = make + " " + target;
+         successMessage_ = "\nmake " + target + " completed";
+      }
+      else
+      {
+         terminateWithError("ERROR: Makefile projects do not support "
+                            "this build (" + type + ").\n");
+         return;
+      }
+
+      enqueCommandString(cmd);
+
       module_context::processSupervisor().runCommand(cmd,
-                                                     options,
+                                                     makeOptions,
                                                      cb);
    }
 
@@ -2022,6 +2287,86 @@ Error startBuild(const json::JsonRpcRequest& request,
 
 
 
+// Describes how a configure-based Makefile project is (or would be)
+// configured. The build directory defaults to the saved one; the client
+// passes another to ask whether that directory is already configured.
+Error getBuildConfigureContext(const json::JsonRpcRequest& request,
+                               json::JsonRpcResponse* pResponse)
+{
+   std::string buildDir;
+   Error error = json::readParams(request.params, &buildDir);
+   if (error)
+      return error;
+
+   projects::RProjectBuildOptions options;
+   error = projects::projectContext().readBuildOptions(&options);
+   if (error)
+      return error;
+
+   FilePath sourcePath = projects::projectContext().buildTargetPath();
+   FilePath buildPath = buildDir.empty()
+         ? makefileBuildPath(options)
+         : resolveBuildDir(sourcePath, buildDir);
+
+   json::Object contextJson;
+   contextJson["build_dir"] = module_context::createAliasedPath(buildPath);
+   contextJson["args"] = options.configureArgs;
+   contextJson["configured"] = !r_util::findMakefile(buildPath).isEmpty();
+   pResponse->setResult(contextJson);
+
+   return Success();
+}
+
+Error setBuildConfigureOptions(const json::JsonRpcRequest& request,
+                               json::JsonRpcResponse* /*pResponse*/)
+{
+   std::string buildDir, args;
+   Error error = json::readParams(request.params, &buildDir, &args);
+   if (error)
+      return error;
+
+   projects::RProjectBuildOptions options;
+   error = projects::projectContext().readBuildOptions(&options);
+   if (error)
+      return error;
+
+   // keep a build directory inside the source tree relative to it, so the
+   // setting survives the project being moved
+   FilePath sourcePath = projects::projectContext().buildTargetPath();
+   FilePath buildPath = resolveBuildDir(sourcePath, buildDir);
+   if (buildPath == sourcePath)
+      options.configureBuildDir = "";
+   else if (buildPath.isWithin(sourcePath))
+      options.configureBuildDir = buildPath.getRelativePath(sourcePath);
+   else
+      options.configureBuildDir = module_context::createAliasedPath(buildPath);
+
+   options.configureArgs = args;
+
+   return projects::projectContext().writeBuildOptions(options);
+}
+
+// What Make Target can offer: the targets found in the project's makefile,
+// and the ones the user last asked for.
+Error getBuildMakeTargets(const json::JsonRpcRequest& /*request*/,
+                          json::JsonRpcResponse* pResponse)
+{
+   projects::RProjectBuildOptions options;
+   Error error = projects::projectContext().readBuildOptions(&options);
+   if (error)
+      return error;
+
+   FilePath sourcePath = projects::projectContext().buildTargetPath();
+   FilePath buildPath = makefileBuildPath(options);
+
+   json::Object targetsJson;
+   targetsJson["targets"] = json::toJsonArray(projectMakefileTargets(sourcePath, buildPath));
+   targetsJson["recent"] = json::toJsonArray(recentMakeTargets());
+   pResponse->setResult(targetsJson);
+
+   return Success();
+}
+
 Error terminateBuild(const json::JsonRpcRequest& /*request*/,
                      json::JsonRpcResponse* pResponse)
 {
@@ -2362,6 +2707,9 @@ Error initialize()
    initBlock.addFunctions()
       (bind(registerRpcMethod, "start_build", startBuild))
       (bind(registerRpcMethod, "terminate_build", terminateBuild))
+      (bind(registerRpcMethod, "get_build_configure_context", getBuildConfigureContext))
+      (bind(registerRpcMethod, "set_build_configure_options", setBuildConfigureOptions))
+      (bind(registerRpcMethod, "get_build_make_targets", getBuildMakeTargets))
       (bind(registerRpcMethod, "get_cpp_capabilities", getCppCapabilities))
       (bind(registerRpcMethod, "install_build_tools", installBuildTools))
       (bind(registerRpcMethod, "devtools_load_all_path", devtoolsLoadAllPath))

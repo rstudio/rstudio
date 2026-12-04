@@ -7,6 +7,16 @@ import { writeAndOpenFile, closeAndDeleteSandboxFiles } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
 import { clearPref, executeCommand, setPref } from '@utils/commands';
 
+// The parts of an Ace editor that the fold widget click tests reach into.
+type FoldEditor = {
+  container: HTMLElement;
+  session: {
+    foldWidgets: (string | null | undefined)[];
+    getLength(): number;
+    bgTokenizer: { fireUpdateEvent(firstRow: number, lastRow: number): void };
+  };
+};
+
 test.describe('Code folding', () => {
   const sandbox = useSuiteSandbox();
   let consoleActions: ConsolePaneActions;
@@ -20,7 +30,11 @@ test.describe('Code folding', () => {
 
   test.afterEach(async ({ rstudioPage: page }) => {
     await clearPref(page, 'hierarchical_section_folding');
-    await closeAndDeleteSandboxFiles(page, sandbox.dir, ['code_folding.R', 'code_folding.Rmd']);
+    await closeAndDeleteSandboxFiles(page, sandbox.dir, [
+      'code_folding.R',
+      'code_folding.Rmd',
+      'code_folding.yml',
+    ]);
   });
 
   // https://github.com/rstudio/rstudio/issues/18668
@@ -536,5 +550,123 @@ code_2 <- 3
     // '## Section 1.1' folds to row 3 (before # Section 2).
     range = await editor.getFoldWidgetRange(2);
     expect(range?.end.row).toBe(3);
+  });
+
+  // Ace's background tokenizer empties the session's fold widget cache as it
+  // reports the rows it went over (some 700ms after the text last changed),
+  // and the gutter refills the cache only as it next renders. Ace's click
+  // handler reads the cache, so a click in between found no widget and did
+  // nothing; see acemixins/fold_widget_click.js.
+  test('a fold widget clicked right after a tokenizer update still folds', async ({
+    rstudioPage: page,
+  }) => {
+    const content = heredoc`
+      f <- function() {
+        1
+      }
+    `;
+
+    await writeAndOpenFile(page, sandbox.dir, 'code_folding.R', content);
+
+    // (the active editor, which is the one the click below goes to)
+    const editor = new AceEditor(page, '');
+    await expect.poll(() => editor.getFoldWidget(0)).toBe('start');
+
+    const widgetRendered = () =>
+      page.evaluate(() => {
+        const editor = window.rstudio!.documents.activeEditor() as unknown as FoldEditor;
+        return editor.container.querySelector('.ace_fold-widget.ace_open') != null;
+      });
+    await expect.poll(widgetRendered).toBe(true);
+
+    // The update and the click in one task, so that no frame (and no gutter
+    // render) comes between them. A click made by script has no position,
+    // and Ace goes by the position, so the event is built by hand.
+    const cacheEmptied = await page.evaluate(() => {
+      const editor = window.rstudio!.documents.activeEditor() as unknown as FoldEditor;
+      const session = editor.session;
+      const widget = editor.container.querySelector('.ace_fold-widget.ace_open')!;
+      const rect = widget.getBoundingClientRect();
+
+      session.bgTokenizer.fireUpdateEvent(0, session.getLength());
+      const emptied = session.foldWidgets[0] == null;
+      widget.dispatchEvent(
+        new MouseEvent('click', {
+          bubbles: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }),
+      );
+      return emptied;
+    });
+
+    // (were Ace to keep its cache through the update, the click would prove nothing)
+    expect(cacheEmptied).toBe(true);
+    await expect.poll(() => editor.getFoldCount()).toBe(1);
+  });
+
+  // YAML's fold mode finds the widget of a key that a blank line separates
+  // from its value only as it works out the blank row, and working out the
+  // value's row writes the blank row's cache entry as well. So the cache is
+  // right only when the gutter fills it in, row by row: were a click beside
+  // the value to have the value's row worked out on its own, the gutter would
+  // find the blank row's entry in place and never work that row out, leaving
+  // the key without its widget.
+  test('gutter clicks beside a YAML value after a tokenizer update keep its key foldable', async ({
+    rstudioPage: page,
+  }) => {
+    const content = heredoc`
+      key:
+
+        value: 1
+    `;
+
+    await writeAndOpenFile(page, sandbox.dir, 'code_folding.yml', content);
+
+    const keyWidget = () =>
+      page.evaluate(() => {
+        const editor = window.rstudio!.documents.activeEditor() as unknown as FoldEditor;
+        return editor.session.foldWidgets[0];
+      });
+    await expect.poll(keyWidget).toBe('start');
+
+    // (as above: the update and the clicks in one task, with events built by hand)
+    const result = await page.evaluate(() => {
+      const editor = window.rstudio!.documents.activeEditor() as unknown as FoldEditor;
+      const session = editor.session;
+      const cell = Array.from(editor.container.querySelectorAll('.ace_gutter-cell')).find(
+        (candidate) => candidate.textContent?.trim() === '3',
+      )!;
+      const cellRect = cell.getBoundingClientRect();
+      const number = document.createRange();
+      number.selectNodeContents(cell.firstChild!);
+      const numberRect = number.getBoundingClientRect();
+      const clickAt = (clientX: number) =>
+        cell.dispatchEvent(
+          new MouseEvent('click', {
+            bubbles: true,
+            clientX,
+            clientY: cellRect.top + cellRect.height / 2,
+          }),
+        );
+
+      session.bgTokenizer.fireUpdateEvent(0, session.getLength());
+
+      // The line number, then the strip for markers at the gutter's left edge:
+      // Ace's handler does not read the cache for these.
+      clickAt(numberRect.left + numberRect.width / 2);
+      clickAt(cellRect.left + 1);
+      const cachedOutsideFoldColumn = session.foldWidgets.filter((widget) => widget != null).length;
+
+      // The fold widget column, which is empty on the value's row.
+      clickAt(cellRect.right - 2);
+      const keyWidgetAfterFoldColumn = session.foldWidgets[0];
+
+      return { cachedOutsideFoldColumn, keyWidgetAfterFoldColumn };
+    });
+
+    expect(result.cachedOutsideFoldColumn).toBe(0);
+    expect(result.keyWidgetAfterFoldColumn).toBe('start');
+    await expect.poll(keyWidget).toBe('start');
   });
 });

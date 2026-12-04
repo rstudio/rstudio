@@ -51,6 +51,15 @@ if(NOT MSVC)
   # the GCC / Clang counterpart of C4018, for the same reason; set on the target
   # so that it lands after the -Wall added for src/cpp as a whole
   target_compile_options(rstudio-core-synctex PRIVATE -Wno-sign-compare)
+
+  # likewise for the null checks GCC asks for under the -Wnull-dereference we
+  # enable for it in src/cpp
+  target_compile_options(rstudio-core-synctex PRIVATE -Wno-null-dereference)
+endif()
+
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+  # GCC only, and so guarded: clang warns about a -Wno- flag it doesn't know
+  target_compile_options(rstudio-core-synctex PRIVATE -Wno-stringop-truncation)
 endif()
 
 if(WIN32)

@@ -15,6 +15,7 @@
 package org.rstudio.studio.client.workbench.views.buildtools;
 
 import org.rstudio.core.client.CodeNavigationTarget;
+import org.rstudio.core.client.Debug;
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.command.AppCommand;
 import org.rstudio.core.client.command.CommandBinder;
@@ -41,14 +42,18 @@ import org.rstudio.studio.client.projects.model.RProjectConfig;
 import org.rstudio.studio.client.projects.model.RProjectOptions;
 import org.rstudio.studio.client.quarto.QuartoHelper;
 import org.rstudio.studio.client.quarto.model.QuartoConfig;
+import org.rstudio.studio.client.server.ServerError;
+import org.rstudio.studio.client.server.ServerRequestCallback;
 import org.rstudio.studio.client.workbench.commands.Commands;
 import org.rstudio.studio.client.workbench.model.Session;
 import org.rstudio.studio.client.workbench.model.SessionInfo;
 import org.rstudio.studio.client.workbench.ui.PaneManager;
 import org.rstudio.studio.client.workbench.ui.WorkbenchPane;
+import org.rstudio.studio.client.workbench.views.buildtools.events.BuildMakeTargetEvent;
 import org.rstudio.studio.client.workbench.views.buildtools.events.BuildRenderSubTypeEvent;
 import org.rstudio.studio.client.workbench.views.buildtools.events.BuildServeSubTypeEvent;
 import org.rstudio.studio.client.workbench.views.buildtools.model.BookdownFormats;
+import org.rstudio.studio.client.workbench.views.buildtools.model.BuildMakeTargets;
 import org.rstudio.studio.client.workbench.views.buildtools.model.BuildServerOperations;
 
 import com.google.gwt.core.client.GWT;
@@ -199,10 +204,19 @@ public class BuildPane extends WorkbenchPane
          toolbar.addLeftSeparator();
       }
 
+      // makefile projects get the test target of their makefile
+      else if (makefile)
+      {
+         toolbar.addLeftWidget(commands_.testPackage().createToolbarButton());
+         toolbar.addLeftSeparator();
+      }
+
       // create more menu
       if (makefile || website || pkg)
       {
-         ToolbarPopupMenu moreMenu = new ToolbarPopupMenu();
+         ToolbarPopupMenu moreMenu = makefile
+               ? new MakefileMorePopupMenu()
+               : new ToolbarPopupMenu();
 
          if (website)
          {
@@ -223,12 +237,11 @@ public class BuildPane extends WorkbenchPane
             moreMenu.addSeparator();
          }
 
-         else if (makefile)
+         // (a makefile project's menu fills itself in when it is shown)
+         if (!makefile)
          {
-            moreMenu.addItem(commands_.cleanAll().createMenuItem(false));
-            moreMenu.addSeparator();
+            moreMenu.addItem(commands_.buildToolsProjectSetup().createMenuItem(false));
          }
-         moreMenu.addItem(commands_.buildToolsProjectSetup().createMenuItem(false));
 
          // add more menu
          ToolbarMenuButton moreButton = new ToolbarMenuButton(
@@ -344,6 +357,84 @@ public class BuildPane extends WorkbenchPane
       
    }
    
+
+   // The More menu of a Makefile project. It lists the targets the user
+   // last made, so it is filled in again each time it is shown.
+   class MakefileMorePopupMenu extends ToolbarPopupMenu
+   {
+      public MakefileMorePopupMenu()
+      {
+         cleanAllItem_ = commands_.cleanAll().createMenuItem(false);
+         configureBuildItem_ = commands_.configureBuild().createMenuItem(false);
+         makeInstallItem_ = commands_.makeInstall().createMenuItem(false);
+         makeTargetItem_ = commands_.makeTarget().createMenuItem(false);
+         projectSetupItem_ = commands_.buildToolsProjectSetup().createMenuItem(false);
+      }
+
+      @Override
+      public void getDynamicPopupMenu(final ToolbarPopupMenu.DynamicPopupMenuCallback callback)
+      {
+         server_.getBuildMakeTargets(new ServerRequestCallback<BuildMakeTargets>()
+         {
+            @Override
+            public void onResponseReceived(BuildMakeTargets targets)
+            {
+               populate(targets.getRecent());
+               callback.onPopupMenu(MakefileMorePopupMenu.this);
+            }
+
+            @Override
+            public void onError(ServerError error)
+            {
+               // the rest of the menu is of use without the recent targets
+               Debug.logError(error);
+               populate(JsArrayString.createArray().cast());
+               callback.onPopupMenu(MakefileMorePopupMenu.this);
+            }
+         });
+      }
+
+      private void populate(JsArrayString recentTargets)
+      {
+         clearItems();
+
+         addItem(cleanAllItem_);
+         if (session_.getSessionInfo().getBuildToolsConfigure())
+         {
+            addItem(configureBuildItem_);
+         }
+         addSeparator();
+
+         addItem(makeInstallItem_);
+         addSeparator();
+
+         addItem(makeTargetItem_);
+         for (int i = 0; i < recentTargets.length(); i++)
+         {
+            final String target = recentTargets.get(i);
+            String label = AppCommand.formatMenuLabel(
+                  null,
+                  constants_.makeRecentTargetLabel(target),
+                  null);
+            addItem(new MenuItem(label, true, new Command() {
+               @Override
+               public void execute()
+               {
+                  BuildPane.this.fireEvent(new BuildMakeTargetEvent(target));
+               }
+            }));
+         }
+         addSeparator();
+
+         addItem(projectSetupItem_);
+      }
+
+      private final MenuItem cleanAllItem_;
+      private final MenuItem configureBuildItem_;
+      private final MenuItem makeInstallItem_;
+      private final MenuItem makeTargetItem_;
+      private final MenuItem projectSetupItem_;
+   }
 
    class QuartoBookBuildPopupMenu extends ToolbarPopupMenu
    {
@@ -463,6 +554,12 @@ public class BuildPane extends WorkbenchPane
       return compilePanel_.errorList();
    }
    
+   @Override
+   public HandlerRegistration addBuildMakeTargetHandler(BuildMakeTargetEvent.Handler handler)
+   {
+      return handlers_.addHandler(BuildMakeTargetEvent.TYPE, handler);
+   }
+
    @Override
    public HandlerRegistration addBuildRenderSubTypeHandler(BuildRenderSubTypeEvent.Handler handler)
    {
