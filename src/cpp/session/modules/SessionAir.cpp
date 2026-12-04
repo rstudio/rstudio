@@ -158,9 +158,6 @@ FilePath findAirTomlPath(const core::FilePath& documentPath)
       if (parentPath.getParent() == homeParent)
          return FilePath();
 
-      if (file_utils::isUncShareRoot(parentPath))
-         return FilePath();
-
       auto path = parentPath.getAbsolutePath();
 
 #ifdef _WIN32
@@ -171,7 +168,9 @@ FilePath findAirTomlPath(const core::FilePath& documentPath)
       if (count <= 2)
          return FilePath();
 
-      parentPath = parentPath.getParent();
+      parentPath = file_utils::parentForUpwardSearch(parentPath);
+      if (parentPath.isEmpty())
+         return FilePath();
    }
 }
 

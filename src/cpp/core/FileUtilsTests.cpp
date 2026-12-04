@@ -46,35 +46,35 @@ TEST(FileUtilsTest, FirstUnusedPath)
    EXPECT_FALSE(root.removeIfExists());
 }
 
+TEST(FileUtilsTest, ParentForUpwardSearchIsTheParent)
+{
+   FilePath dir;
+   ASSERT_FALSE(FilePath::tempFilePath(dir));
+   EXPECT_EQ(dir.getParent().getAbsolutePath(), parentForUpwardSearch(dir).getAbsolutePath());
+}
+
 #ifdef _WIN32
 
-TEST(FileUtilsTest, IsUncShareRoot)
+TEST(FileUtilsTest, ParentForUpwardSearchEndsAtUncShareRoot)
 {
-   EXPECT_TRUE(isUncShareRoot(FilePath("//server/share")));
-   EXPECT_TRUE(isUncShareRoot(FilePath("//server/share/")));
-   EXPECT_TRUE(isUncShareRoot(FilePath("\\\\server\\share$")));
-   EXPECT_TRUE(isUncShareRoot(FilePath("//server")));
-   EXPECT_TRUE(isUncShareRoot(FilePath("//server/")));
+   EXPECT_TRUE(parentForUpwardSearch(FilePath("//server/share")).isEmpty());
+   EXPECT_TRUE(parentForUpwardSearch(FilePath("//server/share/")).isEmpty());
+   EXPECT_TRUE(parentForUpwardSearch(FilePath("\\\\server\\share$")).isEmpty());
+   EXPECT_TRUE(parentForUpwardSearch(FilePath("//server")).isEmpty());
+   EXPECT_TRUE(parentForUpwardSearch(FilePath("//server/")).isEmpty());
 
-   EXPECT_FALSE(isUncShareRoot(FilePath("//server/share/project")));
-   EXPECT_FALSE(isUncShareRoot(FilePath("\\\\server\\share\\project\\R")));
-   EXPECT_FALSE(isUncShareRoot(FilePath("C:/")));
-   EXPECT_FALSE(isUncShareRoot(FilePath("C:/Users")));
-   EXPECT_FALSE(isUncShareRoot(FilePath("/")));
-   EXPECT_FALSE(isUncShareRoot(FilePath()));
+   EXPECT_EQ("//server/share", parentForUpwardSearch(FilePath("//server/share/project")).getAbsolutePath());
+   EXPECT_EQ("//server/share/project", parentForUpwardSearch(FilePath("\\\\server\\share\\project\\R")).getAbsolutePath());
+   EXPECT_EQ("C:/", parentForUpwardSearch(FilePath("C:/Users")).getAbsolutePath());
 }
 
 // The loop of a search for a file in the parent directories: it has to look
 // in the share root, and at nothing above it.
-TEST(FileUtilsTest, WalkingUpFromUncPathEndsAtShareRoot)
+TEST(FileUtilsTest, UpwardSearchFromUncPathEndsAtShareRoot)
 {
    std::vector<std::string> visited;
-   for (FilePath dir("//server/share/project/R"); !dir.isEmpty(); dir = dir.getParent())
-   {
+   for (FilePath dir("//server/share/project/R"); !dir.isEmpty(); dir = parentForUpwardSearch(dir))
       visited.push_back(dir.getAbsolutePath());
-      if (isUncShareRoot(dir))
-         break;
-   }
 
    std::vector<std::string> expected = {
       "//server/share/project/R",

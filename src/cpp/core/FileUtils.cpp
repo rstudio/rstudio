@@ -38,6 +38,23 @@ namespace file_utils {
 
 namespace {
 
+#ifdef _WIN32
+// Whether dir is the root of a UNC share (//server/share), or the server
+// above it.
+bool isUncShareRoot(const FilePath& dir)
+{
+   // the forward-slash form, whichever separator the path was written with
+   std::string path = dir.getAbsolutePath();
+   if (path.size() < 3 || path[0] != '/' || path[1] != '/' || path[2] == '/')
+      return false;
+
+   // past the prefix, //server/share has one separator and //server none; a
+   // trailing separator doesn't start another component
+   std::size_t last = path.find_last_not_of('/');
+   return std::count(path.begin() + 2, path.begin() + last + 1, '/') <= 1;
+}
+#endif
+
 bool copySourceFile(const FilePath& sourceDir,
                     const FilePath& destDir,
                     const FilePath& sourceFilePath)
@@ -207,21 +224,14 @@ bool isWindowsReservedName(const std::string& name)
 }
 #endif
 
-bool isUncShareRoot(const FilePath& dir)
+FilePath parentForUpwardSearch(const FilePath& dir)
 {
 #ifdef _WIN32
-   // the forward-slash form, whichever separator the path was written with
-   std::string path = dir.getAbsolutePath();
-   if (path.size() < 3 || path[0] != '/' || path[1] != '/' || path[2] == '/')
-      return false;
-
-   // past the prefix, //server/share has one separator and //server none; a
-   // trailing separator doesn't start another component
-   std::size_t last = path.find_last_not_of('/');
-   return std::count(path.begin() + 2, path.begin() + last + 1, '/') <= 1;
-#else
-   return false;
+   if (isUncShareRoot(dir))
+      return FilePath();
 #endif
+
+   return dir.getParent();
 }
 
 Error copyDirectory(const FilePath& sourceDirectory,

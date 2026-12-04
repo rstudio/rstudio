@@ -1615,10 +1615,7 @@ FilePath websiteRootDirectory(const FilePath& filePath)
       if (r_util::isWebsiteDirectory(dir))
          return dir;
 
-      if (file_utils::isUncShareRoot(dir))
-         break;
-
-      dir = dir.getParent();
+      dir = file_utils::parentForUpwardSearch(dir);
    }
 
    return FilePath();

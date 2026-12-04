@@ -1985,10 +1985,7 @@ bool isUnmonitoredPackageSourceFile(const FilePath& filePath)
          }
       }
 
-      if (file_utils::isUncShareRoot(dir))
-         break;
-
-      dir = dir.getParent();
+      dir = file_utils::parentForUpwardSearch(dir);
    }
 
    return false;
