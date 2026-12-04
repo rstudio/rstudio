@@ -238,7 +238,8 @@ installers, run `make-dist-packages.bat` from `package\win32`.
 ## In-app update feed
 
 Open-source RStudio Desktop on macOS and Windows can download and install
-updates itself (`src/node/desktop/src/main/updater.ts`); Pro desktop builds
+updates itself (`src/node/desktop/src/main/updater.ts`); on Linux it only
+announces them, linking the package to download. Pro desktop builds
 (a `.pro` version suffix) are left to Workbench's own distribution. It reads
 the JSON API of the builds
 site, <https://dailies.rstudio.com/json-api/>, which already lists every
@@ -254,11 +255,21 @@ published build with its download link and SHA-256:
 The channel comes from the version's pre-release tag (`release` when there is
 none) and the entry from
 `products.electron.platforms`: `macos` and `macos-zip` on macOS, `windows` on
-Windows. On macOS the zipped `.app` is handed to Electron's `autoUpdater`
+Windows, and on Linux `jammy-<arch>` (the `.deb`) or `rhel9-<arch>` (the
+`.rpm`), chosen by the `ID` and `ID_LIKE` of `/etc/os-release` (or
+`/usr/lib/os-release`), with `-xcopy` appended (the tarball) for a copy that
+does not run from `/usr/lib/rstudio`, where the packages install it. Each Linux
+package is built once, and the site's other Ubuntu and RHEL entries link those
+same files; the release API's build indexes list only these two. Linux is never
+offered "Install and Restart" (#4186 tracks package repositories), but reading
+the site is what tells daily and preview builds about a newer build at all:
+rstudio.org's `check_for_update` answers nothing for them.
+On macOS the zipped `.app` is handed to Electron's `autoUpdater`
 (Squirrel.Mac) through a loopback listener that serves the feed shape Squirrel
 expects; on Windows the desktop downloads the NSIS installer, checks its
 SHA-256, and runs it with `/S /update` once RStudio has quit. When the API has
-no entry for a build (Linux, developer builds, a branch not yet on the site),
+no entry for a build (developer builds, a branch not yet on the site, a Linux
+distribution that is neither Debian- nor RHEL-like),
 the desktop falls back to the session's own check and the "Quit and Download"
 dialog; when only the DMG is listed, that dialog links to it directly.
 
@@ -320,11 +331,13 @@ to the DMG. The site itself names each platform in a per-branch `_index.md`
 (in the `rstudio/latest-builds` repository), so a new platform needs one there
 before it is displayed.
 
-Administrators can keep the update notification but send users to the download
-page instead with the `RSTUDIO_DISABLE_IN_APP_UPDATES` environment variable
-(packaged Desktop builds do not read an `rsession.conf`, so there is no option
-for it); the existing `RSTUDIO_DISABLE_CHECK_FOR_UPDATES` still turns update
-checks off entirely.
+Administrators can turn the builds-site check off with the
+`RSTUDIO_DISABLE_IN_APP_UPDATES` environment variable (packaged Desktop builds
+do not read an `rsession.conf`, so there is no option for it). Only the
+session's check then runs: it still announces new releases, with "Quit and
+Download" sending users to the download page, but daily and preview builds are
+no longer told about newer builds, on any platform. The existing
+`RSTUDIO_DISABLE_CHECK_FOR_UPDATES` still turns update checks off entirely.
 
 For testing a build against another channel or copy of the API, the desktop
 honours `RSTUDIO_UPDATE_API_URL`, `RSTUDIO_UPDATE_CHANNEL` (also enables

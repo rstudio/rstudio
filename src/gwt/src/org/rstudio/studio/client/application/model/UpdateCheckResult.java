@@ -60,11 +60,13 @@ public class UpdateCheckResult extends JavaScriptObject
 
    /**
     * The answer to act on when both the desktop frame and the session have
-    * checked: the desktop's installable update, with the urgency the session
-    * gives it, when both name the same version; otherwise the session's,
-    * whether it reports no update (the release was withdrawn) or another
-    * version (the builds site still lists a withdrawn release, or is ahead
-    * of rstudio.org), which is then offered as a manual download.
+    * checked: the desktop's update (its download and whether it installs),
+    * with the urgency the session gives it and the session's message, which
+    * may say why that release matters, when both name the same version;
+    * otherwise the session's, whether it reports no update (the release was
+    * withdrawn) or another version (the builds site still lists a withdrawn
+    * release, or is ahead of rstudio.org), which is then offered as a manual
+    * download.
     */
    public static UpdateCheckResult reconcile(UpdateCheckResult desktop,
                                              UpdateCheckResult session)
@@ -72,14 +74,20 @@ public class UpdateCheckResult extends JavaScriptObject
       String version = desktop.getUpdateVersion();
       if (version.isEmpty() || !version.equals(session.getUpdateVersion()))
          return session;
-      return desktop.withUrgency(session.getUpdateUrgency());
+
+      String message = session.getUpdateMessage();
+      if (message.isEmpty())
+         message = desktop.getUpdateMessage();
+      return desktop.withSessionAnswer(session.getUpdateUrgency(), message);
    }
 
-   private final native UpdateCheckResult withUrgency(int urgency) /*-{
+   private final native UpdateCheckResult withSessionAnswer(int urgency,
+                                                            String message) /*-{
       var result = {};
       for (var key in this)
          result[key] = this[key];
       result['update-urgent'] = String(urgency);
+      result['update-message'] = message;
       return result;
    }-*/;
 
