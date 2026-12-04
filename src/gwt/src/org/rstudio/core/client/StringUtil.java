@@ -1496,7 +1496,7 @@ public class StringUtil
       SafeMap<Integer, Integer> indentMap = new SafeMap<>();
 
       // use the first 1000 lines in the document
-      int end = Math.min(lines.length() - 1, 1000);
+      int end = Math.min(lines.length(), 1000);
 
       // detect tab counts separately
       int indentedLineCount = 0;
@@ -1564,6 +1564,133 @@ public class StringUtil
          return -1;
 
       return detectedIndentSize;
+   }
+
+   // The width of a tab character in a document found to use mixed
+   // indentation, unless tabs were given another width.
+   public static final int MIXED_INDENT_TAB_WIDTH = 8;
+
+   // Detect "mixed" indentation, the style of R's own sources: a tab character
+   // is 8 columns wide but one level of indentation is narrower, so shallow
+   // lines are indented with spaces and deeper ones with tabs, then spaces.
+   // Returns the indent size, or -1 if the document doesn't look like that
+   // when its tabs are 'tabWidth' columns wide.
+   public static int detectMixedIndent(JsArrayString lines, int tabWidth)
+   {
+      // A level has to land on the tab stops for tabs to stand in for levels,
+      // so only the widths that divide the tab are candidates. Spaces of any
+      // other width align something, such as the arguments of a call.
+      int narrowestIndent = -1;
+      for (int size = 2; size < tabWidth && narrowestIndent == -1; size++)
+      {
+         if (tabWidth % size == 0)
+            narrowestIndent = size;
+      }
+
+      if (narrowestIndent == -1)
+         return -1;
+
+      // use the first 1000 lines in the document
+      int end = Math.min(lines.length(), 1000);
+
+      // lines indented only with spaces, by indent size
+      int[] spaceIndentCounts = new int[tabWidth];
+      int wideSpaceIndentCount = 0;
+      int tabIndentCount = 0;
+
+      // lines indented with spaces right before or after a line indented with
+      // one tab, by indent size
+      int[] nextToTabCounts = new int[tabWidth];
+      String previousIndent = "";
+
+      for (int i = 0; i < end; i++)
+      {
+         String line = lines.get(i);
+
+         // whitespace on a line of its own is not how anything is indented
+         if (line.trim().isEmpty())
+            continue;
+
+         String indent = StringUtil.getIndent(line);
+         if (indent.equals("\t") && isNarrowSpaceIndent(previousIndent, tabWidth))
+            nextToTabCounts[previousIndent.length()]++;
+         else if (previousIndent.equals("\t") && isNarrowSpaceIndent(indent, tabWidth))
+            nextToTabCounts[indent.length()]++;
+
+         previousIndent = indent;
+
+         if (indent.isEmpty())
+            continue;
+
+         if (indent.startsWith("\t"))
+            tabIndentCount++;
+         else if (indent.indexOf('\t') != -1)
+            continue;
+         else if (indent.length() < tabWidth)
+            spaceIndentCounts[indent.length()]++;
+         else
+            wideSpaceIndentCount++;
+      }
+
+      int commonIndent = narrowestIndent;
+      for (int size = narrowestIndent; size < tabWidth; size++)
+      {
+         boolean isMoreCommon =
+               tabWidth % size == 0 &&
+               spaceIndentCounts[size] > spaceIndentCounts[commonIndent];
+
+         if (isMoreCommon)
+            commonIndent = size;
+      }
+
+      // The most common indent is one level, unless a good share of lines sit
+      // at a fraction of it: then it is a deeper level, in a document that has
+      // more lines inside its nested blocks than around them.
+      int indentSize = commonIndent;
+      for (int size = 2; size < commonIndent; size++)
+      {
+         boolean isLevel =
+               commonIndent % size == 0 &&
+               spaceIndentCounts[size] * 4 >= spaceIndentCounts[commonIndent];
+
+         if (isLevel)
+         {
+            indentSize = size;
+            break;
+         }
+      }
+
+      int indentCount = 0;
+      for (int size = indentSize; size < tabWidth; size += indentSize)
+         indentCount += spaceIndentCounts[size];
+
+      // need a reasonable number of both kinds of line to go on, with lines
+      // at the first level itself: deeper ones alone could be alignment
+      if (spaceIndentCounts[indentSize] < 5 || tabIndentCount < 5)
+         return -1;
+
+      // spaces across a whole tab stop mean tabs aren't used for indentation;
+      // this is a document indented with spaces that has some stray tabs
+      if (wideSpaceIndentCount * 10 > tabIndentCount)
+         return -1;
+
+      // few lines at the first level mean spaces are only used for alignment;
+      // this is a document indented with one tab per level
+      if (indentCount * 10 < tabIndentCount)
+         return -1;
+
+      // A tab has to be seen standing for the level after the last one that
+      // is written in spaces. Tabs that only ever sit next to shallower lines
+      // are something else, such as the lines of a string.
+      if (nextToTabCounts[tabWidth - indentSize] < 2)
+         return -1;
+
+      return indentSize;
+   }
+
+   private static boolean isNarrowSpaceIndent(String indent, int tabWidth)
+   {
+      return indent.indexOf('\t') == -1 && indent.length() < tabWidth;
    }
 
    /**

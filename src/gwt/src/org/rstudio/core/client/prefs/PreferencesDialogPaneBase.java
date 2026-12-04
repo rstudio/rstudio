@@ -29,6 +29,7 @@ import com.google.gwt.dom.client.Style.Display;
 import com.google.gwt.event.shared.HandlerRegistration;
 import com.google.gwt.resources.client.ImageResource;
 import com.google.gwt.user.client.Command;
+import com.google.gwt.user.client.ui.FlowPanel;
 import com.google.gwt.user.client.ui.Label;
 import com.google.gwt.user.client.ui.VerticalPanel;
 import com.google.gwt.user.client.ui.Widget;
@@ -83,6 +84,18 @@ public abstract class PreferencesDialogPaneBase<T> extends VerticalPanel
    {
       widget.addStyleName(res_.styles().indent());
       return widget;
+   }
+
+   // Short fields that share a line. A field moves to a line of its own when
+   // the labels of a locale are too long for them to fit side by side.
+   protected Widget fieldRow(Widget... fields)
+   {
+      FlowPanel row = new FlowPanel();
+      row.addStyleName(res_.styles().fieldRow());
+      for (Widget field : fields)
+         row.add(field);
+
+      return row;
    }
 
    protected Widget tight(Widget widget)

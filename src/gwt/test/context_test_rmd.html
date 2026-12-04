@@ -311,6 +311,71 @@ function retokenizeRow(tokenizer, lines, saved, startState, row) {
 
 })();
 
+// ---------------------------------------------------------------------------
+// Mixed indentation (#19876): with tabs wider than a level of indentation,
+// indentation is written as tabs then spaces, but only in the body of a chunk
+// whose language has free-form indentation. Everywhere else in the document a
+// tab changes what the text means.
+// ---------------------------------------------------------------------------
+(function() {
+
+  var RMarkdownMode = require("mode/rmarkdown").Mode;
+
+  var host = document.createElement("div");
+  document.getElementById("testEditor").appendChild(host);
+
+  var editor = ace.edit(host);
+  editor.setBehavioursEnabled(false);
+  var session = editor.getSession();
+  session.setMode(new RMarkdownMode(false, session));
+  session.setOptions({ useSoftTabs: false, tabSize: 4, indentSize: 2 });
+
+  var lines = [
+    "---",                    //  0
+    "output:",                //  1
+    "  description: |",       //  2
+    "    text",               //  3
+    "---",                    //  4
+    "",                       //  5
+    "- prose",                //  6
+    "",                       //  7
+    "    ```{r}",             //  8
+    "    f <- function() {",  //  9
+    "    }",                  // 10
+    "    ```",                // 11
+    "",                       // 12
+    "```",                    // 13
+    "    example",            // 14
+    "```",                    // 15
+    "",                       // 16
+    "```{python}",            // 17
+    "x = 1",                  // 18
+    "```",                    // 19
+    "",                       // 20
+    "```{verbatim}",          // 21
+    "    quoted",             // 22
+    "```"                     // 23
+  ];
+
+  session.setValue(lines.join("\n"));
+  for (var row = 0; row < session.getLength(); row++)
+    session.bgTokenizer.getTokens(row);
+
+  var expected = { 9: true, 10: true };
+  for (var row = 0; row < lines.length; row++) {
+    check("mixed indentation on row " + row + " (" + JSON.stringify(lines[row]) + ")",
+          session.getUseMixedIndent(row), !!expected[row]);
+  }
+
+  // the fence of an indented chunk keeps its four spaces, and the chunk its R
+  session.normalizeRowIndents(0, lines.length - 1);
+  check("rows outside chunk bodies keep their whitespace",
+        session.getValue(), lines.join("\n").replace("    f <-", "\tf <-").replace("    }", "\t}"));
+
+  editor.destroy();
+
+})();
+
 document.getElementById("passed").innerText = passed;
 document.getElementById("failed").innerText = failed;
 

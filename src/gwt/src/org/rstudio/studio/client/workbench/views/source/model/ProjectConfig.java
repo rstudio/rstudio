@@ -27,6 +27,11 @@ public class ProjectConfig extends JavaScriptObject
       return this["tab_size"];
    }-*/;
    
+   public native final int getTabCharacterWidth()
+   /*-{
+      return this["tab_character_width"] || 0;
+   }-*/;
+
    public native final boolean useSoftTabs()
    /*-{
       return this["use_soft_tabs"];

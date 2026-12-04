@@ -316,6 +316,11 @@ export class AceEditor extends PageObject {
     return this.run((editor) => editor.session.getTabString());
   }
 
+  /** Returns the number of columns a tab character occupies. */
+  async getTabSize(): Promise<number> {
+    return this.run((editor) => editor.session.getTabSize());
+  }
+
   /**
    * Returns the editor's multi-cursor selection ranges, normalized to plain
    * objects. Useful for verifying commands like renameInScope, which place a
@@ -359,6 +364,15 @@ export class AceEditor extends PageObject {
    */
   async insert(text: string): Promise<void> {
     await this.run((editor, t: string) => editor.insert(t), text);
+  }
+
+  /**
+   * Paste text at the current cursor position (Ace's editor.onPaste), as a
+   * paste from the clipboard does. Unlike insert(), the IDE's paste handling
+   * runs.
+   */
+  async paste(text: string): Promise<void> {
+    await this.run((editor, t: string) => editor.onPaste(t), text);
   }
 
   /** Move cursor to the end of the current line (Ace's editor.navigateLineEnd). */

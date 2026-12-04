@@ -481,6 +481,13 @@ oop.inherits(RStudioEditSession, EditSession);
       var start = range.start.row;
       var end = range.end.row;
 
+      // Where indentation is written again as tabs then spaces, rows that
+      // start inside a string or a here-document are left as they are: their
+      // whitespace is text, and stops matching the rows around it otherwise.
+      var isMixedIndent = this.getUseMixedIndent();
+      if (isMixedIndent)
+         this.$tokenizeAbove(start);
+
       // First line is always unindented
       if (start === 0) {
          this.applyIndent(0, "");
@@ -493,11 +500,29 @@ oop.inherits(RStudioEditSession, EditSession);
          if (Utils.endsWith(state, "qstring") || state === "rawstring")
             continue;
 
+         // the text of a here-document, and the line that ends it
+         if (/heredoc$/i.test(state))
+            continue;
+
+         if (isMixedIndent && this.$startsInString(i))
+            continue;
+
          var newIndent = mode.getNextLineIndent(state,
                                                 this.getLine(i - 1),
                                                 this.getTabString(),
                                                 i - 1,
                                                 true);
+
+         // Indentation taken from a row in mixed indentation is so many
+         // columns, which a row that is kept out of it has as spaces. A tab
+         // copied to the fence under a chunk would stop it ending the chunk.
+         if (isMixedIndent &&
+             /^[ \t]*$/.test(newIndent) &&
+             !this.getUseMixedIndent(i) &&
+             this.getUseMixedIndent(i - 1))
+         {
+            newIndent = this.getIndentString(this.getIndentColumns(newIndent), i);
+         }
 
          this.applyIndent(i, newIndent);
          mode.autoOutdent(state, this, i);
@@ -520,7 +545,42 @@ oop.inherits(RStudioEditSession, EditSession);
    this.applyIndent = function(lineNum, indent) {
       var line = this.getLine(lineNum);
       var matchLen = line.match(/^\s*/g)[0].length;
-      this.replace(new Range(lineNum, 0, lineNum, matchLen), indent);
+      this.replace(new Range(lineNum, 0, lineNum, matchLen), this.normalizeIndent(indent, lineNum));
+   };
+
+   // Modes from Ace itself can't say that their leading whitespace is part of
+   // the text, the way the ones in acemode do with allowsMixedIndent(). Lua
+   // is here for another reason: its mode takes a level off by removing the
+   // characters of one, which a tab that is two levels wide is not.
+   var kSpaceIndentedModes = {
+      "ace/mode/coffee": true,
+      "ace/mode/fortran": true,
+      "ace/mode/gitignore": true,
+      "ace/mode/haskell": true,
+      "ace/mode/lua": true,
+      "ace/mode/sass": true
+   };
+
+   // Whether any row of a document in this mode can be indented with tabs
+   // then spaces, whatever the tab settings are.
+   this.modeAllowsMixedIndent = function() {
+      var mode = this.getMode();
+      var isPlainText = mode.constructor === TextMode;
+      if (isPlainText || kSpaceIndentedModes.hasOwnProperty(mode.$id))
+         return false;
+
+      // a makefile, or a snippets file: a level there is one tab
+      if (mode.$indentWithTabs)
+         return false;
+
+      return !mode.allowsMixedIndent || !!mode.allowsMixedIndent();
+   };
+
+   this.getUseMixedIndent = function(row) {
+      if (!this.modeAllowsMixedIndent())
+         return false;
+
+      return EditSession.prototype.getUseMixedIndent.call(this, row);
    };
 
    this.setDisableOverwrite = function(disableOverwrite) {
@@ -606,6 +666,7 @@ function cloneSession(session) {
    var clone = new RStudioEditSession(session.getDocument(), new TextMode());
    clone.setUndoManager(session.getUndoManager());
    clone.setTabSize(session.getTabSize());
+   clone.setIndentSize(session.getOption("indentSize"));
    clone.setUseSoftTabs(session.getUseSoftTabs());
    clone.setOverwrite(session.getOverwrite());
    clone.setUseWrapMode(session.getUseWrapMode());
