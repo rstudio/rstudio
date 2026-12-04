@@ -37,10 +37,33 @@
    data
 })
 
+#' Row indices of one page of the grid.
+#'
+#' The page holds at most 'len' rows, beginning at row 'start', of the 'n'
+#' rows available. It is empty when no row falls inside it, as when a filter
+#' or search matched nothing.
+#'
+#' Index with this rather than with 'start:end': for an empty page that
+#' sequence counts down (1:0), and classes with strict subsetting, such as
+#' those built on vctrs, signal an error for an index past the end where a
+#' base vector returns NA.
+#'
+#' @param n The number of rows available.
+#' @param start The (1-based) index of the first row in the page.
+#' @param len The maximum number of rows in the page.
+.rs.addFunction("dataViewer.pageRows", function(n, start, len)
+{
+   end <- base::min(n, start + len - 1)
+   if (end < start)
+      return(integer())
+   
+   start:end
+})
+
 .rs.addFunction("formatDataColumn", function(x, start, len, ...)
 {
    # extract the visible part of the column
-   col <- x[start:base::min(NROW(x), start + len)]
+   col <- x[.rs.dataViewer.pageRows(NROW(x), start, len)]
    
    # if this object has a format method, use it. catch errors
    # and validate that the format method has given us something 'sane'
@@ -960,7 +983,7 @@
       # is negative if they're so-called "automatic" row names
       info <- .row_names_info(x, type = 0L)
       n <- abs(info[[2L]])
-      range <- seq(from = start, to = base::min(n, start + len))
+      range <- .rs.dataViewer.pageRows(n, start, len)
       return(as.character(range))
    }
    
@@ -976,7 +999,7 @@
    }
    
    # subset the retrieved row names
-   rowNames <- rowNames[start:base::min(length(rowNames), start + len)]
+   rowNames <- rowNames[.rs.dataViewer.pageRows(length(rowNames), start, len)]
    
    # encode strings as JSON to force quoting + handle escaping
    # this also lets us differentiate numeric (automatic) row names
