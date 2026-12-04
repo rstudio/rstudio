@@ -1087,9 +1087,9 @@ Error getGridData(const http::Request& request,
          // a call that fails leaves the function it called as its result
          dataSEXP = R_NilValue;
       }
-
-      // can we find it _anywhere_ ?!
-      if (dataSEXP == nullptr || Rf_isNull(dataSEXP))
+      // can we find it _anywhere_ ?! (not after an error: the object may be
+      // there, and the name could find a different one elsewhere)
+      else if (dataSEXP == nullptr || Rf_isNull(dataSEXP))
       {
          error = r::exec::RFunction(".rs.getAnywhere", objName).call(&dataSEXP, &protect);
          if (error)

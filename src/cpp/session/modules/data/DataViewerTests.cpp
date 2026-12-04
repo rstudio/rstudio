@@ -16,7 +16,6 @@
 #include <gtest/gtest.h>
 
 #include <string>
-#include <utility>
 #include <vector>
 
 #include <boost/optional.hpp>
@@ -149,6 +148,8 @@ TEST(DataViewerTest, ShapeChanged_UnboundDiffersFromNull)
 // used the lookup function itself as the data (#19929)
 TEST(DataViewerTest, GridData_AnswersWhenNameFindsNonFrame)
 {
+   // '.rs.test.gridDataShadow' is a data frame in the global environment, and
+   // a binding that can't be read in an attached one
    core::Error error = r::exec::executeString(R"EOF(
       assign(
          ".rs.test.gridData",
@@ -160,14 +161,20 @@ TEST(DataViewerTest, GridData_AnswersWhenNameFindsNonFrame)
          ),
          envir = globalenv()
       )
-      makeActiveBinding(".rs.test.gridDataError", function() stop("no value"), globalenv())
+      assign(".rs.test.gridDataShadow", data.frame(x = 1:3), envir = globalenv())
+      makeActiveBinding(
+         ".rs.test.gridDataShadow",
+         function() stop("no value"),
+         attach(NULL, name = ".rs.test.gridDataEnv")
+      )
    )EOF");
    ASSERT_FALSE(error) << error.asString();
 
    BOOST_SCOPE_EXIT(void)
    {
       r::exec::executeString(R"EOF(
-         rm(".rs.test.gridData", ".rs.test.gridDataError", envir = globalenv())
+         detach(".rs.test.gridDataEnv", character.only = TRUE)
+         rm(".rs.test.gridData", ".rs.test.gridDataShadow", envir = globalenv())
       )EOF");
    }
    BOOST_SCOPE_EXIT_END
@@ -176,29 +183,39 @@ TEST(DataViewerTest, GridData_AnswersWhenNameFindsNonFrame)
          uri_handlers::handlers().handlerFor("/grid_data");
    ASSERT_TRUE(handler);
 
-   std::vector<std::pair<std::string, int>> cases = {
-      // an expression that finds a data frame, as the help preview sends
-      { ".rs.test.gridData$frame", core::http::status::Ok },
-      { ".rs.test.gridData$tibble", core::http::status::Ok },
-
-      { ".rs.test.gridData$chr", core::http::status::NotFound },
-      { ".rs.test.gridData$fn", core::http::status::NotFound },
-      { ".rs.test.gridData$missing", core::http::status::NotFound },
-
-      // a function on the search path, as 'df' finds stats::df
-      { "Sys.time", core::http::status::NotFound },
-
-      // an object in the viewed environment whose value can't be read
-      { ".rs.test.gridDataError", core::http::status::NotFound },
+   struct Case
+   {
+      std::string env;
+      std::string obj;
+      int status;
    };
 
-   for (const std::pair<std::string, int>& testCase : cases)
+   std::vector<Case> cases = {
+      // an expression that finds a data frame, as the help preview sends
+      { "", ".rs.test.gridData$frame", core::http::status::Ok },
+      { "", ".rs.test.gridData$tibble", core::http::status::Ok },
+
+      { "", ".rs.test.gridData$chr", core::http::status::NotFound },
+      { "", ".rs.test.gridData$fn", core::http::status::NotFound },
+      { "", ".rs.test.gridData$missing", core::http::status::NotFound },
+
+      // a function on the search path, as 'df' finds stats::df
+      { "", "Sys.time", core::http::status::NotFound },
+
+      // an object whose value can't be read is not looked for elsewhere, where
+      // the name finds a different object
+      { "", ".rs.test.gridDataShadow", core::http::status::Ok },
+      { ".rs.test.gridDataEnv", ".rs.test.gridDataShadow", core::http::status::NotFound },
+   };
+
+   for (const Case& testCase : cases)
    {
-      const std::string& obj = testCase.first;
+      std::string label = "env '" + testCase.env + "', obj '" + testCase.obj + "'";
 
       core::http::Request request;
       request.setBody(
-            "obj=" + core::http::util::urlEncode(obj, true) +
+            "env=" + core::http::util::urlEncode(testCase.env, true) +
+            "&obj=" + core::http::util::urlEncode(testCase.obj, true) +
             "&draw=1&start=0&length=50");
 
       // run protected, so that an R error escaping the handler fails this
@@ -209,8 +226,8 @@ TEST(DataViewerTest, GridData_AnswersWhenNameFindsNonFrame)
             status = pResponse->statusCode();
          });
       });
-      EXPECT_FALSE(error) << obj << ": " << error.asString();
-      EXPECT_EQ(testCase.second, status) << obj;
+      EXPECT_FALSE(error) << label << ": " << error.asString();
+      EXPECT_EQ(testCase.status, status) << label;
    }
 }
 
