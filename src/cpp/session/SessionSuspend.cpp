@@ -343,7 +343,14 @@ bool suspendedForcibly()
 std::string noSaveEnvVars()
 {
    std::string noSaveVars = session::options().ephemeralEnvVars();
-   return overlay::noSaveEnvVars(noSaveVars);
+   noSaveVars = overlay::noSaveEnvVars(noSaveVars);
+
+   // nor what signs the session's requests to itself: the session that
+   // resumes generates its own, so a saved one is only a credential on disk
+   if (!noSaveVars.empty())
+      noSaveVars += ":";
+
+   return noSaveVars + kRSessionPostbackSecret;
 }
 
 bool suspendSession(bool force, int status)
