@@ -128,6 +128,10 @@ public class PathBreadcrumbWidget
          eastFrame_.insert(projIcon, 0);
 
          frame_.setWidgetSize(eastFrame_, 2 * BUTTON_WIDTH);
+         // setWidgetSize only schedules the layout. Apply it now, so that
+         // setDirectory scrolls the path to its end in the narrower space left
+         // for it, and the current folder isn't hidden behind the buttons.
+         frame_.forceLayout();
          projectIconsAdded_ = true;
       }
    }
@@ -154,16 +158,44 @@ public class PathBreadcrumbWidget
          A11y.setARIACurrent(lastAnchor, "location");
       }
 
+      pathWidthSnapped_ = false;
       onWidthsChanged();
    }
 
    private void onWidthsChanged()
    {
+      if (!pathWidthSnapped_)
+         snapPathWidth();
+
       outer_.getElement().setPropertyInt(
             "scrollLeft",
             outer_.getElement().getPropertyInt("scrollWidth"));
       updateFade();
    }
+
+   /**
+    * The path's natural width is fractional, but the bar's scroll range is in
+    * whole CSS pixels, also at a fractional display scale (checked at 1.25),
+    * so a width rounded down left up to 0.5px of the current folder past the
+    * bar's edge, under the buttons. Round it up instead. A hidden bar
+    * measures as 0; a resize retries.
+    */
+   private void snapPathWidth()
+   {
+      Style pathStyle = pathPanel_.getElement().getStyle();
+      pathStyle.clearWidth();
+      double pathWidth = Math.ceil(getSubpixelWidth(pathPanel_.getElement()));
+      if (pathWidth > 0)
+      {
+         pathStyle.setWidth(pathWidth, Unit.PX);
+         pathWidthSnapped_ = true;
+      }
+   }
+
+   // DOMRect's accessors return int, so they can't carry the fraction.
+   private static native double getSubpixelWidth(Element el) /*-{
+      return el.getBoundingClientRect().width;
+   }-*/;
 
    private void updateFade()
    {
@@ -282,6 +314,8 @@ public class PathBreadcrumbWidget
    // The width FileDialogStyles.css gives the project and browse buttons
    private static final int BUTTON_WIDTH = 24;
    private boolean projectIconsAdded_ = false;
+   // Whether the path's width has been rounded up since the path last changed
+   private boolean pathWidthSnapped_ = false;
    private final DockLayoutPanel frame_;
    private HTMLPanel fadeWrapper_;
 

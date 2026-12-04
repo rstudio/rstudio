@@ -42,8 +42,8 @@ const CREDENTIAL_NAME =
   /PASSW(OR)?D|(^|_)PASS|_PWD(_|$)|SECRET|TOKEN|CREDENTIAL|API_?KEY|ACCESS_KEY|PRIVATE_KEY|_KEY$|_AUTH$|(^|_)PAT(_|$)/i;
 
 // Names the pattern misses: the account names that pair with a secret above,
-// plus any credential whose name doesn't look like one.
-const CREDENTIAL_NAMES = new Set(['POSIT_EMAIL', 'COPILOT_USER', 'PW_RSTUDIO_SERVER_USER']);
+// plus any credential or private value whose name doesn't look like one.
+const CREDENTIAL_NAMES = new Set(['POSIT_EMAIL', 'COPILOT_USER', 'PW_RSTUDIO_SERVER_USER', 'E2E_INSIGHTS_API_URL']);
 
 /** Whether an environment variable name looks like it carries a credential. */
 export function isCredentialEnvVar(name: string): boolean {

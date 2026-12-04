@@ -391,6 +391,83 @@ TEST(XdgTest, XdgUserConfigHome)
    }
 }
 
+// On Windows the session took '~' and $HOME from the Documents folder even
+// with HOME set, while the desktop used HOME
+// (https://github.com/rstudio/rstudio/issues/19894).
+TEST(XdgTest, HomeAliasFollowsHomeEnvironmentVariable)
+{
+   FilePath home;
+   ASSERT_FALSE(FilePath::tempFilePath(home));
+   FilePath config = home.completeChildPath("config");
+   ASSERT_FALSE(config.ensureDirectory());
+
+   {
+      // on Windows R_USER comes before HOME
+      EnvironmentScope rUserScope("R_USER", "");
+      EnvironmentScope homeScope("HOME", home.getAbsolutePath().c_str());
+
+      // compared as directories rather than as strings, so that the spelling
+      // of a Windows temporary directory (drive letter case, short names)
+      // doesn't matter
+      EnvironmentScope configScope("RSTUDIO_CONFIG_HOME", "~/config");
+      EXPECT_TRUE(config.isEquivalentTo(userConfigDir())) << userConfigDir().getAbsolutePath();
+
+      EnvironmentScope dataScope("RSTUDIO_DATA_HOME", "$HOME/config");
+      EXPECT_TRUE(config.isEquivalentTo(userDataDir())) << userDataDir().getAbsolutePath();
+   }
+
+   EXPECT_FALSE(home.remove());
+}
+
+// Looking the home directory up can block on the network on Windows
+// (https://github.com/rstudio/rstudio/issues/19874), and these directories are
+// resolved many times during startup.
+TEST(XdgTest, ResolveXdgDirLooksUpHomeOnlyWhenNeeded)
+{
+   FilePath base = FilePath::safeCurrentPath(FilePath()).completeChildPath("xdg-test");
+   FilePath home = base.completeChildPath("home");
+   boost::optional<std::string> user("someone");
+
+   int homeLookups = 0;
+   auto homeDir = [&]()
+   {
+      homeLookups++;
+      return home;
+   };
+
+   FilePath absolute = base.completeChildPath("config");
+   EXPECT_EQ(absolute, resolveXdgDir(absolute.getAbsolutePath(), user, homeDir));
+   EXPECT_EQ(0, homeLookups);
+
+   std::string perUser = base.getAbsolutePath() + "/$USER/config";
+   EXPECT_EQ(base.completePath("someone/config"), resolveXdgDir(perUser, user, homeDir));
+   EXPECT_EQ(0, homeLookups);
+
+   EXPECT_EQ(home.completeChildPath("config"), resolveXdgDir("~/config", user, homeDir));
+   EXPECT_EQ(1, homeLookups);
+
+   EXPECT_EQ(home.completeChildPath("config"), resolveXdgDir("$HOME/config", user, homeDir));
+   EXPECT_EQ(2, homeLookups);
+
+   EXPECT_EQ(home.completeChildPath("config"), resolveXdgDir("${HOME}/config", user, homeDir));
+   EXPECT_EQ(3, homeLookups);
+
+   EXPECT_EQ(home, resolveXdgDir("~", user, homeDir));
+   EXPECT_EQ(4, homeLookups);
+
+   // $HOMEDIR is not $HOME, so it is left as is; the check for $HOME is a
+   // substring match, so this still costs a lookup
+   std::string homeDirVar = base.getAbsolutePath() + "/$HOMEDIR/config";
+   EXPECT_EQ(FilePath(homeDirVar), resolveXdgDir(homeDirVar, user, homeDir));
+   EXPECT_EQ(5, homeLookups);
+
+   // a relative path is completed against the current directory; the home
+   // directory is looked up as the fallback for a missing current directory
+   FilePath current = FilePath::safeCurrentPath(FilePath());
+   EXPECT_EQ(current.completeChildPath("config"), resolveXdgDir("config", user, homeDir));
+   EXPECT_EQ(6, homeLookups);
+}
+
 } // namespace tests
 } // namespace xdg
 } // namespace system

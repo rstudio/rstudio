@@ -29,6 +29,8 @@ const TAB_FILES = '#rstudio_workbench_tab_files';
 const TAB_PLOTS = '#rstudio_workbench_tab_plots';
 
 const ENV_PANEL = '#rstudio_workbench_panel_environment';
+const HISTORY_PANEL = '#rstudio_workbench_panel_history';
+const HISTORY_SEARCH = '#rstudio_sw_history input';
 const CONSOLE_PANE = '#rstudio_Console_pane';
 const SOURCE_PANE = '#rstudio_Source_pane';
 const TABSET1_PANE = '#rstudio_TabSet1_pane';
@@ -88,6 +90,13 @@ async function expectFocusIn(page: Page, selector: string): Promise<void> {
     (sel) => document.activeElement?.closest(sel) !== null, selector)).toBe(true);
 }
 
+// Lets focus moves a pane defers on being selected run, so a check that focus
+// stayed put can't pass only because it ran first.
+async function settleFocus(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>(
+    (resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
 test.describe('Workbench tabs', () => {
   // layoutZoomEnvironment mutates global, worker-scoped layout state. If the
   // zoom test fails before toggling the zoom back off, the maximized pane
@@ -128,6 +137,51 @@ test.describe('Workbench tabs', () => {
     // Restore the Files tab so later tests inherit the default layout.
     await page.locator(TAB_FILES).click();
     await expect.poll(() => getAriaSelected(page, TAB_FILES)).toBe(true);
+  });
+
+  test('selecting the History tab leaves focus on the tab', async ({ rstudioPage: page }) => {
+    const envTab = page.locator(TAB_ENVIRONMENT);
+    const historyTab = page.locator(TAB_HISTORY);
+    const focusInHistory = () => page.evaluate(
+      (sel) => document.activeElement?.closest(sel) != null, HISTORY_PANEL);
+    // History loads on first selection, and only then could it take focus.
+    const historyList = page.locator(HISTORY_PANEL)
+      .getByRole('listbox', { name: 'Console History', exact: true, includeHidden: true });
+    await envTab.focus();
+
+    try {
+      await page.keyboard.press('ArrowRight');
+      await expect(historyTab).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator(HISTORY_PANEL)).toBeVisible();
+      await expect(historyList).toBeAttached();
+      await settleFocus(page);
+      await expect(historyTab).toBeFocused();
+
+      // A click selects the tab too, and the pane must not take focus then either.
+      await executeCommand(page, 'activateEnvironment');
+      await expect(envTab).toHaveAttribute('aria-selected', 'true');
+      await historyTab.click();
+      await expect(page.locator(HISTORY_PANEL)).toBeVisible();
+      await settleFocus(page);
+      expect(await focusInHistory()).toBe(false);
+    } finally {
+      await executeCommand(page, 'activateEnvironment');
+    }
+  });
+
+  test('Show History moves focus to the history search box', async ({ rstudioPage: page }) => {
+    await page.locator(CONSOLE_INPUT).focus();
+    try {
+      await executeCommand(page, 'activateHistory');
+      await expect(page.locator(HISTORY_SEARCH)).toBeFocused();
+
+      // The command also focuses the box when History is already showing.
+      await page.locator(CONSOLE_INPUT).focus();
+      await executeCommand(page, 'activateHistory');
+      await expect(page.locator(HISTORY_SEARCH)).toBeFocused();
+    } finally {
+      await executeCommand(page, 'activateEnvironment');
+    }
   });
 
   // layoutZoomEnvironment is a separate command from layoutZoomLeftColumn /
@@ -317,8 +371,7 @@ test.describe('Workbench tabs', () => {
         await executeCommand(page, 'maximizeTabSet2');
         const region = page.getByRole('region', { name: 'TabSet1 minimized', exact: true });
         await page.locator(CONSOLE_INPUT).focus();
-        // Environment, the selected tab, takes no focus of its own on
-        // selection (History focuses its search box).
+        // Environment, the selected tab, takes no focus of its own on selection.
         await region.getByRole('tab', { name: 'Environment', exact: true }).click();
 
         await expect(region).toBeHidden();
