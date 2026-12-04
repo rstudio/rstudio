@@ -220,11 +220,15 @@
       editor._signal("mousewheel", {});
 
       // Folding from a closing widget scrolls to an opening widget that is
-      // out of view.
+      // out of view. The lines after the region keep the folded document
+      // taller than the editor; without them the fold alone would bring the
+      // opening row back into view.
       lines = ["long <- function() {"];
       for (var i = 0; i < 100; i++)
          lines.push("  " + i);
       lines.push("}");
+      for (var i = 0; i < 100; i++)
+         lines.push("after" + i);
       session.setFoldStyle("markbeginend");
       editor.setValue(lines.join("\n"), -1);
       editor.moveCursorTo(101, 0);
