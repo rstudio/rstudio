@@ -1361,6 +1361,9 @@ public class AceEditor implements DocDisplay
             fileType_.getEditorLanguage().getParserName(),
             false);
 
+      // the mode decides whether a tab character has a width of its own
+      applyTabSizes();
+
       handlers_.fireEvent(new EditorModeChangedEvent(getModeId()));
    }
 
@@ -3172,7 +3175,16 @@ public class AceEditor implements DocDisplay
    {
       EditSession session = getSession();
       int indentSize = indentSize_ > 0 ? indentSize_ : session.getTabSize();
-      session.setTabSize(tabCharacterWidth_ > 0 ? tabCharacterWidth_ : indentSize);
+
+      // A tab character has a width of its own only where a level need not
+      // be one tab (a mode that can be indented with tabs then spaces), or
+      // where a level is one tab whatever its size. In any other mode Ace
+      // indents by the tab size, so that has to be the size of a level.
+      boolean levelIsOneTab = enforceHardTabs_ || session.modeIndentsWithTabs();
+      boolean hasTabCharacterWidth = tabCharacterWidth_ > 0 &&
+            (levelIsOneTab || session.modeAllowsMixedIndent());
+
+      session.setTabSize(hasTabCharacterWidth ? tabCharacterWidth_ : indentSize);
       session.setIndentSize(enforceHardTabs_ ? 0 : indentSize);
    }
 
@@ -3455,8 +3467,8 @@ public class AceEditor implements DocDisplay
       insertCode("\n" + indent);
 
       // Only once the rows exist: the session leaves the whitespace alone
-      // where it belongs to a multi-line string or to a language that is
-      // indented with spaces, which the indent alone doesn't say.
+      // where it belongs to a multi-line string, which the indent alone
+      // doesn't say.
       EditSession session = getSession();
       for (Range range : session.getSelection().getAllRanges())
       {

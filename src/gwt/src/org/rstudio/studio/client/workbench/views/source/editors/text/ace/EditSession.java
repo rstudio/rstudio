@@ -136,9 +136,18 @@ public class EditSession extends JavaScriptObject
       this.normalizeRowIndents(startRow, endRow);
    }-*/;
 
-   // Whether the mode has rows that can be indented with tabs then spaces.
+   // Whether a document in this mode can be indented with tabs then spaces.
+   // Ace asks the mode the same way before it takes the indent size.
    public native final boolean modeAllowsMixedIndent() /*-{
-      return !this.modeAllowsMixedIndent || this.modeAllowsMixedIndent();
+      var mode = this.getMode();
+      return !!mode && !!mode.allowsMixedIndent && !!mode.allowsMixedIndent();
+   }-*/;
+
+   // Whether a level of indentation is one tab in this mode whatever the tab
+   // settings are, as in a makefile.
+   public native final boolean modeIndentsWithTabs() /*-{
+      var mode = this.getMode();
+      return !!mode && !!mode.$indentWithTabs;
    }-*/;
 
    /**

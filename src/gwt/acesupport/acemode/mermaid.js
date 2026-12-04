@@ -30,11 +30,6 @@ oop.inherits(Mode, TextMode);
     this.getNextLineIndent = function(state, line, tab) {
         return this.$getIndent(line);
     };
-
-    // the depth of a mindmap node is the length of its leading whitespace
-    this.allowsMixedIndent = function(state) {
-        return false;
-    };
 }).call(Mode.prototype);
 
 exports.Mode = Mode;
