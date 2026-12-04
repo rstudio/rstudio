@@ -15,10 +15,15 @@
 
 #include <core/r_util/RProjectFile.hpp>
 
-#include <core/FileSerializer.hpp>
-#include <shared_core/FilePath.hpp>
+#include <string>
 
 #include <gtest/gtest.h>
+
+#include <shared_core/Error.hpp>
+#include <shared_core/FilePath.hpp>
+
+#include <core/FileSerializer.hpp>
+#include <core/tests/ScratchDir.hpp>
 
 namespace rstudio {
 namespace core {
@@ -285,6 +290,38 @@ TEST_F(RProjectBuildTypeTests, MakefileInferredForConfigureProject)
    EXPECT_EQ(config.buildType, kBuildTypeMakefile);
    EXPECT_EQ(config.makefilePath, "");
    EXPECT_EQ(writeConfig(config).find("BuildType"), std::string::npos);
+}
+
+#endif
+
+#ifdef _WIN32
+
+// A document on a network path, here this machine's administrative share.
+// The search for the site walks up through the share: it has to end when
+// there is no site (at the share's root, which has no parent to look in),
+// and to find one in a directory on the way up.
+TEST(RProjectFileTests, WebsiteRootDirectoryOnNetworkShare)
+{
+   FilePath dir = core::tests::scratchDir();
+   FilePath shareDir = core::tests::loopbackSharePath(dir);
+   if (shareDir.isEmpty())
+   {
+      dir.remove();
+      GTEST_SKIP() << "no access to the administrative share for " << dir.getAbsolutePath();
+   }
+
+   FilePath siteDir = shareDir.completePath("site");
+   FilePath postDir = siteDir.completePath("posts/2026");
+   ASSERT_FALSE(postDir.ensureDirectory());
+   FilePath postPath = postDir.completePath("post.Rmd");
+
+   EXPECT_TRUE(websiteRootDirectory(postPath).isEmpty());
+
+   ASSERT_FALSE(writeStringToFile(siteDir.completePath("index.Rmd"), ""));
+   ASSERT_FALSE(writeStringToFile(siteDir.completePath("_site.yml"), ""));
+   EXPECT_EQ(siteDir.getAbsolutePath(), websiteRootDirectory(postPath).getAbsolutePath());
+
+   dir.remove();
 }
 
 #endif

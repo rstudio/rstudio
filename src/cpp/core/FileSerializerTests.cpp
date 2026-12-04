@@ -919,6 +919,44 @@ TEST(FileSerializerTest, WriteStringAtomicRetriesPosixRenameAfterOtherFailures)
    dir.remove();
 }
 
+// The same against a real network path, with nothing injected: the SMB
+// redirector that serves this machine's administrative share refuses the
+// POSIX rename as it does for a file server's share. The first write may ask
+// more than once (a scanner can hold the new file briefly), but once it has
+// succeeded the refusal is known and later writes don't ask at all.
+TEST(FileSerializerTest, WriteStringAtomicAsksNetworkShareForPosixRenameOnce)
+{
+   FilePath dir = scratchDir();
+   FilePath shareDir = tests::loopbackSharePath(dir);
+   if (shareDir.isEmpty())
+   {
+      dir.remove();
+      GTEST_SKIP() << "no access to the administrative share for " << dir.getAbsolutePath();
+   }
+
+   FilePath filePath = shareDir.completePath("state.json");
+
+   int attempts = atomicWritePosixRenameAttemptsForTesting();
+   Error error = writeStringToFileAtomic(filePath, "one\n");
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_GT(atomicWritePosixRenameAttemptsForTesting(), attempts);
+
+   attempts = atomicWritePosixRenameAttemptsForTesting();
+   for (const char* contents : { "two\n", "three\n" })
+   {
+      error = writeStringToFileAtomic(filePath, contents);
+      ASSERT_FALSE(error) << error.asString();
+   }
+   EXPECT_EQ(attempts, atomicWritePosixRenameAttemptsForTesting());
+
+   std::string readback;
+   EXPECT_FALSE(readStringFromFile(dir.completePath("state.json"), &readback));
+   EXPECT_EQ("three\n", readback);
+   EXPECT_EQ(0, countAtomicWriteTempFiles(dir));
+
+   dir.remove();
+}
+
 // In a directory that has refused the POSIX rename, the legacy rename is the
 // only one tried, and its failure is the write's: a target another program
 // holds open is reported and left alone.
