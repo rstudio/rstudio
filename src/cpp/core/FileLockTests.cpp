@@ -434,7 +434,9 @@ protected:
          EXPECT_EQ(child, ::waitpid(child, &status, 0));
          EXPECT_TRUE(WIFEXITED(status)) << "child " << i << " was killed";
          if (WIFEXITED(status))
+         {
             EXPECT_EQ(0, WEXITSTATUS(status)) << "child " << i;
+         }
       }
 
       stop.store(true);
@@ -1203,7 +1205,9 @@ TEST_F(FileLockingTest, StalledReleasePreservesSuccessorInAnotherProcess)
       EXPECT_EQ(child, ::waitpid(child, &status, 0));
       EXPECT_TRUE(WIFEXITED(status));
       if (WIFEXITED(status))
+      {
          EXPECT_EQ(0, WEXITSTATUS(status));
+      }
       ::close(takeover[1]);
       ::close(ready[0]);
       ::close(done[1]);

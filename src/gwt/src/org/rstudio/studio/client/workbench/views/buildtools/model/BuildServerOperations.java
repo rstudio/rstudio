@@ -37,6 +37,21 @@ public interface BuildServerOperations extends QuartoServerOperations
                    String subType,
                    ServerRequestCallback<Boolean> requestCallback);
    
+   // describe how a configure-based project is configured. pass a build
+   // directory to ask about that one, or an empty string for the saved one
+   void getBuildConfigureContext(
+                     String buildDir,
+                     ServerRequestCallback<BuildConfigureContext> requestCallback);
+
+   // save where (and with which arguments) a project's configure script runs
+   void setBuildConfigureOptions(String buildDir,
+                                 String args,
+                                 ServerRequestCallback<Void> requestCallback);
+
+   // the targets Make Target can offer: those found in the project's
+   // makefile, and the ones the user last asked for
+   void getBuildMakeTargets(ServerRequestCallback<BuildMakeTargets> requestCallback);
+
    // terminate any running build
    void terminateBuild(ServerRequestCallback<Boolean> requestCallback);
    

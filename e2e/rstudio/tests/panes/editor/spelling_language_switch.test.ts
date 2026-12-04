@@ -264,7 +264,10 @@ test.describe('Change Spelling Language', () => {
       await expectWordFlagged(editor, true);
 
       await executeCommand(page, 'projectOptions');
-      const options = page.getByRole('dialog', { name: 'Project Options', exact: true });
+      // Matched by CSS and not by role: if the save fails, the error shown
+      // over the dialog makes it aria-hidden, and a role locator would
+      // report it as closed.
+      const options = page.locator('div.gwt-DialogBox[aria-label="Project Options"]');
       await options.locator('#rstudio_label_spelling_options').click();
       const language = options.getByRole('combobox', { name: 'Main dictionary language:' });
       await expect(language).toHaveValue('en_US');

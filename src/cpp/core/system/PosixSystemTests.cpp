@@ -114,9 +114,11 @@ TEST(PosixTests, CreationTimeParsesCommandNameWithSpaces)
       ::close(ready[0]);
       ::close(done[1]);
       ::prctl(PR_SET_NAME, "a b (c) d");
-      (void)::write(ready[1], "x", 1);
+      if (::write(ready[1], "x", 1) != 1)
+         ::_exit(1);
       char signal;
-      (void)::read(done[0], &signal, 1);
+      if (::read(done[0], &signal, 1) != 1)
+         ::_exit(1);
       ::_exit(0);
    }
 
@@ -139,6 +141,8 @@ TEST(PosixTests, CreationTimeParsesCommandNameWithSpaces)
    ASSERT_EQ(1, ::write(done[1], "x", 1));
    int status;
    ASSERT_EQ(child, ::waitpid(child, &status, 0));
+   ASSERT_TRUE(WIFEXITED(status));
+   EXPECT_EQ(0, WEXITSTATUS(status));
 }
 
 #endif
@@ -528,7 +532,8 @@ TEST(PosixTests, TerminateProcessTreeTakesDescendants)
          ::prctl(PR_SET_NAME, "worker thread");
 #endif
          pid_t self = ::getpid();
-         (void)::write(fds[1], &self, sizeof(self));
+         if (::write(fds[1], &self, sizeof(self)) != static_cast<ssize_t>(sizeof(self)))
+            ::_exit(1);
       }
       ::close(fds[1]);
 

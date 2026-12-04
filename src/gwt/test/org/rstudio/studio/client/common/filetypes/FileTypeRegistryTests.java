@@ -45,5 +45,22 @@ public class FileTypeRegistryTests extends GWTTestCase
                    registry_.getIconForFile(file).getImageResource().getName());
    }
 
+   public void testKnownExtensionTakesPrecedenceOverReportedPlainText()
+   {
+      assertSame(FileTypeRegistry.R,
+                 registry_.getTypeForFile(fileWithMime("~/analysis.R", "text/plain")));
+   }
+
+   public void testSvgUsesReportedMimeTypeWhenNoEditorTypeIsRegistered()
+   {
+      assertNull(registry_.getTypeForFile(fileWithMime("~/diagram.svg", "image/svg+xml")));
+      assertSame(FileTypeRegistry.TEXT,
+                 registry_.getTypeForFile(fileWithMime("~/diagram.svg", "text/plain")));
+   }
+
+   private static native FileSystemItem fileWithMime(String path, String mimeType) /*-{
+      return {path: path, dir: false, mime_type: mimeType};
+   }-*/;
+
    private FileTypeRegistry registry_;
 }

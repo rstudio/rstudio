@@ -460,8 +460,9 @@ TEST(FixedBufferProxy, StreamsWithoutTouchingTheClientConnectionsResponse)
    makeContentLengthResponse(&upstream, body);
 
    // discount proxy()'s snapshot, which the fixture made on this thread
-   fixture.pClientConnection->responseAccessesOnStrand_ = 0;
-   fixture.pClientConnection->responseAccessesOffStrand_ = 0;
+   FakeAsyncConnection& clientConnection = *fixture.pClientConnection;
+   clientConnection.responseAccessesOnStrand_ = 0;
+   clientConnection.responseAccessesOffStrand_ = 0;
 
    fixture.deliver(upstream, body);
    fixture.deliver(upstream, ""); // completion signal

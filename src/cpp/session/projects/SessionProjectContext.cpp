@@ -1416,7 +1416,7 @@ FilePath ProjectContext::resolvePackageDirectoryInProject() const
 
    // Root-level exclusions can filter package contents without filtering the
    // registered root itself. Both metadata files and R sources need coverage.
-   for (const std::string& name : {"DESCRIPTION", "NAMESPACE", "R"})
+   for (const std::string name : {"DESCRIPTION", "NAMESPACE", "R"})
    {
       FilePath path = indexedDir.completeChildPath(name);
       FileInfo info(path.getAbsolutePath(), name == "R");
@@ -1736,6 +1736,8 @@ Error ProjectContext::readBuildOptions(RProjectBuildOptions* pOptions)
       return error;
 
    pOptions->makefileArgs = optionsFile.get("makefile_args");
+   pOptions->configureBuildDir = optionsFile.get("configure_build_dir");
+   pOptions->configureArgs = optionsFile.get("configure_args");
    pOptions->previewWebsite = optionsFile.getBool("preview_website", true);
    pOptions->livePreviewWebsite = optionsFile.getBool("live_preview_website", false);
    pOptions->websiteOutputFormat = optionsFile.get("website_output_format", "all");
@@ -1758,6 +1760,8 @@ Error ProjectContext::writeBuildOptions(const RProjectBuildOptions& options)
 
    optionsFile.beginUpdate();
    optionsFile.set("makefile_args", options.makefileArgs);
+   optionsFile.set("configure_build_dir", options.configureBuildDir);
+   optionsFile.set("configure_args", options.configureArgs);
    optionsFile.set("preview_website", options.previewWebsite);
    optionsFile.set("live_preview_website", options.livePreviewWebsite);
    optionsFile.set("website_output_format", options.websiteOutputFormat);
