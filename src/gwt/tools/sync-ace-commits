@@ -6,7 +6,7 @@ set -ex
 # fixes from rstudio/rstudio-ace#13, bounded diff refinement for #19218, and
 # the gutter keyboard fix for #13787.
 REPOSITORY=https://github.com/rstudio/rstudio-ace.git
-REVISION=6a353781117c399d82a520e1cb8cf2a84715d70e
+REVISION=38c24e50885725d999b59f2278b7a5b87a3cf8f4
 
 TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${TOOLS_DIR}"
