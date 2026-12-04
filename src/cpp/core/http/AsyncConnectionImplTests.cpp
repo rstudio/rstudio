@@ -1244,7 +1244,12 @@ TEST(AsyncConnectionImpl, OversizedHeadersAreRefusedWhileTheyAreStillBeingSent)
    EXPECT_EQ(0, handlerCalls);
 }
 
-TEST(AsyncConnectionImpl, RequestFilterRefusalIsDeliveredWhileTheBodyIsStillBeingSent)
+// Sends a request whose body is still arriving to a connection that refuses
+// it with a 403, through whichever of the two callbacks is set, and expects
+// the client to read that answer.
+void expectRefusalIsDeliveredWhileTheBodyIsStillBeingSent(
+   const RequestFilter& requestFilter,
+   const TcpAsyncConnection::AdmissionHandler& admissionHandler)
 {
    boost::asio::io_context ioc;
 
@@ -1266,11 +1271,9 @@ TEST(AsyncConnectionImpl, RequestFilterRefusalIsDeliveredWhileTheBodyIsStillBein
             handlerCalls++;
          },
          TcpAsyncConnection::ClosedHandler(),
-         [](boost::asio::io_context&, http::Request*, http::RequestFilterContinuation continuation) {
-            boost::shared_ptr<http::Response> pResponse = boost::make_shared<http::Response>();
-            pResponse->setStatusCode(http::status::Forbidden);
-            continuation(pResponse);
-         });
+         requestFilter,
+         ResponseFilter(),
+         admissionHandler);
 
    boost::system::error_code ec;
    pConnection->socket().connect(
@@ -1292,8 +1295,8 @@ TEST(AsyncConnectionImpl, RequestFilterRefusalIsDeliveredWhileTheBodyIsStillBein
    });
 
    // as in OversizedBodyIsRefusedWhileItIsStillBeingSent: more of the body
-   // than the server reads before the filter answers, so closing without
-   // lingering would reset the connection and lose the answer
+   // than the server reads before it answers, so closing without lingering
+   // would reset the connection and lose the answer
    std::string request =
          "POST /rpc/client_init HTTP/1.1\r\n"
          "Host: localhost\r\n"
@@ -1317,6 +1320,28 @@ TEST(AsyncConnectionImpl, RequestFilterRefusalIsDeliveredWhileTheBodyIsStillBein
    EXPECT_LT(std::chrono::steady_clock::now() - closeTime, std::chrono::seconds(2));
    EXPECT_EQ(0, headersParsedCalls);
    EXPECT_EQ(0, handlerCalls);
+}
+
+TEST(AsyncConnectionImpl, RequestFilterRefusalIsDeliveredWhileTheBodyIsStillBeingSent)
+{
+   expectRefusalIsDeliveredWhileTheBodyIsStillBeingSent(
+      [](boost::asio::io_context&, http::Request*, http::RequestFilterContinuation continuation) {
+         boost::shared_ptr<http::Response> pResponse = boost::make_shared<http::Response>();
+         pResponse->setStatusCode(http::status::Forbidden);
+         continuation(pResponse);
+      },
+      TcpAsyncConnection::AdmissionHandler());
+}
+
+TEST(AsyncConnectionImpl, AdmissionRefusalIsDeliveredWhileTheBodyIsStillBeingSent)
+{
+   expectRefusalIsDeliveredWhileTheBodyIsStillBeingSent(
+      RequestFilter(),
+      [](boost::shared_ptr<TcpAsyncConnection>, http::Request*) {
+         boost::shared_ptr<http::Response> pResponse = boost::make_shared<http::Response>();
+         pResponse->setStatusCode(http::status::Forbidden);
+         return pResponse;
+      });
 }
 
 } // namespace tests
