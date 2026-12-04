@@ -13,33 +13,25 @@
  *
  */
 
-// ahead of SessionRequest.hpp: the listener's headers say http:: for
-// core::http, which session::http would hide once it is declared
-#include "SessionTcpIpHttpConnectionListener.hpp"
-
 #include <session/http/SessionRequest.hpp>
 
 // requests are signed only where sessions verify signatures (see session-config.h)
 #ifdef RSTUDIO_SERVER
 
 #include <string>
-#include <thread>
-
-#include <boost/date_time/posix_time/posix_time.hpp>
 
 #include <gtest/gtest.h>
 
 #include <shared_core/Error.hpp>
+#include <shared_core/FilePath.hpp>
 
 #include <core/http/Request.hpp>
-#include <core/http/Response.hpp>
 #include <core/system/Environment.hpp>
 #include <core/system/System.hpp>
 
 #include <server_core/sessions/SessionSignature.hpp>
 
 #include <session/SessionConstants.hpp>
-#include <session/SessionHttpConnection.hpp>
 
 using namespace rstudio::core;
 
@@ -49,6 +41,7 @@ namespace tests {
 
 namespace {
 
+const char* const kUri = kLocalUriLocationPrefix kPostbackUriScope "openfile";
 const char* const kSecret = "the postback secret of this session";
 const char* const kOtherSecret = "the postback secret of another session";
 
@@ -88,47 +81,53 @@ private:
 // environment, and the session checks its request as it would any postback.
 TEST(SessionRequestTest, TcpRequestIsSignedWithThePostbackSecret)
 {
-   TcpIpHttpConnectionListener listener("127.0.0.1", "0", std::string());
-   ASSERT_FALSE(listener.start());
-
-   ScopedEnv port(kRSessionStandalonePortNumber, std::to_string(listener.getLocalEndpoint().port()));
+   ScopedEnv port(kRSessionStandalonePortNumber, "4242");
    ScopedEnv secret(kRSessionPostbackSecret, kSecret);
    ScopedEnv noSharedSecret("RS_SHARED_SECRET", std::string());
 
-   Error sendError;
-   core::http::Response response;
-   std::thread sender([&]() {
-      sendError = http::sendSessionRequest(
-         kLocalUriLocationPrefix kPostbackUriScope "openfile",
-         "file.R",
-         false,
-         &response);
-   });
+   core::http::Request request;
+   std::string tcpipPort;
+   FilePath streamPath;
+   ASSERT_FALSE(http::prepareSessionRequest(kUri, "file.R", &request, &tcpipPort, &streamPath));
 
-   boost::shared_ptr<HttpConnection> ptrConnection =
-      listener.mainConnectionQueue().dequeConnection(boost::posix_time::seconds(10));
-   if (ptrConnection)
-   {
-      const core::http::Request& request = ptrConnection->request();
-      std::string user = core::system::username();
+   EXPECT_EQ("4242", tcpipPort);
+   EXPECT_EQ(kUri, request.uri());
+   EXPECT_EQ("file.R", request.body());
 
-      EXPECT_EQ("file.R", request.body());
-      EXPECT_FALSE(server_core::sessions::verifySessionRequestSignature(std::string(), kSecret, user, request));
-      EXPECT_TRUE(server_core::sessions::verifySessionRequestSignature(std::string(), kOtherSecret, user, request));
+   std::string user = core::system::username();
+   EXPECT_FALSE(server_core::sessions::verifySessionRequestSignature(std::string(), kSecret, user, request));
+   EXPECT_TRUE(server_core::sessions::verifySessionRequestSignature(std::string(), kOtherSecret, user, request));
+}
 
-      core::http::Response reply;
-      reply.setStatusCode(core::http::status::Ok);
-      ptrConnection->sendResponse(reply);
-   }
+// A process that the session didn't start has no secret, and sends nothing.
+TEST(SessionRequestTest, TcpRequestIsNotPreparedWithoutACredential)
+{
+   ScopedEnv port(kRSessionStandalonePortNumber, "4242");
+   ScopedEnv noSecret(kRSessionPostbackSecret, std::string());
+   ScopedEnv noSharedSecret("RS_SHARED_SECRET", std::string());
 
-   // with no connection there is nothing to answer, and stopping the listener
-   // is what ends the sender's wait
-   listener.stop();
-   sender.join();
+   core::http::Request request;
+   std::string tcpipPort;
+   FilePath streamPath;
+   EXPECT_TRUE(http::prepareSessionRequest(kUri, "file.R", &request, &tcpipPort, &streamPath));
+   EXPECT_TRUE(tcpipPort.empty());
+}
 
-   ASSERT_TRUE(ptrConnection) << "the request never reached the listener";
-   EXPECT_FALSE(sendError);
-   EXPECT_EQ(core::http::status::Ok, response.statusCode());
+// A desktop session's shared secret takes the signature's place.
+TEST(SessionRequestTest, TcpRequestCarriesTheSharedSecretWhenThereIsOne)
+{
+   ScopedEnv port(kRSessionStandalonePortNumber, "4242");
+   ScopedEnv secret(kRSessionPostbackSecret, kSecret);
+   ScopedEnv sharedSecret("RS_SHARED_SECRET", "the shared secret");
+
+   core::http::Request request;
+   std::string tcpipPort;
+   FilePath streamPath;
+   ASSERT_FALSE(http::prepareSessionRequest(kUri, "file.R", &request, &tcpipPort, &streamPath));
+
+   EXPECT_EQ("4242", tcpipPort);
+   EXPECT_EQ("the shared secret", request.headerValue("X-Shared-Secret"));
+   EXPECT_TRUE(request.headerValue(kRStudioMessageSignature).empty());
 }
 
 } // namespace tests
