@@ -590,6 +590,7 @@ Error writeTempFile(TempFile* pTemp,
 // a test injects, writes and counts on one thread.
 thread_local DWORD s_atomicWritePosixRenameCode = ERROR_SUCCESS;
 thread_local int s_atomicWritePosixRenameAttempts = 0;
+thread_local DWORD s_atomicWritePosixRenameLastCode = ERROR_SUCCESS;
 #endif
 
 // The directories where the POSIX rename was refused as unsupported. A
@@ -744,6 +745,10 @@ Error replaceFile(const FilePath& tempPath,
       if (posixSupported)
       {
          renamed = posixRename(tempPath, targetPath, &code);
+#ifdef RSTUDIO_UNIT_TESTS_ENABLED
+         s_atomicWritePosixRenameLastCode = code;
+#endif
+
          if (!renamed && (code == ERROR_INVALID_PARAMETER || code == ERROR_NOT_SUPPORTED))
          {
             posixSupported = false;
@@ -1186,6 +1191,11 @@ void setAtomicWritePosixRenameFailureForTesting(unsigned long code)
 int atomicWritePosixRenameAttemptsForTesting()
 {
    return s_atomicWritePosixRenameAttempts;
+}
+
+unsigned long atomicWritePosixRenameLastCodeForTesting()
+{
+   return s_atomicWritePosixRenameLastCode;
 }
 
 #endif

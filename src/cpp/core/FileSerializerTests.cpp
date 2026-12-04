@@ -923,7 +923,7 @@ TEST(FileSerializerTest, WriteStringAtomicRetriesPosixRenameAfterOtherFailures)
 // redirector that serves this machine's administrative share refuses the
 // POSIX rename as it does for a file server's share. The first write may ask
 // more than once (a scanner can hold the new file briefly), but once it has
-// succeeded the refusal is known and later writes don't ask at all.
+// been told the rename is unsupported, later writes don't ask at all.
 TEST(FileSerializerTest, WriteStringAtomicAsksNetworkShareForPosixRenameOnce)
 {
    FilePath dir = scratchDir();
@@ -935,24 +935,36 @@ TEST(FileSerializerTest, WriteStringAtomicAsksNetworkShareForPosixRenameOnce)
    }
 
    FilePath filePath = shareDir.completePath("state.json");
+   FilePath localPath = dir.completePath("state.json");
+   std::string readback;
 
    int attempts = atomicWritePosixRenameAttemptsForTesting();
    Error error = writeStringToFileAtomic(filePath, "one\n");
    ASSERT_FALSE(error) << error.asString();
    EXPECT_GT(atomicWritePosixRenameAttemptsForTesting(), attempts);
+   EXPECT_FALSE(readStringFromFile(localPath, &readback));
+   EXPECT_EQ("one\n", readback);
+   EXPECT_EQ(0, countAtomicWriteTempFiles(dir));
+
+   // anything else (a redirector that supports the rename, a filter driver
+   // with an answer of its own) is rightly not remembered
+   DWORD code = atomicWritePosixRenameLastCodeForTesting();
+   if (code != ERROR_INVALID_PARAMETER && code != ERROR_NOT_SUPPORTED)
+   {
+      dir.remove();
+      GTEST_SKIP() << "the share answered the POSIX rename with Win32 code " << code;
+   }
 
    attempts = atomicWritePosixRenameAttemptsForTesting();
    for (const char* contents : { "two\n", "three\n" })
    {
       error = writeStringToFileAtomic(filePath, contents);
       ASSERT_FALSE(error) << error.asString();
+      EXPECT_FALSE(readStringFromFile(localPath, &readback));
+      EXPECT_EQ(contents, readback);
+      EXPECT_EQ(0, countAtomicWriteTempFiles(dir));
    }
    EXPECT_EQ(attempts, atomicWritePosixRenameAttemptsForTesting());
-
-   std::string readback;
-   EXPECT_FALSE(readStringFromFile(dir.completePath("state.json"), &readback));
-   EXPECT_EQ("three\n", readback);
-   EXPECT_EQ(0, countAtomicWriteTempFiles(dir));
 
    dir.remove();
 }

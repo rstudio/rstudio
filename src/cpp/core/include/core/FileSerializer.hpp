@@ -131,10 +131,12 @@ void setAtomicWriteRenameFailureForTesting(int errnoValue);
 // Make the POSIX-semantics rename that writeStringToFileAtomic() tries first
 // fail with the given Win32 error code, as it does on a filesystem without
 // support for it (a network share), which a test has no means of mounting. 0
-// turns the failure off. The count is of every attempt, failed ones included.
-// Both apply to the calling thread only.
+// turns the failure off. The count is of every attempt, failed ones included,
+// and the last code is what the most recent attempt answered (ERROR_SUCCESS
+// when it renamed the file). All three apply to the calling thread only.
 void setAtomicWritePosixRenameFailureForTesting(unsigned long code);
 int atomicWritePosixRenameAttemptsForTesting();
+unsigned long atomicWritePosixRenameLastCodeForTesting();
 #endif
 
 // Returns true if filePath names a temporary file created by

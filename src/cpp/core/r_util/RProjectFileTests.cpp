@@ -297,9 +297,9 @@ TEST_F(RProjectBuildTypeTests, MakefileInferredForConfigureProject)
 #ifdef _WIN32
 
 // A document on a network path, here this machine's administrative share.
-// The search for the site walks up through the share: it has to end when
-// there is no site (at the share's root, which has no parent to look in),
-// and to find one in a directory on the way up.
+// The search for the site walks up through the share's directories, and has
+// to find a site in one of them. (Where the walk ends is the business of
+// file_utils::parentForUpwardSearch(), and tested there.)
 TEST(RProjectFileTests, WebsiteRootDirectoryOnNetworkShare)
 {
    FilePath dir = core::tests::scratchDir();
@@ -314,8 +314,6 @@ TEST(RProjectFileTests, WebsiteRootDirectoryOnNetworkShare)
    FilePath postDir = siteDir.completePath("posts/2026");
    ASSERT_FALSE(postDir.ensureDirectory());
    FilePath postPath = postDir.completePath("post.Rmd");
-
-   EXPECT_TRUE(websiteRootDirectory(postPath).isEmpty());
 
    ASSERT_FALSE(writeStringToFile(siteDir.completePath("index.Rmd"), ""));
    ASSERT_FALSE(writeStringToFile(siteDir.completePath("_site.yml"), ""));
