@@ -1038,6 +1038,11 @@ private:
 protected:
    // Opt-in admission once headers are available, before routing filters or
    // body parsing. On rejection, set the response and return false.
+   //
+   // This runs before onRequest(), so the request holds only what the client
+   // sent: remoteUid() is not set yet, and the peer must be read from the
+   // socket. It is called on whichever io thread parsed the headers, with no
+   // server lock held, so an override must be thread-safe and should not block.
    virtual bool validateRequest(typename ProtocolType::socket* /*socket*/,
                                 const http::Request& /*request*/,
                                 http::Response* /*response*/)
