@@ -183,9 +183,13 @@ TEST_F(PackageStateBuilderTest, EventFoldedIntoANestedBuild_IsDeliveredByTheOute
    bool foldedDeliverEvent = true;
    onPass_ = [&](int pass) -> Error {
       if (pass == 1)
+      {
          EXPECT_FALSE(builder_.build(&nestedResult, &nestedDeliverEvent));
+      }
       else if (pass == 2)
+      {
          EXPECT_FALSE(builder_.buildForEvent(&foldedResult, &foldedDeliverEvent));
+      }
       return Success();
    };
 

@@ -23,6 +23,7 @@ import {
   installerVersion,
   isUpdateAvailable,
   kDefaultReleaseNotesUrl,
+  linuxPackageFormat,
   parseBuildIndex,
   parseDevelopmentBranch,
   parseReleasedBranch,
@@ -202,7 +203,72 @@ describe('update feed', () => {
       assert.deepEqual(platformKeys('darwin', 'x64'), { download: 'macos', install: 'macos-zip' });
       assert.deepEqual(platformKeys('win32', 'x64'), { download: 'windows', install: 'windows' });
       assert.deepEqual(platformKeys('win32', 'arm64'), { download: 'windows-arm64', install: 'windows-arm64' });
+    });
+
+    it('names only the download for Linux, by format, architecture, and how it was installed', () => {
+      const deb = { format: 'deb', packaged: true } as const;
+      const rpm = { format: 'rpm', packaged: true } as const;
+      assert.deepEqual(platformKeys('linux', 'x64', deb), { download: 'jammy-amd64', install: null });
+      assert.deepEqual(platformKeys('linux', 'arm64', deb), { download: 'jammy-arm64', install: null });
+      assert.deepEqual(platformKeys('linux', 'x64', rpm), { download: 'rhel9-x86_64', install: null });
+      assert.deepEqual(platformKeys('linux', 'arm64', rpm), { download: 'rhel9-arm64', install: null });
+
+      // an unpacked copy is offered the tarball, which installing the package would not update
+      assert.deepEqual(platformKeys('linux', 'x64', { ...deb, packaged: false }), {
+        download: 'jammy-amd64-xcopy',
+        install: null,
+      });
+      assert.deepEqual(platformKeys('linux', 'arm64', { ...rpm, packaged: false }), {
+        download: 'rhel9-arm64-xcopy',
+        install: null,
+      });
+
       assert.isNull(platformKeys('linux', 'x64'));
+      assert.isNull(platformKeys('linux', 'ppc64', deb));
+    });
+  });
+
+  describe('linuxPackageFormat', () => {
+    it('reads the format from ID and ID_LIKE', () => {
+      const ubuntu = `
+        PRETTY_NAME="Ubuntu 24.04.1 LTS"
+        NAME="Ubuntu"
+        VERSION_ID="24.04"
+        VERSION_CODENAME=noble
+        ID=ubuntu
+        ID_LIKE=debian
+        UBUNTU_CODENAME=noble
+      `;
+      const mint = `
+        NAME="Linux Mint"
+        ID=linuxmint
+        ID_LIKE="ubuntu debian"
+      `;
+      const rocky = `
+        NAME="Rocky Linux"
+        ID="rocky"
+        ID_LIKE="rhel centos fedora"
+        VERSION_ID="9.4"
+      `;
+      const fedora = `
+        NAME="Fedora Linux"
+        ID=fedora
+        VERSION_ID=41
+      `;
+      const debian = "ID='debian'\nVERSION_CODENAME=bookworm\n";
+      assert.equal(linuxPackageFormat(ubuntu), 'deb');
+      assert.equal(linuxPackageFormat(mint), 'deb');
+      assert.equal(linuxPackageFormat(debian), 'deb');
+      assert.equal(linuxPackageFormat(rocky), 'rpm');
+      assert.equal(linuxPackageFormat(fedora), 'rpm');
+    });
+
+    it('knows no format for other distributions', () => {
+      assert.isNull(linuxPackageFormat('ID="opensuse-tumbleweed"\nID_LIKE="opensuse suse"\n'));
+      assert.isNull(linuxPackageFormat('ID=arch\n'));
+      assert.isNull(linuxPackageFormat(''));
+      // only ID and ID_LIKE count, not a name that mentions a family
+      assert.isNull(linuxPackageFormat('ID=nixos\nNAME="not debian"\nVERSION_CODENAME=ubuntu\n'));
     });
   });
 

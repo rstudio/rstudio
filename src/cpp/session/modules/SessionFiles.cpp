@@ -58,6 +58,7 @@
 #include <r/RExec.hpp>
 #include <r/RRoutines.hpp>
 #include <r/RErrorCategory.hpp>
+#include <r/RUtil.hpp>
 
 #include <monitor/MonitorClient.hpp>
 
@@ -1815,8 +1816,6 @@ std::vector<boost::filesystem::path> initializePaths(SEXP pathSEXP)
       if (charSEXP == NA_STRING)
          continue;
 
-      const char* utf8Path = Rf_translateCharUTF8(charSEXP);
-
       // ensure paths are expanded -- note that R does not
       // preserve the tilde prefix in e.g.
       //
@@ -1824,7 +1823,7 @@ std::vector<boost::filesystem::path> initializePaths(SEXP pathSEXP)
       //
       // rather, the expanded path is used when filling
       // the names of listed files
-      utf8Path = R_ExpandFileName(utf8Path);
+      std::string utf8Path = r::util::expandFileName(Rf_translateCharUTF8(charSEXP));
 
 #ifdef BOOST_WINDOWS_API
       paths.push_back(string_utils::utf8ToWide(utf8Path));

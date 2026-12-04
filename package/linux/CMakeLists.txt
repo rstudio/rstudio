@@ -58,23 +58,41 @@ else()
   set(RSTUDIO_DEBIAN_DEPENDS_SSL "libssl-dev")
 endif()
 
-# configuration specific
+# detect SuSE based systems
+string(FIND "${RSTUDIO_PACKAGE_OS}" "SUSE" SUSE_POS)
+
+#
+# Package configuration.
+# The settings an overlay may override or extend are set in this section, and
+# the overlay is included at the end of it. Two inputs are set elsewhere:
+#   - RSTUDIO_PACKAGE_FILE_NAME_OVERRIDE is never set here; an overlay may set
+#     it to change the package file name (it defaults to CPACK_PACKAGE_NAME).
+#   - the Desktop CPACK_PACKAGE_NAME comes from package/CMakeLists.txt.
+#
+
+# PACKAGE_LONG_DESCRIPTION is based on the description in docs/user/rstudio/index.qmd
+set(PACKAGE_LONG_DESCRIPTION "RStudio is an integrated development environment (IDE) designed to support multiple languages, including both R and Python. It includes a console, syntax-highlighting editor that supports direct code execution, and a variety of robust tools for plotting, viewing history, debugging and managing your workspace.")
+
+set(RSTUDIO_PACKAGE_SUFFIX "-")
+
 if(RSTUDIO_SERVER)
 
   # package name and description
   set(CPACK_PACKAGE_NAME "rstudio-server")
   set(CPACK_PACKAGE_DESCRIPTION "RStudio Server")
 
-  # debian control files
+  # debian control files (preinst is optional)
+  set(DEBIAN_PREINST preinst.in)
   set(DEBIAN_POSTINST postinst.in)
   set(DEBIAN_POSTRM postrm.in)
 
-  # rpm scripts
+  # rpm scripts (preinst and posttrans are optional)
+  set(RPM_PREINST preinst.sh.in)
   set(RPM_POSTINST postinst.sh.in)
   set(RPM_POSTRM postrm.sh.in)
+  set(RPM_POSTTRANS posttrans.sh.in)
 
   # rpm dependencies
-  string(FIND "${RSTUDIO_PACKAGE_OS}" "SUSE" SUSE_POS)
   if(SUSE_POS GREATER 0)
      # SuSE based systems
      list(APPEND RSTUDIO_RPM_DEPENDS "libacl1")
@@ -108,18 +126,28 @@ if(RSTUDIO_SERVER)
     list(APPEND RSTUDIO_DEBIAN_DEPENDS "libpq5")
   endif()
 
+  # add rhel to package name for redhat enterprise linux builds
+  if(IS_RHEL)
+    set(RSTUDIO_PACKAGE_SUFFIX "${RSTUDIO_PACKAGE_SUFFIX}rhel-")
+  endif()
+
 elseif(RSTUDIO_ELECTRON)
 
-  # debian control files (Electron)
+  # package description
+  set(CPACK_PACKAGE_DESCRIPTION "RStudio Desktop")
+
+  # debian control files (Electron; preinst is optional)
+  set(DEBIAN_PREINST preinst-electron.in)
   set(DEBIAN_POSTINST postinst-electron.in)
   set(DEBIAN_POSTRM postrm-electron.in)
 
-  # rpm scripts (Electron)
+  # rpm scripts (Electron; preinst and posttrans are optional)
+  set(RPM_PREINST preinst-electron.sh.in)
   set(RPM_POSTINST postinst-electron.sh.in)
   set(RPM_POSTRM postrm-electron.sh.in)
+  set(RPM_POSTTRANS posttrans-electron.sh.in)
 
   # rpm dependencies
-  string(FIND "${RSTUDIO_PACKAGE_OS}" "SUSE" SUSE_POS)
   if(SUSE_POS GREATER 0)
     # SuSE based systems
     list(
@@ -192,51 +220,33 @@ foreach(OPENSSL_LIBRARY ${OPENSSL_LINKED_LIBRARIES})
 
 endforeach()
 
-# define package suffix
-set(RSTUDIO_PACKAGE_SUFFIX "-")
+# depend on a recent libc
+list(APPEND RSTUDIO_DEBIAN_DEPENDS "libc6 (>= 2.7)")
 
-if(RSTUDIO_SERVER)
-   # add rhel to package name for redhat enterprise linux builds
-   if(IS_RHEL)
-      set(RSTUDIO_PACKAGE_SUFFIX "${RSTUDIO_PACKAGE_SUFFIX}rhel-")
-   endif()
+# use all available cores for compression
+include(ProcessorCount)
+ProcessorCount(N)
+if(NOT N EQUAL 0)
+  set(CPACK_THREADS ${N})
 endif()
 
-# include overlay if it exists
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlay.txt")
-   include(CMakeOverlay.txt)
+# debian-specific
+set(CPACK_DEBIAN_PACKAGE_SUGGESTS "r-base (>= ${RSTUDIO_R_MAJOR_VERSION_REQUIRED}.${RSTUDIO_R_MINOR_VERSION_REQUIRED}.${RSTUDIO_R_PATCH_VERSION_REQUIRED})")
+set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION TRUE)
+# zstd is faster, but dpkg-sig produces invalid signatures for zstd-compressed
+# .deb files, so it is only used when RSTUDIO_FAST_COMPRESSION is set (unsigned
+# branch builds)
+if(RSTUDIO_FAST_COMPRESSION)
+  set(CPACK_DEBIAN_COMPRESSION_TYPE "zstd")
+else()
+  set(CPACK_DEBIAN_COMPRESSION_TYPE "xz")
 endif()
 
-# dynamically configured debian control scripts--process to temporary files
-configure_file(${CMAKE_CURRENT_SOURCE_DIR}/debian-control/${DEBIAN_POSTINST}
-               ${CMAKE_CURRENT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/postinst)
-configure_file(${CMAKE_CURRENT_SOURCE_DIR}/debian-control/${DEBIAN_POSTRM}
-               ${CMAKE_CURRENT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/postrm)
-
-# Lintian insists on 0755 permissions on postinst and postrm files, but by
-# default CMake just copies the permissions set on the original (*.in) files,
-# which can change when those files are created/altered by source control. We
-# set 0755 manually on these files to avoid any dependencies on particular
-# permissions bits on the source files.
-file(COPY ${CMAKE_CURRENT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/postinst
-          ${CMAKE_CURRENT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/postrm
-          DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/debian-control
-          FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ
-          GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-
-set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA "${CMAKE_CURRENT_BINARY_DIR}/debian-control/postinst;${CMAKE_CURRENT_BINARY_DIR}/debian-control/postrm")
-
-# dynamically configured rpm scripts (only works with cmake 2.8.1 or higher).
-# alternatively you can get CPackRPM.cmake from the cmake tip and copy it into
-# your local cmake modules directory -- this is what we currently do
-configure_file(${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_POSTINST}
-               ${CMAKE_CURRENT_BINARY_DIR}/rpm-script/postinst.sh)
-configure_file(${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_POSTRM}
-               ${CMAKE_CURRENT_BINARY_DIR}/rpm-script/postrm.sh)
-
+# rpm-specific
+set(CPACK_RPM_PACKAGE_LICENSE "AGPL v.3.0")
+set(CPACK_RPM_PACKAGE_GROUP "Development/Tools")
+set(CPACK_RPM_PACKAGE_AUTOREQPROV " no")
 set(CPACK_RPM_SPEC_INSTALL_POST "/bin/true")
-set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/rpm-script/postinst.sh")
-set(CPACK_RPM_POST_UNINSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/rpm-script/postrm.sh")
 
 # /usr and /usr/lib are already present in CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST,
 # but some Linux distributions complain without this explicit suppression
@@ -244,6 +254,7 @@ set(CPACK_RPM_POST_UNINSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/rpm-script
 set(CPACK_RPM_SPEC_MORE_DEFINE [=[
 %define ignore \#
 %define _build_id_links none
+%define _binary_payload w3.zstdio
 ]=])
 
 set(CPACK_RPM_USER_FILELIST
@@ -284,6 +295,63 @@ set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
   "/usr/share/icons/hicolor/32x32"
   "/usr/share/icons/hicolor/48x48")
 
+# include overlay if it exists
+if(RSTUDIO_SERVER)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlay.txt" OPTIONAL)
+elseif(RSTUDIO_ELECTRON)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlayDesktop.txt" OPTIONAL)
+endif()
+
+#
+# Derived package settings.
+# The overlay cannot override anything below this point.
+#
+
+# dynamically configured debian control scripts--process to temporary files
+# the optional scripts are included only if their templates exist
+set(DEBIAN_CONTROL_SCRIPTS postinst postrm)
+if(DEBIAN_PREINST AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/debian-control/${DEBIAN_PREINST}")
+  list(PREPEND DEBIAN_CONTROL_SCRIPTS preinst)
+endif()
+
+set(DEBIAN_CONTROL_SCRIPT_FILES)
+set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA)
+foreach(SCRIPT ${DEBIAN_CONTROL_SCRIPTS})
+  string(TOUPPER "${SCRIPT}" SCRIPT_VAR)
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/debian-control/${DEBIAN_${SCRIPT_VAR}}
+                 ${CMAKE_CURRENT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/${SCRIPT})
+  list(APPEND DEBIAN_CONTROL_SCRIPT_FILES "${CMAKE_CURRENT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/${SCRIPT}")
+  list(APPEND CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA "${CMAKE_CURRENT_BINARY_DIR}/debian-control/${SCRIPT}")
+endforeach()
+
+# Lintian insists on 0755 permissions on maintainer scripts, but by default
+# CMake just copies the permissions set on the original (*.in) files, which
+# can change when those files are created/altered by source control. We set
+# 0755 manually on these files to avoid any dependencies on particular
+# permissions bits on the source files.
+file(COPY ${DEBIAN_CONTROL_SCRIPT_FILES}
+          DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/debian-control
+          FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ
+          GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+
+# dynamically configured rpm scripts
+if(RPM_PREINST AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_PREINST}")
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_PREINST}
+                 ${CMAKE_CURRENT_BINARY_DIR}/rpm-script/preinst.sh)
+  set(CPACK_RPM_PRE_INSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/rpm-script/preinst.sh")
+endif()
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_POSTINST}
+               ${CMAKE_CURRENT_BINARY_DIR}/rpm-script/postinst.sh)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_POSTRM}
+               ${CMAKE_CURRENT_BINARY_DIR}/rpm-script/postrm.sh)
+set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/rpm-script/postinst.sh")
+set(CPACK_RPM_POST_UNINSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/rpm-script/postrm.sh")
+if(RPM_POSTTRANS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_POSTTRANS}")
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/rpm-script/${RPM_POSTTRANS}
+                 ${CMAKE_CURRENT_BINARY_DIR}/rpm-script/posttrans.sh)
+  set(CPACK_RPM_POST_TRANS_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/rpm-script/posttrans.sh")
+endif()
+
 # package file name
 if(DEFINED RSTUDIO_PACKAGE_FILE_NAME_OVERRIDE)
   set(RSTUDIO_PACKAGE_FILE_NAME "${RSTUDIO_PACKAGE_FILE_NAME_OVERRIDE}")
@@ -299,37 +367,18 @@ endif()
 string(REPLACE "+" "-" CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_FILE_NAME}")
 string(TOLOWER "${CPACK_PACKAGE_FILE_NAME}" CPACK_PACKAGE_FILE_NAME)
 
-# variables to be re-used in package description fields
-# PACKAGE_LONG_DESCRIPTION is based on the description in docs/user/rstudio/index.qmd
-set(PACKAGE_LONG_DESCRIPTION "RStudio is an integrated development environment (IDE) designed to support multiple languages, including both R and Python. It includes a console, syntax-highlighting editor that supports direct code execution, and a variety of robust tools for plotting, viewing history, debugging and managing your workspace.")
-
-# depend on a recent libc
-list(APPEND RSTUDIO_DEBIAN_DEPENDS "libc6 (>= 2.7)")
-
 # debian-specific
 list(JOIN RSTUDIO_DEBIAN_DEPENDS ", " RSTUDIO_DEBIAN_DEPENDS)
 set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "${CPACK_PACKAGE_DESCRIPTION}\n ${PACKAGE_LONG_DESCRIPTION}")
 set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "${PACKAGE_ARCHITECTURE}")
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "${RSTUDIO_DEBIAN_DEPENDS}")
-set(CPACK_DEBIAN_PACKAGE_SUGGESTS "r-base (>= ${RSTUDIO_R_MAJOR_VERSION_REQUIRED}.${RSTUDIO_R_MINOR_VERSION_REQUIRED}.${RSTUDIO_R_PATCH_VERSION_REQUIRED})")
-set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION TRUE)
-set(CPACK_DEBIAN_COMPRESSION_TYPE "xz")
 
 # rpm-specific
 list(JOIN RSTUDIO_RPM_DEPENDS ", " RSTUDIO_RPM_DEPENDS)
-set(CPACK_RPM_PACKAGE_SUMMARY "${CPACK_PACKAGE_NAME}")
+set(CPACK_RPM_PACKAGE_SUMMARY "${CPACK_PACKAGE_DESCRIPTION}")
 set(CPACK_RPM_PACKAGE_DESCRIPTION "${PACKAGE_LONG_DESCRIPTION}")
-set(CPACK_RPM_PACKAGE_LICENSE "AGPL v.3.0")
-set(CPACK_RPM_PACKAGE_GROUP "Development/Tools")
 set(CPACK_RPM_PACKAGE_ARCHITECTURE "${PACKAGE_ARCHITECTURE}")
 set(CPACK_RPM_PACKAGE_REQUIRES "${RSTUDIO_RPM_DEPENDS}")
-set(CPACK_RPM_PACKAGE_AUTOREQPROV " no")
-
 
 # build package
 include(CPack)
-
-
-
-
-
