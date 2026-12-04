@@ -7,6 +7,16 @@ import { writeAndOpenFile, closeAndDeleteSandboxFiles } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
 import { clearPref, executeCommand, setPref } from '@utils/commands';
 
+// The parts of an Ace editor that the fold widget click tests reach into.
+type FoldEditor = {
+  container: HTMLElement;
+  session: {
+    foldWidgets: (string | null | undefined)[];
+    getLength(): number;
+    bgTokenizer: { fireUpdateEvent(firstRow: number, lastRow: number): void };
+  };
+};
+
 test.describe('Code folding', () => {
   const sandbox = useSuiteSandbox();
   let consoleActions: ConsolePaneActions;
@@ -20,7 +30,11 @@ test.describe('Code folding', () => {
 
   test.afterEach(async ({ rstudioPage: page }) => {
     await clearPref(page, 'hierarchical_section_folding');
-    await closeAndDeleteSandboxFiles(page, sandbox.dir, ['code_folding.R', 'code_folding.Rmd']);
+    await closeAndDeleteSandboxFiles(page, sandbox.dir, [
+      'code_folding.R',
+      'code_folding.Rmd',
+      'code_folding.yml',
+    ]);
   });
 
   // https://github.com/rstudio/rstudio/issues/18668
@@ -554,17 +568,10 @@ code_2 <- 3
 
     await writeAndOpenFile(page, sandbox.dir, 'code_folding.R', content);
 
-    const editor = new AceEditor(page, 'f <- function');
+    // (the active editor, which is the one the click below goes to)
+    const editor = new AceEditor(page, '');
     await expect.poll(() => editor.getFoldWidget(0)).toBe('start');
 
-    type FoldEditor = {
-      container: HTMLElement;
-      session: {
-        foldWidgets: (string | null | undefined)[];
-        getLength(): number;
-        bgTokenizer: { fireUpdateEvent(firstRow: number, lastRow: number): void };
-      };
-    };
     const widgetRendered = () =>
       page.evaluate(() => {
         const editor = window.rstudio!.documents.activeEditor() as unknown as FoldEditor;
@@ -596,5 +603,59 @@ code_2 <- 3
     // (were Ace to keep its cache through the update, the click would prove nothing)
     expect(cacheEmptied).toBe(true);
     await expect.poll(() => editor.getFoldCount()).toBe(1);
+  });
+
+  // YAML's fold mode finds the widget of a key that a blank line separates
+  // from its value only as it works out the blank row, and working out the
+  // value's row writes the blank row's cache entry as well. Were a click on
+  // the value's line number to fill in the cache as a click on a fold widget
+  // does, the gutter would find the blank row's entry in place and never work
+  // that row out, leaving the key without its widget.
+  test('a click elsewhere in the gutter after a tokenizer update leaves the fold widgets alone', async ({
+    rstudioPage: page,
+  }) => {
+    const content = heredoc`
+      key:
+
+        value: 1
+    `;
+
+    await writeAndOpenFile(page, sandbox.dir, 'code_folding.yml', content);
+
+    const keyWidget = () =>
+      page.evaluate(() => {
+        const editor = window.rstudio!.documents.activeEditor() as unknown as FoldEditor;
+        return editor.session.foldWidgets[0];
+      });
+    await expect.poll(keyWidget).toBe('start');
+
+    // (as above: the update and the clicks in one task, with events built by hand)
+    const cached = await page.evaluate(() => {
+      const editor = window.rstudio!.documents.activeEditor() as unknown as FoldEditor;
+      const session = editor.session;
+      const cell = Array.from(editor.container.querySelectorAll('.ace_gutter-cell')).find(
+        (candidate) => candidate.textContent?.trim() === '3',
+      )!;
+      const cellRect = cell.getBoundingClientRect();
+      const number = document.createRange();
+      number.selectNodeContents(cell.firstChild!);
+      const numberRect = number.getBoundingClientRect();
+
+      session.bgTokenizer.fireUpdateEvent(0, session.getLength());
+      // (the line number, then the strip for markers at the gutter's left edge)
+      for (const clientX of [numberRect.left + numberRect.width / 2, cellRect.left + 1]) {
+        cell.dispatchEvent(
+          new MouseEvent('click', {
+            bubbles: true,
+            clientX,
+            clientY: cellRect.top + cellRect.height / 2,
+          }),
+        );
+      }
+      return session.foldWidgets.filter((widget) => widget != null).length;
+    });
+
+    expect(cached).toBe(0);
+    await expect.poll(keyWidget).toBe('start');
   });
 });

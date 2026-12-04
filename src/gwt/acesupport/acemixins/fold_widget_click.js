@@ -33,7 +33,14 @@
 //
 // - the 'editor' event that 'ace/config' signals for each new Editor;
 // - the 'gutterclick' handler that 'ace/mouse/fold_handler' registers before
-//   that event, which a capturing listener runs ahead of.
+//   that event, which a capturing listener runs ahead of;
+// - the gutter layer's 'getRegion', which that handler goes by.
+//
+// A click elsewhere in the gutter must leave the cache alone. Asking a fold
+// mode for one row's widget is not free of side effects: the indentation-based
+// modes (YAML's among them) also write the entries of the rows next to it, and
+// an entry written that way keeps the gutter from working the row out itself
+// as it renders.
 //
 // Ace's keyboard gutter handler reads the cache the same way; it is left
 // alone here. This can go once Ace's own handler fills in the cache:
@@ -50,6 +57,9 @@ config.on("editor", function(editor) {
       var session = editor.session;
       var foldWidgets = session && session.foldWidgets;
       if (!foldWidgets)
+         return;
+
+      if (editor.renderer.$gutterLayer.getRegion(e) != "foldWidgets")
          return;
 
       var row = e.getDocumentPosition().row;
