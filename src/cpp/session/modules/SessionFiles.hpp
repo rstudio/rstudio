@@ -16,6 +16,7 @@
 #ifndef SESSION_SESSION_FILES_HPP
 #define SESSION_SESSION_FILES_HPP
 
+#include <cstdint>
 #include <string>
 
 #include <core/http/UriHandler.hpp>
@@ -24,6 +25,12 @@ namespace rstudio {
 namespace core {
    class Error;
    class FilePath;
+namespace http {
+   class Response;
+}
+namespace json {
+   class JsonRpcResponse;
+}
 }
 }
  
@@ -39,6 +46,17 @@ bool handleFileUploadRequestForTesting(const core::http::Request& request,
                                        const std::string& formData,
                                        bool complete,
                                        const core::http::UriHandlerFunctionContinuation& cont);
+
+// write an /upload response (result or error) in the form FileUploadDialog
+// can read; exposed for tests
+core::Error setUploadJsonRpcResponse(const core::json::JsonRpcResponse& jsonRpcResponse,
+                                     core::http::Response* pResponse);
+
+// reject an upload of `fileSize` bytes over `byteLimit` (0 for no limit),
+// writing the error to pResponse; exposed for tests
+bool validateUploadedFileSize(uintmax_t fileSize,
+                              uintmax_t byteLimit,
+                              core::http::Response* pResponse);
 
 core::Error initialize();
                        
