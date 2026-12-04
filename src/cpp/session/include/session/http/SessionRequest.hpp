@@ -24,6 +24,7 @@
 #include <core/http/TcpIpBlockingClientSsl.hpp>
 #include <core/http/ConnectionRetryProfile.hpp>
 #include <core/http/CSRFToken.hpp>
+#include <core/http/HeaderCookieConstants.hpp>
 
 #ifndef _WIN32
 #include <core/http/LocalStreamBlockingClient.hpp>
@@ -59,7 +60,7 @@ inline core::Error prepareSessionRequest(const std::string& uri,
    request.setUri(uri);
    request.setHeader("Accept", "*/*");
    request.setHeader("Connection", "close");
-   request.setHeader("X-Session-Postback", "1");
+   request.setHeader(kSessionPostbackHeader, "1");
    request.setHeader(kRStudioUserIdentityDisplay, core::system::username());
 
    // generate random CSRF token for request

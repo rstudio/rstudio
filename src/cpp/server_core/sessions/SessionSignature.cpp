@@ -318,7 +318,7 @@ Error verifySessionRequestSignature(const std::string& rsaPublicKey,
                                     const std::string& expectedUser,
                                     const http::Request& request)
 {
-   if (request.headerValue(kRStudioSessionPostback) == "1")
+   if (request.headerValue(kSessionPostbackHeader) == "1")
       return verifyRequestSignatureWithSecret(postbackSecret, expectedUser, request);
 
    return verifyRequestSignature(rsaPublicKey, expectedUser, request);

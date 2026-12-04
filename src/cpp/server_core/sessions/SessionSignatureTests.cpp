@@ -22,6 +22,7 @@
 #include <server_core/sessions/SessionSignature.hpp>
 
 #include <shared_core/Error.hpp>
+#include <core/http/HeaderCookieConstants.hpp>
 #include <core/http/Request.hpp>
 #include <core/http/Util.hpp>
 #include <core/system/Crypto.hpp>
@@ -54,7 +55,7 @@ void initServerRequest(http::Request* pRequest)
 void initPostbackRequest(http::Request* pRequest)
 {
    initServerRequest(pRequest);
-   pRequest->setHeader(kRStudioSessionPostback, "1");
+   pRequest->setHeader(kSessionPostbackHeader, "1");
 }
 
 std::string httpDateFromNow(int seconds)
@@ -210,9 +211,9 @@ TEST(SessionSignatureTest, SessionRequestIsVerifiedWithTheCredentialItsMarkerNam
    EXPECT_FALSE(verifySessionRequestSignature(publicKey, kSecret, kUser, postback));
 
    // the same signatures under the other marker
-   fromServer.setHeader(kRStudioSessionPostback, "1");
+   fromServer.setHeader(kSessionPostbackHeader, "1");
    EXPECT_TRUE(verifySessionRequestSignature(publicKey, kSecret, kUser, fromServer));
-   postback.setHeader(kRStudioSessionPostback, "0");
+   postback.setHeader(kSessionPostbackHeader, "0");
    EXPECT_TRUE(verifySessionRequestSignature(publicKey, kSecret, kUser, postback));
 
    // the public key is no secret: a postback signed with it as one is refused
@@ -222,7 +223,7 @@ TEST(SessionSignatureTest, SessionRequestIsVerifiedWithTheCredentialItsMarkerNam
    EXPECT_TRUE(verifySessionRequestSignature(publicKey, kSecret, kUser, forged));
 
    // and a session with no secret takes no postbacks at all
-   postback.setHeader(kRStudioSessionPostback, "1");
+   postback.setHeader(kSessionPostbackHeader, "1");
    EXPECT_TRUE(verifySessionRequestSignature(publicKey, std::string(), kUser, postback));
    EXPECT_FALSE(verifySessionRequestSignature(publicKey, kSecret, kUser, postback));
 }
