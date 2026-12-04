@@ -1040,10 +1040,10 @@ protected:
    // body parsing. Returns the response to refuse the request with, or null
    // to admit it.
    //
-   // This runs before onRequest(), so the request holds only what the client
-   // sent: remoteUid() is not set yet, and the peer must be read from the
-   // socket. It is called on whichever io thread parsed the headers, with no
-   // server lock held, so an override must be thread-safe and should not block.
+   // This runs before onRequest(), so remoteUid() is still -1: an override
+   // that needs the peer's identity must read it from the socket. It is called
+   // on whichever io thread parsed the headers, with no server lock held, so
+   // an override must be thread-safe and should not block.
    virtual boost::shared_ptr<http::Response> validateRequest(
       typename ProtocolType::socket* /*socket*/,
       const http::Request& /*request*/)

@@ -223,7 +223,10 @@ protected:
             ++uploadCalls_;
             pConnection->response().setStatusCode(http::status::Ok);
             pConnection->writeResponse();
-            return false;
+
+            // false would pause the parser with this callback, and the
+            // connection it holds, still set
+            return true;
          });
 
       server_.setResponseFilter(
