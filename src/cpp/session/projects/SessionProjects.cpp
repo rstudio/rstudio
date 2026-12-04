@@ -554,8 +554,6 @@ json::Object projectBuildOptionsJson()
 
    json::Object buildOptionsJson;
    buildOptionsJson["makefile_args"] = buildOptions.makefileArgs;
-   buildOptionsJson["configure_build_dir"] = buildOptions.configureBuildDir;
-   buildOptionsJson["configure_args"] = buildOptions.configureArgs;
    buildOptionsJson["preview_website"] = buildOptions.previewWebsite;
    buildOptionsJson["live_preview_website"] = buildOptions.livePreviewWebsite;
    buildOptionsJson["website_output_format"] = buildOptions.websiteOutputFormat;
@@ -710,8 +708,6 @@ Error rProjectBuildOptionsFromJson(const json::Object& optionsJson,
    Error error = json::readObject(
        optionsJson,
        "makefile_args", pOptions->makefileArgs,
-       "configure_build_dir", pOptions->configureBuildDir,
-       "configure_args", pOptions->configureArgs,
        "preview_website", pOptions->previewWebsite,
        "live_preview_website", pOptions->livePreviewWebsite,
        "website_output_format", pOptions->websiteOutputFormat,
@@ -947,8 +943,14 @@ Error writeProjectOptions(const json::JsonRpcRequest& request,
    if (error)
       return error;
 
-   // read the build options
+   // read the build options. start from the stored ones: the configure
+   // settings are not part of the project options the client sends (they
+   // are set with set_build_configure_options), and must survive this write
    RProjectBuildOptions buildOptions;
+   error = s_projectContext.readBuildOptions(&buildOptions);
+   if (error)
+      LOG_ERROR(error);
+
    error = rProjectBuildOptionsFromJson(buildOptionsJson, &buildOptions);
    if (error)
       return error;

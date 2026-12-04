@@ -1,6 +1,7 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { YES_BTN, CONFIRM_BTN, CANCEL_BTN, NO_BTN } from '@pages/modals.page';
+import { OPTIONS_OK } from '@pages/global_options.page';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { rPathLiteral } from '@utils/r';
 import { executeCommand, openProject } from '@utils/commands';
@@ -12,6 +13,9 @@ const BUILD_OUTPUT = '#rstudio_workbench_panel_build .ace_editor';
 const BUILD_DIR_FIELD = '#rstudio_tbb_text_configure_build_dir';
 const CONFIGURE_ARGS_FIELD = '#rstudio_configure_build_args';
 const CONFIGURE_DIALOG = 'div.gwt-DialogBox[aria-label="Run Configure"]';
+// Matched by CSS and not by role: while an error is shown over the dialog it
+// is aria-hidden, and a role locator would report it as gone.
+const PROJECT_OPTIONS_DIALOG = 'div.gwt-DialogBox[aria-label="Project Options"]';
 const BUILD_MORE_MENU = '#rstudio_build_more_menubutton';
 const MAKE_TARGET_DIALOG = 'div.gwt-DialogBox[aria-label="Make Target"]';
 const MAKE_TARGET_FIELD = '#rstudio_make_target';
@@ -135,6 +139,15 @@ test.describe('Build pane for a Makefile project', () => {
     expect(
       await consoleActions.evalRString(`readLines(${rPathLiteral(`${buildDir}/greeting.txt`)})`),
     ).toBe('bonjour');
+
+    // Project Options saves the build options without the configure
+    // settings, which it does not show: the save has to succeed, and leave
+    // them as they are.
+    const projectOptions = page.locator(PROJECT_OPTIONS_DIALOG);
+    await executeCommand(page, 'projectOptions');
+    await expect(projectOptions).toBeVisible();
+    await projectOptions.locator(OPTIONS_OK).click();
+    await expect(projectOptions).toBeHidden();
 
     // The dialog remembers its settings, and a configured directory can be
     // kept as it is rather than configured again.
