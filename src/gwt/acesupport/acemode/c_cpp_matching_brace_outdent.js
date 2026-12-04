@@ -48,7 +48,7 @@ var $alignCase                 = true; // case 'a':
       if (typeof predicate !== "function" || predicate(oldIndent, newIndent)) {
          doc.replace(
             new Range(rowTo, 0, rowTo, oldIndent.length),
-            session.normalizeIndent(newIndent + extraIndent, rowTo)
+            session.normalizeIndent(newIndent + extraIndent)
          );
       }
       
@@ -108,7 +108,7 @@ var $alignCase                 = true; // case 'a':
 
             doc.replace(
                new Range(row, 0, row, oldIndent.length),
-               session.normalizeIndent(newIndent, row)
+               session.normalizeIndent(newIndent)
             );
 
             return true;

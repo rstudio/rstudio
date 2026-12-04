@@ -68,7 +68,7 @@ var Mode = function(suppressHighlighting, session) {
    );
    this.$cpp_outdent = new CppMatchingBraceOutdent(this.cpp_codeModel);
 
-   this.$python = new PythonMode(false, session);
+   this.$python = new PythonMode();
    this.$julia = new JuliaMode(false, session);
 
    var rMarkdownFoldingRules = new RMarkdownFoldMode();
@@ -154,39 +154,6 @@ oop.inherits(Mode, MarkdownMode);
          return "Stan";
       else
          return "Markdown";
-   };
-
-   // The chunk languages whose indentation is free-form, by the prefix of
-   // their states. Prose, YAML, Python and what is quoted in a fenced block
-   // or a verbatim chunk keep the whitespace they are given.
-   var kMixedIndentStatePrefixes = [
-      "r-", "perl-", "julia-", "ruby-", "sh-", "stan-", "sql-", "dot-",
-      "js-", "css-", "scss-", "less-", "tex-"
-   ];
-
-   function isMixedIndentState(state)
-   {
-      var primary = Utils.primaryState(state);
-      return kMixedIndentStatePrefixes.some(function(prefix) {
-         return primary.indexOf(prefix) === 0;
-      });
-   }
-
-   this.allowsMixedIndent = function(state, row)
-   {
-      // asked about the document: the rows of some chunks are
-      if (state == null)
-         return true;
-
-      if (!isMixedIndentState(state))
-         return false;
-
-      // The fence that opens a chunk already ends in the chunk's state, and
-      // is Markdown: with a tab in front of it, it no longer opens a chunk.
-      if (row == null)
-         return true;
-
-      return row > 0 && isMixedIndentState(this.$session.getState(row - 1));
    };
 
    this.$getNextLineIndent = this.getNextLineIndent;
