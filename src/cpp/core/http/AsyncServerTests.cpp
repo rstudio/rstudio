@@ -64,6 +64,15 @@ const char* const kRefuseHeader = "X-Test-Refuse";
 // it was shown.
 const char* const kSeenByResponseFilterHeader = "X-Test-Seen-By-Response-Filter";
 
+const char* const kMultipartContentType = "multipart/form-data; boundary=boundary";
+
+const std::string kMultipartBody =
+   "--boundary\r\n"
+   "Content-Disposition: form-data; name=\"file\"; filename=\"hello.txt\"\r\n"
+   "\r\n"
+   "hello\r\n"
+   "--boundary--\r\n";
+
 // Refuses any request that carries kRefuseHeader.
 class AdmissionTestServer : public TcpIpAsyncServer
 {
@@ -243,7 +252,8 @@ protected:
    RawResponse post(const std::string& uri,
                     const std::string& extraHeaders,
                     const std::string& body,
-                    std::size_t declaredLength)
+                    std::size_t declaredLength,
+                    const std::string& contentType = "text/plain")
    {
       using boost::asio::ip::tcp;
 
@@ -262,7 +272,7 @@ protected:
       std::string request =
          "POST " + uri + " HTTP/1.1\r\n"
          "Host: localhost\r\n"
-         "Content-Type: text/plain\r\n"
+         "Content-Type: " + contentType + "\r\n"
          "Content-Length: " + std::to_string(declaredLength) + "\r\n" +
          extraHeaders +
          "\r\n" +
@@ -342,9 +352,32 @@ TEST_F(AsyncServerAdmission, RefusedRequestIsAnsweredBeforeItsBodyArrives)
    expectRefused(post("/", refuseHeader(), "", 1024 * 1024));
 }
 
+// Only a multipart body is streamed to an upload handler, and only once it has
+// arrived, so the upload tests send theirs in full.
+TEST_F(AsyncServerAdmission, AdmittedUploadReachesUploadHandler)
+{
+   RawResponse response = post(
+      "/upload",
+      "",
+      kMultipartBody,
+      kMultipartBody.size(),
+      kMultipartContentType);
+
+   EXPECT_FALSE(response.timedOut);
+   EXPECT_EQ(0u, response.text.find("HTTP/1.1 200 ")) << response.text;
+   EXPECT_EQ(1, uploadCalls_.load());
+   EXPECT_EQ(0, handlerCalls_.load());
+}
+
 TEST_F(AsyncServerAdmission, RefusedRequestSkipsUploadHandler)
 {
-   expectRefused(post("/upload", refuseHeader(), "", 1024 * 1024));
+   expectRefused(
+      post(
+         "/upload",
+         refuseHeader(),
+         kMultipartBody,
+         kMultipartBody.size(),
+         kMultipartContentType));
 }
 
 } // namespace tests
