@@ -48516,12 +48516,18 @@ var GutterKeyboardHandler = /** @class */ (function () {
                 return;
             }
             e.preventDefault();
-            var row = this.editor.getCursorPosition().row;
-            if (!this.editor.isRowVisible(row))
-                this.editor.scrollToLine(row, true, true);
+            var row = this.editor.session.getRowFoldStart(this.editor.getCursorPosition().row);
+            if (!this.editor.isRowFullyVisible(row))
+                this.editor.scrollToLine(row, true, false);
             setTimeout(
             function () {
-                var index = this.$rowToRowIndex(this.gutterLayer.$cursorCell.row);
+                var root = this.element.getRootNode ? this.element.getRootNode() : this.element.ownerDocument;
+                if (root.activeElement !== this.element)
+                    return;
+                this.editor.renderer.updateFull(true);
+                var index = this.$rowToRowIndex(row);
+                if (index === null)
+                    return;
                 var nearestFoldLaneWidgetIndex = this.$findNearestFoldLaneWidget(index);
                 var nearestAnnotationIndex = this.$findNearestAnnotation(index);
                 if (nearestFoldLaneWidgetIndex === null && nearestAnnotationIndex === null)
@@ -48622,7 +48628,8 @@ var GutterKeyboardHandler = /** @class */ (function () {
                         }.bind(this), 10);
                         break;
                     }
-                    else if (this.gutterLayer.session.foldWidgets[this.$rowIndexToRow(this.activeRowIndex)] === 'end') {
+                    else if (this.gutterLayer.session.foldWidgets[row] === 'end') {
+                        this.$activateEndFoldWidget(row, e);
                         break;
                     }
                     return;
@@ -48634,8 +48641,55 @@ var GutterKeyboardHandler = /** @class */ (function () {
             return;
         }
     };
+    GutterKeyboardHandler.prototype.$getFoldWithRange = function (range) {
+        if (!range)
+            return null;
+        var fold = this.editor.session.getFoldAt(range.start.row, range.start.column, 1);
+        return fold && fold.range.isEqual(range) ? fold : null;
+    };
+    GutterKeyboardHandler.prototype.$activateEndFoldWidget = function (row, e) {
+        var session = this.editor.session;
+        var range = session.getFoldWidgetRange(row, true);
+        var widget = this.$getFoldWidget(this.activeRowIndex);
+        this.$blurFoldWidget(this.activeRowIndex);
+        var fold = this.$getFoldWithRange(range);
+        var folded = false;
+        if (fold) {
+            session.expandFold(fold);
+        }
+        else {
+            session.onFoldWidgetClick(row, e);
+            fold = this.$getFoldWithRange(range);
+            folded = !!fold;
+        }
+        var invalid = /\bace_invalid\b/.test(widget.className);
+        var widgetRow = folded ? range.start.row : row;
+        this.editor.renderer.updateFull(true);
+        if (!this.editor.isRowFullyVisible(widgetRow)) {
+            this.editor.scrollToLine(widgetRow, true, false);
+            this.editor.renderer.updateFull(true);
+        }
+        var widgetIndex = this.$rowToRowIndex(widgetRow);
+        var takesFocus = widgetIndex !== null && this.$isFoldWidgetVisible(widgetIndex);
+        if (takesFocus && folded) {
+            var lineEnd = session.getLine(widgetRow).length;
+            takesFocus = session.foldWidgets[widgetRow] === "start"
+                && session.getFoldAt(widgetRow, lineEnd, 1) === fold;
+        }
+        if (takesFocus) {
+            this.activeRowIndex = widgetIndex;
+            this.$focusFoldWidget(widgetIndex);
+            if (invalid)
+                this.$getFoldWidget(widgetIndex).classList.add("ace_invalid");
+        }
+        else {
+            this.activeRowIndex = null;
+            this.activeLane = null;
+            this.element.focus();
+        }
+    };
     GutterKeyboardHandler.prototype.$blurGutter = function () {
-        if (this.activeRowIndex !== null) {
+        if (this.activeRowIndex !== null && this.lines.get(this.activeRowIndex)) {
             switch (this.activeLane) {
                 case "fold":
                     this.$blurFoldWidget(this.activeRowIndex);
