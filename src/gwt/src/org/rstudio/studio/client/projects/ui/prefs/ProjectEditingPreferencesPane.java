@@ -37,11 +37,8 @@ import org.rstudio.studio.client.workbench.views.source.editors.text.ui.ChooseEn
 import org.rstudio.studio.client.workbench.views.source.model.SourceServerOperations;
 
 import com.google.gwt.core.client.GWT;
-import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.event.dom.client.ClickEvent;
 import com.google.gwt.event.dom.client.ClickHandler;
-import com.google.gwt.event.logical.shared.ValueChangeEvent;
-import com.google.gwt.event.logical.shared.ValueChangeHandler;
 import com.google.gwt.resources.client.ImageResource;
 import com.google.gwt.user.client.ui.CheckBox;
 import com.google.gwt.user.client.ui.Label;
@@ -69,8 +66,16 @@ public class ProjectEditingPreferencesPane extends ProjectPreferencesPane
       numSpacesForTab_ = new NumericValueWidget(constants_.tabWidthLabel(), 1, UserPrefs.MAX_TAB_WIDTH);
       numSpacesForTab_.addStyleName(RESOURCES.styles().numberOfTabs());
       numSpacesForTab_.setWidth("48px");
-      numSpacesForTab_.getElement().getStyle().setMarginLeft(20, Unit.PX);
-      add(numSpacesForTab_);
+
+      tabCharacterWidth_ = new NumericValueWidget(
+            constants_.tabCharacterWidthLabel(),
+            constants_.tabCharacterWidthDesc(),
+            0,
+            UserPrefs.MAX_TAB_WIDTH);
+      tabCharacterWidth_.addStyleName(RESOURCES.styles().numberOfTabs());
+      tabCharacterWidth_.setWidth("48px");
+
+      add(indent(fieldRow(numSpacesForTab_, tabCharacterWidth_)));
       
       LayoutGrid useNativePipeLabeled = new LayoutGrid(1, 2);
       useNativePipeOperator_ = new YesNoAskDefault(false);
@@ -167,18 +172,10 @@ public class ProjectEditingPreferencesPane extends ProjectPreferencesPane
    {
       initialConfig_ = options.getConfig();
 
-      chkSpacesForTab_.addValueChangeHandler(new ValueChangeHandler<Boolean>()
-      {
-         @Override
-         public void onValueChange(ValueChangeEvent<Boolean> event)
-         {
-            numSpacesForTab_.setEnabled(chkSpacesForTab_.getValue());
-         }
-      });
-
       enableCodeIndexing_.setValue(initialConfig_.getEnableCodeIndexing());
       chkSpacesForTab_.setValue(initialConfig_.getUseSpacesForTab());
       numSpacesForTab_.setValue(initialConfig_.getNumSpacesForTab() + "");
+      tabCharacterWidth_.setValue(initialConfig_.getTabCharacterWidth() + "");
       useNativePipeOperator_.setSelectedIndex(initialConfig_.getUseNativePipeOperator());
       chkAutoAppendNewline_.setValue(initialConfig_.getAutoAppendNewline());
       chkStripTrailingWhitespace_.setValue(initialConfig_.getStripTrailingWhitespace());
@@ -202,7 +199,7 @@ public class ProjectEditingPreferencesPane extends ProjectPreferencesPane
    @Override
    public boolean validate()
    {
-      return numSpacesForTab_.validate();
+      return numSpacesForTab_.validate() && tabCharacterWidth_.validate();
    }
 
    @Override
@@ -212,6 +209,7 @@ public class ProjectEditingPreferencesPane extends ProjectPreferencesPane
       config.setEnableCodeIndexing(enableCodeIndexing_.getValue());
       config.setUseSpacesForTab(chkSpacesForTab_.getValue());
       config.setNumSpacesForTab(getTabWidth());
+      config.setTabCharacterWidth(getTabCharacterWidth());
       config.setUseNativePipeOperator(useNativePipeOperator_.getSelectedIndex());
       config.setAutoAppendNewline(chkAutoAppendNewline_.getValue());
       config.setStripTrailingWhitespace(chkStripTrailingWhitespace_.getValue());
@@ -251,11 +249,25 @@ public class ProjectEditingPreferencesPane extends ProjectPreferencesPane
       }
    }
 
+   private int getTabCharacterWidth()
+   {
+      try
+      {
+         return Integer.parseInt(tabCharacterWidth_.getValue());
+      }
+      catch (Exception e)
+      {
+         // as for the tab width: validate() has already accepted the value
+         return initialConfig_.getTabCharacterWidth();
+      }
+   }
+
    private final UserPrefs userPrefs_;
    private CheckBox enableCodeIndexing_;
    private CheckBox chkUseGitignore_;
    private CheckBox chkSpacesForTab_;
    private NumericValueWidget numSpacesForTab_;
+   private NumericValueWidget tabCharacterWidth_;
    private YesNoAskDefault useNativePipeOperator_;
    private CheckBox chkAutoAppendNewline_;
    private CheckBox chkStripTrailingWhitespace_;

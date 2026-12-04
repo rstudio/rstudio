@@ -1108,6 +1108,20 @@ Error readProjectFile(const FilePath& projectFilePath,
    else
       pConfig->editorTheme = defaultConfig.editorTheme;
 
+   // tab character width (sorted field; preserved by older RStudio versions).
+   // A project owns its tab settings, so a project without the field has
+   // tabs as wide as its indent, whatever the user's own preference is.
+   pConfig->tabCharacterWidth = 0;
+   it = dcfFields.find("TabCharacterWidth");
+   if (it != dcfFields.end())
+   {
+      if (!interpretIntValue(it->second, &(pConfig->tabCharacterWidth)) ||
+          pConfig->tabCharacterWidth < 0)
+      {
+         return requiredFieldError("TabCharacterWidth", pUserErrMsg);
+      }
+   }
+
    return Success();
 }
 
@@ -1431,6 +1445,11 @@ Error writeProjectFile(const FilePath& projectFilePath,
       sortedFields["EditorTheme"] = config.editorTheme;
    else
       sortedFields.erase("EditorTheme");
+
+   if (config.tabCharacterWidth > 0)
+      sortedFields["TabCharacterWidth"] = safe_convert::numberToString(config.tabCharacterWidth);
+   else
+      sortedFields.erase("TabCharacterWidth");
 
    // add the sorted fields
    if (!sortedFields.empty())

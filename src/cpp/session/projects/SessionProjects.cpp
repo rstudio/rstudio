@@ -495,6 +495,7 @@ json::Object projectConfigJson(const r_util::RProjectConfig& config)
    configJson["enable_code_indexing"] = config.enableCodeIndexing;
    configJson["use_spaces_for_tab"] = config.useSpacesForTab;
    configJson["num_spaces_for_tab"] = config.numSpacesForTab;
+   configJson["tab_character_width"] = config.tabCharacterWidth;
    configJson["use_native_pipe_operator"] = config.useNativePipeOperator;
    configJson["auto_append_newline"] = config.autoAppendNewline;
    configJson["strip_trailing_whitespace"] = config.stripTrailingWhitespace;
@@ -883,6 +884,14 @@ Error writeProjectConfig(const json::Object& configJson)
    // editor theme -- a missing key preserves the existing value, while an
    // explicit empty string from the Appearance pane clears the project override
    config.editorTheme = resolveWrittenEditorTheme(existingConfig.editorTheme, configJson);
+
+   // tab character width -- likewise, a missing key preserves the existing value
+   error = json::getOptionalParam(configJson,
+                                  "tab_character_width",
+                                  existingConfig.tabCharacterWidth,
+                                  &(config.tabCharacterWidth));
+   if (error)
+      return error;
 
    // project id
    config.projectId = existingConfig.projectId;

@@ -81,7 +81,7 @@ public class TextEditingTargetPrefsHelper
             {
                if (TextEditingTarget.shouldEnforceHardTabs(context.getActiveFile()))
                {
-                  docDisplay.setUseSoftTabs(false);
+                  docDisplay.enforceHardTabs();
                }
                else
                {
@@ -94,6 +94,12 @@ public class TextEditingTargetPrefsHelper
             {
                if (projectConfig == null)
                  docDisplay.setTabSize(arg);
+            }));
+      releaseOnDismiss.add(prefs.tabCharacterWidth().bind(
+            (arg) ->
+            {
+               if (projectConfig == null)
+                 docDisplay.setTabCharacterWidth(arg);
             }));
       releaseOnDismiss.add(prefs.autoDetectIndentation().bind(
             (arg) ->

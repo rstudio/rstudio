@@ -1665,8 +1665,7 @@ public class TextEditingTarget implements
       {
          event.preventDefault();
          event.stopPropagation();
-         String indent = display.getNextLineIndent();
-         display.insertCode("\n" + indent);
+         display.insertNewLine(display.getNextLineIndent());
          display.scrollCursorIntoView();
       }
       events_.fireEvent(new EditingTargetSelectedEvent(this));
@@ -2151,6 +2150,7 @@ public class TextEditingTarget implements
       {
          primaryDisplay_.setUseSoftTabs(projConfig_.useSoftTabs());
          primaryDisplay_.setTabSize(projConfig_.getTabSize());
+         primaryDisplay_.setTabCharacterWidth(projConfig_.getTabCharacterWidth());
       }
 
       // ensure that Makefile and Makevars always use tabs
@@ -2160,8 +2160,24 @@ public class TextEditingTarget implements
          {
             view_.setAccessibleName(name_.getValue());
             FileSystemItem item = FileSystemItem.createFile(event.getValue());
-            if (shouldEnforceHardTabs(item))
-               primaryDisplay_.setUseSoftTabs(false);
+            boolean enforceHardTabs = shouldEnforceHardTabs(item);
+
+            // the file may have been one that needs tabs until now
+            boolean useSoftTabs = projConfig_ != null
+                  ? projConfig_.useSoftTabs()
+                  : prefs_.useSpacesForTab().getValue();
+
+            DocDisplay[] displays = { primaryDisplay_, view_.getSplitDisplay() };
+            for (DocDisplay display : displays)
+            {
+               if (display == null)
+                  continue;
+
+               if (enforceHardTabs)
+                  display.enforceHardTabs();
+               else
+                  display.stopEnforcingHardTabs(useSoftTabs);
+            }
          }
       }));
 

@@ -91,6 +91,11 @@ oop.inherits(Mode, TextMode);
       return this.$getIndent(line);
    };
 
+   // leading whitespace is content here: it nests lists and marks code
+   this.allowsMixedIndent = function(state) {
+      return false;
+   };
+
 
    this.$id = "mode/markdown";
 }).call(Mode.prototype);

@@ -897,7 +897,7 @@ var CppCodeModel = function(session, tokenizer,
       var $verticallyAlignFunctionArgs = getVerticallyAlignFunctionArgs();
 
       var session = this.$session;
-      var tabSize = session.getTabSize();
+      var indentSize = session.getIndentSize();
       var doc = session.getDocument();
 
       if (typeof row !== "number")
@@ -925,7 +925,7 @@ var CppCodeModel = function(session, tokenizer,
          );
 
       var indent = this.$getIndent(line);
-      var unindent = this.$getUnindent(line, tabSize);
+      var unindent = this.$getUnindent(line, indentSize);
       
       var lines = doc.$lines;
 
@@ -1147,7 +1147,7 @@ var CppCodeModel = function(session, tokenizer,
          var match = line.match(/(^\s*(?:class|struct)\s+.*\w[^:]):[^:]\s*.+/);
          if (match && !/,\s*/.test(line)) {
             return $verticallyAlignFunctionArgs ?
-               new Array(match[1].length + 1).join(" ") :
+               this.$alignTo(line, match[1].length) :
                indent + tab;
          }
 
@@ -1160,7 +1160,7 @@ var CppCodeModel = function(session, tokenizer,
          match = line.match(/^(\s*(class|struct).*:\s*).*,\s*$/);
          if (match) {
             return $verticallyAlignFunctionArgs ?
-               new Array(match[1].length + 1).join(" ") :
+               this.$alignTo(line, match[1].length) :
                indent + tab;
          }
 
@@ -1174,7 +1174,7 @@ var CppCodeModel = function(session, tokenizer,
          match = line.match(/^(\s*:\s*)(\w+).*,\s*$/);
          if (match) {
             return $verticallyAlignFunctionArgs ?
-               new Array(match[1].length + 1).join(" ") :
+               this.$alignTo(line, match[1].length) :
                indent + tab;
          }
 
@@ -1187,7 +1187,7 @@ var CppCodeModel = function(session, tokenizer,
          match = line.match(/^(\s*)[:,]\s*[\w\s]*$/);
          if (match) {
             return $verticallyAlignFunctionArgs ?
-               new Array(match[1].length + 1).join(" ") :
+               this.$alignTo(line, match[1].length) :
                indent + tab;
          }
 
@@ -1260,7 +1260,7 @@ var CppCodeModel = function(session, tokenizer,
                   // Find the first character following the open token --
                   // this is where we want to set the indentation
                   var firstCharAfter = line.substr(index + 1).match(/([^\s])/);
-                  return new Array(index + firstCharAfter.index + 2).join(" ");
+                  return this.$alignTo(line, index + firstCharAfter.index + 1);
                   
                } else {
                   return indent + tab;
@@ -1392,7 +1392,7 @@ var CppCodeModel = function(session, tokenizer,
                         if (balance > 0) {
                            var parenMatch = line.match(/.*?\(\s*(\S)/);
                            if (parenMatch) {
-                              return new Array(parenMatch[0].length).join(" ");
+                              return this.$alignTo(line, parenMatch[0].length - 1);
                            }
                         }
                      }
@@ -1408,7 +1408,7 @@ var CppCodeModel = function(session, tokenizer,
                      var peekOne = tokenCursor.peekBwd();
                      if (peekOne.currentValue() === "]") {
                         if (peekOne.bwdToMatchingToken()) {
-                           return new Array(peekOne.currentPosition().column + 1).join(" ");
+                           return this.$alignTo(lines[peekOne.$row], peekOne.currentPosition().column);
                         }
                      }
                      
@@ -1418,7 +1418,7 @@ var CppCodeModel = function(session, tokenizer,
                      if (balance > 0) {
                         var parenMatch = line.match(/.*?\(\s*(\S)/);
                         if (parenMatch) {
-                           return new Array(parenMatch[0].length).join(" ");
+                           return this.$alignTo(line, parenMatch[0].length - 1);
                         }
                      }
                   }
@@ -1561,7 +1561,7 @@ var CppCodeModel = function(session, tokenizer,
                      var lookaheadCursor = tokenCursor.peekFwd().cloneCursor();
 
                      return $verticallyAlignFunctionArgs ?
-                        new Array(tokenCursor.peekFwd().currentPosition().column + 1).join(" ") :
+                        this.$alignTo(lines[lookaheadCursor.$row], lookaheadCursor.currentPosition().column) :
                         this.$getIndent(lines[tokenCursor.peekFwd().$row]) + tab;
                      
                   }
@@ -1575,7 +1575,8 @@ var CppCodeModel = function(session, tokenizer,
                          !tokenCursor.isLastSignificantTokenOnLine())
                      {
                         tokenCursor.moveToNextToken();
-                        return new Array(tokenCursor.currentPosition().column + 1 + tabSize).join(" ");
+                        return this.$alignTo(lines[tokenCursor.$row], tokenCursor.currentPosition().column) +
+                           new Array(indentSize + 1).join(" ");
                         
                      }
                   }
@@ -1706,12 +1707,37 @@ var CppCodeModel = function(session, tokenizer,
       }
    };
 
-   this.$getUnindent = function(line, tabSize) {
+   // Whitespace reaching the screen column of 'column' in 'line'. The line's
+   // own indentation is kept as written, so tabs in it remain tabs, and the
+   // rest is spaces. A tab is one character but several columns, so counting
+   // characters only works for a line without tabs.
+   this.$alignTo = function(line, column) {
+
+      var prefix = line.substring(0, column);
+      if (prefix.indexOf("\t") === -1)
+         return new Array(column + 1).join(" ");
+
+      var session = this.$session;
+      var indent = this.$getIndent(prefix);
+      var padding = session.getIndentColumns(prefix) - session.getIndentColumns(indent);
+      return indent + new Array(padding + 1).join(" ");
+
+   };
+
+   this.$getUnindent = function(line, indentSize) {
 
       // Get the current line indent
       var indent = this.$getIndent(line);
       if (indent === null || indent.length === 0) {
          return "";
+      }
+
+      // When a tab isn't one level of indentation, remove a level's worth
+      // of columns instead of a character.
+      var session = this.$session;
+      if (session.$hasSeparateIndentSize()) {
+         var columns = Math.max(0, session.getIndentColumns(indent) - indentSize);
+         return session.getIndentString(columns);
       }
 
       // Try cutting off a tab.
@@ -1721,9 +1747,9 @@ var CppCodeModel = function(session, tokenizer,
             indent.substring(tabIndex + 1, indent.length);
       }
 
-      // Otherwise, try to remove up to 'tabSize' number of spaces
+      // Otherwise, try to remove up to 'indentSize' number of spaces
       var numLeadingSpaces = 0;
-      for (var i = 0; i < tabSize && i < indent.length; i++) {
+      for (var i = 0; i < indentSize && i < indent.length; i++) {
          if (indent[i] === " ") {
             numLeadingSpaces++;
          }
