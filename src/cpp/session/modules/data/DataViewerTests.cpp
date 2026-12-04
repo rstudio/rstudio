@@ -16,8 +16,21 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <utility>
+#include <vector>
 
+#include <boost/optional.hpp>
+#include <boost/scope_exit.hpp>
+
+#include <core/http/Request.hpp>
+#include <core/http/Response.hpp>
+#include <core/http/UriHandler.hpp>
+#include <core/http/Util.hpp>
+
+#include <r/RExec.hpp>
 #include <r/RSexp.hpp>
+
+#include "../../SessionUriHandlers.hpp"
 
 #include "DataViewer.hpp"
 
@@ -126,6 +139,63 @@ TEST(DataViewerTest, ShapeChanged_UnboundDiffersFromNull)
    detail::FrameShape null = detail::frameShape(R_NilValue);
    EXPECT_TRUE(detail::shapeChanged(unbound, null));
    EXPECT_FALSE(detail::shapeChanged(null, detail::frameShape(R_NilValue)));
+}
+
+// with no object of the requested name in the viewed environment and no
+// cached copy, the /grid_data handler evaluates the name, which can find
+// anything. a function was then read as a list of columns, and R's error for
+// that longjmped past the handler, leaving the request unanswered (#19929)
+TEST(DataViewerTest, GridData_AnswersWhenNameFindsNonFrame)
+{
+   core::Error error = r::exec::executeString(R"EOF(
+      assign(
+         ".rs.test.gridData",
+         list(frame = data.frame(x = 1:3), chr = c("a", "b"), fn = function() NULL),
+         envir = globalenv()
+      )
+   )EOF");
+   ASSERT_FALSE(error) << error.asString();
+
+   BOOST_SCOPE_EXIT(void)
+   {
+      r::exec::executeString(R"EOF(rm(".rs.test.gridData", envir = globalenv()))EOF");
+   }
+   BOOST_SCOPE_EXIT_END
+
+   boost::optional<core::http::UriAsyncHandlerFunctionVariant> handler =
+         uri_handlers::handlers().handlerFor("/grid_data");
+   ASSERT_TRUE(handler);
+
+   std::vector<std::pair<std::string, int>> cases = {
+      { ".rs.test.gridData$frame", core::http::status::Ok },
+      { ".rs.test.gridData$chr", core::http::status::Ok },
+      { ".rs.test.gridData$fn", core::http::status::NotFound },
+      { ".rs.test.gridData$missing", core::http::status::NotFound },
+
+      // a function on the search path, as 'df' finds stats::df
+      { "Sys.time", core::http::status::NotFound },
+   };
+
+   for (const std::pair<std::string, int>& testCase : cases)
+   {
+      const std::string& obj = testCase.first;
+
+      core::http::Request request;
+      request.setBody(
+            "obj=" + core::http::util::urlEncode(obj, true) +
+            "&draw=1&start=0&length=50");
+
+      // run protected, so that an R error escaping the handler fails this
+      // test instead of ending the test run
+      int status = 0;
+      error = r::exec::executeSafely([&]() {
+         core::http::visitHandler(*handler, request, [&](core::http::Response* pResponse) {
+            status = pResponse->statusCode();
+         });
+      });
+      EXPECT_FALSE(error) << obj << ": " << error.asString();
+      EXPECT_EQ(testCase.second, status) << obj;
+   }
 }
 
 } // anonymous namespace

@@ -103,6 +103,44 @@ test_that(".rs.formatDataColumn() formats a zero-row vctrs column", {
    expect_equal(.rs.formatDataColumn(x, 1, 0), character())
 })
 
+test_that(".rs.findDataFrameAnywhere() returns a data frame or NULL", {
+   # the fallback evaluates the name in the global environment
+   assign(
+      ".rs.test.anywhere",
+      list(
+         frame  = data.frame(x = 1:3, y = c("a", "b", "c")),
+         tibble = structure(data.frame(x = 1:3), class = c("tbl_df", "tbl", "data.frame")),
+         chr    = c("a", "b"),
+         fn     = function() NULL
+      ),
+      envir = globalenv()
+   )
+   on.exit(rm(".rs.test.anywhere", envir = globalenv()), add = TRUE)
+
+   # an expression that finds a data frame, as the help preview sends
+   frame <- .rs.findDataFrameAnywhere(".rs.test.anywhere$frame")
+   expect_identical(frame, data.frame(x = 1:3, y = c("a", "b", "c")))
+
+   # converted as .rs.findDataFrame() converts a named object
+   tibble <- .rs.findDataFrameAnywhere(".rs.test.anywhere$tibble")
+   expect_identical(class(tibble), "data.frame")
+
+   chr <- .rs.findDataFrameAnywhere(".rs.test.anywhere$chr")
+   expect_identical(class(chr), "data.frame")
+   expect_identical(dim(chr), c(2L, 1L))
+
+   # a name that finds something the grid cannot show; reading these as a
+   # list of columns left the request without a response (#19929)
+   expect_null(.rs.findDataFrameAnywhere(".rs.test.anywhere$fn"))
+   expect_null(.rs.findDataFrameAnywhere("Sys.time"))
+
+   # names that find nothing, or that are not evaluated
+   expect_null(.rs.findDataFrameAnywhere(".rs.test.anywhere$missing"))
+   expect_null(.rs.findDataFrameAnywhere(".rs.test.nosuchobject"))
+   expect_null(.rs.findDataFrameAnywhere("data.frame(x = 1)"))
+   expect_null(.rs.findDataFrameAnywhere(""))
+})
+
 test_that(".rs.formatRowNames() formats only the rows in the requested page", {
    # automatic (compact) row names
    df <- data.frame(x = 1:5)

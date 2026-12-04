@@ -1545,6 +1545,24 @@
    return(NULL)
 })
 
+# the fallback for .rs.findDataFrame(): 'objName' may be an expression rather
+# than the name of an object in a known environment (the help preview sends
+# e.g. 'lst$frame'), so evaluate it. like .rs.findDataFrame(), returns a data
+# frame, or NULL -- the name can just as well find a function (as 'df' finds
+# stats::df), which the grid cannot show.
+.rs.addFunction("findDataFrameAnywhere", function(objName)
+{
+   # evaluate in the global environment; the default is the calling frame,
+   # which here is a function whose enclosure skips the global environment
+   object <- .rs.getAnywhere(objName, envir = globalenv())
+
+   # FALSE is how .rs.getAnywhere() declines to evaluate a name
+   if (is.null(object) || identical(object, FALSE))
+      return(NULL)
+
+   .rs.toDataFrame(object, objName, TRUE)
+})
+
 # given a name, return the first environment on the search list that contains
 # an object bearing that name. 
 .rs.addFunction("findViewingEnv", function(name)

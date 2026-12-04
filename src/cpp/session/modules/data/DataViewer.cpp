@@ -1088,7 +1088,7 @@ Error getGridData(const http::Request& request,
       // can we find it _anywhere_ ?!
       if (dataSEXP == nullptr || Rf_isNull(dataSEXP))
       {
-         error = r::exec::RFunction(".rs.getAnywhere", objName).call(&dataSEXP, &protect);
+         error = r::exec::RFunction(".rs.findDataFrameAnywhere", objName).call(&dataSEXP, &protect);
          if (error) 
          {
             LOG_ERROR(error);
