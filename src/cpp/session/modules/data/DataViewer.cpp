@@ -1080,18 +1080,28 @@ Error getGridData(const http::Request& request,
       SEXP dataSEXP = R_NilValue;
       Error error = r::exec::RFunction(".rs.findDataFrame", envName, objName, 
             cacheKey, viewerCacheDir()).call(&dataSEXP, &protect);
-      if (error) 
+      if (error)
       {
          LOG_ERROR(error);
+
+         // a call that fails leaves the function it called as its result
+         dataSEXP = R_NilValue;
       }
 
       // can we find it _anywhere_ ?!
       if (dataSEXP == nullptr || Rf_isNull(dataSEXP))
       {
-         error = r::exec::RFunction(".rs.findDataFrameAnywhere", objName).call(&dataSEXP, &protect);
-         if (error) 
+         error = r::exec::RFunction(".rs.getAnywhere", objName).call(&dataSEXP, &protect);
+         if (error)
          {
             LOG_ERROR(error);
+         }
+
+         // the name can find anything (e.g. 'df' finds stats::df), and what
+         // follows reads the object as a list of columns
+         if (error || TYPEOF(dataSEXP) != VECSXP || !r::sexp::isDataFrame(dataSEXP))
+         {
+            dataSEXP = R_NilValue;
          }
       }
 

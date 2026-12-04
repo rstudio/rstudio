@@ -143,22 +143,32 @@ TEST(DataViewerTest, ShapeChanged_UnboundDiffersFromNull)
 
 // with no object of the requested name in the viewed environment and no
 // cached copy, the /grid_data handler evaluates the name, which can find
-// anything. a function was then read as a list of columns, and R's error for
-// that longjmped past the handler, leaving the request unanswered (#19929)
+// anything. a function or an atomic vector was then read as a list of
+// columns, and R's error for that longjmped past the handler, leaving the
+// request unanswered. so did a lookup that failed, since the handler then
+// used the lookup function itself as the data (#19929)
 TEST(DataViewerTest, GridData_AnswersWhenNameFindsNonFrame)
 {
    core::Error error = r::exec::executeString(R"EOF(
       assign(
          ".rs.test.gridData",
-         list(frame = data.frame(x = 1:3), chr = c("a", "b"), fn = function() NULL),
+         list(
+            frame  = data.frame(x = 1:3),
+            tibble = structure(data.frame(x = 1:3), class = c("tbl_df", "tbl", "data.frame")),
+            chr    = c("a", "b"),
+            fn     = function() NULL
+         ),
          envir = globalenv()
       )
+      makeActiveBinding(".rs.test.gridDataError", function() stop("no value"), globalenv())
    )EOF");
    ASSERT_FALSE(error) << error.asString();
 
    BOOST_SCOPE_EXIT(void)
    {
-      r::exec::executeString(R"EOF(rm(".rs.test.gridData", envir = globalenv()))EOF");
+      r::exec::executeString(R"EOF(
+         rm(".rs.test.gridData", ".rs.test.gridDataError", envir = globalenv())
+      )EOF");
    }
    BOOST_SCOPE_EXIT_END
 
@@ -167,13 +177,19 @@ TEST(DataViewerTest, GridData_AnswersWhenNameFindsNonFrame)
    ASSERT_TRUE(handler);
 
    std::vector<std::pair<std::string, int>> cases = {
+      // an expression that finds a data frame, as the help preview sends
       { ".rs.test.gridData$frame", core::http::status::Ok },
-      { ".rs.test.gridData$chr", core::http::status::Ok },
+      { ".rs.test.gridData$tibble", core::http::status::Ok },
+
+      { ".rs.test.gridData$chr", core::http::status::NotFound },
       { ".rs.test.gridData$fn", core::http::status::NotFound },
       { ".rs.test.gridData$missing", core::http::status::NotFound },
 
       // a function on the search path, as 'df' finds stats::df
       { "Sys.time", core::http::status::NotFound },
+
+      // an object in the viewed environment whose value can't be read
+      { ".rs.test.gridDataError", core::http::status::NotFound },
    };
 
    for (const std::pair<std::string, int>& testCase : cases)
