@@ -61,7 +61,8 @@ inline core::Error prepareSessionRequest(const std::string& uri,
    request.setHeader("Accept", "*/*");
    request.setHeader("Connection", "close");
    request.setHeader(kSessionPostbackHeader, "1");
-   request.setHeader(kRStudioUserIdentityDisplay, core::system::username());
+   const std::string username = core::system::username();
+   request.setHeader(kRStudioUserIdentityDisplay, username);
 
    // generate random CSRF token for request
    std::string token = core::system::generateUuid();
@@ -99,6 +100,7 @@ inline core::Error prepareSessionRequest(const std::string& uri,
          // secret that the session generated for its own requests
          core::Error error = server_core::sessions::signRequestWithSecret(
             core::system::getenv(kRSessionPostbackSecret),
+            username,
             request);
          if (error)
             return error;
