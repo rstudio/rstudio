@@ -1083,9 +1083,6 @@ Error getGridData(const http::Request& request,
       if (error)
       {
          LOG_ERROR(error);
-
-         // a call that fails leaves the function it called as its result
-         dataSEXP = R_NilValue;
       }
       // can we find it _anywhere_ ?! (not after an error: the object may be
       // there, and the name could find a different one elsewhere)

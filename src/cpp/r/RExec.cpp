@@ -563,6 +563,10 @@ Error RFunction::call(SEXP evalNS,
                       SEXP* pResultSEXP,
                       sexp::Protect* pProtect)
 {
+   // callers may pass the result on before checking the error, so it's only
+   // written again by a call that succeeds
+   *pResultSEXP = R_NilValue;
+
    // make sure we're on the main thread, and that this function wasn't
    // previously touched from another thread; this must come before anything
    // below touches the R runtime (including the function-exists evaluation)
@@ -579,9 +583,6 @@ Error RFunction::call(SEXP evalNS,
 
    if (!paramProblem_.empty())
    {
-      // callers may pass the result on before checking the error
-      *pResultSEXP = R_NilValue;
-
       std::string functionName = functionName_.empty() ? "<unknown>" : functionName_;
       Error error = rCodeExecutionError(
                "R function '" + functionName + "' was passed " + paramProblem_,
@@ -594,12 +595,15 @@ Error RFunction::call(SEXP evalNS,
    // note that we're executing R code in this scope
    CodeExecutingScope executingScope;
 
-   // check that the function exists
+   // check that the function exists. what its name evaluates to stays out of
+   // the caller's result, which would hold the function if the call then failed
    if (functionSEXP_ != nullptr)
    {
+      sexp::Protect existsProtect;
+      SEXP existsSEXP = R_NilValue;
       Error existsError = safely ?
-               evaluateExpressions(functionSEXP_, evalNS, pResultSEXP, pProtect) :
-               evaluateExpressionsUnsafe(functionSEXP_, evalNS, pResultSEXP, pProtect, EvalTry);
+               evaluateExpressions(functionSEXP_, evalNS, &existsSEXP, &existsProtect) :
+               evaluateExpressionsUnsafe(functionSEXP_, evalNS, &existsSEXP, &existsProtect, EvalTry);
 
       if (existsError)
          functionSEXP_ = nullptr;
