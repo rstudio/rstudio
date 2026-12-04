@@ -60,9 +60,6 @@ void handlePing(const http::Request& request, http::Response* pResponse)
 
 const char* const kRefuseHeader = "X-Test-Refuse";
 
-// Alongside kRefuseHeader, has the server refuse without setting a response.
-const char* const kRefuseSilentlyHeader = "X-Test-Refuse-Silently";
-
 // Set by the test's response filter to the kRefuseHeader value of the request
 // it was shown.
 const char* const kSeenByResponseFilterHeader = "X-Test-Seen-By-Response-Filter";
@@ -76,25 +73,23 @@ const std::string kMultipartBody =
    "hello\r\n"
    "--boundary--\r\n";
 
-// Refuses any request that carries kRefuseHeader, with a 403 unless it also
-// carries kRefuseSilentlyHeader.
+// Refuses any request that carries kRefuseHeader.
 class AdmissionTestServer : public TcpIpAsyncServer
 {
 public:
    using TcpIpAsyncServer::TcpIpAsyncServer;
 
 protected:
-   bool validateRequest(boost::asio::ip::tcp::socket* pSocket,
-                        const http::Request& request,
-                        http::Response* pResponse) override
+   boost::shared_ptr<http::Response> validateRequest(
+      boost::asio::ip::tcp::socket* pSocket,
+      const http::Request& request) override
    {
       if (!request.containsHeader(kRefuseHeader))
-         return true;
+         return boost::shared_ptr<http::Response>();
 
-      if (!request.containsHeader(kRefuseSilentlyHeader))
-         pResponse->setStatusCode(http::status::Forbidden);
-
-      return false;
+      boost::shared_ptr<http::Response> pResponse = boost::make_shared<http::Response>();
+      pResponse->setStatusCode(http::status::Forbidden);
+      return pResponse;
    }
 };
 
@@ -349,15 +344,6 @@ TEST_F(AsyncServerAdmission, AdmittedRequestReachesFilterAndHandler)
 TEST_F(AsyncServerAdmission, RefusedRequestSkipsFilterAndHandler)
 {
    expectRefused(post("/", refuseHeader(), "", 0));
-}
-
-// A response starts out as 200, which a refusal must not be sent as.
-TEST_F(AsyncServerAdmission, RefusalThatSetsNoResponseIsForbidden)
-{
-   const std::string headers =
-      refuseHeader() + std::string(kRefuseSilentlyHeader) + ": 1\r\n";
-
-   expectRefused(post("/", headers, "", 0));
 }
 
 // The declared megabyte never arrives. A server that buffered the body before

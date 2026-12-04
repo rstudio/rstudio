@@ -1249,7 +1249,7 @@ TEST(AsyncConnectionImpl, OversizedHeadersAreRefusedWhileTheyAreStillBeingSent)
 // the client to read that answer.
 void expectRefusalIsDeliveredWhileTheBodyIsStillBeingSent(
    const RequestFilter& requestFilter,
-   const TcpAsyncConnection::HeadersParsedHandler& admissionHandler)
+   const TcpAsyncConnection::AdmissionHandler& admissionHandler)
 {
    boost::asio::io_context ioc;
 
@@ -1330,16 +1330,17 @@ TEST(AsyncConnectionImpl, RequestFilterRefusalIsDeliveredWhileTheBodyIsStillBein
          pResponse->setStatusCode(http::status::Forbidden);
          continuation(pResponse);
       },
-      TcpAsyncConnection::HeadersParsedHandler());
+      TcpAsyncConnection::AdmissionHandler());
 }
 
 TEST(AsyncConnectionImpl, AdmissionRefusalIsDeliveredWhileTheBodyIsStillBeingSent)
 {
    expectRefusalIsDeliveredWhileTheBodyIsStillBeingSent(
       RequestFilter(),
-      [](boost::shared_ptr<TcpAsyncConnection> pConnection, http::Request*) -> bool {
-         pConnection->response().setStatusCode(http::status::Forbidden);
-         return false;
+      [](boost::shared_ptr<TcpAsyncConnection>, http::Request*) {
+         boost::shared_ptr<http::Response> pResponse = boost::make_shared<http::Response>();
+         pResponse->setStatusCode(http::status::Forbidden);
+         return pResponse;
       });
 }
 

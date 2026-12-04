@@ -123,6 +123,11 @@ public:
          boost::shared_ptr<AsyncConnectionImpl<SocketType> >,
          http::Request*)> HeadersParsedHandler;
 
+   // Returns the response to refuse the request with, or null to admit it.
+   typedef boost::function<boost::shared_ptr<http::Response>(
+         boost::shared_ptr<AsyncConnectionImpl<SocketType> >,
+         http::Request*)> AdmissionHandler;
+
 public:
    AsyncConnectionImpl(boost::asio::io_context& ioContext,
                        boost::shared_ptr<boost::asio::ssl::context> sslContext,
@@ -132,7 +137,7 @@ public:
                        const ClosedHandler& onClosed,
                        const RequestFilter& requestFilter = RequestFilter(),
                        const ResponseFilter& responseFilter = ResponseFilter(),
-                       const HeadersParsedHandler& admissionHandler = HeadersParsedHandler())
+                       const AdmissionHandler& admissionHandler = AdmissionHandler())
       : ioContext_(ioContext),
         onHeadersParsed_(onHeadersParsed),
         onRequestParsed_(onRequestParsed),
@@ -722,17 +727,17 @@ private:
 
                // Admission precedes filters, which may route the request elsewhere,
                // as well as both buffered and streaming body handlers.
-               if (admissionHandler_ && !admissionHandler_(
-                     AsyncConnectionImpl<SocketType>::shared_from_this(), &request_))
+               if (admissionHandler_)
                {
-                  // none of the body has been parsed, and the client may
-                  // still be sending it: see writeResponseAndLinger()
-                  if (request_.contentLength() > 0)
-                     writeResponseAndLinger();
-                  else
-                     writeResponse();
+                  boost::shared_ptr<http::Response> refusal = admissionHandler_(
+                     AsyncConnectionImpl<SocketType>::shared_from_this(),
+                     &request_);
 
-                  return;
+                  if (refusal)
+                  {
+                     answerBeforeBody(*refusal);
+                     return;
+                  }
                }
 
                // call the request filter if we have one
@@ -822,14 +827,7 @@ private:
    {
       if (response)
       {
-         response_.assign(*response);
-
-         // the filter answered before any of the body was parsed, and the
-         // client may still be sending it: see writeResponseAndLinger()
-         if (request_.contentLength() > 0)
-            writeResponseAndLinger();
-         else
-            writeResponse();
+         answerBeforeBody(*response);
       }
       else
       {
@@ -844,6 +842,18 @@ private:
          // from where we left off
          handleRead(e, bytesTransferred);
       }
+   }
+
+   // Answers a request none of whose body has been parsed. The client may
+   // still be sending that body: see writeResponseAndLinger().
+   void answerBeforeBody(const http::Response& response)
+   {
+      response_.assign(response);
+
+      if (request_.contentLength() > 0)
+         writeResponseAndLinger();
+      else
+         writeResponse();
    }
 
    bool callHeadersParsedHandler()
@@ -1042,7 +1052,7 @@ private:
    FormHandler formHandler_;
    RequestFilter requestFilter_;
    ResponseFilter responseFilter_;
-   HeadersParsedHandler admissionHandler_;
+   AdmissionHandler admissionHandler_;
    boost::array<char, 8192> buffer_;
    RequestParser requestParser_;
    Request originalRequest_;
