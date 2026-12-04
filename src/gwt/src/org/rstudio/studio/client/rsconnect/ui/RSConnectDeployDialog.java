@@ -125,7 +125,7 @@ public class RSConnectDeployDialog
          @Override
          public void execute()
          {
-            deployButton_.setEnabled(false);
+            setDeployEnabled(false);
          }
       });
 
@@ -134,13 +134,35 @@ public class RSConnectDeployDialog
          @Override
          public void execute()
          {
-            deployButton_.setEnabled(true);
+            setDeployEnabled(true);
          }
       });
+
+      // the account can arrive before or after everything else Publish needs
+      contents_.setOnAccountChanged(() -> updateDeployButton());
       
       contents_.onActivate(addProgressIndicator());
    }
    
+   @Override
+   protected void onEnableControls(boolean enabled)
+   {
+      // a progress operation enables every button when it finishes (e.g. once
+      // the file list has loaded), whether or not there's an account yet
+      setDeployEnabled(enabled);
+   }
+
+   private void setDeployEnabled(boolean enabled)
+   {
+      deployWanted_ = enabled;
+      updateDeployButton();
+   }
+
+   private void updateDeployButton()
+   {
+      deployButton_.setEnabled(deployWanted_ && contents_.hasAccount());
+   }
+
    private void onDeploy()
    {
       final ProgressIndicator indicator = addProgressIndicator();
@@ -178,6 +200,9 @@ public class RSConnectDeployDialog
    private ThemedButton deployButton_;
    private CheckBox launchCheck_;
    private RSConnectAccount defaultAccount_;
+
+   // whether Publish would be enabled, were there an account to publish to
+   private boolean deployWanted_ = false;
    
    // Map of app URL to the deployment made to that URL
    private Map<String, RSConnectDeploymentRecord> deployments_ = new HashMap<>();

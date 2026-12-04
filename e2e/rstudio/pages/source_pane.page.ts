@@ -19,6 +19,7 @@ export class SourcePane extends PageObject {
   public nesIndicator: Locator;
   public nesOffscreenGutter: Locator;
   public publishBtn: Locator;
+  public publishMenuBtn: Locator;
   public formatOptions: Locator;
   public viewerPaneOption: Locator;
   public knitOptions: Locator;
@@ -66,6 +67,7 @@ export class SourcePane extends PageObject {
     // (e.g. the Untitled placeholder left by resetSourcePaneState plus a test-
     // opened file). Scoping picks the one belonging to the active tab.
     this.publishBtn = page.locator("xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//*[starts-with(@id,'rstudio_publish_item_editor')]");
+    this.publishMenuBtn = page.locator("xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//*[starts-with(@id,'rstudio_show_deployments_editor')]");
     this.formatOptions = page.locator("xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//*[@aria-label='Edit the R Markdown format options for the current file']");
     this.viewerPaneOption = page.locator('#rstudio_label_preview_in_viewer_pane_command');
     this.knitOptions = page.locator("xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//*[@aria-label='Knit options']");
