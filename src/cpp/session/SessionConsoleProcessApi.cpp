@@ -134,18 +134,18 @@ SEXP rs_terminalCreate(SEXP captionSEXP, SEXP showSEXP, SEXP shellTypeSEXP)
    }
    bool show = r::sexp::asLogical(showSEXP);
 
-   boost::shared_ptr<ConsoleProcessInfo> pCpi(
-            new ConsoleProcessInfo(
-               terminalCaption,
-               std::string() /*title*/,
-               std::string() /*handle*/,
-               termSequence.first,
-               shellType,
-               false /*altBufferActive*/,
-               core::FilePath() /*cwd*/,
-               core::system::kDefaultCols, core::system::kDefaultRows,
-               false /*zombie*/,
-               prefs::userPrefs().terminalTrackEnvironment()));
+   boost::shared_ptr<ConsoleProcessInfo> pCpi =
+         boost::make_shared<ConsoleProcessInfo>(
+            terminalCaption,
+            std::string() /*title*/,
+            std::string() /*handle*/,
+            termSequence.first,
+            shellType,
+            false /*altBufferActive*/,
+            core::FilePath() /*cwd*/,
+            core::system::kDefaultCols, core::system::kDefaultRows,
+            false /*zombie*/,
+            prefs::userPrefs().terminalTrackEnvironment());
 
    pCpi->setHasChildProcs(false);
 

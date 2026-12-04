@@ -228,7 +228,7 @@ public:
 
    virtual long getServerInfoSnapshot(std::vector<ConnectionInfo>& connInfoList, ServerInfo& serverInfo, bool reset)
    {
-      long requestSequence;
+      long requestSequence = 0;
       boost::posix_time::ptime now = boost::posix_time::microsec_clock::universal_time();
       RECURSIVE_LOCK_MUTEX(mutex_)
       {
@@ -493,7 +493,7 @@ public:
    
    virtual int getActiveConnectionCount()
    {
-      int res;
+      int res = 0;
       RECURSIVE_LOCK_MUTEX(mutex_)
       {
          res = connections_.size();

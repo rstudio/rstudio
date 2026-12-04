@@ -518,7 +518,9 @@ TEST(StringTest, Utf8ValidationFollowsRfc3629)
       SCOPED_TRACE(testCase.name);
       EXPECT_EQ(isValidUtf8(testCase.text), testCase.valid);
       if (!testCase.text.empty())
+      {
          EXPECT_EQ(utf8SequenceLength(testCase.text, 0), testCase.firstLength);
+      }
    }
 }
 

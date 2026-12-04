@@ -247,7 +247,7 @@ Imports: utils
 LinkingTo: Rcpp
 )");
 
-   for (const std::string& buildType : {"None", "Makefile", "Custom"})
+   for (const std::string buildType : {"None", "Makefile", "Custom"})
    {
       SCOPED_TRACE(buildType);
       ProjectContext context;
@@ -567,7 +567,7 @@ TEST_F(PackageProjectInfoTests, KeepsMetadataForExcludedPackageDirectories)
 
    ASSERT_FALSE(projectDir_.completeChildPath("build").ensureDirectory());
    ASSERT_FALSE(writeStringToFile(projectDir_.completeChildPath("build/CMakeCache.txt"), "cache"));
-   for (const std::string& packagePath : {"pkg", "ignored/pkg", ".hidden/pkg", "node_modules/pkg", "ignored-r", "build/pkg"})
+   for (const std::string packagePath : {"pkg", "ignored/pkg", ".hidden/pkg", "node_modules/pkg", "ignored-r", "build/pkg"})
    {
       SCOPED_TRACE(packagePath);
       writeDescription("Package: before\nVersion: 0.1.0\n", packagePath);
@@ -890,7 +890,7 @@ TEST_F(PackageProjectInfoTests, FailedDirectoryRegistrationDisablesPackageCovera
    ASSERT_FALSE(writeStringToFile(projectDir_.completeChildPath("R/sub/helper.R"), "helper <- function() TRUE\n"));
    ASSERT_FALSE(writeStringToFile(projectDir_.completeChildPath("NAMESPACE"), "import(compiler)\n"));
 
-   for (const std::string& path : {"R", "R/sub"})
+   for (const std::string path : {"R", "R/sub"})
    {
       SCOPED_TRACE(path);
       ProjectContext context;
@@ -1088,7 +1088,7 @@ TEST_F(PackageProjectInfoTests, LinkedPackageProvidesMetadataAndImportsWithoutPa
    openProject(&context, "None", "", true);
    modules::diagnostics::monitorProjectNamespace(context);
 
-   for (const std::string& packagePath : {"pkg-link", "parent-link/pkg", "up-link/../pkg", "up-link/.."})
+   for (const std::string packagePath : {"pkg-link", "parent-link/pkg", "up-link/../pkg", "up-link/.."})
    {
       SCOPED_TRACE(packagePath);
       FilePath actualDir = packagePath == "up-link/.." ? externalDir : packageDir;
@@ -1122,7 +1122,7 @@ TEST_F(PackageProjectInfoTests, DoesNotCacheLinkedPackageContents)
          externalDir.completeChildPath("DESCRIPTION"),
          "Package: before\nVersion: 0.1.0\n"));
 
-   for (const std::string& name : {"R", "DESCRIPTION", "NAMESPACE"})
+   for (const std::string name : {"R", "DESCRIPTION", "NAMESPACE"})
    {
       SCOPED_TRACE(name);
       writeDescription("Package: before\nVersion: 0.1.0\n");

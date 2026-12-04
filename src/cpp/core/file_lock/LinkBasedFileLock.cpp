@@ -2262,7 +2262,7 @@ void applyClaimDirectoryPermissions(const FilePath& parent,
    }
    else
    {
-      mode_t ownerPermissions;
+      mode_t ownerPermissions = 0;
       error = currentModePermissions(parentInfo, &ownerPermissions);
       if (error)
       {
