@@ -1,5 +1,6 @@
 
 const process = require("process");
+const { createRetryingDownloader } = require("./scripts/retrying-downloader");
 
 // The webpack dev-server and its multi-logger listen on fixed ports (the
 // electron-forge defaults are 3000 and 9000). Allow both to be overridden via
@@ -92,6 +93,15 @@ const config = {
     extraResource: process.platform === 'darwin'
       ? ['./resources/icons/macos-app-icon/Assets.car']
       : [],
+
+    // Without checksums, @electron/get fetches SHASUMS256.txt from the GitHub
+    // release on every package run, even when the Electron zip is cached, and
+    // its default downloader never retries; one refused GitHub download
+    // fails the build.
+    download: {
+      checksums: require('electron/checksums.json'),
+      downloader: createRetryingDownloader(),
+    },
   },
 };
 

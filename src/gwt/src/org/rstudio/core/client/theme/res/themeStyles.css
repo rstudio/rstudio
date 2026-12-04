@@ -1183,6 +1183,14 @@ table.header > tbody > tr > td {
    overflow: hidden;
 }
 
+/* With tabs showing, the tab panel covers this header, whose content the
+   Console tab's toolbar repeats. It is still laid out, and a long working
+   directory runs its box past the pane, but hidden, that box no longer
+   counts as covering targets in the pane beside it. */
+.windowFrameObject div.consoleHeaderLayout .primaryWindowFrameHeader {
+   visibility: hidden;
+}
+
 .windowFrameObject.consoleOnlyWindowFrame div.consoleHeaderLayout {
    left: 0px !important;
    top: 0px !important;
@@ -1191,6 +1199,7 @@ table.header > tbody > tr > td {
 }
 
 .windowFrameObject.consoleOnlyWindowFrame div.consoleHeaderLayout .primaryWindowFrameHeader {
+   visibility: visible;
    margin-right: 0px;
    margin-bottom: 2px;
    border-bottom: solid 1px #d6dadc;
@@ -2159,15 +2168,20 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    width: 14px;
    height: 13px;
 }
+/* The 11px icon gets a 24px target (WCAG 2.5.8) without making the 18px box taller:
+   offset from .rstheme_center, the target reaches 3px above and below the box and
+   across its right padding and border. */
 .clearSearch {
    position: absolute;
-   top: 4px;
-   right: 0;
-   width: 11px;
-   height: 11px;
+   top: -4px;
+   right: -7px;
+   width: 24px;
+   height: 24px;
 }
 .clearSearch .gwt-Image {
-   float: left;
+   position: absolute;
+   top: 7px;
+   left: 6px;
    width: 11px;
    height: 11px;
 }
@@ -2352,8 +2366,9 @@ td.environmentDataFrameCol {
 .tabOverflowPopup .gwt-MenuBar>table {
    width: 100%;
 }
+/* 3px keeps the clear button's target, which reaches 3px past the box, off the first tab */
 .tabOverflowPopup .search {
-   margin: 2px 0 2px 0;
+   margin: 3px 0 3px 0;
    min-width: 130px;
    width: 100%;
 }
@@ -3224,6 +3239,28 @@ body.windows .search {
    transform: translateY(-1px);
 }
 
+/* Undo that lift for the clear button's target, which would otherwise lose its top row
+   to toolbars that are only 24px tall and clip their content; the icon stays put. */
+body.windows .clearSearch {
+   top: -3px;
+}
+body.windows .clearSearch .gwt-Image {
+   top: 6px;
+}
+
+/* The lift brings the input's center within 12px of the toolbar row above, short of a
+   24px target's spacing (WCAG 2.5.8). Padding reaches 2px lower, over the box's bottom
+   gap and border, so the center is back where it was while the text stays lifted. */
+body.windows .search .searchBox {
+   padding-bottom: 2px;
+}
+/* Suggestions open below the input's bottom edge, which the padding moved 2px lower:
+   take 2px off the 3px offset .gwt-SuggestBoxPopup has (ThemedPopupPanel.css). A list
+   that flips above the box, where the input's top edge didn't move, sits 2px higher. */
+body.windows .searchSuggestPopup {
+   margin-top: 1px;
+}
+
 .gwt-MenuBar .search {
    margin-top: 1px;
 }
@@ -3255,10 +3292,6 @@ body.windows .search {
 
 .searchMagGlass {
    top: 2px;
-}
-
-.clearSearch {
-   top: 3px;
 }
 
 .rstudio-themes-dark-menus .search {

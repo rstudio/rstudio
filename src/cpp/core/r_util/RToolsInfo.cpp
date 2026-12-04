@@ -423,8 +423,7 @@ Error scanRegistryForRTools(HKEY key, std::vector<RToolsInfo>* pRTools)
       std::string installPath = verKey.getStringValue("InstallPath", "");
       if (!installPath.empty())
       {
-         std::string utf8InstallPath = string_utils::systemToUtf8(installPath);
-         RToolsInfo toolsInfo(name, FilePath(utf8InstallPath));
+         RToolsInfo toolsInfo(name, FilePath(installPath));
          if (toolsInfo.isStillInstalled())
          {
             if (toolsInfo.isRecognized())

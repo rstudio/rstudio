@@ -24,7 +24,6 @@ import org.rstudio.core.client.events.SelectionCommitEvent;
 import org.rstudio.core.client.files.FileSystemContext.Callbacks;
 import org.rstudio.core.client.files.FileSystemItem;
 import org.rstudio.core.client.files.PosixFileSystemContext;
-import org.rstudio.core.client.files.filedialog.FileDialogResources;
 import org.rstudio.core.client.files.filedialog.PathBreadcrumbWidget;
 import org.rstudio.core.client.theme.res.ThemeStyles;
 import org.rstudio.core.client.widget.CheckBoxHiddenLabel;
@@ -167,7 +166,6 @@ public class FilePathToolbar extends Composite
          }
       });
       pathBreadcrumbWidget_ = new PathBreadcrumbWidget(fileSystemContext_);
-      pathBreadcrumbWidget_.addStyleName(FileDialogResources.INSTANCE.styles().filePane());
       pathBreadcrumbWidget_.addSelectionCommitHandler((SelectionCommitEvent<FileSystemItem> e) ->
       {
          fileSystemContext_.cd(e.getSelectedItem().getPath());

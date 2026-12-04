@@ -22,13 +22,18 @@ import path from 'path';
 import childProcess, { ChildProcess, SpawnOptions } from 'child_process';
 import { app } from 'electron';
 
+import * as Environment from '../../../src/core/environment';
 import { getenv, launchEnvironment, setenv } from '../../../src/core/environment';
 import { kProjectNone, kRStudioInitialProject, kRStudioInitialWorkingDir } from '../../../src/core/r-user-data';
 import { ApplicationLaunch, resolveProjectFile } from '../../../src/main/application-launch';
+import { kOzonePlatformFromConfigSwitch } from '../../../src/main/electron-flags';
 import { MainWindow } from '../../../src/main/main-window';
 import { createSinonStubInstance, restore, saveAndClear } from '../unit-utils';
 
 describe('ApplicationLaunch', () => {
+  // where a development build is run from; Electron is started on it
+  const kAppDir = '.';
+
   const tempDirs: string[] = [];
   const launchEnvVars: Record<string, string> = {
     [kRStudioInitialProject]: '',
@@ -82,43 +87,201 @@ describe('ApplicationLaunch', () => {
     assert.strictEqual(testWindow, createdWindow, 'Test window does not match created window');
   });
 
-  it('launchRStudio forwards --automation-agent to the relaunched instance', () => {
-    const spawnStub = sinon.stub(childProcess, 'spawn').returns({ unref: sinon.stub() } as unknown as ChildProcess);
-    const appLaunch = ApplicationLaunch.init();
+  // The switches of a command line as Chromium has them: '-name' is a switch too, a later one
+  // replaces an earlier one, and nothing after a '--' is a switch. Names keep their case
+  // except on Windows, and Electron looks a name up in lower case either way.
+  function chromiumSwitches(args: string[], platform: NodeJS.Platform): Map<string, string> {
+    const switches = new Map<string, string>();
+    for (const arg of args) {
+      if (arg === '--') {
+        break;
+      }
+      if (!arg.startsWith('-')) {
+        continue;
+      }
 
-    appLaunch.launchRStudio({ noProject: true });
-    assert.notInclude(spawnStub.firstCall.args[1] as string[], '--automation-agent');
-
-    app.commandLine.appendSwitch('automation-agent');
-    try {
-      appLaunch.launchRStudio({ noProject: true });
-    } finally {
-      app.commandLine.removeSwitch('automation-agent');
+      const [, name, value] = /^--?([^=]*)=?(.*)$/.exec(arg) as RegExpExecArray;
+      switches.set(platform === 'win32' ? name.toLowerCase() : name, value);
     }
-    assert.include(spawnStub.secondCall.args[1] as string[], '--automation-agent');
+    return switches;
+  }
+
+  interface LaunchState {
+    isPackaged?: boolean;
+    platform?: NodeJS.Platform;
+    // switches startup added from electron-flags.conf or RSTUDIO_CHROMIUM_ARGUMENTS
+    configured?: Record<string, string>;
+  }
+
+  // the arguments launchRStudio starts the new instance with, when this one's command line
+  // (after the executable and, in a development build, the app's directory) was `args`
+  function launchArgs(args: string[], state: LaunchState = {}): string[] {
+    const isPackaged = state.isPackaged ?? true;
+    const switches = chromiumSwitches(args, state.platform ?? 'linux');
+    for (const [name, value] of Object.entries(state.configured ?? {})) {
+      switches.set(name, value);
+    }
+
+    const spawnStub = sinon.stub(childProcess, 'spawn').returns({ unref: sinon.stub() } as unknown as ChildProcess);
+    sinon.stub(app.commandLine, 'hasSwitch').callsFake((name) => switches.has(name.toLowerCase()));
+    sinon.stub(app.commandLine, 'getSwitchValue').callsFake((name) => switches.get(name.toLowerCase()) ?? '');
+    sinon.stub(app, 'isPackaged').value(isPackaged);
+    sinon.stub(process, 'argv').value([process.execPath, ...(isPackaged ? [] : [kAppDir]), ...args]);
+
+    try {
+      ApplicationLaunch.init().launchRStudio({ noProject: true });
+      return spawnStub.firstCall.args[1] as string[];
+    } finally {
+      sinon.restore();
+    }
+  }
+
+  it('launchRStudio starts the new instance with the switches this one was started with', () => {
+    const switches = [
+      '--remote-debugging-port=9254',
+      '--user-data-dir=/tmp/electron user data',
+      '--automation-agent',
+      '--no-sandbox',
+      '--log-level=DEBUG',
+      '--logger-type=file',
+    ];
+
+    assert.deepEqual(launchArgs(switches), switches);
   });
 
-  it('launchRStudio forwards --no-sandbox to the relaunched instance', () => {
+  it('launchRStudio keeps the app directory first in a development build', () => {
+    assert.deepEqual(launchArgs(['--no-sandbox', '--automation-agent'], { isPackaged: false }), [
+      kAppDir,
+      '--no-sandbox',
+      '--automation-agent',
+    ]);
+    assert.deepEqual(launchArgs([], { isPackaged: false }), [kAppDir]);
+  });
+
+  it('launchRStudio starts the new instance with no arguments when this one had none', () => {
+    assert.deepEqual(launchArgs([]), []);
+  });
+
+  it('launchRStudio leaves out the project, files and directories this instance was started with', () => {
+    const dir = projectDir();
+    const args = ['--automation-agent', path.join(dir, 'test.Rproj'), dir, 'script.R', '-old.Rproj', '--no-sandbox'];
+
+    assert.deepEqual(launchArgs(args), ['--automation-agent', '--no-sandbox']);
+  });
+
+  it('launchRStudio leaves out everything from a -- on, which Chromium reads as plain arguments', () => {
+    const args = ['--automation-agent', '--', '--file-named-like-a-switch.R', '--use-gl=angle'];
+
+    // in effect all the same, from configuration: only its place after the '--' keeps it out
+    assert.deepEqual(launchArgs(args, { configured: { 'use-gl': 'angle' } }), ['--automation-agent']);
+  });
+
+  it('launchRStudio passes on --no-sandbox and --automation-agent however this instance came by them', () => {
+    // spelled as Chromium also accepts, next to a file named alike
+    assert.deepEqual(launchArgs(['-no-sandbox', '-automation-agent', '-old.Rproj']), [
+      '--no-sandbox',
+      '--automation-agent',
+    ]);
+
+    // from electron-flags.conf or RSTUDIO_CHROMIUM_ARGUMENTS
+    const configured = { 'no-sandbox': '', 'automation-agent': '' };
+    assert.deepEqual(launchArgs(['--log-level=DEBUG'], { configured }), [
+      '--log-level=DEBUG',
+      '--no-sandbox',
+      '--automation-agent',
+    ]);
+
+    // on the command line already: once is enough
+    assert.deepEqual(launchArgs(['--automation-agent', '--no-sandbox'], { configured }), [
+      '--automation-agent',
+      '--no-sandbox',
+    ]);
+  });
+
+  it('launchRStudio leaves out a switch that a later one replaced', () => {
+    // in a spelling that isn't carried over, so the earlier one would take effect again
+    assert.deepEqual(launchArgs(['--ozone-platform=x11', '-ozone-platform=wayland', '--use-gl=angle']), [
+      '--use-gl=angle',
+    ]);
+    assert.deepEqual(launchArgs(['--log-level=DEBUG', '--log-level=INFO']), ['--log-level=INFO']);
+
+    // by startup, from electron-flags.conf or RSTUDIO_CHROMIUM_ARGUMENTS, which the new instance
+    // applies itself
+    assert.deepEqual(launchArgs(['--use-gl=angle'], { configured: { 'use-gl': 'desktop' } }), []);
+  });
+
+  it('launchRStudio reads the case of switch names as Chromium does on each platform', () => {
+    const args = ['--log-level=DEBUG', '--LOG-LEVEL=INFO'];
+
+    // two switches, of which Chromium and RStudio know the first
+    assert.deepEqual(launchArgs(args, { platform: 'linux' }), ['--log-level=DEBUG']);
+
+    // one switch, given twice
+    assert.deepEqual(launchArgs(args, { platform: 'win32' }), ['--LOG-LEVEL=INFO']);
+  });
+
+  it('launchRStudio leaves out the switches that are for one launch only', () => {
+    const args = [
+      '--run-diagnostics',
+      '--session-delay',
+      '--session-exit',
+      '--after-failed-update',
+      '--log-level=DEBUG',
+    ];
+
+    assert.deepEqual(launchArgs(args), ['--log-level=DEBUG']);
+    assert.deepEqual(launchArgs(['--session-delay=5', '--Session-Exit'], { platform: 'win32' }), []);
+  });
+
+  it('launchRStudio keeps a switch whose name only starts like a one-launch switch', () => {
+    const args = ['--session-delay-extra', '--run-diagnostics-dir=/tmp'];
+
+    assert.deepEqual(launchArgs(args), args);
+  });
+
+  it('launchRStudio leaves out an Ozone platform that startup took from the configuration', () => {
+    // as planOzoneRelaunch() relaunches; the new instance reads the configuration itself
+    const args = ['--ozone-platform=wayland', `--${kOzonePlatformFromConfigSwitch}`, '--use-gl=angle'];
+
+    assert.deepEqual(launchArgs(args), ['--use-gl=angle']);
+  });
+
+  it('launchRStudio keeps an Ozone platform given on the command line', () => {
+    const args = ['--ozone-platform=x11', '--use-gl=angle'];
+
+    assert.deepEqual(launchArgs(args), args);
+  });
+
+  it('launchRStudio leaves out a request to log to the terminal, which the new instance is not attached to', () => {
+    assert.deepEqual(launchArgs(['--logger-type=stderr', '--log-level=DEBUG']), ['--log-level=DEBUG']);
+    assert.deepEqual(launchArgs(['--LOGGER-TYPE=stderr'], { platform: 'win32' }), []);
+
+    // no earlier or differently spelled one takes over from it
+    assert.deepEqual(launchArgs(['--logger-type=syslog', '--logger-type=stderr']), []);
+    assert.deepEqual(launchArgs(['--logger-type=syslog', '-logger-type=stderr']), []);
+    assert.deepEqual(launchArgs(['--logger-type=stderr', '--LOGGER-TYPE=file'], { platform: 'linux' }), []);
+
+    // and one that replaced it is kept
+    assert.deepEqual(launchArgs(['--logger-type=stderr', '--logger-type=syslog']), ['--logger-type=syslog']);
+    assert.deepEqual(launchArgs(['--logger-type=stderr', '--LOGGER-TYPE=file'], { platform: 'win32' }), [
+      '--LOGGER-TYPE=file',
+    ]);
+  });
+
+  it('launchRStudio leaves the same request out of the new instance environment', () => {
     const spawnStub = sinon.stub(childProcess, 'spawn').returns({ unref: sinon.stub() } as unknown as ChildProcess);
-    const appLaunch = ApplicationLaunch.init();
+    const launched = launchEnvironment();
+    const launchEnvironmentStub = sinon.stub(Environment, 'launchEnvironment');
 
-    // the test runner itself is started with --no-sandbox
-    const hadSwitch = app.commandLine.hasSwitch('no-sandbox');
-    try {
-      app.commandLine.removeSwitch('no-sandbox');
-      appLaunch.launchRStudio({ noProject: true });
-      assert.notInclude(spawnStub.firstCall.args[1] as string[], '--no-sandbox');
+    const launchedLoggerType = (loggerType: string): string | undefined => {
+      launchEnvironmentStub.returns({ ...launched, RS_LOGGER_TYPE: loggerType });
+      ApplicationLaunch.init().launchRStudio({ noProject: true });
+      return (spawnStub.lastCall.args[2] as SpawnOptions).env?.RS_LOGGER_TYPE;
+    };
 
-      app.commandLine.appendSwitch('no-sandbox');
-      appLaunch.launchRStudio({ noProject: true });
-      assert.include(spawnStub.secondCall.args[1] as string[], '--no-sandbox');
-    } finally {
-      if (hadSwitch) {
-        app.commandLine.appendSwitch('no-sandbox');
-      } else {
-        app.commandLine.removeSwitch('no-sandbox');
-      }
-    }
+    assert.isUndefined(launchedLoggerType('stderr'));
+    assert.equal(launchedLoggerType('syslog'), 'syslog');
+    assert.equal(launchedLoggerType('file'), 'file');
   });
 
   it('launchRStudio opens the project found in the working directory', () => {

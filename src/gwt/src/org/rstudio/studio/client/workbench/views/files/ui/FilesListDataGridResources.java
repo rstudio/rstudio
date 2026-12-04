@@ -39,6 +39,7 @@ public interface FilesListDataGridResources extends DataGrid.Resources
    
    interface FilesListDataGridStyle extends DataGrid.Style
    {
+      String ellipsisCell();
    }
    
    @Source({RStudioDataGridStyle.RSTUDIO_DEFAULT_CSS, "FilesListDataGridStyle.css"})

@@ -76,6 +76,7 @@ enum Code {
    Conflict = 409,
    ContentTooLarge = 413,
    RangeNotSatisfiable = 416,
+   RequestHeaderFieldsTooLarge = 431,
    InternalServerError = 500 ,
    NotImplemented = 501, 
    BadGateway = 502,

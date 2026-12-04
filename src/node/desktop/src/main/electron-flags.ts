@@ -18,9 +18,22 @@ import { safeError } from '../core/err';
 
 export const kOzonePlatformSwitch = 'ozone-platform';
 
+// Accompanies an --ozone-platform that planOzoneRelaunch() put on the command line, to tell
+// it from one the user passed: an instance started from this one must take the platform
+// from RSTUDIO_CHROMIUM_ARGUMENTS or electron-flags.conf again, as that file may have
+// changed (see relaunchSwitches).
+export const kOzonePlatformFromConfigSwitch = 'ozone-platform-from-config';
+
 // Chromium aborts during Ozone initialization, before main.ts runs and so
 // without any log or error dialog, if it is asked for a backend it lacks.
 const kSupportedOzonePlatforms = ['x11', 'wayland'];
+
+export const kXdgPortalRequiredVersionSwitch = 'xdg-portal-required-version';
+
+// Electron uses the file chooser portal only if its version is at least
+// --xdg-portal-required-version, which it reads as a 32-bit unsigned integer.
+// No portal has this one.
+const kXdgPortalVersionNone = '4294967295';
 
 export interface ElectronFlag {
   name: string;
@@ -91,7 +104,8 @@ export function loadElectronFlags(configDirs: readonly string[]): ElectronFlagsC
   return undefined;
 }
 
-function switchName(arg: string): string {
+/** A switch's name as Chromium reads it: without its '--' or '-' prefix, or its value. */
+export function switchName(arg: string): string {
   return arg.split('=', 1)[0].replace(/^--?/, '');
 }
 
@@ -200,11 +214,58 @@ export function planOzoneRelaunch(inputs: OzonePlatformInputs): OzoneRelaunchPla
   }
 
   // first, as Chromium reads no switches after a '--' among the original arguments
-  const relaunchArgs = [switchText, ...inputs.argv.slice(1)];
+  const relaunchArgs = [switchText, `--${kOzonePlatformFromConfigSwitch}`, ...inputs.argv.slice(1)];
   return {
     relaunchArgs,
     message:
       `Relaunching with ${switchText} from ${source} ` +
       `(started with ${inputs.currentPlatform ?? 'none'}): ${relaunchArgs.join(' ')}`,
   };
+}
+
+export interface FileDialogInputs {
+  platform: NodeJS.Platform;
+  /** the value of XDG_CURRENT_DESKTOP */
+  currentDesktop: string;
+  /**
+   * whether --xdg-portal-required-version is set: on the command line, in
+   * electron-flags.conf, or in RSTUDIO_CHROMIUM_ARGUMENTS
+   */
+  hasRequiredVersionSwitch: boolean;
+}
+
+/**
+ * The --xdg-portal-required-version to start with so that file dialogs are
+ * the toolkit's own (GTK), or undefined to leave Electron's choice alone.
+ *
+ * Electron shows file dialogs through xdg-desktop-portal whenever the portal
+ * on the user's session bus offers a file chooser, and doesn't fall back when
+ * a request then fails. The portal's dialogs come from services that belong to
+ * a desktop session and use that session's display, not the caller's. Started
+ * without a desktop session (over ssh -X, or as a single remote application),
+ * RStudio can still find a portal offering a file chooser, one that then fails
+ * each request or opens the dialog on another display, so Open and Save
+ * appeared to do nothing (https://github.com/rstudio/rstudio/issues/19908).
+ *
+ * Electron applies the switch when it first shows a dialog of its own, so an
+ * <input type="file"> used before any Open or Save dialog still goes through
+ * the portal.
+ */
+export function xdgPortalRequiredVersion(inputs: FileDialogInputs): string | undefined {
+  if (inputs.platform !== 'linux') {
+    return undefined;
+  }
+
+  // the user's own value stands
+  if (inputs.hasRequiredVersionSwitch) {
+    return undefined;
+  }
+
+  // desktop sessions name themselves here, and xdg-desktop-portal chooses the
+  // services that show its dialogs by it
+  if (inputs.currentDesktop) {
+    return undefined;
+  }
+
+  return kXdgPortalVersionNone;
 }
