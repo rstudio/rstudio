@@ -45,6 +45,14 @@ Error writeFile(const FilePath& filePath, const std::string& content);
 bool isWindowsReservedName(const std::string& name);
 #endif
 
+// The next directory for a search that walks up through parent directories.
+// This is dir.getParent(), except that the root of a Windows UNC share
+// (//server/share), and the server above it, get an empty path: nothing above
+// a share can be stat'ed, and each attempt is a failed round trip to the
+// server. Off Windows a path that starts with two slashes is an ordinary
+// local one.
+FilePath parentForUpwardSearch(const FilePath& dir);
+
 Error copyDirectory(const FilePath& sourceDirectory,
                     const FilePath& targetDirectory);
 

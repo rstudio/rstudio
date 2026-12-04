@@ -37,10 +37,12 @@ import org.rstudio.studio.client.application.events.EventBus;
 import org.rstudio.studio.client.common.FilePathUtils;
 import org.rstudio.studio.client.common.GlobalDisplay;
 import org.rstudio.studio.client.common.dependencies.DependencyManager;
+import org.rstudio.studio.client.common.plumber.model.PlumberServerOperations;
 import org.rstudio.studio.client.common.rpubs.RPubsUploader;
 import org.rstudio.studio.client.common.rpubs.model.RPubsServerOperations;
 import org.rstudio.studio.client.common.rpubs.ui.RPubsUploadDialog;
 import org.rstudio.studio.client.common.satellite.Satellite;
+import org.rstudio.studio.client.plumber.model.PlumberPublishInfo;
 import org.rstudio.studio.client.quarto.model.QuartoConfig;
 import org.rstudio.studio.client.rsconnect.events.RSConnectActionEvent;
 import org.rstudio.studio.client.rsconnect.events.RSConnectDeployInitiatedEvent;
@@ -112,6 +114,7 @@ public class RSConnect implements SessionInitEvent.Handler,
                     DependencyManager dependencyManager,
                     Binder binder,
                     RSConnectServerOperations server,
+                    PlumberServerOperations plumberServer,
                     SourceServerOperations sourceServer,
                     RPubsServerOperations rpubsServer,
                     RSAccountConnector connector,
@@ -124,6 +127,7 @@ public class RSConnect implements SessionInitEvent.Handler,
       dependencyManager_ = dependencyManager;
       session_ = session;
       server_ = server;
+      plumberServer_ = plumberServer;
       sourceServer_ = sourceServer;
       rpubsServer_ = rpubsServer;
       events_ = events;
@@ -324,7 +328,7 @@ public class RSConnect implements SessionInitEvent.Handler,
 
 
             case CONTENT_TYPE_PLUMBER_API:
-               publishAsCode(event, null, false);
+               publishApi(event);
                break;
          }
       }
@@ -453,39 +457,153 @@ public class RSConnect implements SessionInitEvent.Handler,
          }
          else
          {
-            publishAsCode(event, null, false);
+            publishApi(event);
          }
       }
    }
 
+   private void publishApi(final RSConnectActionEvent event)
+   {
+      // a second request arriving before the answer to the first would
+      // otherwise open a second dialog: neither sees a modal up yet
+      if (apiInfoPending_)
+         return;
+
+      // the directory to deploy isn't always the file's own: a plumber2 route
+      // file can live below the _server.yml that defines its API
+      apiInfoPending_ = true;
+      plumberServer_.getPlumberPublishInfo(
+            event.getPath(),
+            new ServerRequestCallback<PlumberPublishInfo>()
+      {
+         @Override
+         public void onResponseReceived(PlumberPublishInfo info)
+         {
+            if (!info.isPublishable())
+            {
+               apiInfoPending_ = false;
+               display_.showErrorMessage(constants_.apiNotPublishable(),
+                     constants_.apiMissingEntrypointMessage(info.getApiDir()));
+               return;
+            }
+
+            // This is the one place that knows which directory is about to
+            // be deployed. A record picked from another directory's
+            // deployments (the file has become part of another API since
+            // they were listed) would replace that other API's content with
+            // this one's, so the most recent of this directory's own is used
+            // instead. That is also what a publish that picked no record
+            // goes by: the rsconnect package, without which there are none
+            // to find, is known to be installed by now.
+            apiInfoPending_ = false;
+            String apiDir = info.getApiDir();
+            RSConnectDeploymentRecord previous = null;
+            if (!event.isNewDestination())
+            {
+               previous = StringUtil.equals(event.getDeploymentsPath(), apiDir)
+                     ? event.getFromPrevious()
+                     : latestDeployment(info.getDeployments());
+            }
+
+            publishApiDir(event, apiDir, previous);
+         }
+
+         @Override
+         public void onError(ServerError error)
+         {
+            apiInfoPending_ = false;
+
+            display_.showErrorMessage(constants_.apiNotPublishable(),
+                  error.getUserMessage());
+         }
+      });
+   }
+
+   private void publishApiDir(RSConnectActionEvent event,
+                              String apiDir,
+                              RSConnectDeploymentRecord previous)
+   {
+      // the check made when the publish was requested was a request ago,
+      // and another dialog can have been opened since
+      if (ModalDialogTracker.numModalsShowing() > 0)
+         return;
+
+      // content can't be updated on a server no account is registered for;
+      // publishing elsewhere is what Other Destination is for
+      if (previous != null && !previous.isServerRegistered())
+      {
+         showServerNotRegistered(display_, previous);
+         return;
+      }
+
+      publishAsFiles(
+            RSConnectActionEvent.DeployAPIEvent(
+                  event.getPath(), event.getContentType(), previous, apiDir),
+            new RSConnectPublishSource(apiDir, apiDir, true));
+   }
+
+   /**
+    * Tells the user that a deployment can't be republished to, as no account
+    * is registered for its server.
+    */
+   public static void showServerNotRegistered(GlobalDisplay display,
+                                              RSConnectDeploymentRecord record)
+   {
+      // compute the host/server name to display; use the server alias by default, but pick up
+      // the host name instead if it's been recorded (older releases of rsconnect didn't
+      // save this information)
+      String host = record.getServer();
+      if (!StringUtil.isNullOrEmpty(record.getHostUrl()))
+         host = StringUtil.getAuthorityFromUrl(record.getHostUrl());
+
+      display.showMessage(GlobalDisplay.MSG_WARNING,
+            constants_.hostNotRegistered(host),
+            constants_.hostNotRegisteredMessage(host));
+   }
+
+   // the record the Publish button republishes to by default
+   private static RSConnectDeploymentRecord latestDeployment(
+         JsArray<RSConnectDeploymentRecord> records)
+   {
+      RSConnectDeploymentRecord latest = null;
+      for (int i = 0; i < records.length(); i++)
+      {
+         RSConnectDeploymentRecord record = records.get(i);
+         if (record == null)
+            continue;
+
+         if (latest == null || latest.getWhen() < record.getWhen())
+            latest = record;
+      }
+
+      return latest;
+   }
+
    private void publishAsCode(RSConnectActionEvent event, String websiteDir, boolean isShiny)
    {
-      boolean isAPI = event.getContentType() == CONTENT_TYPE_PLUMBER_API;
-
       RSConnectPublishSource source = null;
       if (event.getContentType() == CONTENT_TYPE_APP ||
-          event.getContentType() == CONTENT_TYPE_APP_SINGLE ||
-          isAPI)
+          event.getContentType() == CONTENT_TYPE_APP_SINGLE)
       {
          if (StringUtil.getExtension(event.getPath()).equalsIgnoreCase("r"))
          {
             FileSystemItem rFile = FileSystemItem.createFile(event.getPath());
 
-            // use the directory for the deployment record when publishing APIs or
+            // use the directory for the deployment record when publishing
             // directory-based apps; use the file itself when publishing
             // single-file apps
             source = new RSConnectPublishSource(rFile.getParentPathString(),
                   event.getContentType() == CONTENT_TYPE_APP_SINGLE ?
                         rFile.getName() :
                         rFile.getParentPathString(),
-                        isAPI);
+                        false);
 
          }
          else
          {
             source = new RSConnectPublishSource(event.getPath(),
                   event.getPath(),
-                  isAPI);
+                  false);
          }
       }
       else
@@ -993,8 +1111,34 @@ public class RSConnect implements SessionInitEvent.Handler,
       }
       else if (event.getAction() == RSConnectActionEvent.ACTION_TYPE_CONFIGURE)
       {
-         configureShinyApp(FilePathUtils.dirFromFile(event.getPath()));
+         if (event.getContentType() == CONTENT_TYPE_PLUMBER_API)
+            configureApi(event.getPath());
+         else
+            configureShinyApp(FilePathUtils.dirFromFile(event.getPath()));
       }
+   }
+
+   private void configureApi(final String path)
+   {
+      // an API's deployments are recorded for the directory it was published
+      // from, which publishApi() resolves the same way
+      plumberServer_.getPlumberPublishInfo(
+            path,
+            new ServerRequestCallback<PlumberPublishInfo>()
+      {
+         @Override
+         public void onResponseReceived(PlumberPublishInfo info)
+         {
+            configureShinyApp(info.getApiDir(), info.getDeployments());
+         }
+
+         @Override
+         public void onError(ServerError error)
+         {
+            display_.showErrorMessage(constants_.errorConfiguringApplication(),
+                  constants_.couldNotDetermineAppDeployments(path, error.getUserMessage()));
+         }
+      });
    }
 
    private void doDeployment(final RSConnectDeployInitiatedEvent event)
@@ -1321,6 +1465,7 @@ public class RSConnect implements SessionInitEvent.Handler,
    private final GlobalDisplay display_;
    private final Session session_;
    private final RSConnectServerOperations server_;
+   private final PlumberServerOperations plumberServer_;
    private final RPubsServerOperations rpubsServer_;
    private final SourceServerOperations sourceServer_;
    private final DependencyManager dependencyManager_;
@@ -1333,6 +1478,7 @@ public class RSConnect implements SessionInitEvent.Handler,
    private boolean launchBrowser_ = false;
    private boolean sessionInited_ = false;
    private boolean depsPending_ = false;
+   private boolean apiInfoPending_ = false;
    private String lastDeployedServer_ = "";
 
    // incremented on each RPubs publish (to provide a unique context)

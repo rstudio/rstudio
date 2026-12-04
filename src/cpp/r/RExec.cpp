@@ -124,6 +124,56 @@ private:
    r::sexp::PreservedSEXP preservedSEXP_;
 };
 
+// R_ToplevelExec() and R_tryEval() report alike an R error and code that was
+// abandoned to top level some other way (an interrupt, a restart). An error
+// writes R's error message as it unwinds and the others write none, so the
+// message is cleared while the code runs, and one found empty afterwards
+// means the code was abandoned. An error the code caught (with try(), say)
+// before it was abandoned leaves its message, and is what gets reported.
+//
+// A calling error handler would tell the two apart without touching the
+// message, but globalCallingHandlers() raises an error in code run with one
+// on the stack.
+//
+// Not for code that can longjmp past the scope: its destructor wouldn't run,
+// and the message would stay cleared.
+class AbandonedExecutionScope : boost::noncopyable
+{
+public:
+   AbandonedExecutionScope()
+      : previousMessage_(getErrorMessage())
+   {
+      setErrorMessage(std::string());
+   }
+
+   // R code that runs later (the user's, say) may read the message from
+   // before with geterrmessage(), so it's put back unless an error replaced it
+   ~AbandonedExecutionScope()
+   {
+      if (!hasErrorMessage())
+         setErrorMessage(previousMessage_);
+   }
+
+   // the error for code R reported as not having completed
+   Error error(const ErrorLocation& location) const
+   {
+      if (hasErrorMessage())
+         return rCodeExecutionError(getErrorMessage(), location);
+
+      return rCodeExecutionError(
+               "R code execution was abandoned (by an interrupt, or a restart to top level)",
+               location);
+   }
+
+private:
+   static bool hasErrorMessage()
+   {
+      return *R_curErrorBuf() != '\0';
+   }
+
+   std::string previousMessage_;
+};
+
 struct ParseStringData
 {
    SEXP codeSEXP;
@@ -203,6 +253,10 @@ Error evaluateExpressionsUnsafe(SEXP expr,
                                 sexp::Protect* pProtect,
                                 EvalType evalType)
 {
+   // callers may read the result before checking the error, so it's only
+   // written again by an evaluation that succeeds
+   *pSEXP = R_NilValue;
+
    if (!ASSERT_MAIN_THREAD())
    {
       return rCodeExecutionError(
@@ -212,6 +266,11 @@ Error evaluateExpressionsUnsafe(SEXP expr,
    
    // detect if an error occurred (only relevant for EvalTry)
    int errorOccurred = 0;
+
+   // an R error raised under EvalDirect unwinds past this function
+   boost::scoped_ptr<AbandonedExecutionScope> abandonedExecution;
+   if (evalType == EvalTry)
+      abandonedExecution.reset(new AbandonedExecutionScope());
    
    // if we have an entire expression list, evaluate its contents one-by-one 
    // and return only the last one
@@ -251,24 +310,17 @@ Error evaluateExpressionsUnsafe(SEXP expr,
       }
    }
    
-   // protect the result
-   pProtect->add(*pSEXP);
-   
    if (errorOccurred)
    {
-      // get error message -- note this results in a recursive call to
-      // evaluate expressions during the fetching of the error. if this 
-      // call yielded an error then this could infinitely recurse. it doesn't
-      // appears as if geterrmessage will ever return an error state so
-      // this is likely not an issue. still, if we were concerned about it
-      // then we could simply read the error buffer directly from the module
-      // where do_geterrmessage is defined (errors.c)
-      return rCodeExecutionError(getErrorMessage(), ERROR_LOCATION);
+      // an expression before the one that failed may have left its value
+      *pSEXP = R_NilValue;
+      return abandonedExecution->error(ERROR_LOCATION);
    }
-   else
-   {
-      return Success();
-   }
+
+   // protect the result
+   pProtect->add(*pSEXP);
+
+   return Success();
 }
    
 Error evaluateExpressions(SEXP expr,
@@ -320,10 +372,11 @@ Error executeSafely(boost::function<void()> function,
    // note that we're executing code in this scope
    CodeExecutingScope executingScope;
 
+   AbandonedExecutionScope abandonedExecution;
    Rboolean success = R_ToplevelExec(topLevelExec, (void*) &function);
    if (!success)
    {
-      return rCodeExecutionError(getErrorMessage(), ERROR_LOCATION);
+      return abandonedExecution.error(ERROR_LOCATION);
    }
    else
    {
@@ -563,6 +616,10 @@ Error RFunction::call(SEXP evalNS,
                       SEXP* pResultSEXP,
                       sexp::Protect* pProtect)
 {
+   // callers may pass the result on before checking the error, so it's only
+   // written again by a call that succeeds
+   *pResultSEXP = R_NilValue;
+
    // make sure we're on the main thread, and that this function wasn't
    // previously touched from another thread; this must come before anything
    // below touches the R runtime (including the function-exists evaluation)
@@ -579,9 +636,6 @@ Error RFunction::call(SEXP evalNS,
 
    if (!paramProblem_.empty())
    {
-      // callers may pass the result on before checking the error
-      *pResultSEXP = R_NilValue;
-
       std::string functionName = functionName_.empty() ? "<unknown>" : functionName_;
       Error error = rCodeExecutionError(
                "R function '" + functionName + "' was passed " + paramProblem_,
@@ -594,12 +648,15 @@ Error RFunction::call(SEXP evalNS,
    // note that we're executing R code in this scope
    CodeExecutingScope executingScope;
 
-   // check that the function exists
+   // check that the function exists. what its name evaluates to stays out of
+   // the caller's result, which would hold the function if the call then failed
    if (functionSEXP_ != nullptr)
    {
+      sexp::Protect existsProtect;
+      SEXP existsSEXP = R_NilValue;
       Error existsError = safely ?
-               evaluateExpressions(functionSEXP_, evalNS, pResultSEXP, pProtect) :
-               evaluateExpressionsUnsafe(functionSEXP_, evalNS, pResultSEXP, pProtect, EvalTry);
+               evaluateExpressions(functionSEXP_, evalNS, &existsSEXP, &existsProtect) :
+               evaluateExpressionsUnsafe(functionSEXP_, evalNS, &existsSEXP, &existsProtect, EvalTry);
 
       if (existsError)
          functionSEXP_ = nullptr;

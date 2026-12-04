@@ -67,6 +67,7 @@ public interface RsconnectConstants extends com.google.gwt.i18n.client.Messages{
     String lintFailed();
     String apiNotPublishableMessage();
     String apiNotPublishable();
+    String apiMissingEntrypointMessage(String dir);
     String contentNotPublishableMessage();
     String contentNotPublishable();
     String publishRpubTitle(String contentTypeDesc);
