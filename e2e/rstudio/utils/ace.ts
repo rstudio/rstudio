@@ -149,6 +149,11 @@ export namespace Ace {
     navigateFileEnd(): void;
     selectAll(): void;
     execCommand(name: string): void;
+    /**
+     * 'gutterkeydown' fires once the gutter has finished acting on a key
+     * pressed while one of its controls held focus.
+     */
+    once(event: 'gutterkeydown', fn: () => void): void;
     exitMultiSelectMode(): void;
     inMultiSelectMode?: boolean;
     inVirtualSelectionMode?: boolean;
