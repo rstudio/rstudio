@@ -101,6 +101,7 @@ set(CORE_SOURCE_FILES
    r_util/RActiveSessionsOverlay.cpp
    r_util/RActiveSessionStorage.cpp
    r_util/RActiveSessionsStorage.cpp
+   r_util/RMakefileTargets.cpp
    r_util/RPackageInfo.cpp
    r_util/RProjectFile.cpp
    r_util/RSessionContext.cpp
