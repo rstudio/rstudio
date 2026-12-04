@@ -94,6 +94,13 @@ struct RProjectBuildOptions
    }
 
    std::string makefileArgs;
+
+   // where configure and make run for a project whose makefile is generated
+   // by a configure script: relative to the directory holding the configure
+   // script, or an aliased path. empty for that directory itself
+   std::string configureBuildDir;
+   std::string configureArgs;
+
    bool previewWebsite;
    bool livePreviewWebsite;
    std::string websiteOutputFormat;

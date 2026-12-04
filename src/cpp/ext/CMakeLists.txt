@@ -611,6 +611,19 @@ if(LIBGIT2_FETCHED)
    target_include_directories(libgit2package INTERFACE
       "$<BUILD_INTERFACE:${LIBGIT2_SOURCE_DIR}/include>")
    add_library(libgit2::libgit2package ALIAS libgit2package)
+
+   # libgit2 inherits the diagnostics we enable for src/cpp as a whole, and
+   # reports dozens of warnings under them (and one under its own -Wall) that
+   # we cannot act on. Set on the target, so that these land after the options
+   # they turn off. Named one by one instead of a blanket -w, which would also
+   # hide an implicit function declaration: only a warning in the C90 that
+   # libgit2 builds as, and -w wins over -Werror=<warning> too
+   if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+      target_compile_options(libgit2 PRIVATE
+         -Wno-logical-op
+         -Wno-maybe-uninitialized
+         -Wno-null-dereference)
+   endif()
 endif()
 
 if(RSTUDIO_UNIT_TESTS_ENABLED)
@@ -658,7 +671,11 @@ if(WIN32)
    target_compile_options(rstudio-hunspell PRIVATE /wd4244 /wd4267)
    target_compile_options(rstudio-hunspell INTERFACE /wd4996)
 else()
-   target_compile_options(rstudio-hunspell PRIVATE -Wno-deprecated-declarations -Wno-sign-compare -Wno-unused-but-set-variable)
+   target_compile_options(rstudio-hunspell PRIVATE
+      -Wno-deprecated-declarations
+      -Wno-null-dereference
+      -Wno-sign-compare
+      -Wno-unused-but-set-variable)
 endif()
 
 

@@ -40,7 +40,19 @@ public class BuildCommands
          commands.buildBinaryPackage().remove();
          commands.roxygenizePackage().remove();
          commands.checkPackage().remove();
-         commands.testPackage().remove();
+
+         // a Makefile project is tested with a target of its makefile
+         if (type == SessionInfo.BUILD_TOOLS_MAKEFILE)
+         {
+            commands.testPackage().setMenuLabel("_" + constants_.testProjectLabel());
+            commands.testPackage().setButtonLabel(constants_.testProjectLabel());
+            commands.testPackage().setDesc(constants_.testProjectDesc());
+         }
+         else
+         {
+            commands.testPackage().remove();
+         }
+
          commands.buildAll().setImageResource(
                            new ImageResource2x(
                               BuildPaneResources.INSTANCE.iconBuild2x()
@@ -50,6 +62,17 @@ public class BuildCommands
          commands.buildAll().setDesc(constants_.buildAllDesc());
       }
       
+      if (type != SessionInfo.BUILD_TOOLS_MAKEFILE)
+      {
+         commands.makeInstall().remove();
+         commands.makeTarget().remove();
+      }
+
+      if (!sessionInfo.getBuildToolsConfigure())
+      {
+         commands.configureBuild().remove();
+      }
+
       if (type == SessionInfo.BUILD_TOOLS_CUSTOM ||
           type == SessionInfo.BUILD_TOOLS_PACKAGE ||
           type == SessionInfo.BUILD_TOOLS_QUARTO)

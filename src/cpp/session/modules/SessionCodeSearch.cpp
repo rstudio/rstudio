@@ -3008,7 +3008,7 @@ BuildType: None
    ASSERT_TRUE(index.get(projectDir.completeChildPath("pkg/R/inside.R")));
    ASSERT_TRUE(index.get(projectDir.completeChildPath("scripts/outside.R")));
 
-   for (const std::string& packagePath : {"pkg", "./pkg", "pkg/.", "."})
+   for (const std::string packagePath : {"pkg", "./pkg", "pkg/.", "."})
    {
       SCOPED_TRACE(packagePath);
       r_util::RProjectConfig config = context.config();

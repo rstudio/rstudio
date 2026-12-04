@@ -18,6 +18,8 @@
 #include <errno.h>
 #include <unistd.h>
 
+#include <tuple>
+
 #include <boost/algorithm/string/join.hpp>
 #include <boost/assert.hpp>
 
@@ -59,8 +61,10 @@ void exitHandler()
    for (size_t i = 0; i < s_writeOnExit.size(); i++)
    {
       // write to child (don't bother with checking error as there may
-      // be one in the case that the child is already gone)
-      (void)::write(s_writeOnExit.at(i), "done", 4);
+      // be one in the case that the child is already gone). a cast to void
+      // would not do: glibc marks write() warn_unused_result, which GCC
+      // reports through the cast
+      std::ignore = ::write(s_writeOnExit.at(i), "done", 4);
    }
 }
 

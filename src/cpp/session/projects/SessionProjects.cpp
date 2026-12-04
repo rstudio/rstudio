@@ -952,8 +952,14 @@ Error writeProjectOptions(const json::JsonRpcRequest& request,
    if (error)
       return error;
 
-   // read the build options
+   // read the build options. start from the stored ones: the configure
+   // settings are not part of the project options the client sends (they
+   // are set with set_build_configure_options), and must survive this write
    RProjectBuildOptions buildOptions;
+   error = s_projectContext.readBuildOptions(&buildOptions);
+   if (error)
+      LOG_ERROR(error);
+
    error = rProjectBuildOptionsFromJson(buildOptionsJson, &buildOptions);
    if (error)
       return error;
