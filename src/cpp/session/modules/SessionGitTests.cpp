@@ -214,6 +214,15 @@ protected:
       ASSERT_FALSE(libgit2::Git(repoDir_).isOpen());
    }
 
+   // Makes the repository a partial clone ('git clone --filter=...'), which
+   // libgit2 doesn't open. Returns whether git reads it, which takes a git that
+   // is installed and that knows about partial clones.
+   bool usePartialClone()
+   {
+      useExtension("partialclone", "origin");
+      return isGitDirectory(repoDir_);
+   }
+
    // The contents of .gitignore, with the line endings of any platform.
    std::string gitIgnore()
    {
@@ -243,10 +252,8 @@ TEST_F(AugmentGitIgnoreTest, AppendsMissingEntryOnce)
 // and libgit2 doesn't, whichever versions of the two are in use.
 TEST_F(AugmentGitIgnoreTest, LeavesIgnoredEntryAloneWhenLibGit2CannotOpenRepository)
 {
-   if (!isGitInstalled())
-      GTEST_SKIP() << "git is not available";
-
-   useExtension("partialclone", "origin");
+   if (!usePartialClone())
+      GTEST_SKIP() << "git is not available, or doesn't read partial clones";
 
    // ignored by name, as RStudio writes it, or by a broader rule
    for (const std::string rules : {".Rproj.user\n", ".Rproj.*\n"})
@@ -262,9 +269,6 @@ TEST_F(AugmentGitIgnoreTest, LeavesIgnoredEntryAloneWhenLibGit2CannotOpenReposit
 
 TEST_F(AugmentGitIgnoreTest, LeavesTrackedIgnoredEntryAloneWhenLibGit2CannotOpenRepository)
 {
-   if (!isGitInstalled())
-      GTEST_SKIP() << "git is not available";
-
    // a file in .Rproj.user that was committed before the directory was
    // ignored. git doesn't report a path with tracked files as ignored unless
    // it is asked about the rules alone, which is what libgit2 goes by
@@ -281,7 +285,9 @@ TEST_F(AugmentGitIgnoreTest, LeavesTrackedIgnoredEntryAloneWhenLibGit2CannotOpen
    git_index_free(index);
    git_repository_free(repo);
 
-   useExtension("partialclone", "origin");
+   if (!usePartialClone())
+      GTEST_SKIP() << "git is not available, or doesn't read partial clones";
+
    ASSERT_FALSE(writeStringToFile(gitIgnore_, ".Rproj.user\n"));
 
    EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
@@ -292,10 +298,9 @@ TEST_F(AugmentGitIgnoreTest, LeavesTrackedIgnoredEntryAloneWhenLibGit2CannotOpen
 
 TEST_F(AugmentGitIgnoreTest, AppendsMissingEntryOnceWhenLibGit2CannotOpenRepository)
 {
-   if (!isGitInstalled())
-      GTEST_SKIP() << "git is not available";
+   if (!usePartialClone())
+      GTEST_SKIP() << "git is not available, or doesn't read partial clones";
 
-   useExtension("partialclone", "origin");
    ASSERT_FALSE(writeStringToFile(gitIgnore_, "*.log\n"));
 
    EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
@@ -306,9 +311,6 @@ TEST_F(AugmentGitIgnoreTest, AppendsMissingEntryOnceWhenLibGit2CannotOpenReposit
 
 TEST_F(AugmentGitIgnoreTest, CreatesFileWhenLibGit2CannotOpenRepository)
 {
-   if (!isGitInstalled())
-      GTEST_SKIP() << "git is not available";
-
    // both Posit Assistant state directories exist, and the repository already
    // ignores one of them without a .gitignore
    ASSERT_FALSE(repoDir_.completeChildPath(kPositAssistantStateDir).ensureDirectory());
@@ -316,7 +318,9 @@ TEST_F(AugmentGitIgnoreTest, CreatesFileWhenLibGit2CannotOpenRepository)
    ASSERT_FALSE(writeStringToFile(repoDir_.completeChildPath(".git/info/exclude"),
                                   std::string(kPositAssistantStateDirLegacy) + "\n"));
 
-   useExtension("partialclone", "origin");
+   if (!usePartialClone())
+      GTEST_SKIP() << "git is not available, or doesn't read partial clones";
+
    ASSERT_FALSE(gitIgnore_.exists());
 
    EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
@@ -343,8 +347,8 @@ TEST_F(AugmentGitIgnoreTest, LeavesFileAloneWhenRepositoryCannotBeRead)
 
 TEST_F(AugmentGitIgnoreTest, AppendsMissingEntryWhenAnotherCannotBeChecked)
 {
-   if (!isGitInstalled())
-      GTEST_SKIP() << "git is not available";
+   if (!usePartialClone())
+      GTEST_SKIP() << "git is not available, or doesn't read partial clones";
 
    // a Posit Assistant state directory that is reached through a symlink:
    // git doesn't say whether a path beyond one is ignored
@@ -355,7 +359,6 @@ TEST_F(AugmentGitIgnoreTest, AppendsMissingEntryWhenAnotherCannotBeChecked)
                        repoDir_.completeChildPath(".posit").getAbsolutePath().c_str()),
              0);
 
-   useExtension("partialclone", "origin");
    ASSERT_FALSE(writeStringToFile(gitIgnore_, "*.log\n"));
 
    EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
