@@ -112,7 +112,9 @@ TEST_F(LibGit2Test, NonRepoNotOpen)
 
 TEST_F(LibGit2Test, Sha256RepositoryIsOpened)
 {
-#ifndef GIT_EXPERIMENTAL_SHA256
+   // the libgit2 that RStudio bundles has to read these; a system one before
+   // 2.0 only does when it was built to
+#if !defined(RSTUDIO_LIBGIT2_BUNDLED) && !defined(GIT_EXPERIMENTAL_SHA256)
    GTEST_SKIP() << "this libgit2 was built without SHA-256 support";
 #endif
 

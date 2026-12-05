@@ -603,6 +603,10 @@ if(LIBGIT2_FETCHED)
    # an installed libgit2), so tell the code that includes them which API the
    # library was built with; see EXPERIMENTAL_SHA256 above
    target_compile_definitions(libgit2package INTERFACE GIT_EXPERIMENTAL_SHA256=1)
+
+   # lets the tests tell this libgit2, which has to read SHA-256 repositories,
+   # from a system one, which may not have been built to
+   target_compile_definitions(libgit2package INTERFACE RSTUDIO_LIBGIT2_BUNDLED=1)
    add_library(libgit2::libgit2package ALIAS libgit2package)
 
    # libgit2 inherits the diagnostics we enable for src/cpp as a whole, and

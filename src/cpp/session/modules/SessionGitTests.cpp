@@ -254,6 +254,36 @@ TEST_F(AugmentGitIgnoreTest, LeavesIgnoredEntryAloneWhenLibGit2CannotOpenReposit
    }
 }
 
+TEST_F(AugmentGitIgnoreTest, LeavesTrackedIgnoredEntryAloneWhenLibGit2CannotOpenRepository)
+{
+   if (!isGitInstalled())
+      GTEST_SKIP() << "git is not available";
+
+   // a file in .Rproj.user that was committed before the directory was
+   // ignored. git doesn't report a path with tracked files as ignored unless
+   // it is asked about the rules alone, which is what libgit2 goes by
+   FilePath tracked = repoDir_.completeChildPath(".Rproj.user/keep");
+   ASSERT_FALSE(tracked.getParent().ensureDirectory());
+   ASSERT_FALSE(writeStringToFile(tracked, ""));
+
+   git_repository* repo = nullptr;
+   ASSERT_EQ(git_repository_open(&repo, repoDir_.getAbsolutePath().c_str()), 0);
+   git_index* index = nullptr;
+   ASSERT_EQ(git_repository_index(&index, repo), 0);
+   EXPECT_EQ(git_index_add_bypath(index, ".Rproj.user/keep"), 0);
+   EXPECT_EQ(git_index_write(index), 0);
+   git_index_free(index);
+   git_repository_free(repo);
+
+   useExtension("partialclone", "origin");
+   ASSERT_FALSE(writeStringToFile(gitIgnore_, ".Rproj.user\n"));
+
+   EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+   EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+
+   EXPECT_EQ(gitIgnore(), ".Rproj.user\n");
+}
+
 TEST_F(AugmentGitIgnoreTest, AppendsMissingEntryOnceWhenLibGit2CannotOpenRepository)
 {
    if (!isGitInstalled())

@@ -3528,11 +3528,14 @@ Error isIgnored(const libgit2::Git& git,
    }
 
    // --no-index asks about the rules alone, as libgit2 does; without it, a
-   // path that is tracked is never reported as ignored
+   // path that is tracked is never reported as ignored.
+   //
+   // git is pointed at the repository instead of being run in it: given a
+   // working directory, gitExec() first waits for the index lock of the
+   // repository there to go away, and this doesn't read the index
    core::system::ProcessResult result;
    Error error = gitExec(
-      gitArgs() << "check-ignore" << "--quiet" << "--no-index" << "--" << path,
-      repoRoot,
+      gitArgs() << "-C" << repoRoot << "check-ignore" << "--quiet" << "--no-index" << "--" << path,
       &result);
    if (error)
       return error;
