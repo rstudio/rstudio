@@ -411,25 +411,60 @@ void formatRpcRequest(SEXP name,
       std::cout << std::endl;
 }
 
+std::string jsonRpcResponseErrorMessage(json::JsonRpcResponse& response)
+{
+   json::Value value = response.error();
+   if (!value.isObject())
+      return std::string();
+
+   // the fields are read as JsonRpcResponse::setError() writes them: 'code' is
+   // an integer, and 'error' is null unless the error came from running the
+   // method, when it's an object holding that error's own code, category and
+   // message. a field that's missing, or of another type, is left out
+   json::Object rpcError = value.getObject();
+
+   std::string message;
+   if (json::readObject(rpcError, "message", message) || message.empty())
+      message = "Unknown error";
+
+   // what the method had to say about the error, when that's text
+   std::string clientInfo;
+   if (!json::readObject(rpcError, "client_info", clientInfo) && !clientInfo.empty())
+      message += ": " + clientInfo;
+
+   int code = 0;
+   bool hasCode = !json::readObject(rpcError, "code", code);
+
+   json::Object executionError;
+   if (!json::readObject(rpcError, "error", executionError))
+   {
+      std::string field;
+      if (!json::readObject(executionError, "message", field))
+         message += ", Error " + field;
+      if (!json::readObject(executionError, "category", field))
+         message += ", Category " + field;
+
+      // the outer code says only that the method failed
+      int executionCode = 0;
+      if (!json::readObject(executionError, "code", executionCode))
+      {
+         code = executionCode;
+         hasCode = true;
+      }
+   }
+
+   if (hasCode)
+      message += ", Code " + std::to_string(code);
+
+   return message;
+}
+
 void raiseJsonRpcResponseError(json::JsonRpcResponse& response)
 {
    // raise an R error if the RPC returns an error
-   if (response.error().getType() == json::Type::OBJECT)
-   {
-      // formulate verbose error string
-      json::Object err = response.error().getObject();
-      std::string message = err["message"].getString();
-      if (err.find("error") != err.end())
-         message += ", Error " + err["error"].getString();
-      if (err.find("category") != err.end())
-         message += ", Category " + err["category"].getString();
-      if (err.find("code") != err.end())
-         message += ", Code " + err["code"].getString();
-      if (err.find("location") != err.end())
-         message += " at " + err["location"].getString();
-
+   std::string message = jsonRpcResponseErrorMessage(response);
+   if (!message.empty())
       r::exec::error(message);
-   }
 }
 
 void sendJsonAsyncPendingResponse(const core::json::JsonRpcRequest &request,
