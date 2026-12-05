@@ -272,7 +272,8 @@ public:
 
    void setStreamFile(const FilePath& filePath,
                       const Request& request,
-                      std::streamsize buffSize = 65536);
+                      std::streamsize buffSize = 65536,
+                      bool allowCompression = true);
 
    Error setBody(const FilePath& filePath, std::streamsize buffSize = 512)
    {
