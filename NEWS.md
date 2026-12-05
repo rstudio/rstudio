@@ -4,7 +4,7 @@
 -
 
 ### Fixed
-- ([#13787](https://github.com/rstudio/rstudio/issues/13787)): [Accessibility] Fixed an issue where, with screen reader support on, pressing Enter on the source editor's focused gutter did nothing. Enter now moves focus to the nearest fold widget or diagnostic icon in view, where the arrow keys move between them and Enter or Space activates the one in focus.
+-
 
 ### Dependencies
 -
