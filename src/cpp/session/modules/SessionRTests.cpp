@@ -1342,6 +1342,15 @@ TEST(SessionRTest, InvokeRpcHandlerAnswersARequestAnRErrorInterrupted) {
    // an R error raised by code a handler runs unprotected would longjmp past
    // the request, leaving it unanswered; the dispatcher's backstop answers it,
    // and the error then carries on unwinding (here, to executeSafely())
+   //
+   // the R errors below are raised with r::exec::error(), not Rf_error().
+   // where R's jump runs C++ destructors (Windows), an optimized build picks
+   // the objects to destroy in a frame from the last call that could throw,
+   // and MSVC takes an extern "C" function for one that can't (as it does a
+   // function in this file that only calls one). a temporary destroyed just
+   // ahead of a direct Rf_error() call (the Success() a handler responds
+   // with, say) would be destroyed a second time, freeing the state it
+   // shares with its copies
    json::JsonRpcRequest request;
    request.method = "test_r_error";
 
@@ -1361,7 +1370,7 @@ TEST(SessionRTest, InvokeRpcHandlerAnswersARequestAnRErrorInterrupted) {
          if (failuresBeforeSending > 0)
          {
             failuresBeforeSending--;
-            Rf_error("failed before sending");
+            r::exec::error("failed before sending");
          }
 
          responses++;
@@ -1396,7 +1405,7 @@ TEST(SessionRTest, InvokeRpcHandlerAnswersARequestAnRErrorInterrupted) {
    json::JsonRpcAsyncFunction failing =
       [](const json::JsonRpcRequest&, const json::JsonRpcFunctionContinuation&)
       {
-         Rf_error("handler failed");
+         r::exec::error("handler failed");
       };
 
    reset();
@@ -1486,7 +1495,7 @@ TEST(SessionRTest, InvokeRpcHandlerAnswersARequestAnRErrorInterrupted) {
       {
          json::JsonRpcResponse response;
          respond(Success(), &response);
-         Rf_error("handler failed after responding");
+         r::exec::error("handler failed after responding");
       };
 
    reset();
@@ -1603,7 +1612,7 @@ TEST(SessionRTest, InvokeRpcHandlerAnswersARequestAnRErrorInterrupted) {
       [&](const json::JsonRpcRequest&, const json::JsonRpcFunctionContinuation& respond)
       {
          retained = respond;
-         Rf_error("handler failed after keeping its continuation");
+         r::exec::error("handler failed after keeping its continuation");
       };
 
    reset();

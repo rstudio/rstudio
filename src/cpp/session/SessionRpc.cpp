@@ -150,15 +150,14 @@ SEXP rs_invokeRpc(SEXP name, SEXP args)
       std::cout << std::endl;
    }
 
-   // convert JSON response back to R
-   SEXP result = R_NilValue;
-   r::sexp::Protect protect;
-   result = r::sexp::create(response.result(), &protect);
-
-   // raise an R error if the RPC returns an error
+   // raise an R error if the RPC returns an error. this comes ahead of the
+   // conversion below: an R error must not unwind past a Protect that holds
+   // entries (see RInternal.hpp)
    rpc::raiseJsonRpcResponseError(response);
 
-   return result;
+   // convert JSON response back to R
+   r::sexp::Protect protect;
+   return r::sexp::create(response.result(), &protect);
 }
 
 } // anonymous namespace
@@ -369,11 +368,21 @@ void invokeRpcHandler(const json::JsonRpcAsyncFunction& handler,
    // held until it has (see RpcDelivery)
    RpcHandlerInvocation invocation = { &handler, &request, &continuation, pDelivery.get(), nullptr, r::exec::getErrorMessage(), false };
    pDelivery->deferAfterResponse = true;
-   r::sexp::Protect protect;
-   SEXP tokenSEXP;
-   protect.add(tokenSEXP = R_MakeUnwindCont());
-   r::exec::setErrorMessage(std::string());
+
+   // an R error carries on unwinding past here, and where the jump runs C++
+   // destructors (Windows), this frame has to stand that:
+   // - PROTECT() rather than r::sexp::Protect. R resets its protect stack to
+   //   the jump target's before it jumps, so a Protect would then unprotect
+   //   an entry R had already dropped, leaving the stack one short for
+   //   whatever runs next
+   // - a named string rather than a temporary. an optimized MSVC build takes
+   //   R_UnwindProtect() (extern "C") for a call that can't throw, and would
+   //   destroy a temporary a second time that was destroyed just ahead of it
+   const std::string noMessage;
+   SEXP tokenSEXP = PROTECT(R_MakeUnwindCont());
+   r::exec::setErrorMessage(noMessage);
    R_UnwindProtect(invokeRpcHandlerNotingErrors, &invocation, answerInterruptedRpc, &invocation, tokenSEXP);
+   UNPROTECT(1);
    restorePreviousErrorMessage(invocation);
    pDelivery->deferAfterResponse = false;
 
