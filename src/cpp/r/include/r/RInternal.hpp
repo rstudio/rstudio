@@ -28,6 +28,12 @@
 // called then execution will pop back to the top of the R stack (repl loop)
 // and c++ stack unwinding will not occur!
 //
+// On Windows the jump does unwind the c++ stack, which is no safer. R has
+// reset its protect stack by then, so an r::sexp::Protect the jump destroys
+// unprotects a second time, leaving the stack too short. And an optimized
+// build can destroy again a temporary that was destroyed just before the
+// call into R (MSVC takes an extern "C" function for one that can't throw).
+//
 // To prevent inadvertent use of R_ and Rf_ internal functions by clients 
 // they are only included if the R_INTERNAL_FUNCTIONS macro is defined.
 //

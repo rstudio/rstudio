@@ -81,18 +81,17 @@ SEXP rs_invokeServerRpc(SEXP name, SEXP args)
       std::cout << std::endl;
    }
 
-   // convert JSON response back to R
-   SEXP result = R_NilValue;
-   r::sexp::Protect protect;
-   result = r::sexp::create(rpcResult, &protect);
-
-   // log an R error if the RPC returns an error
+   // raise an R error if the RPC returns an error. this comes ahead of the
+   // conversion below: an R error must not unwind past a Protect that holds
+   // entries (see RInternal.hpp)
    if (response.error().isObject())
    {
       r::exec::error(response.error().write());
    }
 
-   return result;
+   // convert JSON response back to R
+   r::sexp::Protect protect;
+   return r::sexp::create(rpcResult, &protect);
 }
 
 // once flag for lazy initializing async RPC thread
