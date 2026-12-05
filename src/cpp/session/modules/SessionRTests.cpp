@@ -1647,6 +1647,94 @@ TEST(SessionRTest, InvokeRpcHandlerAnswersARequestAnRErrorInterrupted) {
    EXPECT_EQ(2, value);
 }
 
+TEST(SessionRTest, RpcResponseErrorsAreRaisedAsRErrors) {
+   // .rs.invokeRpc() raises the error an RPC responds with as an R error. the
+   // response's fields aren't all strings, and reading one as a string when it
+   // isn't trips an assertion (#19953)
+   auto raise = [](json::JsonRpcResponse& response)
+   {
+      return r::exec::executeSafely([&]() { session::rpc::raiseJsonRpcResponseError(response); });
+   };
+
+   // a response with a result carries no error
+   {
+      json::JsonRpcResponse response;
+      response.setResult(42);
+      EXPECT_EQ("", session::rpc::jsonRpcResponseErrorMessage(response));
+
+      Error error = raise(response);
+      EXPECT_FALSE(error) << error.asString();
+   }
+
+   // an error from running the method is described by its message, category
+   // and code. their text varies by platform, so it's taken from the error
+   Error cause = systemError(boost::system::errc::invalid_argument, ERROR_LOCATION);
+   std::string causeText =
+      ", Error " + cause.getSummary() +
+      ", Category " + cause.getName() +
+      ", Code " + std::to_string(cause.getCode());
+
+   // what the method had to say about it comes first
+   {
+      json::JsonRpcResponse response;
+      response.setError(cause, json::Value("no such thing"));
+
+      std::string expected = "Error occurred while executing method: no such thing" + causeText;
+      EXPECT_EQ(expected, session::rpc::jsonRpcResponseErrorMessage(response));
+
+      Error error = raise(response);
+      EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+      EXPECT_NE(std::string::npos, error.getProperty("errormsg").find(expected)) << error.asString();
+   }
+
+   // and is left out when the method said nothing, or nothing that's text
+   {
+      std::string expected = "Error occurred while executing method" + causeText;
+
+      json::JsonRpcResponse response;
+      response.setError(cause);
+      EXPECT_EQ(expected, session::rpc::jsonRpcResponseErrorMessage(response));
+
+      json::Object clientInfo;
+      clientInfo["detail"] = "no such thing";
+      response.setError(cause, clientInfo);
+      EXPECT_EQ(expected, session::rpc::jsonRpcResponseErrorMessage(response));
+   }
+
+   // a JSON-RPC error has no underlying error, so its own code is reported
+   {
+      std::string code = ", Code " + std::to_string(static_cast<int>(json::errc::ParamInvalid));
+
+      json::JsonRpcResponse response;
+      response.setError(json::errc::ParamInvalid);
+      EXPECT_EQ("Parameter value invalid" + code, session::rpc::jsonRpcResponseErrorMessage(response));
+
+      Error invalid(json::errc::ParamInvalid, ERROR_LOCATION);
+      response.setError(invalid);
+
+      std::string expected = invalid.getSummary() + code;
+      EXPECT_EQ(expected, session::rpc::jsonRpcResponseErrorMessage(response));
+
+      Error error = raise(response);
+      EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+      EXPECT_NE(std::string::npos, error.getProperty("errormsg").find(expected)) << error.asString();
+   }
+
+   // fields of some other type, as a response that didn't come from setError()
+   // might have, are left out
+   {
+      json::Object rpcError;
+      rpcError["message"] = 1;
+      rpcError["code"] = "ten";
+      rpcError["error"] = "failed";
+      rpcError["client_info"] = 2;
+
+      json::JsonRpcResponse response;
+      response.setField(json::kRpcError, rpcError);
+      EXPECT_EQ("Unknown error", session::rpc::jsonRpcResponseErrorMessage(response));
+   }
+}
+
 #ifndef _WIN32
 
 TEST(SessionRTest, StringsFromRAreReadAsUtf8) {
