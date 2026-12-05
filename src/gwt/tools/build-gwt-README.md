@@ -6,6 +6,11 @@ downloads a tarball from the `rstudio-buildtools` S3 bucket into
 `dependencies/common/gwtproject`, and `src/gwt/build.xml` uses the SDK in
 `gwtproject/gwt/gwt-rstudio`.
 
+The build checks that the installed SDK is the build named by `GWT_VERSION` in `install-gwt`,
+and stops with a message when it is not: rerun the install script after pulling a change to
+`GWT_VERSION`. The check is skipped when `gwt.sdk` is set on the command line (see "Testing
+with RStudio" below).
+
 ## Branches
 
 The fork's `main` tracks upstream. Releases are built from branches named after the RStudio
@@ -119,4 +124,6 @@ print nothing), then upload:
 Then set `GWT_VERSION` to the build name in both `dependencies/common/install-gwt` and
 `dependencies/windows/install-dependencies.cmd`, and set `VERSION` in
 `dependencies/metadata/gwt.txt` to the upstream version. If any jar paths changed, also update
-`src/gwt/.classpath`, which IDEs use to resolve RStudio's Java libraries.
+`src/gwt/.classpath`, which IDEs use to resolve RStudio's Java libraries. Run the install script
+once more before building: it downloads the tarball you uploaded, which is also a check of the
+upload, and records the new build as the installed one.
