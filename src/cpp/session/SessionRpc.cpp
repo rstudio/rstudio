@@ -210,28 +210,15 @@ struct RpcHandlerInvocation
    // leave R's context stack pointing at its frame; it's rethrown after
    std::exception_ptr exception;
 
-   // R's error message from before the handler ran, which is cleared while it
-   // runs. an interrupt writes no message, and clears R's pending flag and
-   // RStudio's wasInterrupted (the newline R prints) before it unwinds, so
-   // before R 4.0 an empty message is how the backstop tells one from an
-   // error; comparing with this one instead would take a repeat of the same
-   // error for one
-   std::string previousErrorMessage;
-
    // set as R signals an error that nothing the handler ran caught (from
-   // R 4.0). the message alone can't tell such an error from an interrupt
-   // that follows one the handler caught, which leaves its message behind
+   // R 4.0), which is what tells an error from an interrupt. R's error
+   // message can't: an interrupt writes none, but leaves the one from an
+   // earlier error (the user's, or one the handler caught), and it isn't
+   // cleared for the handler, as R code the handler runs for the user (an
+   // addin) may read it with geterrmessage(). before R 4.0 the message is all
+   // there is, so an interrupt is only reported as one when R holds none
    bool errorSignaled;
 };
-
-// puts back R's error message from before the handler ran, unless the handler
-// wrote another: R code the request was handled during (the user's, say) may
-// read it with geterrmessage()
-void restorePreviousErrorMessage(const RpcHandlerInvocation& invocation)
-{
-   if (r::exec::getErrorMessage().empty())
-      r::exec::setErrorMessage(invocation.previousErrorMessage);
-}
 
 SEXP invokeRpcHandlerImpl(void* data)
 {
@@ -277,7 +264,6 @@ void answerInterruptedRpc(void* data, Rboolean jump)
    bool interrupted = r::runtime::hasCallingErrorHandler() ?
             !pInvocation->errorSignaled :
             errorMessage.empty();
-   restorePreviousErrorMessage(*pInvocation);
 
    // the unwinding carries on past invokeRpcHandler(), so held after-response
    // work is dropped, as the handler's remaining work is, and a continuation
@@ -366,7 +352,7 @@ void invokeRpcHandler(const json::JsonRpcAsyncFunction& handler,
    // reaches it. like any context, it restores R's handler stack when it
    // ends, so after-response work (which can register calling handlers) is
    // held until it has (see RpcDelivery)
-   RpcHandlerInvocation invocation = { &handler, &request, &continuation, pDelivery.get(), nullptr, r::exec::getErrorMessage(), false };
+   RpcHandlerInvocation invocation = { &handler, &request, &continuation, pDelivery.get(), nullptr, false };
    pDelivery->deferAfterResponse = true;
 
    // an R error carries on unwinding past here, and where the jump runs C++
@@ -375,15 +361,12 @@ void invokeRpcHandler(const json::JsonRpcAsyncFunction& handler,
    //   the jump target's before it jumps, so a Protect would then unprotect
    //   an entry R had already dropped, leaving the stack one short for
    //   whatever runs next
-   // - a named string rather than a temporary. an optimized MSVC build takes
-   //   R_UnwindProtect() (extern "C") for a call that can't throw, and would
-   //   destroy a temporary a second time that was destroyed just ahead of it
-   const std::string noMessage;
+   // - no temporaries just ahead of R_UnwindProtect(). an optimized MSVC
+   //   build takes it (extern "C") for a call that can't throw, and would
+   //   destroy a second time a temporary that was destroyed just ahead of it
    SEXP tokenSEXP = PROTECT(R_MakeUnwindCont());
-   r::exec::setErrorMessage(noMessage);
    R_UnwindProtect(invokeRpcHandlerNotingErrors, &invocation, answerInterruptedRpc, &invocation, tokenSEXP);
    UNPROTECT(1);
-   restorePreviousErrorMessage(invocation);
    pDelivery->deferAfterResponse = false;
 
    boost::function<void()> afterResponse;
