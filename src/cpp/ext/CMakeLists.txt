@@ -330,9 +330,9 @@ dependency(LIBGIT2
    DEPNAME    "libgit2"
    COMMENT    "libgit2 is a portable, pure C implementation of the Git core methods."
    LICENSE    "GPL-2.0 WITH linking-exception"
-   VERSION    "1.9.2"
+   VERSION    "1.9.7"
    REPOSITORY "https://github.com/libgit2/libgit2"
-   REVISION   "ca225744b992bf2bf24e9a2eb357ddef78179667" # pragma: allowlist secret
+   REVISION   "49e408b3208bc3093757a1c2db938d3590f3f412" # pragma: allowlist secret
 )
 
 # Snapshot global settings before libgit2 overrides, so restore_global_settings()
@@ -376,9 +376,9 @@ if(NOT MSVC)
    set(LIBGIT2_CFLAGS "-D_GNU_SOURCE")
 endif()
 
-# Choose libgit2's regex backend. On Windows we use the bundled PCRE ("builtin"),
+# Choose libgit2's regex backend. On Windows we use the bundled PCRE2 ("builtin"),
 # matching libgit2's own auto-detected default there. On Unix we use the libc
-# POSIX backend ("regcomp"), which avoids statically linking a private PCRE into
+# POSIX backend ("regcomp"), which avoids statically linking a private PCRE2 into
 # rsession.
 #
 # We deliberately avoid "regcomp_l": although libgit2's docs call it the default
@@ -391,14 +391,15 @@ endif()
 # present in glibc (it is also libgit2's own fallback on iOS) and needs no header
 # that modern glibc has dropped.
 #
-# The "builtin" backend compiles a private, UTF-less copy of PCRE1 into rsession.
-# On ELF platforms that copy's symbols (pcre_compile, pcre_exec, ...) would land
+# The "builtin" backend compiles a private copy of PCRE2 into rsession. On ELF
+# platforms that copy's symbols (pcre2_compile_8, pcre2_match_8, ...) would land
 # in rsession's dynamic symbol table (rsession is linked with --export-dynamic so
-# libR.so can resolve callbacks against it) and interpose the system PCRE that an
-# R built --with-pcre1 uses, breaking any perl = TRUE regex that requests UTF mode.
-# See rstudio/rstudio#17841. Selecting regcomp on Unix sidesteps this entirely;
-# the visibility guard further below keeps "builtin" safe should it ever be used
-# on an ELF platform.
+# libR.so can resolve callbacks against it) and interpose the system PCRE2 that
+# R runs perl = TRUE regexes with. See rstudio/rstudio#17841, where the copy was
+# the UTF-less PCRE1 that libgit2 bundled before 1.9.5, and broke those regexes
+# in UTF mode for an R built --with-pcre1. Selecting regcomp on Unix sidesteps
+# this entirely; the visibility guard further below keeps "builtin" safe should
+# it ever be used on an ELF platform.
 if(WIN32)
    set(REGEX_BACKEND "builtin" CACHE STRING "" FORCE)
 else()
@@ -576,17 +577,6 @@ if(WIN32)
 endif()
 
 
-if(LIBGIT2_BINARY_DIR)
-   # With EXPERIMENTAL_SHA256, libgit2 generates its top-level header as
-   # git2-experimental.h, which nothing in the build includes. A build directory
-   # that was configured before that option was set still has the git2.h that
-   # was generated then, and it comes ahead of the one in libgit2's sources on
-   # libgit2's own include path. Remove it, so that it can't go stale.
-   file(REMOVE
-      "${LIBGIT2_BINARY_DIR}/include/git2.h"
-      "${LIBGIT2_BINARY_DIR}/include/git2.h.prev")
-endif()
-
 if(FETCHCONTENT_SOURCE_DIR_UTFCPP AND NOT FETCHCONTENT_SOURCE_DIR_UTF8CPP)
    # The fetch name was changed to the package name recently so catch prior uses
    message(FATAL_ERROR "To set the fetch location of UTF8CPP use -DFETCHCONTENT_SOURCE_DIR_UTF8CPP")
@@ -609,9 +599,9 @@ if(LIBGIT2_FETCHED)
       "$<BUILD_INTERFACE:${LIBGIT2_SOURCE_DIR}/include>")
 
    # The headers in libgit2's source tree are the ones for a build without
-   # experimental features (the header that says otherwise is only put next to
-   # them when libgit2 is installed), so tell the code that includes them which
-   # API the library was built with; see EXPERIMENTAL_SHA256 above
+   # experimental features (the header that says otherwise is generated for
+   # an installed libgit2), so tell the code that includes them which API the
+   # library was built with; see EXPERIMENTAL_SHA256 above
    target_compile_definitions(libgit2package INTERFACE GIT_EXPERIMENTAL_SHA256=1)
    add_library(libgit2::libgit2package ALIAS libgit2package)
 
@@ -641,18 +631,20 @@ restore_global_settings()
 
 
 # Regression guard for rstudio/rstudio#17841. When libgit2 uses its "builtin"
-# REGEX_BACKEND it creates a 'pcre' OBJECT target from a private, UTF-less copy
-# of PCRE1 that gets archived into rsession. On ELF platforms those symbols
-# would otherwise be exported from rsession (which is linked --export-dynamic)
-# and interpose the system PCRE that libR.so uses. We select regcomp on Unix
-# above so this target normally does not exist there, but if "builtin" is ever
-# used on an ELF platform, compiling it with hidden visibility keeps its symbols
-# out of the dynamic symbol table while still resolving libgit2's own (static)
-# calls at link time. PCRE_EXP_DECL is a bare 'extern' with no visibility
-# attribute, so -fvisibility=hidden suffices. (No-op on Windows: MSVC ignores
-# -fvisibility, and PE/COFF does not export static-lib symbols or interpose.)
-if(TARGET pcre)
-   set_target_properties(pcre PROPERTIES C_VISIBILITY_PRESET hidden)
+# REGEX_BACKEND it creates a 'pcre2' OBJECT target from a private copy of PCRE2
+# that gets archived into rsession. On ELF platforms those symbols would
+# otherwise be exported from rsession (which is linked --export-dynamic) and
+# interpose the system PCRE2 that libR.so uses. We select regcomp on Unix above
+# so this target normally does not exist there, but if "builtin" is ever used on
+# an ELF platform, compiling it with hidden visibility keeps its symbols out of
+# the dynamic symbol table while still resolving libgit2's own (static) calls at
+# link time. libgit2 defines PCRE2_EXP_DECL as empty for that copy, so there is
+# no visibility attribute and -fvisibility=hidden suffices. libgit2 passes that
+# flag to everything it compiles as well; this keeps us from depending on that.
+# (No-op on Windows: MSVC ignores -fvisibility, and PE/COFF does not export
+# static-lib symbols or interpose.)
+if(TARGET pcre2)
+   set_target_properties(pcre2 PROPERTIES C_VISIBILITY_PRESET hidden)
 endif()
 
 

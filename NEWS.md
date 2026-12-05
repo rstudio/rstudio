@@ -10,5 +10,6 @@
 -
 
 ### Dependencies
+- libgit2 1.9.7
 -
 
