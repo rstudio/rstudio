@@ -27,6 +27,8 @@
 #include <shared_core/FilePath.hpp>
 #include <core/FileSerializer.hpp>
 
+#include <session/SessionAiToolState.hpp>
+
 #include "SessionGit.hpp"
 #include "SessionLibGit2.hpp"
 
@@ -300,6 +302,28 @@ TEST_F(AugmentGitIgnoreTest, AppendsMissingEntryOnceWhenLibGit2CannotOpenReposit
    EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
 
    EXPECT_EQ(gitIgnore(), "*.log\n.Rproj.user\n");
+}
+
+TEST_F(AugmentGitIgnoreTest, CreatesFileWhenLibGit2CannotOpenRepository)
+{
+   if (!isGitInstalled())
+      GTEST_SKIP() << "git is not available";
+
+   // both Posit Assistant state directories exist, and the repository already
+   // ignores one of them without a .gitignore
+   ASSERT_FALSE(repoDir_.completeChildPath(kPositAssistantStateDir).ensureDirectory());
+   ASSERT_FALSE(repoDir_.completeChildPath(kPositAssistantStateDirLegacy).ensureDirectory());
+   ASSERT_FALSE(writeStringToFile(repoDir_.completeChildPath(".git/info/exclude"),
+                                  std::string(kPositAssistantStateDirLegacy) + "\n"));
+
+   useExtension("partialclone", "origin");
+   ASSERT_FALSE(gitIgnore_.exists());
+
+   EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+   EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+
+   EXPECT_EQ(gitIgnore(),
+             std::string(".Rproj.user\n.Rhistory\n.RData\n.Ruserdata\n") + kPositAssistantStateDir + "\n");
 }
 
 TEST_F(AugmentGitIgnoreTest, LeavesFileAloneWhenRepositoryCannotBeRead)
