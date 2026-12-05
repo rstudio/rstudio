@@ -46,7 +46,17 @@ protected:
       repoDir_.ensureDirectory();
 
       git_repository* repo = nullptr;
-      git_repository_init(&repo, repoDir_.getAbsolutePath().c_str(), 0);
+      ASSERT_EQ(git_repository_init(&repo, repoDir_.getAbsolutePath().c_str(), 0), 0);
+
+      // the global ignore rules of whoever runs the tests would otherwise
+      // decide what is ignored here
+      FilePath excludes = repoDir_.completeChildPath(".git/info/no-excludes");
+      ASSERT_FALSE(writeStringToFile(excludes, ""));
+      git_config* config = nullptr;
+      ASSERT_EQ(git_repository_config(&config, repo), 0);
+      EXPECT_EQ(git_config_set_string(config, "core.excludesfile", excludes.getAbsolutePath().c_str()), 0);
+      git_config_free(config);
+
       git_repository_free(repo);
 
       FilePath gitignore = repoDir_.completeChildPath(".gitignore");
