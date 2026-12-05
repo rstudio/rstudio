@@ -383,8 +383,6 @@ SEXP rs_writeProjectPref(SEXP prefName, SEXP value)
 
 SEXP rs_allPrefs()
 {
-   r::sexp::Protect protect;
-
    // Create table of all preferences
    std::vector<std::string> keys = userPrefs().allKeys();
    std::vector<std::string> sources;
@@ -409,27 +407,28 @@ SEXP rs_allPrefs()
       }
    }
    
-   // Convert to data frame
-   std::vector<std::string> names({"Preference", "Source", "Value"});
-   SEXP list = r::sexp::createList(names, &protect);
-   SET_VECTOR_ELT(list, 0, r::sexp::create(keys, &protect));
-   SET_VECTOR_ELT(list, 1, r::sexp::create(sources, &protect));
-   SET_VECTOR_ELT(list, 2, r::sexp::create(values, &protect));
-   r::exec::RFunction asDataFrame("as.data.frame");
-   asDataFrame.addParam("x", list);
-   asDataFrame.addParam("stringsAsFactors", false);
-   SEXP frame = R_NilValue;
-   Error error = asDataFrame.call(&frame, &protect);
-   if (error)
+   // Convert to data frame. the Protect's scope ends ahead of the R error
+   // raised below, which must not unwind past one that holds entries (see
+   // RInternal.hpp)
+   Error error;
    {
-      r::exec::error(error.asString());
-   }
-   else
-   {
-      return frame;
+      r::sexp::Protect protect;
+      std::vector<std::string> names({"Preference", "Source", "Value"});
+      SEXP list = r::sexp::createList(names, &protect);
+      SET_VECTOR_ELT(list, 0, r::sexp::create(keys, &protect));
+      SET_VECTOR_ELT(list, 1, r::sexp::create(sources, &protect));
+      SET_VECTOR_ELT(list, 2, r::sexp::create(values, &protect));
+      r::exec::RFunction asDataFrame("as.data.frame");
+      asDataFrame.addParam("x", list);
+      asDataFrame.addParam("stringsAsFactors", false);
+      SEXP frame = R_NilValue;
+      error = asDataFrame.call(&frame, &protect);
+      if (!error)
+         return frame;
    }
 
-   return list;
+   r::exec::error(error.asString());
+   return R_NilValue;
 }
 
 /**

@@ -35,7 +35,6 @@ namespace {
 // Return a list of all the packages RStudio depends on
 SEXP rs_packageDependencies()
 {
-   r::sexp::Protect protect;
    json::Object packageList;
    Error error = getDependencyList(&packageList);
    if (error)
@@ -69,20 +68,24 @@ SEXP rs_packageDependencies()
       return R_NilValue;
    }
 
-   // Assemble the metadata into a data frame
-   r::exec::RFunction frame("data.frame");
-   frame.addParam("name", r::sexp::create(name, &protect));
-   frame.addParam("version", r::sexp::create(version, &protect));
-   frame.addParam("location", r::sexp::create(location, &protect));
-   frame.addParam("source", r::sexp::create(source, &protect));
-   SEXP packageFrame = R_NilValue;
-   error = frame.call(&packageFrame, &protect);
-   if (error)
+   // Assemble the metadata into a data frame. the Protect's scope ends ahead
+   // of the R error raised below, which must not unwind past one that holds
+   // entries (see RInternal.hpp)
    {
-       r::exec::error(error.getSummary());
+      r::sexp::Protect protect;
+      r::exec::RFunction frame("data.frame");
+      frame.addParam("name", r::sexp::create(name, &protect));
+      frame.addParam("version", r::sexp::create(version, &protect));
+      frame.addParam("location", r::sexp::create(location, &protect));
+      frame.addParam("source", r::sexp::create(source, &protect));
+      SEXP packageFrame = R_NilValue;
+      error = frame.call(&packageFrame, &protect);
+      if (!error)
+         return packageFrame;
    }
 
-   return packageFrame;
+   r::exec::error(error.getSummary());
+   return R_NilValue;
 }
 
 } // anonymous namespace

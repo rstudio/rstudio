@@ -1645,13 +1645,17 @@ SEXP create(const char* value, Protect* pProtect)
 
 SEXP create(const std::string& value, Protect* pProtect)
 {
-   SEXP strSEXP;
-   pProtect->add(strSEXP = Rf_allocVector(STRSXP, 1));
-
-   // protection not required as long as we immediately assign into protected STRSXP
+   // made before anything is added to the caller's Protect: outside a
+   // NulCheckScope, R raises its error here for an embedded nul. R resets its
+   // protect stack before that jump, and where the jump runs C++ destructors
+   // (Windows), a Protect holding an entry from this call would unprotect it
+   // a second time
    int size = static_cast<int>(value.size());
    SEXP charSEXP = recordNul(value) ? NA_STRING : Rf_mkCharLenCE(value.c_str(), size, CE_UTF8);
-   SET_STRING_ELT(strSEXP, 0, charSEXP);
+
+   // Rf_ScalarString() protects the CHARSXP while it allocates
+   SEXP strSEXP;
+   pProtect->add(strSEXP = Rf_ScalarString(charSEXP));
    return strSEXP;
 }
 
