@@ -3514,8 +3514,8 @@ struct IgnoreEntry
 // libgit2 answers in-process, but doesn't open every repository that git
 // does: not a partial clone, nor one that keeps its refs in reftables, nor
 // (unless built to) one whose objects are named by SHA-256. git is asked
-// about those. If it can't say either, the result is an error, and nothing is
-// known about the path.
+// about those. If it can't say either (it doesn't look through a symlink, for
+// one), the result is an error, and nothing is known about the path.
 Error isIgnored(const libgit2::Git& git,
                 const FilePath& repoRoot,
                 const std::string& path,
@@ -3555,26 +3555,29 @@ Error isIgnored(const libgit2::Git& git,
    return Success();
 }
 
-// Removes the entries that the ignore rules of a repository already cover.
-// On error, the entries are left as they were.
-Error removeIgnored(const FilePath& repoRoot, std::vector<IgnoreEntry>* pEntries)
+// The entries that the ignore rules of a repository don't cover yet.
+//
+// An entry that can't be checked is left out too, and the failure is logged.
+// .gitignore is augmented more than once in a session, which only works if
+// nothing is added once the entries are in place; adding an entry whenever it
+// can't be checked would add it again each time (rstudio/rstudio#19956).
+std::vector<IgnoreEntry> notIgnored(const FilePath& repoRoot,
+                                    const std::vector<IgnoreEntry>& entries)
 {
    libgit2::Git git(repoRoot);
 
    std::vector<IgnoreEntry> needed;
-   for (const IgnoreEntry& entry : *pEntries)
+   for (const IgnoreEntry& entry : entries)
    {
       bool ignored = false;
       Error error = isIgnored(git, repoRoot, entry.path, &ignored);
       if (error)
-         return error;
-
-      if (!ignored)
+         LOG_ERROR(error);
+      else if (!ignored)
          needed.push_back(entry);
    }
 
-   pEntries->swap(needed);
-   return Success();
+   return needed;
 }
 
 } // anonymous namespace
@@ -3609,13 +3612,7 @@ Error augmentGitIgnore(const FilePath& gitIgnoreFile)
       filesToIgnore.push_back(".RData");
       filesToIgnore.push_back(".Ruserdata");
 
-      // a state directory that can't be checked is listed all the same: that
-      // happens once, since the file exists from here on
-      Error error = removeIgnored(repoRoot, &aiDirsToIgnore);
-      if (error)
-         LOG_ERROR(error);
-
-      for (const IgnoreEntry& entry : aiDirsToIgnore)
+      for (const IgnoreEntry& entry : notIgnored(repoRoot, aiDirsToIgnore))
          filesToIgnore.push_back(entry.pattern);
 
       // if this is a package dir with a src directory then
@@ -3666,23 +3663,15 @@ Error augmentGitIgnore(const FilePath& gitIgnoreFile)
          }
       }
 
-      // when what is ignored can't be determined, leave the file alone. This
-      // runs more than once in a session, and so has to add nothing once the
-      // entries are in place; adding all of them instead would add them again
-      // each time (rstudio/rstudio#19956)
-      Error error = removeIgnored(repoRoot, &entries);
-      if (error)
-         return error;
-
-      if (entries.empty())
-         return Success();
-
-      for (const IgnoreEntry& entry : entries)
+      for (const IgnoreEntry& entry : notIgnored(repoRoot, entries))
          filesToIgnore.push_back(entry.pattern);
+
+      if (filesToIgnore.empty())
+         return Success();
 
       // check if we need an extra newline before appending
       std::string strIgnore;
-      error = core::readStringFromFile(gitIgnoreFile, &strIgnore);
+      Error error = core::readStringFromFile(gitIgnoreFile, &strIgnore);
       if (error)
          return error;
 

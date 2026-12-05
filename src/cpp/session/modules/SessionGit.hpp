@@ -66,8 +66,8 @@ core::Error initializeGit(const core::FilePath& workingDir);
 
 // Adds the entries RStudio wants ignored (.Rproj.user, and so on) to the
 // .gitignore at the root of a repository, creating the file if need be.
-// Entries that the repository's ignore rules already cover are left out, so
-// calling this again changes nothing.
+// Entries that the repository's ignore rules already cover are left out, as
+// are any that can't be checked, so calling this again changes nothing.
 core::Error augmentGitIgnore(const core::FilePath& gitIgnoreFile);
 
 // Parses the output of 'git worktree list --porcelain' into one object per

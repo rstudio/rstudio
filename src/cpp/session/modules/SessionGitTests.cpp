@@ -15,6 +15,10 @@
 
 #include <gtest/gtest.h>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include <git2.h>
 
 #include <boost/algorithm/string.hpp>
@@ -305,10 +309,40 @@ TEST_F(AugmentGitIgnoreTest, LeavesFileAloneWhenRepositoryCannotBeRead)
    useExtension("rstudiotest", "true");
    ASSERT_FALSE(writeStringToFile(gitIgnore_, "*.log\n"));
 
-   EXPECT_TRUE(augmentGitIgnore(gitIgnore_));
+   EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+   EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
 
    EXPECT_EQ(gitIgnore(), "*.log\n");
 }
+
+#ifndef _WIN32
+
+TEST_F(AugmentGitIgnoreTest, AppendsMissingEntryWhenAnotherCannotBeChecked)
+{
+   if (!isGitInstalled())
+      GTEST_SKIP() << "git is not available";
+
+   // a Posit Assistant state directory that is reached through a symlink:
+   // git doesn't say whether a path beyond one is ignored
+   FilePath elsewhere;
+   FilePath::tempFilePath(elsewhere);
+   ASSERT_FALSE(elsewhere.completeChildPath("assistant").ensureDirectory());
+   ASSERT_EQ(::symlink(elsewhere.getAbsolutePath().c_str(),
+                       repoDir_.completeChildPath(".posit").getAbsolutePath().c_str()),
+             0);
+
+   useExtension("partialclone", "origin");
+   ASSERT_FALSE(writeStringToFile(gitIgnore_, "*.log\n"));
+
+   EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+   EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+
+   EXPECT_EQ(gitIgnore(), "*.log\n.Rproj.user\n");
+
+   elsewhere.removeIfExists();
+}
+
+#endif
 
 } // anonymous namespace
 } // namespace git
