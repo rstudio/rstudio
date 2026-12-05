@@ -1092,32 +1092,24 @@ Error detectZipFileOverwrites(const FilePath& uploadedZipFile,
    return Success();
 }
 
+void setUploadJsonRpcError(const Error& error, http::Response* pResponse)
+{
+   json::JsonRpcResponse jsonRpcResponse;
+   jsonRpcResponse.setError(error);
+   pResponse->setApiError(error.getSummary());
+   Error bodyError = setUploadJsonRpcResponse(jsonRpcResponse, pResponse);
+   if (bodyError)
+   {
+      LOG_ERROR(bodyError);
+      pResponse->setError(http::status::InternalServerError, bodyError.getMessage());
+   }
+}
+
 bool validateUploadedFile(uintmax_t fileSize, http::Response* pResponse)
 {
-   // get limit
-   size_t mbLimit = session::options().limitFileUploadSizeMb();
-
-   // don't enforce if no limit specified
-   if (mbLimit <= 0)
-      return true;
-
-   // convert limit to bytes
-   uintmax_t byteLimit = mbLimit * 1024 * 1024;
-
-   // compare to file size
-   if (fileSize > byteLimit)
-   {
-      Error fileTooLargeError = systemError(boost::system::errc::file_too_large,
-                                            ERROR_LOCATION);
-
-      json::setJsonRpcError(fileTooLargeError, pResponse);
-
-      return false;
-   }
-   else
-   {
-      return true;
-   }
+   // a limit of 0 means none
+   uintmax_t mbLimit = std::max(session::options().limitFileUploadSizeMb(), 0);
+   return validateUploadedFileSize(fileSize, mbLimit * 1024 * 1024, pResponse);
 }
 
 bool validateUploadedFile(const http::Request& request, http::Response* pResponse)
@@ -1220,7 +1212,7 @@ bool handleFileUploadRequestAsync(const http::Request& request,
    {
       LOG_ERROR(error);
       pUploadState->tmpFile.removeIfExists();
-      json::setJsonRpcError(error, &response);
+      setUploadJsonRpcError(error, &response);
       cleanupState();
       cont(&response);
    };
@@ -1228,7 +1220,7 @@ bool handleFileUploadRequestAsync(const http::Request& request,
    auto writeParamError = [&]()
    {
       pUploadState->tmpFile.removeIfExists();
-      json::setJsonRpcError(Error(json::errc::ParamInvalid, ERROR_LOCATION), &response);
+      setUploadJsonRpcError(Error(json::errc::ParamInvalid, ERROR_LOCATION), &response);
       cleanupState();
       cont(&response);
    };
@@ -1344,22 +1336,14 @@ bool handleFileUploadRequestAsync(const http::Request& request,
    uploadJson["token"] = uploadTokenJson;
    uploadJson["overwrites"] = overwritesJson;
 
-   // write the JSON result, escaping HTML since the client requires text/html
-   // (see below)
    json::JsonRpcResponse uploadResponse;
    uploadResponse.setResult(uploadJson);
-   std::stringstream uploadResult;
-   uploadResponse.write(uploadResult);
-   Error error = response.setBody(string_utils::jsonHtmlEscape(uploadResult.str()));
+   Error error = setUploadJsonRpcResponse(uploadResponse, &response);
    if (error)
    {
       writeError(error);
       return false;
    }
-
-   // response content type must always be text/html to be handled
-   // properly by the browser/gwt on the client side
-   response.setContentType("text/html");
 
    // let the monitor client know we've started an upload
    using namespace monitor;
@@ -2147,6 +2131,34 @@ bool handleFileUploadRequestForTesting(const http::Request& request,
                                        const http::UriHandlerFunctionContinuation& cont)
 {
    return handleFileUploadRequestAsync(request, formData, complete, cont);
+}
+
+// The upload form posts to a hidden iframe, and FileUploadDialog reads the
+// iframe's document back as HTML. A JSON response is rendered (wrapped in a
+// <pre>) rather than handed over as-is, so every /upload response, result or
+// error, goes out as text/html with the JSON escaped.
+Error setUploadJsonRpcResponse(const json::JsonRpcResponse& jsonRpcResponse,
+                               http::Response* pResponse)
+{
+   std::stringstream responseStream;
+   jsonRpcResponse.write(responseStream);
+
+   pResponse->setNoCacheHeaders();
+   pResponse->setContentType("text/html");
+   return pResponse->setBody(string_utils::jsonHtmlEscape(responseStream.str()));
+}
+
+bool validateUploadedFileSize(uintmax_t fileSize,
+                              uintmax_t byteLimit,
+                              http::Response* pResponse)
+{
+   if (byteLimit == 0 || fileSize <= byteLimit)
+      return true;
+
+   Error fileTooLargeError = systemError(boost::system::errc::file_too_large,
+                                         ERROR_LOCATION);
+   setUploadJsonRpcError(fileTooLargeError, pResponse);
+   return false;
 }
 
 Error initialize()

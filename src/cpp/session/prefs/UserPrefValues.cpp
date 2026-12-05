@@ -349,7 +349,7 @@ core::Error UserPrefValues::setNumSpacesForTab(int val)
 }
 
 /**
- * The number of columns a tab character occupies. When 0, a tab character is as wide as one level of indentation. When this differs from the number of spaces for Tab and spaces are not inserted for Tab, indentation is written as tab characters followed by spaces.
+ * The number of columns a tab character occupies in R and C/C++ files. When 0, a tab character is as wide as one level of indentation. When this differs from the number of spaces for Tab and spaces are not inserted for Tab, indentation in those files is written as tab characters followed by spaces.
  */
 int UserPrefValues::tabCharacterWidth()
 {

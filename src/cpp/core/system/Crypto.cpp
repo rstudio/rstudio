@@ -27,6 +27,7 @@
 #include <openssl/hmac.h>
 #include <openssl/bio.h>
 #include <openssl/buffer.h>
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/rand.h>
@@ -115,35 +116,22 @@ void initialize()
 #endif
 }
 
-Error HMAC_SHA2(const std::string& data,
-                const std::string& key,
-                std::vector<unsigned char>* pHMAC)
+namespace {
+
+Error hmacSha256(const std::string& data,
+                 const void* pKey,
+                 std::size_t keySize,
+                 std::vector<unsigned char>* pHMAC)
 {
-   // copy data into vector
-   std::vector<unsigned char> keyVector;
-   std::copy(key.begin(), key.end(), std::back_inserter(keyVector));
-
-   // call core
-   return HMAC_SHA2(data, keyVector, pHMAC);
-}
-
-Error HMAC_SHA2(const std::string& data,
-                const std::vector<unsigned char>& key,
-                std::vector<unsigned char>* pHMAC)
-{
-   // copy data into data vector
-   std::vector<unsigned char> dataVector;
-   std::copy(data.begin(), data.end(), std::back_inserter(dataVector));
-
    // perform the hash
    unsigned int md_len = 0;
    pHMAC->resize(EVP_MAX_MD_SIZE);
    unsigned char* pResult = ::HMAC(EVP_sha256(),
-                                   &(key[0]),
-                                   gsl::narrow_cast<int>(key.size()),
-                                   &(dataVector[0]),
-                                   dataVector.size(),
-                                   &(pHMAC->operator[](0)),
+                                   pKey,
+                                   gsl::narrow_cast<int>(keySize),
+                                   reinterpret_cast<const unsigned char*>(data.data()),
+                                   data.size(),
+                                   pHMAC->data(),
                                    &md_len);
    if (pResult != nullptr)
    {
@@ -154,6 +142,31 @@ Error HMAC_SHA2(const std::string& data,
    {
       return getLastCryptoError(ERROR_LOCATION);
    }
+}
+
+} // anonymous namespace
+
+Error HMAC_SHA2(const std::string& data,
+                const std::string& key,
+                std::vector<unsigned char>* pHMAC)
+{
+   return hmacSha256(data, key.data(), key.size(), pHMAC);
+}
+
+Error HMAC_SHA2(const std::string& data,
+                const std::vector<unsigned char>& key,
+                std::vector<unsigned char>* pHMAC)
+{
+   return hmacSha256(data, key.data(), key.size(), pHMAC);
+}
+
+bool constantTimeEquals(const std::string& lhs,
+                        const std::string& rhs)
+{
+   if (lhs.size() != rhs.size())
+      return false;
+
+   return CRYPTO_memcmp(lhs.data(), rhs.data(), lhs.size()) == 0;
 }
 
 Error sha256(const std::string& message,

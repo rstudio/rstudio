@@ -282,9 +282,16 @@ void setEnvVar(const std::string& name, const std::string& value)
    if (name == "RS_SESSION_TMP_DIR" && !core::system::getenv(name).empty())
       return;
 
-   // don't restore misc launcher environment that is set when the session is launched
-   if (name == "RSTUDIO_SESSION_RSA_PRIVATE_KEY" && !core::system::getenv(name).empty())
+   // don't restore what signs the session's requests to itself: each session
+   // generates its own (kRSessionPostbackSecret in SessionConstants.hpp), and
+   // a saved one would have rpostback sign with a secret this session rejects.
+   // nor the key pair that sessions used before, which nothing reads now
+   if (name == "RSTUDIO_SESSION_POSTBACK_SECRET" ||
+       name == "RSTUDIO_SESSION_RSA_PRIVATE_KEY" ||
+       name == "RSTUDIO_SESSION_RSA_PUBLIC_KEY")
+   {
       return;
+   }
 
    if (name == "RSTUDIO_PANDOC" && !FilePath(value).exists())
       return;
