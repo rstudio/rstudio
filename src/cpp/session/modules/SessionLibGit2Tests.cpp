@@ -110,6 +110,30 @@ TEST_F(LibGit2Test, NonRepoNotOpen)
    noRepoDir.removeIfExists();
 }
 
+TEST_F(LibGit2Test, Sha256RepositoryIsOpened)
+{
+#ifndef GIT_EXPERIMENTAL_SHA256
+   GTEST_SKIP() << "this libgit2 was built without SHA-256 support";
+#endif
+
+   // what 'git init --object-format=sha256' writes: the object format is an
+   // extension, and extensions need repository format version 1.
+   // https://github.com/rstudio/rstudio/issues/19956
+   git_repository* repo = nullptr;
+   ASSERT_EQ(git_repository_open(&repo, repoDir_.getAbsolutePath().c_str()), 0);
+   git_config* config = nullptr;
+   ASSERT_EQ(git_repository_config(&config, repo), 0);
+   EXPECT_EQ(git_config_set_int32(config, "core.repositoryformatversion", 1), 0);
+   EXPECT_EQ(git_config_set_string(config, "extensions.objectformat", "sha256"), 0);
+   git_config_free(config);
+   git_repository_free(repo);
+
+   Git git(repoDir_);
+   ASSERT_TRUE(git.isOpen());
+   EXPECT_TRUE(git.isIgnored("build/"));
+   EXPECT_FALSE(git.isIgnored("src/"));
+}
+
 } // namespace tests
 } // namespace libgit2
 } // namespace modules

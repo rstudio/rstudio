@@ -15,9 +15,16 @@
 
 #include <gtest/gtest.h>
 
+#include <git2.h>
+
 #include <boost/algorithm/string.hpp>
 
+#include <shared_core/Error.hpp>
+#include <shared_core/FilePath.hpp>
+#include <core/FileSerializer.hpp>
+
 #include "SessionGit.hpp"
+#include "SessionLibGit2.hpp"
 
 namespace rstudio {
 namespace session {
@@ -145,6 +152,132 @@ TEST(SessionGitTests, ParsesEmptyWorktreeList)
 {
    EXPECT_TRUE(parseWorktreeList("").isEmpty());
    EXPECT_TRUE(parseWorktreeList("\n\n").isEmpty());
+}
+
+// A repository for augmentGitIgnore() to work on. It is made with libgit2, so
+// that making it doesn't depend on the version of the git that is installed.
+class AugmentGitIgnoreTest : public ::testing::Test
+{
+protected:
+   static void SetUpTestSuite()
+   {
+      git_libgit2_init();
+   }
+
+   void SetUp() override
+   {
+      FilePath::tempFilePath(repoDir_);
+      repoDir_.ensureDirectory();
+      gitIgnore_ = repoDir_.completeChildPath(".gitignore");
+
+      git_repository* repo = nullptr;
+      ASSERT_EQ(git_repository_init(&repo, repoDir_.getAbsolutePath().c_str(), 0), 0);
+      git_repository_free(repo);
+
+      // the global ignore rules of whoever runs the tests would otherwise
+      // decide what is ignored here
+      FilePath excludes = repoDir_.completeChildPath(".git/info/no-excludes");
+      ASSERT_FALSE(writeStringToFile(excludes, ""));
+      setConfig({{"core.excludesfile", excludes.getAbsolutePath()}});
+   }
+
+   void TearDown() override
+   {
+      repoDir_.removeIfExists();
+   }
+
+   void setConfig(const std::vector<std::pair<std::string, std::string>>& entries)
+   {
+      git_repository* repo = nullptr;
+      ASSERT_EQ(git_repository_open(&repo, repoDir_.getAbsolutePath().c_str()), 0);
+      git_config* config = nullptr;
+      ASSERT_EQ(git_repository_config(&config, repo), 0);
+      for (const auto& entry : entries)
+         EXPECT_EQ(git_config_set_string(config, entry.first.c_str(), entry.second.c_str()), 0);
+      git_config_free(config);
+      git_repository_free(repo);
+   }
+
+   // Marks the repository as using a repository format extension, the way git
+   // does (extensions need repository format version 1). libgit2 refuses to
+   // open a repository with an extension it doesn't support.
+   void useExtension(const std::string& name, const std::string& value)
+   {
+      setConfig({{"core.repositoryformatversion", "1"},
+                 {"extensions." + name, value}});
+      ASSERT_FALSE(libgit2::Git(repoDir_).isOpen());
+   }
+
+   // The contents of .gitignore, with the line endings of any platform.
+   std::string gitIgnore()
+   {
+      std::string contents;
+      EXPECT_FALSE(readStringFromFile(gitIgnore_, &contents));
+      boost::algorithm::replace_all(contents, "\r\n", "\n");
+      return contents;
+   }
+
+   FilePath repoDir_;
+   FilePath gitIgnore_;
+};
+
+TEST_F(AugmentGitIgnoreTest, AppendsMissingEntryOnce)
+{
+   ASSERT_FALSE(writeStringToFile(gitIgnore_, "*.log\n"));
+
+   EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+   EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+
+   EXPECT_EQ(gitIgnore(), "*.log\n.Rproj.user\n");
+}
+
+// https://github.com/rstudio/rstudio/issues/19956
+//
+// A partial clone ('git clone --filter=...') is a repository that git reads
+// and libgit2 doesn't, whichever versions of the two are in use.
+TEST_F(AugmentGitIgnoreTest, LeavesIgnoredEntryAloneWhenLibGit2CannotOpenRepository)
+{
+   if (!isGitInstalled())
+      GTEST_SKIP() << "git is not available";
+
+   useExtension("partialclone", "origin");
+
+   // ignored by name, as RStudio writes it, or by a broader rule
+   for (const std::string rules : {".Rproj.user\n", ".Rproj.*\n"})
+   {
+      ASSERT_FALSE(writeStringToFile(gitIgnore_, rules));
+
+      EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+      EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+
+      EXPECT_EQ(gitIgnore(), rules);
+   }
+}
+
+TEST_F(AugmentGitIgnoreTest, AppendsMissingEntryOnceWhenLibGit2CannotOpenRepository)
+{
+   if (!isGitInstalled())
+      GTEST_SKIP() << "git is not available";
+
+   useExtension("partialclone", "origin");
+   ASSERT_FALSE(writeStringToFile(gitIgnore_, "*.log\n"));
+
+   EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+   EXPECT_FALSE(augmentGitIgnore(gitIgnore_));
+
+   EXPECT_EQ(gitIgnore(), "*.log\n.Rproj.user\n");
+}
+
+TEST_F(AugmentGitIgnoreTest, LeavesFileAloneWhenRepositoryCannotBeRead)
+{
+   // neither libgit2 nor git reads a repository with an extension that
+   // doesn't exist, so neither can say what is ignored in it
+   useExtension("rstudiotest", "true");
+   ASSERT_FALSE(writeStringToFile(gitIgnore_, "*.log\n"));
+
+   EXPECT_TRUE(augmentGitIgnore(gitIgnore_));
+
+   EXPECT_EQ(gitIgnore(), "*.log\n");
 }
 
 } // anonymous namespace

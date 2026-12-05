@@ -349,6 +349,19 @@ set(USE_ICONV OFF CACHE BOOL "" FORCE)
 set(USE_NTLMCLIENT OFF CACHE BOOL "" FORCE)
 set(USE_BUNDLED_ZLIB OFF CACHE BOOL "" FORCE)
 
+# Read repositories whose objects are named by SHA-256, as created by
+# 'git init --object-format=sha256'. libgit2 1.x only does so as an
+# "experimental" feature; without it such a repository fails to open, and is
+# then treated as if it had no ignore rules (rstudio/rstudio#19956). libgit2
+# 2.0 reads them unconditionally, and has no such option.
+#
+# Besides the code that reads these repositories, the option changes libgit2's
+# API (git_oid grows, and some functions take an object format), and the names
+# of what it builds (libgit2-experimental, git2-experimental.h). So whatever
+# includes its headers has to be compiled with GIT_EXPERIMENTAL_SHA256 as
+# well; see libgit2package below.
+set(EXPERIMENTAL_SHA256 ON CACHE BOOL "" FORCE)
+
 # libgit2 defaults to the static CRT with MSVC, and writes its CRT flag into
 # its own compiler flags; use the DLL runtime that the rest of the build uses
 # (CMAKE_MSVC_RUNTIME_LIBRARY, see cmake/compiler.cmake), so the two agree
@@ -564,17 +577,14 @@ endif()
 
 
 if(LIBGIT2_BINARY_DIR)
-   # libgit2's src/libgit2/CMakeLists.txt uses FILE(WRITE) to produce git2.h in
-   # the build tree.  Unlike configure_file(), FILE(WRITE) unconditionally updates
-   # the timestamp even when the content is unchanged, which forces a full rebuild
-   # of every libgit2 source file on every configure.  Work around this by saving
-   # the old file (with its original timestamp) before the fetch and restoring it
-   # afterward when the content hasn't changed.
-   set(_LIBGIT2_GIT2_H "${LIBGIT2_BINARY_DIR}/include/git2.h")
-   if(EXISTS "${_LIBGIT2_GIT2_H}")
-      file(MD5 "${_LIBGIT2_GIT2_H}" _LIBGIT2_GIT2_H_MD5)
-      file(RENAME "${_LIBGIT2_GIT2_H}" "${_LIBGIT2_GIT2_H}.prev")
-   endif()
+   # With EXPERIMENTAL_SHA256, libgit2 generates its top-level header as
+   # git2-experimental.h, which nothing in the build includes. A build directory
+   # that was configured before that option was set still has the git2.h that
+   # was generated then, and it comes ahead of the one in libgit2's sources on
+   # libgit2's own include path. Remove it, so that it can't go stale.
+   file(REMOVE
+      "${LIBGIT2_BINARY_DIR}/include/git2.h"
+      "${LIBGIT2_BINARY_DIR}/include/git2.h.prev")
 endif()
 
 if(FETCHCONTENT_SOURCE_DIR_UTFCPP AND NOT FETCHCONTENT_SOURCE_DIR_UTF8CPP)
@@ -595,21 +605,14 @@ fetch(
    yaml-cpp              YAML_CPP)
 
 if(LIBGIT2_FETCHED)
-   if(EXISTS "${_LIBGIT2_GIT2_H}.prev")
-      if(EXISTS "${_LIBGIT2_GIT2_H}")
-         file(MD5 "${_LIBGIT2_GIT2_H}" _LIBGIT2_GIT2_H_MD5_NEW)
-         if(_LIBGIT2_GIT2_H_MD5 STREQUAL _LIBGIT2_GIT2_H_MD5_NEW)
-            file(REMOVE "${_LIBGIT2_GIT2_H}")
-            file(RENAME "${_LIBGIT2_GIT2_H}.prev" "${_LIBGIT2_GIT2_H}")
-         else()
-            file(REMOVE "${_LIBGIT2_GIT2_H}.prev")
-         endif()
-      else()
-         file(RENAME "${_LIBGIT2_GIT2_H}.prev" "${_LIBGIT2_GIT2_H}")
-      endif()
-   endif()
    target_include_directories(libgit2package INTERFACE
       "$<BUILD_INTERFACE:${LIBGIT2_SOURCE_DIR}/include>")
+
+   # The headers in libgit2's source tree are the ones for a build without
+   # experimental features (the header that says otherwise is only put next to
+   # them when libgit2 is installed), so tell the code that includes them which
+   # API the library was built with; see EXPERIMENTAL_SHA256 above
+   target_compile_definitions(libgit2package INTERFACE GIT_EXPERIMENTAL_SHA256=1)
    add_library(libgit2::libgit2package ALIAS libgit2package)
 
    # libgit2 inherits the diagnostics we enable for src/cpp as a whole, and
