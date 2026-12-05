@@ -811,14 +811,16 @@ std::ostream& operator << (std::ostream& stream, const Response& r)
 
 void Response::setStreamFile(const FilePath& filePath,
                              const Request& request,
-                             std::streamsize buffSize)
+                             std::streamsize buffSize,
+                             bool allowCompression)
 {
    std::string contentType = filePath.getMimeContentType("application/octet-stream");
    setContentType(contentType);
 
    // if content type indicates compression, do not compress it again
    // Firefox is unable to handle this case, so we specifically guard against it
-   bool compress = (contentType != "application/x-gzip" &&
+   bool compress = (allowCompression &&
+                    contentType != "application/x-gzip" &&
                     contentType != "application/zip" &&
                     contentType != "application/x-bzip" &&
                     contentType != "application/x-bzip2" &&
