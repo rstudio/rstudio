@@ -138,12 +138,12 @@ test('open follows the Retry link when the outgoing session reported ready first
 });
 
 // What a workbench document does as it starts: GWT's bootstrap defines a
-// global function named `rstudio`; the compiled application records a mark
-// and sends client_init; and once that is answered, the agent installs the
-// bridge on the bootstrap's function.
-const kBootstrap = 'function rstudio() {}';
-const kStartApplication = "performance.mark('rstudio:client-init-sent');";
-const kConsole = '<div id="rstudio_console_input"><textarea class="ace_text-input"></textarea></div>';
+// global function named `rstudio` and adds a hidden frame to run the compiled
+// application in; the application draws its progress display, and later the
+// workbench; and the agent installs the bridge on the bootstrap's function.
+const kBootstrap = "function rstudio() {} document.body.appendChild(document.createElement('iframe')).id = 'rstudio';";
+const kDraw =
+  "document.body.insertAdjacentHTML('beforeend', '<div id=\"rstudio_console_input\"><textarea class=\"ace_text-input\"></textarea></div>');";
 const installBridge = (ready: boolean, path: string) =>
   `rstudio.ready = ${ready}; rstudio.project = { path: function () { return '${path}'; }, open: function () {} };`;
 
@@ -154,7 +154,7 @@ async function serveWorkbench(page: import('@playwright/test').Page, scriptForLo
     served.loads++;
     await route.fulfill({
       contentType: 'text/html',
-      body: `<!DOCTYPE html><title>workbench</title>${kConsole}<script>${scriptForLoad(served.loads)}</script>`,
+      body: `<!DOCTYPE html><title>workbench</title><body><script>${scriptForLoad(served.loads)}</script></body>`,
     });
   });
   await page.goto('http://workbench.test/');
@@ -168,10 +168,7 @@ test('open reports the project that is active when the requested one never opens
   // OpenProjectErrorEvent marks the session ready with its project unchanged.
   // The window must be left as it is, well past the grace period: a reload
   // would dismiss the error the session is showing.
-  const served = await serveWorkbench(
-    page,
-    () => `${kBootstrap} ${kStartApplication} ${installBridge(true, '/old/old.Rproj')}`,
-  );
+  const served = await serveWorkbench(page, () => `${kBootstrap} ${kDraw} ${installBridge(true, '/old/old.Rproj')}`);
 
   await expect(openProject(page, '/new/new.Rproj', 6000)).rejects.toThrow(
     'did not become ready with the active project "/new/new.Rproj" within 6000ms (active project: /old/old.Rproj)',
@@ -179,23 +176,22 @@ test('open reports the project that is active when the requested one never opens
   expect(served.loads).toBe(1);
 });
 
-test('a window whose workbench never starts is reloaded once', async ({ page }) => {
+test('a window left blank is reloaded once', async ({ page }) => {
   // the first load gets no further than the bootstrap
   const served = await serveWorkbench(page, (load) =>
-    load === 1 ? kBootstrap : `${kBootstrap} ${kStartApplication} ${installBridge(true, '/new/new.Rproj')}`,
+    load === 1 ? kBootstrap : `${kBootstrap} ${kDraw} ${installBridge(true, '/new/new.Rproj')}`,
   );
 
   await waitForProjectOpen(page, '/new/new.Rproj', 6000);
   expect(served.loads).toBe(2);
 });
 
-test('a session that is slow to answer client_init is not reloaded', async ({ page }) => {
-  // the application starts at once, and the bridge appears only when
-  // client_init is answered, after the grace period
+test('a session that is slow to start is not reloaded', async ({ page }) => {
+  // the application draws its progress display at once, and the bridge
+  // appears only after the grace period
   const served = await serveWorkbench(
     page,
-    () =>
-      `${kBootstrap} ${kStartApplication} setTimeout(function () { ${installBridge(true, '/new/new.Rproj')} }, 3500);`,
+    () => `${kBootstrap} ${kDraw} setTimeout(function () { ${installBridge(true, '/new/new.Rproj')} }, 3500);`,
   );
 
   await waitForProjectOpen(page, '/new/new.Rproj', 6000);
@@ -204,12 +200,12 @@ test('a session that is slow to answer client_init is not reloaded', async ({ pa
 
 test('the grace period for a blank window starts when its document loads', async ({ page }) => {
   // The outgoing session takes 1.5 seconds to save before the window
-  // navigates, and the incoming one a second to start: it has not started 2
-  // seconds after the switch began, but has 2 seconds after it loaded.
+  // navigates, and the incoming one a second to draw anything: it is blank 2
+  // seconds after the switch began, but not 2 seconds after it loaded.
   const served = await serveWorkbench(page, (load) =>
     load === 1
-      ? `${kBootstrap} ${kStartApplication} ${installBridge(true, '/old/old.Rproj')} setTimeout(function () { location.reload(); }, 1500);`
-      : `${kBootstrap} setTimeout(function () { ${kStartApplication} ${installBridge(true, '/new/new.Rproj')} }, 1000);`,
+      ? `${kBootstrap} ${kDraw} ${installBridge(true, '/old/old.Rproj')} setTimeout(function () { location.reload(); }, 1500);`
+      : `${kBootstrap} setTimeout(function () { ${kDraw} ${installBridge(true, '/new/new.Rproj')} }, 1000);`,
   );
 
   await waitForProjectOpen(page, '/new/new.Rproj', 6000);

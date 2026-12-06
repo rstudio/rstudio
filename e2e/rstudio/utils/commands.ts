@@ -885,13 +885,11 @@ export async function waitForProjectOpen(
   //   as soon as it has its address (the main process fills that in once the
   //   page has loaded).
   // - Builds from before that change, and Server, are left with a blank
-  //   window. If the compiled application still has not started a grace
-  //   period after the document in the window loaded, reload to refetch the
-  //   bootstrap. The application records a "rstudio:client-init-sent" mark
-  //   as its first act, so a session that is merely slow -- waiting on
-  //   client_init, or on deferred initialization -- has one, and is left
-  //   alone. (The automation bridge is no guide: it is installed only once
-  //   client_init has been answered.)
+  //   window. If the document in the window has still drawn nothing a grace
+  //   period after it loaded -- its body holds at most the hidden frame the
+  //   bootstrap runs the compiled application in -- reload to refetch the
+  //   bootstrap. A session that is merely slow has put up its progress
+  //   display, or its workbench, and is left alone.
   //
   // Polling, rather than inspecting the window once, is what keeps this
   // right when the window changes underneath: the error page can go up just
@@ -926,7 +924,7 @@ export async function waitForProjectOpen(
         return {
           ready: window.rstudio?.ready === true,
           path: window.rstudio?.project?.path?.() ?? null,
-          applicationStarted: performance.getEntriesByName('rstudio:client-init-sent').length > 0,
+          blank: Array.from(document.body?.children ?? []).every((el) => ['IFRAME', 'SCRIPT'].includes(el.tagName)),
           onConnectionErrorPage: retryLink !== null,
           canRetry: !!retryLink?.getAttribute('href'),
         };
@@ -949,9 +947,9 @@ export async function waitForProjectOpen(
         console.log('waitForProjectOpen: connection error page showing after the switch; retrying once');
         await page.locator('a#retry_url').click({ timeout: remaining() }).catch(() => {});
       }
-    } else if (showing && !showing.applicationStarted && !reloaded && Date.now() - documentSince >= grace) {
+    } else if (showing?.blank && !reloaded && Date.now() - documentSince >= grace) {
       reloaded = true;
-      console.log(`waitForProjectOpen: workbench not started ${grace}ms after the page loaded; reloading once`);
+      console.log(`waitForProjectOpen: window still blank ${grace}ms after the page loaded; reloading once`);
       await page.reload({ timeout: remaining() }).catch(() => {});
     }
 
