@@ -18,7 +18,7 @@ import { describe } from 'mocha';
 import sinon from 'sinon';
 
 import { ChildProcess } from 'child_process';
-import { ipcMain, OnErrorOccurredListenerDetails, WebFrameMain } from 'electron';
+import { autoUpdater, ipcMain, OnErrorOccurredListenerDetails, WebFrameMain } from 'electron';
 import http from 'http';
 import { AddressInfo } from 'net';
 
@@ -103,6 +103,10 @@ describe('MainWindow', () => {
       let pagesUrl: string;
       let connectUrl: string;
       let win: MainWindow | undefined;
+
+      // a window's updater listens to the process-wide autoUpdater for errors,
+      // and goes on listening after the window is destroyed
+      let updaterListeners: ReturnType<typeof autoUpdater.listeners>;
 
       // the host page asks for a library the workbench can start without,
       // then for GWT's bootstrap script
@@ -275,12 +279,18 @@ describe('MainWindow', () => {
         garblePageOnLoads = [];
         cutOffBootstrapOnLoads = [];
         scriptRequests = [];
+        updaterListeners = autoUpdater.listeners('error');
         win = new MainWindow(sessionUrl);
       });
 
       afterEach(() => {
         win?.window.destroy();
         win = undefined;
+        for (const listener of autoUpdater.listeners('error')) {
+          if (!updaterListeners.includes(listener)) {
+            autoUpdater.removeListener('error', listener as (error: Error) => void);
+          }
+        }
         delete globals.LOADING_WINDOW_WEBPACK_ENTRY;
         delete globals.CONNECT_WINDOW_WEBPACK_ENTRY;
         sinon.restore();
@@ -347,13 +357,18 @@ describe('MainWindow', () => {
         this.timeout(15000);
         editorScript = 'reset';
         const visited = recordVisits();
+        const onRequestFailed = sinon.spy(win as MainWindow, 'onRequestFailed');
+        const onLoadFailed = sinon.spy(win as MainWindow, 'onLoadFailed');
+        const editorFailureHandled = () =>
+          onRequestFailed.getCalls().some(({ args: [details] }) => {
+            return details.url.endsWith('/rstudio/EDITOR.cache.js') && details.error !== 'net::ERR_ABORTED';
+          });
         void win?.loadUrl(sessionUrl);
 
-        await waitFor(
-          'the compiled application to run and ask for the editor',
-          () => workbenchRan() && editorRequested(),
-        );
+        await waitFor('the failed request for the editor to be handled', editorFailureHandled);
         await settle();
+        assert.isTrue(onLoadFailed.notCalled);
+        assert.isTrue(workbenchRan());
         assert.deepEqual(visited, [`${sessionUrl}/`]);
       });
 
