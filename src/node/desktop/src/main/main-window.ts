@@ -124,8 +124,8 @@ export class MainWindow extends GwtWindow {
   private isWorkbenchLoading = false;
 
   // Each load of the workbench that fails is retried once. This is where that
-  // retry stands for the load in the main frame: not made, asked for (see
-  // reload()), or the load itself.
+  // retry stands for the load in the main frame: not made, asked for (the
+  // load failed, and reload() is about to run), or the load itself.
   private retry: 'none' | 'requested' | 'loading' = 'none';
 
   constructor(url: string) {
@@ -211,9 +211,9 @@ export class MainWindow extends GwtWindow {
         this.didMainFrameFinishLoad = false;
         this.isWorkbenchLoading = isSameOrigin(url, this.options.baseUrl);
 
-        // any load of the workbench the desktop did not ask for as a retry
-        // (the first, the Retry link's, a reload by the workbench itself) is
-        // a new one, with a retry of its own
+        // any load of the workbench the desktop is not waiting to make as a
+        // retry (the first, the Retry link's, a reload by the workbench
+        // itself) is a new one, with a retry of its own
         if (this.isWorkbenchLoading) {
           this.retry = this.retry === 'requested' ? 'loading' : 'none';
         }
@@ -491,11 +491,14 @@ export class MainWindow extends GwtWindow {
     // intentionally left blank
   }
 
+  /**
+   * Makes the retry of a failed load of the workbench, unless something else
+   * has loaded the workbench (or put up an error page) in the meantime.
+   */
   reload(): void {
-    if (this.isErrorDisplayed) {
+    if (this.isErrorDisplayed || this.retry !== 'requested') {
       return;
     }
-    this.retry = 'requested';
     this.loadUrl(this.options.baseUrl ?? '').catch((error: unknown) => logger().logError(error));
   }
 
@@ -505,12 +508,17 @@ export class MainWindow extends GwtWindow {
     } else if (this.isErrorDisplayed) {
       // the session failed to launch and we're already showing
       // an error page to the user; nothing else to do here.
+    } else if (!this.isWorkbenchLoading) {
+      // a placeholder page failed to load, which leaves nothing to retry;
+      // asking for the page again would only repeat the failure
+      logger().logErrorMessage('A page shown in place of the workbench failed to load');
     } else {
       if (this.retry !== 'loading') {
         // the load failed, but we haven't yet received word that the
         // session has failed to load. let the user know that the R
         // session is still initializing, and then reload the page.
         startupCheckpoint('load-failed');
+        this.retry = 'requested';
         this.loadUrl(LOADING_WINDOW_WEBPACK_ENTRY, false).catch((error: unknown) => logger().logError(error));
         waitForUrlWithTimeout(this.options.baseUrl ?? '', reloadWaitDuration, reloadWaitDuration, 10)
           .then((error: Err) => {

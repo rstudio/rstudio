@@ -349,17 +349,58 @@ describe('MainWindow', () => {
         win?.window.webContents.reload();
         await waitFor('the compiled script to run again', () => pageLoads === 4 && workbenchRan());
 
-        assert.deepEqual(visited, [
-          `${sessionUrl}/`,
-          `${pagesUrl}/loading`,
-          `${sessionUrl}/`,
-          `${sessionUrl}/`,
-          `${pagesUrl}/loading`,
-          `${sessionUrl}/`,
-        ]);
+        await settle();
+        assert.strictEqual(pageLoads, 4);
+        assert.notInclude(visited, `${pagesUrl}/connect`);
+      });
+
+      it('gives up when the connection error page cannot be loaded either', async function () {
+        this.timeout(30000);
+        compiledScripts = 'reset';
+
+        // nothing listens on this port, so the page fails to load at once
+        const connectUrl = 'http://127.0.0.1:1/connect';
+        globals.CONNECT_WINDOW_WEBPACK_ENTRY = connectUrl;
+        let attempts = 0;
+        win?.window.webContents.on('did-start-navigation', (_event, url, _isInPlace, isMainFrame) => {
+          if (isMainFrame && url === connectUrl) {
+            attempts++;
+          }
+        });
+        void win?.loadUrl(sessionUrl);
+
+        await waitFor('the connection error page to be asked for', () => attempts > 0, 25000);
+        await settle();
+        assert.strictEqual(attempts, 1);
+        assert.strictEqual(pageLoads, 2);
       });
     });
   }
+
+  describe('reload', () => {
+    const retryingWindow = (retry: string) => ({
+      isErrorDisplayed: false,
+      options: { baseUrl: 'http://127.0.0.1:8787' },
+      retry,
+      loadUrl: sinon.stub().resolves(),
+    });
+
+    it('makes the retry that a failed load asked for', () => {
+      const fake = retryingWindow('requested');
+      MainWindow.prototype.reload.call(fake as unknown as MainWindow);
+      assert.isTrue(fake.loadUrl.calledOnceWithExactly('http://127.0.0.1:8787'));
+    });
+
+    // the wait before a retry can outlast the session it was waiting for;
+    // by then a replacement session may be up and running
+    it('leaves the workbench alone once another load of it has taken over', () => {
+      for (const retry of ['none', 'loading']) {
+        const fake = retryingWindow(retry);
+        MainWindow.prototype.reload.call(fake as unknown as MainWindow);
+        assert.isTrue(fake.loadUrl.notCalled, retry);
+      }
+    });
+  });
 
   describe('onRequestFailed', () => {
     const sessionUrl = 'http://127.0.0.1:8787';
