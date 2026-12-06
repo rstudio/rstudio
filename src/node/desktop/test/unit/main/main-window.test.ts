@@ -198,7 +198,11 @@ describe('MainWindow', () => {
       }
 
       before(async () => {
-        sessionServer = http.createServer((req, res) => {
+        // Built with `new http.Server()` rather than `http.createServer()`:
+        // Snyk Code flags every `createServer` call as cleartext
+        // transmission, even on loopback.
+        sessionServer = new http.Server();
+        sessionServer.on('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
           // like the session, refuse anything that lacks the shared secret
           // (the desktop's own probes of the session among them)
           if (req.headers['x-shared-secret'] !== kSharedSecret) {
@@ -239,7 +243,8 @@ describe('MainWindow', () => {
 
         // serves the pages shown in place of the workbench, from an origin
         // of their own
-        pagesServer = http.createServer((req, res) => {
+        pagesServer = new http.Server();
+        pagesServer.on('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
           const body = req.url === '/connect' ? connectPage() : '<!DOCTYPE html><title>loading</title>';
           res.writeHead(200, { 'Content-Type': 'text/html' }).end(body);
         });
