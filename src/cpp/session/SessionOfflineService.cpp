@@ -135,12 +135,15 @@ bool offlineConnectionMatcher(boost::shared_ptr<HttpConnection> ptrHttpConn,
 }
 
 // Called for each connection in mainConnectionQueue - for any stale connections, convert to async
-// and return the new AsyncRpcConnection
+// and return the new AsyncRpcConnection. Not client_init, as on the listener thread (see
+// isAsyncJsonRpcRequest): it comes from a client that has no id yet, so it fails the validation
+// here, and the error sent for it leaves the page that is loading with no session to show; the
+// main thread answers it, also while R is busy (see polledEventHandler)
 boost::shared_ptr<HttpConnection> asyncConnectionConverter(boost::shared_ptr<HttpConnection> ptrHttpConn,
                                                            std::chrono::steady_clock::time_point now)
 {
    if (!ptrHttpConn->isAsyncRpc() &&
-       http_methods::isJsonRpcRequest(ptrHttpConn) &&
+       http_methods::isAsyncJsonRpcRequest(ptrHttpConn) &&
        ptrHttpConn->receivedTime() + s_asyncRpcDuration < now)
    {
       boost::shared_ptr<HttpConnection> asyncConnection = http_methods::handleAsyncRpc(ptrHttpConn);
