@@ -910,22 +910,18 @@ export async function waitForProjectOpen(
     // global function named `rstudio` seconds before ApplicationAutomation
     // installs the bridge on it. The evaluate is bounded because it has no
     // timeout of its own, and waits forever on a navigation that never
-    // commits. The Retry link is followed in the same step that finds it, so
-    // that the window cannot move on to another page in between.
+    // commits. It only reads, so one that is given up on can do no harm if
+    // it runs later.
     const showing = await withDeadline(
-      page.evaluate((mayRetry) => {
-        const retryLink = document.querySelector<HTMLAnchorElement>('a#retry_url');
-        const followedRetry = mayRetry && !!retryLink?.getAttribute('href');
-        if (followedRetry) {
-          retryLink?.click();
-        }
+      page.evaluate(() => {
+        const retryLink = document.querySelector('a#retry_url');
         return {
           ready: window.rstudio?.ready === true,
           path: window.rstudio?.project?.path?.() ?? null,
           onConnectionErrorPage: retryLink !== null,
-          followedRetry,
+          canRetry: !!retryLink?.getAttribute('href'),
         };
-      }, !retried),
+      }),
       Math.min(remaining(), 5000),
       'waitForProjectOpen: inspecting the window',
     ).catch(() => null); // mid-navigation; look again
@@ -939,15 +935,26 @@ export async function waitForProjectOpen(
       break;
     }
 
-    if (showing?.followedRetry) {
-      retried = true;
-      console.log('waitForProjectOpen: connection error page showing after the switch; retried once');
-    }
-    const onErrorPage = showing?.onConnectionErrorPage === true;
-    if (!onErrorPage && !everReady && !reloaded && !retried && Date.now() - started >= grace) {
+    if (showing?.onConnectionErrorPage) {
+      // The click is given a moment only: if the window has moved on to
+      // another page since it was looked at, there is no link to wait for,
+      // and the next look will say what to do. Retry counts as used once the
+      // click has landed.
+      if (showing.canRetry && !retried) {
+        retried = await page
+          .locator('a#retry_url')
+          .click({ timeout: Math.min(remaining(), 2000) })
+          .then(() => true, () => false);
+        if (retried) {
+          console.log('waitForProjectOpen: connection error page showing after the switch; retried once');
+        }
+      }
+    } else if (!everReady && !reloaded && !retried && Date.now() - started >= grace) {
+      // back to polling as soon as the reload commits; the page's own load
+      // can outlast the session becoming ready
       reloaded = true;
       console.log(`waitForProjectOpen: no session ready ${grace}ms after the switch; reloading once`);
-      await page.reload({ timeout: remaining() }).catch(() => {});
+      await page.reload({ waitUntil: 'commit', timeout: Math.min(remaining(), 30000) }).catch(() => {});
     }
 
     await page.waitForTimeout(100);
