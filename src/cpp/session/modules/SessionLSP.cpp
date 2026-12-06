@@ -51,6 +51,7 @@ std::map<std::string, std::string> s_extToLanguageIdMap = {
    { ".c",     "c" },
    { ".cc",    "cpp" },
    { ".clj",   "clojure"},
+   { ".cmake", "cmake" }, // (special handling for "CMakeLists.txt")
    { ".coffee","coffeescript" },
    { ".cpp",   "cpp" },
    { ".cs",    "csharp" },
@@ -284,6 +285,8 @@ std::string languageIdFromFilename(const core::FilePath& path)
    std::string stem = path.getStem();
    if (name == "Makefile" || name == "makefile")
       return "makefile";
+   else if (name == "CMakeLists.txt")
+      return "cmake";
    else if (stem == "Dockerfile" || stem == "Containerfile")
       return "dockerfile";
 

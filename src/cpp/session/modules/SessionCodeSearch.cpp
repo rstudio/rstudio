@@ -1041,6 +1041,7 @@ private:
       std::string ext = filePath.getExtensionLowerCase();
       bool hasKnownExt =
             ext == ".c" ||
+            ext == ".cmake" ||
             ext == ".cpp" ||
             ext == ".css" ||
             ext == ".h" ||

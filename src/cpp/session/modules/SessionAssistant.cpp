@@ -473,6 +473,10 @@ bool isIndexableFile(const FilePath& documentPath)
    if (name == "Makefile" || name == "makefile")
       return true;
 
+   // Handle CMakeLists.txt, which is CMake code despite its extension
+   if (name == "CMakeLists.txt")
+      return true;
+
    std::string languageId = lsp::languageIdFromExtension(ext);
    return !languageId.empty();
 }
