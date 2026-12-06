@@ -142,9 +142,12 @@ TEST(SessionRTest, RFunctionFailedCallSetsResultToNil) {
    EXPECT_EQ(stopSEXP, resultSEXP);
 }
 
-TEST(SessionRTest, AbandonedEvaluationsDontReportAnEarlierError) {
+TEST(SessionRTest, IncompleteEvaluationsNoteAnErrorMessageThatMayBeStale) {
    // an evaluation abandoned to top level by a restart or an interrupt writes
-   // no error message, so the one R holds belongs to some earlier error
+   // no error message, so the one R holds belongs to some earlier error. it's
+   // reported all the same, as nothing tells abandoned code from a repeat of
+   // that error without side effects (see incompleteExecutionError()), with a
+   // note saying it may not be this evaluation's
    r::sexp::Protect protect;
 
    // executeString() catches the error, leaving its message as R's last
@@ -154,33 +157,32 @@ TEST(SessionRTest, AbandonedEvaluationsDontReportAnEarlierError) {
       ASSERT_NE(std::string::npos, r::exec::getErrorMessage().find("a stale error"));
    };
 
-   // the error says the evaluation was abandoned, and R's last message is
-   // still the one from before it
-   auto expectAbandoned = [](const Error& error)
+   auto expectNoted = [](const Error& error, const std::string& staleMessage)
    {
       EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
       std::string message = error.getProperty("errormsg");
-      EXPECT_EQ(std::string::npos, message.find("a stale error")) << message;
-      EXPECT_NE(std::string::npos, message.find("abandoned")) << message;
-      EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find("a stale error"))
+      EXPECT_NE(std::string::npos, message.find(staleMessage)) << message;
+      std::string note = error.getProperty("note");
+      EXPECT_NE(std::string::npos, note.find("abandoned")) << note;
+      EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find(staleMessage))
             << r::exec::getErrorMessage();
    };
 
    leaveAStaleError();
    SEXP resultSEXP = R_GlobalEnv;
    Error error = r::exec::evaluateString("base::invokeRestart('abort')", &resultSEXP, &protect);
-   expectAbandoned(error);
+   expectNoted(error, "a stale error");
    EXPECT_EQ(R_NilValue, resultSEXP);
 
    resultSEXP = R_GlobalEnv;
    error = r::exec::RFunction("base:::invokeRestart", "abort")
          .call(&resultSEXP, &protect);
-   expectAbandoned(error);
+   expectNoted(error, "a stale error");
    EXPECT_EQ(R_NilValue, resultSEXP);
 
    // a call that leaves the error handler in place
    error = r::exec::RFunction("base:::invokeRestart", "abort").callUnsafe();
-   expectAbandoned(error);
+   expectNoted(error, "a stale error");
 
    // code run by executeSafely()
    SEXP abortSEXP = R_NilValue;
@@ -191,7 +193,7 @@ TEST(SessionRTest, AbandonedEvaluationsDontReportAnEarlierError) {
    {
       Rf_eval(VECTOR_ELT(abortSEXP, 0), R_GlobalEnv);
    });
-   expectAbandoned(error);
+   expectNoted(error, "a stale error");
 
 #ifndef _WIN32
    // an interrupt; Rf_onintr() is R's own path for a pending one (on Windows,
@@ -206,29 +208,38 @@ TEST(SessionRTest, AbandonedEvaluationsDontReportAnEarlierError) {
    });
    R_interrupts_suspended = interruptsWereSuspended;
    r::exec::setInterruptsPending(false);
-   expectAbandoned(error);
+   expectNoted(error, "a stale error");
 #endif
 
-   // an R error still reports its own message, which is then R's last; so
-   // does a repeat of it, when the message R holds is already that one
-   for (int i = 0; i < 2; i++)
+   // an R error reports its own message, which is then R's last, and carries
+   // no note
+   auto expectNotNoted = [](const Error& error, const std::string& ownMessage)
    {
-      resultSEXP = R_GlobalEnv;
-      error = r::exec::RFunction("base:::stop", "boom")
-            .call(&resultSEXP, &protect);
       EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
-      EXPECT_NE(std::string::npos, error.getProperty("errormsg").find("boom")) << error.asString();
-      EXPECT_EQ(R_NilValue, resultSEXP);
-      EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find("boom")) << r::exec::getErrorMessage();
+      EXPECT_NE(std::string::npos, error.getProperty("errormsg").find(ownMessage)) << error.asString();
+      EXPECT_EQ("", error.getProperty("note"));
+      EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find(ownMessage)) << r::exec::getErrorMessage();
+   };
 
-      error = r::exec::executeSafely([]()
-      {
-         Rf_error("bang");
-      });
-      EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
-      EXPECT_NE(std::string::npos, error.getProperty("errormsg").find("bang")) << error.asString();
-      EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find("bang")) << r::exec::getErrorMessage();
-   }
+   resultSEXP = R_GlobalEnv;
+   error = r::exec::RFunction("base:::stop", "boom")
+         .call(&resultSEXP, &protect);
+   expectNotNoted(error, "boom");
+   EXPECT_EQ(R_NilValue, resultSEXP);
+
+   error = r::exec::executeSafely([]()
+   {
+      Rf_error("bang");
+   });
+   expectNotNoted(error, "bang");
+
+   // a repeat of the very same error is what abandoned code can't be told
+   // from, so it's noted too
+   error = r::exec::executeSafely([]()
+   {
+      Rf_error("bang");
+   });
+   expectNoted(error, "bang");
 
    // an evaluation that succeeds leaves R's last message as it was
    leaveAStaleError();
@@ -244,14 +255,28 @@ TEST(SessionRTest, AbandonedEvaluationsDontReportAnEarlierError) {
    EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find("a stale error"))
          << r::exec::getErrorMessage();
 
-   // the cost of telling the two apart: R code an evaluation runs can't read
-   // the message from before it, which is cleared until the evaluation ends
+   // R code an evaluation runs reads the message from before it: code run for
+   // the user (an addin, say) may look up their last error (#19937)
    std::string messageWhileEvaluating = "unset";
    error = r::exec::evaluateString("base::geterrmessage()", &messageWhileEvaluating);
    EXPECT_FALSE(error) << error.asString();
-   EXPECT_EQ("", messageWhileEvaluating);
-   EXPECT_NE(std::string::npos, r::exec::getErrorMessage().find("a stale error"))
-         << r::exec::getErrorMessage();
+   EXPECT_NE(std::string::npos, messageWhileEvaluating.find("a stale error")) << messageWhileEvaluating;
+
+   messageWhileEvaluating = "unset";
+   error = r::exec::RFunction("base:::geterrmessage").call(&messageWhileEvaluating);
+   EXPECT_FALSE(error) << error.asString();
+   EXPECT_NE(std::string::npos, messageWhileEvaluating.find("a stale error")) << messageWhileEvaluating;
+
+   // with no message for R to hold, an evaluation that doesn't complete can
+   // only have been abandoned. try() sets the message the same way
+   error = r::exec::executeString(".Internal(seterrmessage(''))");
+   ASSERT_FALSE(error) << error.asString();
+   ASSERT_EQ("", r::exec::getErrorMessage());
+
+   error = r::exec::RFunction("base:::invokeRestart", "abort").call();
+   EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+   EXPECT_NE(std::string::npos, error.getProperty("errormsg").find("abandoned")) << error.asString();
+   EXPECT_EQ("", error.getProperty("note"));
 }
 
 // matcher for the guard failure produced by off-main-thread RFunction use;
@@ -1423,18 +1448,18 @@ TEST(SessionRTest, InvokeRpcHandlerAnswersARequestAnRErrorInterrupted) {
    EXPECT_NE(std::string::npos, responseError.getProperty("errormsg").find("handler failed"))
          << responseError.getProperty("errormsg");
 
-   // what geterrmessage() returns in R, which the backstop clears while a
-   // handler runs and then restores; read directly, as an evaluation clears
-   // it while it runs too
+   // what geterrmessage() returns in R
    auto lastErrorMessage = []()
    {
       return r::exec::getErrorMessage();
    };
 
 #ifndef _WIN32
-   // an interrupt writes no error message, so the reply doesn't quote the one
-   // R reported last; Rf_onintr() is R's own path for a pending interrupt
-   // (on Windows, R_ProcessEvents() runs it, and would run session events)
+   // an interrupt writes no error message, and the reply doesn't quote the one
+   // R reported last where R reports the errors it signals (before R 4.0 it
+   // doesn't, and the message is all there is); Rf_onintr() is R's own path
+   // for a pending interrupt (on Windows, R_ProcessEvents() runs it, and
+   // would run session events)
    json::JsonRpcAsyncFunction interrupted =
       [](const json::JsonRpcRequest&, const json::JsonRpcFunctionContinuation&)
       {
@@ -1461,15 +1486,17 @@ TEST(SessionRTest, InvokeRpcHandlerAnswersARequestAnRErrorInterrupted) {
    EXPECT_EQ(1, responses);
    EXPECT_TRUE(responseError == r::errc::CodeExecutionError) << responseError.asString();
    std::string interruptedMessage = responseError.getProperty("errormsg");
-   EXPECT_EQ(std::string::npos, interruptedMessage.find("a stale error")) << interruptedMessage;
-   EXPECT_NE(std::string::npos, interruptedMessage.find("interrupted")) << interruptedMessage;
+   if (r::runtime::hasCallingErrorHandler())
+   {
+      EXPECT_EQ(std::string::npos, interruptedMessage.find("a stale error")) << interruptedMessage;
+      EXPECT_NE(std::string::npos, interruptedMessage.find("interrupted")) << interruptedMessage;
+   }
 
    // R's last message is still the one from before the request
    EXPECT_NE(std::string::npos, lastErrorMessage().find("a stale error")) << lastErrorMessage();
 
    // an error the handler caught leaves its message as R's last; an interrupt
-   // that follows isn't taken for that error where R reports the errors it
-   // signals (before R 4.0 it doesn't, and the message is all there is)
+   // that follows isn't taken for that error either
    json::JsonRpcAsyncFunction interruptedAfterCaughtError =
       [](const json::JsonRpcRequest&, const json::JsonRpcFunctionContinuation&)
       {
@@ -1488,6 +1515,29 @@ TEST(SessionRTest, InvokeRpcHandlerAnswersARequestAnRErrorInterrupted) {
       EXPECT_NE(std::string::npos, interruptedMessage.find("interrupted")) << interruptedMessage;
    }
 #endif
+
+   // R's error message is left alone while a handler runs: R code it runs for
+   // the user (an addin) may look up their last error with geterrmessage()
+   // (#19937)
+   std::string messageHandlerFound = "unset";
+   std::string messageRCodeRead = "unset";
+   json::JsonRpcAsyncFunction readsErrorMessage =
+      [&](const json::JsonRpcRequest&, const json::JsonRpcFunctionContinuation& respond)
+      {
+         messageHandlerFound = r::exec::getErrorMessage();
+         r::exec::RFunction("base:::geterrmessage").call(&messageRCodeRead);
+
+         json::JsonRpcResponse response;
+         respond(Success(), &response);
+      };
+
+   reset();
+   ASSERT_TRUE(r::exec::executeString("stop('the user error')"));
+   EXPECT_FALSE(invoke(readsErrorMessage));
+   EXPECT_EQ(1, responses);
+   EXPECT_NE(std::string::npos, messageHandlerFound.find("the user error")) << messageHandlerFound;
+   EXPECT_NE(std::string::npos, messageRCodeRead.find("the user error")) << messageRCodeRead;
+   EXPECT_NE(std::string::npos, lastErrorMessage().find("the user error")) << lastErrorMessage();
 
    // one that responded before the error isn't answered again
    json::JsonRpcAsyncFunction respondsThenFails =
@@ -1645,6 +1695,94 @@ TEST(SessionRTest, InvokeRpcHandlerAnswersARequestAnRErrorInterrupted) {
    Error error = r::exec::evaluateString("1L + 1L", &value);
    EXPECT_FALSE(error) << error.asString();
    EXPECT_EQ(2, value);
+}
+
+TEST(SessionRTest, RpcResponseErrorsAreRaisedAsRErrors) {
+   // .rs.invokeRpc() raises the error an RPC responds with as an R error. the
+   // response's fields aren't all strings, and reading one as a string when it
+   // isn't trips an assertion (#19953)
+   auto raise = [](json::JsonRpcResponse& response)
+   {
+      return r::exec::executeSafely([&]() { session::rpc::raiseJsonRpcResponseError(response); });
+   };
+
+   // a response with a result carries no error
+   {
+      json::JsonRpcResponse response;
+      response.setResult(42);
+      EXPECT_EQ("", session::rpc::jsonRpcResponseErrorMessage(response));
+
+      Error error = raise(response);
+      EXPECT_FALSE(error) << error.asString();
+   }
+
+   // an error from running the method is described by its message, category
+   // and code. their text varies by platform, so it's taken from the error
+   Error cause = systemError(boost::system::errc::invalid_argument, ERROR_LOCATION);
+   std::string causeText =
+      ", Error " + cause.getSummary() +
+      ", Category " + cause.getName() +
+      ", Code " + std::to_string(cause.getCode());
+
+   // what the method had to say about it comes first
+   {
+      json::JsonRpcResponse response;
+      response.setError(cause, json::Value("no such thing"));
+
+      std::string expected = "Error occurred while executing method: no such thing" + causeText;
+      EXPECT_EQ(expected, session::rpc::jsonRpcResponseErrorMessage(response));
+
+      Error error = raise(response);
+      EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+      EXPECT_NE(std::string::npos, error.getProperty("errormsg").find(expected)) << error.asString();
+   }
+
+   // and is left out when the method said nothing, or nothing that's text
+   {
+      std::string expected = "Error occurred while executing method" + causeText;
+
+      json::JsonRpcResponse response;
+      response.setError(cause);
+      EXPECT_EQ(expected, session::rpc::jsonRpcResponseErrorMessage(response));
+
+      json::Object clientInfo;
+      clientInfo["detail"] = "no such thing";
+      response.setError(cause, clientInfo);
+      EXPECT_EQ(expected, session::rpc::jsonRpcResponseErrorMessage(response));
+   }
+
+   // a JSON-RPC error has no underlying error, so its own code is reported
+   {
+      std::string code = ", Code " + std::to_string(static_cast<int>(json::errc::ParamInvalid));
+
+      json::JsonRpcResponse response;
+      response.setError(json::errc::ParamInvalid);
+      EXPECT_EQ("Parameter value invalid" + code, session::rpc::jsonRpcResponseErrorMessage(response));
+
+      Error invalid(json::errc::ParamInvalid, ERROR_LOCATION);
+      response.setError(invalid);
+
+      std::string expected = invalid.getSummary() + code;
+      EXPECT_EQ(expected, session::rpc::jsonRpcResponseErrorMessage(response));
+
+      Error error = raise(response);
+      EXPECT_TRUE(error == r::errc::CodeExecutionError) << error.asString();
+      EXPECT_NE(std::string::npos, error.getProperty("errormsg").find(expected)) << error.asString();
+   }
+
+   // fields of some other type, as a response that didn't come from setError()
+   // might have, are left out
+   {
+      json::Object rpcError;
+      rpcError["message"] = 1;
+      rpcError["code"] = "ten";
+      rpcError["error"] = "failed";
+      rpcError["client_info"] = 2;
+
+      json::JsonRpcResponse response;
+      response.setField(json::kRpcError, rpcError);
+      EXPECT_EQ("Unknown error", session::rpc::jsonRpcResponseErrorMessage(response));
+   }
 }
 
 #ifndef _WIN32

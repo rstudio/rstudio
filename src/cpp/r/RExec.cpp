@@ -16,9 +16,6 @@
 #define R_INTERNAL_FUNCTIONS
 #include <r/RExec.hpp>
 
-#include <algorithm>
-#include <cstring>
-
 #include <boost/scoped_ptr.hpp>
 
 #include <shared_core/FilePath.hpp>
@@ -127,52 +124,42 @@ private:
 // R_ToplevelExec() and R_tryEval() report alike an R error and code that was
 // abandoned to top level some other way (an interrupt, a restart). An error
 // writes R's error message as it unwinds and the others write none, so the
-// message is cleared while the code runs, and one found empty afterwards
-// means the code was abandoned. An error the code caught (with try(), say)
-// before it was abandoned leaves its message, and is what gets reported.
+// message R holds after abandoned code is from some earlier error.
 //
-// A calling error handler would tell the two apart without touching the
-// message, but globalCallingHandlers() raises an error in code run with one
-// on the stack.
+// The two aren't told apart, as the ways to do it have side effects:
 //
-// Not for code that can longjmp past the scope: its destructor wouldn't run,
-// and the message would stay cleared.
-class AbandonedExecutionScope : boost::noncopyable
+// - Clearing the message while the code runs (#19936) would leave one only
+//   after an error. But R code run for the user (an addin, say) may look up
+//   their last error with geterrmessage(), and read "" (#19937).
+// - globalCallingHandlers() raises an error in code run under a calling
+//   error handler.
+//
+// So the message R holds is what's reported, as the error it most likely is,
+// with a note when it's the same as before the code ran: it may then be an
+// earlier error's (#19935).
+Error incompleteExecutionError(const std::string& previousMessage,
+                               const ErrorLocation& location)
 {
-public:
-   AbandonedExecutionScope()
-      : previousMessage_(getErrorMessage())
+   std::string message = getErrorMessage();
+   if (message.empty())
    {
-      setErrorMessage(std::string());
-   }
-
-   // R code that runs later (the user's, say) may read the message from
-   // before with geterrmessage(), so it's put back unless an error replaced it
-   ~AbandonedExecutionScope()
-   {
-      if (!hasErrorMessage())
-         setErrorMessage(previousMessage_);
-   }
-
-   // the error for code R reported as not having completed
-   Error error(const ErrorLocation& location) const
-   {
-      if (hasErrorMessage())
-         return rCodeExecutionError(getErrorMessage(), location);
-
       return rCodeExecutionError(
                "R code execution was abandoned (by an interrupt, or a restart to top level)",
                location);
    }
 
-private:
-   static bool hasErrorMessage()
+   Error error = rCodeExecutionError(message, location);
+   if (message == previousMessage)
    {
-      return *R_curErrorBuf() != '\0';
+      error.addProperty(
+               "note",
+               "R's error message is the same as before the code ran, so may be "
+               "from an earlier error: the code failed the same way, or was "
+               "abandoned (by an interrupt, or a restart to top level)");
    }
 
-   std::string previousMessage_;
-};
+   return error;
+}
 
 struct ParseStringData
 {
@@ -267,10 +254,11 @@ Error evaluateExpressionsUnsafe(SEXP expr,
    // detect if an error occurred (only relevant for EvalTry)
    int errorOccurred = 0;
 
-   // an R error raised under EvalDirect unwinds past this function
-   boost::scoped_ptr<AbandonedExecutionScope> abandonedExecution;
+   // R's error message from before, for the error if the code doesn't
+   // complete (an R error raised under EvalDirect unwinds past this function)
+   std::string previousMessage;
    if (evalType == EvalTry)
-      abandonedExecution.reset(new AbandonedExecutionScope());
+      previousMessage = getErrorMessage();
    
    // if we have an entire expression list, evaluate its contents one-by-one 
    // and return only the last one
@@ -314,7 +302,7 @@ Error evaluateExpressionsUnsafe(SEXP expr,
    {
       // an expression before the one that failed may have left its value
       *pSEXP = R_NilValue;
-      return abandonedExecution->error(ERROR_LOCATION);
+      return incompleteExecutionError(previousMessage, ERROR_LOCATION);
    }
 
    // protect the result
@@ -372,11 +360,11 @@ Error executeSafely(boost::function<void()> function,
    // note that we're executing code in this scope
    CodeExecutingScope executingScope;
 
-   AbandonedExecutionScope abandonedExecution;
+   std::string previousMessage = getErrorMessage();
    Rboolean success = R_ToplevelExec(topLevelExec, (void*) &function);
    if (!success)
    {
-      return abandonedExecution.error(ERROR_LOCATION);
+      return incompleteExecutionError(previousMessage, ERROR_LOCATION);
    }
    else
    {
@@ -753,17 +741,6 @@ void errorCall(SEXP call, const std::string& message)
 std::string getErrorMessage()
 {
    return R_curErrorBuf();
-}
-
-void setErrorMessage(const std::string& message)
-{
-   // R exports no setter (seterrmessage()'s is internal), but R_curErrorBuf()
-   // returns R's own buffer, which is writable; BUFSIZE in R's Defn.h
-   constexpr std::size_t kErrorBufSize = 8192;
-   char* pErrorBuf = const_cast<char*>(R_curErrorBuf());
-   std::size_t length = std::min(message.size(), kErrorBufSize - 1);
-   std::memcpy(pErrorBuf, message.data(), length);
-   pErrorBuf[length] = '\0';
 }
    
 
