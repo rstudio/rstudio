@@ -176,11 +176,13 @@ std::string expandEnvVars(const Options& environment, const std::string& str)
    {
       // replace bare forms (/home/$USER)
       boost::regex reVar("\\$" + pair.first + "\\>");
-      result = boost::regex_replace(result, reVar, pair.second);
+      result = boost::regex_replace(
+         result, reVar, pair.second, boost::regex_constants::format_literal);
 
       // replace curly brace forms (/home/${USER})
       boost::regex reBraceVar("\\${" + pair.first + "}");
-      result = boost::regex_replace(result, reBraceVar, pair.second);
+      result = boost::regex_replace(
+         result, reBraceVar, pair.second, boost::regex_constants::format_literal);
    }
    return result;
 }

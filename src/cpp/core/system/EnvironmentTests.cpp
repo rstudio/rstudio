@@ -79,6 +79,21 @@ TEST(EnvironmentTest, ExpandVariablesInBraces)
    EXPECT_EQ(std::string("Don't be foolish or foolhardy."), expanded);
 }
 
+TEST(EnvironmentTest, ExpandEnvVarsTreatsReplacementValuesLiterally)
+{
+   Options userEnv;
+   setenv(&userEnv, "USER", "CORP\\user");
+
+   EXPECT_EQ("CORP\\user/cfg", expandEnvVars(userEnv, "$USER/cfg"));
+   EXPECT_EQ("CORP\\user/cfg", expandEnvVars(userEnv, "${USER}/cfg"));
+
+   Options homeEnv;
+   setenv(&homeEnv, "HOME", "/home/pa$1ul");
+
+   EXPECT_EQ("/home/pa$1ul/cfg", expandEnvVars(homeEnv, "$HOME/cfg"));
+   EXPECT_EQ("/home/pa$1ul/cfg", expandEnvVars(homeEnv, "${HOME}/cfg"));
+}
+
 TEST(EnvironmentTest, EnvironmentScopeRestoresPreviousValue)
 {
    setenv("RSTUDIO_ENV_SCOPE_TEST", "original");
