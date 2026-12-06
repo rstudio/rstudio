@@ -78,6 +78,8 @@ export namespace Ace {
 
   export interface Mode {
     codeModel?: CodeModel;
+    /** The mode's name, such as "mode/r". */
+    $id?: string;
   }
 
   // Methods on the EditSession (editor.session). Ace exposes many more --

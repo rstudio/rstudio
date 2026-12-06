@@ -935,6 +935,22 @@ TEST_F(FocusedDocumentTest, NewAgentIsSentOpenContainerfileAsDockerfile)
    EXPECT_NE(didOpen.find("\"languageId\":\"dockerfile\""), std::string::npos) << didOpen;
 }
 
+TEST_F(FocusedDocumentTest, NewAgentIsSentOpenCMakeFilesAsCMake)
+{
+   // A script by its extension, and a listfile by its name
+   std::string script = openDocument("helpers.cmake", "cmake");
+   std::string listfile = openDocument("CMakeLists.txt", "cmake_lists");
+
+   resetForNewAgentForTesting();
+   syncOpenDocumentsForTesting();
+   std::vector<std::string> writes = writesAfterInitialization();
+   for (const std::string& id : { script, listfile })
+   {
+      std::string didOpen = didOpenFor(writes, uri(id));
+      EXPECT_NE(didOpen.find("\"languageId\":\"cmake\""), std::string::npos) << didOpen;
+   }
+}
+
 TEST_F(FocusedDocumentTest, NewAgentIsSentDockerfileByNameAheadOfExtension)
 {
    // As didOpen sends it when the document opens while the agent runs

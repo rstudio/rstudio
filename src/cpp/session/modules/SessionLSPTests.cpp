@@ -29,6 +29,7 @@ namespace tests {
 
 using core::FilePath;
 using modules::lsp::languageIdFromDocument;
+using modules::lsp::languageIdFromExtension;
 using modules::lsp::languageIdFromFilename;
 
 namespace {
@@ -82,6 +83,16 @@ TEST(SessionLSP, LanguageIdFromFilenameRecognizesMakefileNames)
    EXPECT_EQ(languageIdForName("makefile"), "makefile");
 }
 
+TEST(SessionLSP, LanguageIdFromFilenameRecognizesCMakeListfiles)
+{
+   EXPECT_EQ(languageIdForName("CMakeLists.txt"), "cmake");
+}
+
+TEST(SessionLSP, LanguageIdFromExtensionRecognizesCMakeScripts)
+{
+   EXPECT_EQ(languageIdFromExtension(".cmake"), "cmake");
+}
+
 TEST(SessionLSP, LanguageIdFromFilenameIgnoresOtherNames)
 {
    EXPECT_EQ(languageIdForName("analysis.R"), "");
@@ -89,6 +100,8 @@ TEST(SessionLSP, LanguageIdFromFilenameIgnoresOtherNames)
    EXPECT_EQ(languageIdForName("Rprofile.site"), "");
    EXPECT_EQ(languageIdForName("Makefile.in"), "");
    EXPECT_EQ(languageIdForName("MyDockerfile"), "");
+   EXPECT_EQ(languageIdForName("CMakeLists.txt.in"), "");
+   EXPECT_EQ(languageIdForName("CMakeCache.txt"), "");
 }
 
 TEST_F(LanguageIdFromDocumentTest, RDocumentsAreR)
@@ -103,12 +116,16 @@ TEST_F(LanguageIdFromDocumentTest, FileNameTakesPrecedenceOverType)
    EXPECT_EQ(languageIdFor("Containerfile.dev", "text"), "dockerfile");
    EXPECT_EQ(languageIdFor("Containerfile", "dockerfile"), "dockerfile");
    EXPECT_EQ(languageIdFor("Makefile", "makefile"), "makefile");
+
+   // The editor's type for a CMake listfile differs from that of a script
+   EXPECT_EQ(languageIdFor("CMakeLists.txt", "cmake_lists"), "cmake");
 }
 
 TEST_F(LanguageIdFromDocumentTest, OtherDocumentsUseTheirLowercasedType)
 {
    EXPECT_EQ(languageIdFor("script.py", kSourceDocumentTypePython), "python");
    EXPECT_EQ(languageIdFor("notes.txt", "Text"), "text");
+   EXPECT_EQ(languageIdFor("helpers.cmake", "cmake"), "cmake");
 }
 
 } // namespace tests
