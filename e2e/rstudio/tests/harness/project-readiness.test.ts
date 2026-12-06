@@ -214,3 +214,26 @@ test('a window showing something other than the workbench is reloaded once', asy
   await waitForProjectOpen(page, '/new/new.Rproj', 6000);
   expect(served.loads).toBe(2);
 });
+
+test('a Retry whose session is slow to answer is followed once', async ({ page }) => {
+  // the session's document takes longer to arrive than the click is given
+  let sessionLoads = 0;
+  await page.route('http://workbench.test/', async (route) => {
+    sessionLoads++;
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await route.fulfill({
+      contentType: 'text/html',
+      body: workbench(`${kBootstrap} ${installBridge(true, '/new/new.Rproj')}`),
+    });
+  });
+  await page.route('http://connect.test/', async (route) => {
+    await route.fulfill({
+      contentType: 'text/html',
+      body: '<!DOCTYPE html><title>connect</title><a id="retry_url" href="http://workbench.test/">Retry</a>',
+    });
+  });
+  await page.goto('http://connect.test/');
+
+  await waitForProjectOpen(page, '/new/new.Rproj', 9000);
+  expect(sessionLoads).toBe(1);
+});

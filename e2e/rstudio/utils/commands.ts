@@ -937,13 +937,14 @@ export async function waitForProjectOpen(
 
     if (showing?.onConnectionErrorPage) {
       // The click is given a moment only: if the window has moved on to
-      // another page since it was looked at, there is no link to wait for,
-      // and the next look will say what to do. Retry counts as used once the
-      // click has landed.
+      // another page since it was looked at, there is no link with an
+      // address to wait for, and the next look will say what to do. Retry
+      // counts as used once the click has landed; the session it asks for
+      // can take its time, so the click does not wait on the navigation.
       if (showing.canRetry && !retried) {
         retried = await page
-          .locator('a#retry_url')
-          .click({ timeout: Math.min(remaining(), 2000) })
+          .locator('a#retry_url[href]:not([href=""])')
+          .click({ timeout: Math.min(remaining(), 2000), noWaitAfter: true })
           .then(() => true, () => false);
         if (retried) {
           console.log('waitForProjectOpen: connection error page showing after the switch; retried once');
