@@ -856,6 +856,23 @@ export async function waitForProjectOpen(
   // settle before polling the bridge. On Desktop this is a no-op.
   await page.waitForLoadState('load', { timeout: 30000 }).catch(() => {});
 
+  // The helper's post-condition is "the bridge agrees this project is active
+  // and ready", observed together: ready alone can flip in the outgoing
+  // session if its deferred initialization completes during the switch, and
+  // the incoming session can publish its project path before its own
+  // deferred initialization has completed. Matching is case-insensitive, like
+  // waitForActiveDocument's handling of HFS+ / NTFS, and like it accepts the
+  // home-aliased form ("~/sub/proj.Rproj") the session reports for a project
+  // under the rsession's home directory -- e.g. a sandbox under %TEMP% on
+  // Windows, which lives in the user profile.
+  const normalize = (path: string) => path.replace(/\\/g, '/').toLowerCase();
+  const expected = normalize(projectFilePath);
+  const isRequestedProject = (path: string | null) => {
+    if (path === null) return false;
+    const actual = normalize(path);
+    return actual === expected || (actual.startsWith('~/') && expected.endsWith(actual.slice(1)));
+  };
+
   // A Desktop project switch navigates the window to the new session, and
   // GWT's bootstrap has no retry: if the main *.cache.js fails to load the
   // workbench never starts (run 34637770965 saw net::ERR_NO_BUFFER_SPACE
@@ -868,34 +885,49 @@ export async function waitForProjectOpen(
   //   as soon as it has its address (the main process fills that in once the
   //   page has loaded).
   // - Builds from before that change, and Server, are left with a blank
-  //   window. If ready has not flipped within a grace period AND the
-  //   automation bridge was never installed -- window.rstudio is still the
-  //   bootstrap's global function, or missing, rather than the bridge
-  //   object -- reload to refetch the bootstrap. A session that is merely
-  //   slow (bridge installed, ready still false) is left alone.
+  //   window. If, a grace period after the window last set out to load the
+  //   session, the automation bridge was never installed -- window.rstudio is
+  //   still the bootstrap's global function, or missing, rather than the
+  //   bridge object -- reload to refetch the bootstrap. A session that is
+  //   merely slow (bridge installed, ready still false) is left alone.
   //
   // Polling, rather than inspecting the window once, is what keeps this
   // right when the window changes underneath: the error page can go up just
   // after a blank window was seen, or interrupt the reload of one.
   const started = Date.now();
+  const remaining = () => Math.max(timeout - (Date.now() - started), 1);
   const grace = Math.min(20000, timeout);
-  let ready = false;
+  let opened = false;
+  let activePath: string | null = null;
+  let loadingSince = started;
   let reloaded = false;
   let retried = false;
   while (Date.now() - started < timeout) {
-    const showing = await page
-      .evaluate(() => {
+    // Every hop is optional: GWT's bootstrap (rstudio.nocache.js) defines a
+    // global function named `rstudio` seconds before ApplicationAutomation
+    // installs the bridge on it. The evaluate is bounded because it has no
+    // timeout of its own, and waits forever on a navigation that never
+    // commits.
+    const showing = await withDeadline(
+      page.evaluate(() => {
         const retryLink = document.querySelector('a#retry_url');
         return {
           ready: window.rstudio?.ready === true,
+          path: window.rstudio?.project?.path?.() ?? null,
           bridgeInstalled: typeof window.rstudio === 'object' && window.rstudio !== null,
           onConnectionErrorPage: retryLink !== null,
           canRetry: !!retryLink?.getAttribute('href'),
         };
-      })
-      .catch(() => null); // mid-navigation; look again
-    if (showing?.ready) {
-      ready = true;
+      }),
+      remaining(),
+      'waitForProjectOpen: inspecting the window',
+    ).catch(() => null); // mid-navigation; look again
+
+    if (showing) {
+      activePath = showing.path;
+    }
+    if (showing?.ready && isRequestedProject(showing.path)) {
+      opened = true;
       break;
     }
 
@@ -903,68 +935,27 @@ export async function waitForProjectOpen(
       if (showing.canRetry && !retried) {
         retried = true;
         console.log('waitForProjectOpen: connection error page showing after the switch; retrying once');
-        await page.locator('a#retry_url').click({ timeout: 30000 }).catch(() => {});
+        await page.locator('a#retry_url').click({ timeout: remaining() }).catch(() => {});
+        loadingSince = Date.now();
       }
-    } else if (showing && !showing.bridgeInstalled && !reloaded && Date.now() - started >= grace) {
+    } else if (showing && !showing.bridgeInstalled && !reloaded && Date.now() - loadingSince >= grace) {
       reloaded = true;
       console.log(`waitForProjectOpen: automation bridge missing ${grace}ms after the switch; reloading once`);
-      await page.reload({ timeout: 30000 }).catch(() => {});
+      await page.reload({ timeout: remaining() }).catch(() => {});
     }
 
     await page.waitForTimeout(100);
   }
 
-  // out of time: fail here, with the TimeoutError a wait for ready gives
-  if (!ready) {
-    await page.waitForFunction(() => window.rstudio?.ready === true, null, { timeout: 1000, polling: 50 });
-  }
-
-  // Observe ready and the target path together: the ready wait above can
-  // finish in the outgoing session if its deferred initialization completes
-  // during the switch. The incoming session can then publish its project
-  // path before its own deferred initialization has completed. Poll both so
-  // the helper's post-condition is "the bridge agrees this project is
-  // active" rather than "ready flipped true." Case-insensitive to match
-  // waitForActiveDocument's handling of HFS+ / NTFS, and like it, accepts
-  // the home-aliased form ("~/sub/proj.Rproj") the session reports for a
-  // project under the rsession's home directory -- e.g. a sandbox under
-  // %TEMP% on Windows, which lives in the user profile.
-  //
-  // Every hop is optional: a Desktop project switch navigates the window to
-  // the new session, and GWT's bootstrap (rstudio.nocache.js) defines a
-  // global function named `rstudio` seconds before ApplicationAutomation
-  // installs the bridge on it. Polling `rstudio.project.path()` unguarded
-  // throws there, and a predicate that throws rejects waitForFunction
-  // outright -- turning a routine reload into a hard failure that never
-  // reaches the diagnostic below.
-  try {
-    await page.waitForFunction(
-      (target) => {
-        const path = window.rstudio?.project?.path?.() ?? null;
-        if (window.rstudio?.ready !== true || path === null) return false;
-        const pp = path.replace(/\\/g, '/').toLowerCase();
-        const expected = target.replace(/\\/g, '/').toLowerCase();
-        return pp === expected
-          || (pp.startsWith('~/') && expected.endsWith(pp.slice(1)));
-      },
-      projectFilePath,
-      { timeout, polling: 100 },
+  // The target project never became ready. OpenProjectErrorEvent also sets
+  // ready=true, so report the active path to distinguish a failed switch
+  // from deferred initialization that has not finished.
+  if (!opened) {
+    throw new Error(
+      `waitForProjectOpen: session did not become ready with the active project ` +
+      `"${projectFilePath}" within ${timeout}ms (active project: ` +
+      `${activePath ?? 'none'}).`,
     );
-  } catch (err) {
-    // The target project never became ready. OpenProjectErrorEvent also
-    // sets ready=true, so report the active path to distinguish a failed
-    // switch from deferred initialization that has not finished.
-    if (err instanceof Error && err.name === 'TimeoutError') {
-      const actual = await page
-        .evaluate(() => window.rstudio?.project?.path?.() ?? null)
-        .catch(() => null);
-      throw new Error(
-        `waitForProjectOpen: session did not become ready with the active project ` +
-        `"${projectFilePath}" within ${timeout}ms (active project: ` +
-        `${actual ?? 'none'}).`,
-      );
-    }
-    throw err;
   }
 
   // The console-busy class can still be set briefly while the post-switch
