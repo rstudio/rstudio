@@ -858,13 +858,18 @@ export async function waitForProjectOpen(
 
   // A Desktop project switch navigates the window to the new session, and
   // GWT's bootstrap has no retry: if the main *.cache.js fails to load the
-  // window stays blank forever (run 34637770965 saw net::ERR_NO_BUFFER_SPACE
+  // workbench never starts (run 34637770965 saw net::ERR_NO_BUFFER_SPACE
   // on Windows, with `rstudio.nocache.js` loaded and nothing after it). So
   // if ready has not flipped within a grace period AND the automation bridge
   // was never installed -- window.rstudio is still the bootstrap's global
-  // function, or missing, rather than the bridge object -- reload once to
-  // refetch the bootstrap. A session that is merely slow (bridge installed,
-  // ready still false) is left alone.
+  // function, or missing, rather than the bridge object -- load the session
+  // once more to refetch the bootstrap. A session that is merely slow (bridge
+  // installed, ready still false) is left alone.
+  //
+  // What the window shows by then depends on the build. Desktop puts up its
+  // connection error page (rstudio#19791), which a reload would only show
+  // again; the page's Retry link is what loads the session. Builds from
+  // before that change, and Server, are left with a blank window to reload.
   const started = Date.now();
   const grace = Math.min(20000, timeout);
   const readyInGrace = await page
@@ -875,8 +880,18 @@ export async function waitForProjectOpen(
       .evaluate(() => typeof window.rstudio === 'object' && window.rstudio !== null)
       .catch(() => false);
     if (!bridgeInstalled) {
-      console.log(`waitForProjectOpen: automation bridge missing ${grace}ms after the switch; reloading once`);
-      await page.reload({ timeout: 30000 }).catch(() => {});
+      // the link gets its href from the main process once the page has loaded
+      const retryLink = page.locator('a#retry_url[href]:not([href=""])');
+      const onConnectionErrorPage = await retryLink
+        .waitFor({ state: 'attached', timeout: 2000 })
+        .then(() => true, () => false);
+      if (onConnectionErrorPage) {
+        console.log(`waitForProjectOpen: connection error page showing ${grace}ms after the switch; retrying once`);
+        await retryLink.click({ timeout: 30000 }).catch(() => {});
+      } else {
+        console.log(`waitForProjectOpen: automation bridge missing ${grace}ms after the switch; reloading once`);
+        await page.reload({ timeout: 30000 }).catch(() => {});
+      }
     }
     await page.waitForFunction(
       () => window.rstudio?.ready === true,
