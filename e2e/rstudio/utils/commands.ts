@@ -880,14 +880,15 @@ export async function waitForProjectOpen(
       .evaluate(() => typeof window.rstudio === 'object' && window.rstudio !== null)
       .catch(() => false);
     if (!bridgeInstalled) {
-      // the link gets its href from the main process once the page has loaded
-      const retryLink = page.locator('a#retry_url[href]:not([href=""])');
-      const onConnectionErrorPage = await retryLink
-        .waitFor({ state: 'attached', timeout: 2000 })
-        .then(() => true, () => false);
+      const onConnectionErrorPage = await page.locator('a#retry_url').count().then((n) => n > 0, () => false);
       if (onConnectionErrorPage) {
         console.log(`waitForProjectOpen: connection error page showing ${grace}ms after the switch; retrying once`);
-        await retryLink.click({ timeout: 30000 }).catch(() => {});
+        // the link is in the page from the start, but gets its href from the
+        // main process once the page has loaded; click() waits for it
+        await page
+          .locator('a#retry_url[href]:not([href=""])')
+          .click({ timeout: Math.max(timeout - (Date.now() - started), 1000) })
+          .catch(() => {});
       } else {
         console.log(`waitForProjectOpen: automation bridge missing ${grace}ms after the switch; reloading once`);
         await page.reload({ timeout: 30000 }).catch(() => {});
