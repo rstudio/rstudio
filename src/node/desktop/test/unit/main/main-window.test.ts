@@ -73,15 +73,18 @@ describe('MainWindow', () => {
       const globals = globalThis as Record<string, unknown>;
       const kSharedSecret = 'main-window-test-secret';
 
-      type Response = 'ok' | 'reset';
+      type Response = 'ok' | 'reset' | 'hold';
 
       // what the stand-in session does with each script request; 'reset'
       // drops the connection, the way software filtering localhost traffic
-      // does once the page's document has gone through
+      // does once the page's document has gone through, and 'hold' leaves the
+      // request unanswered until the test resets it
       let bootstrapScript: Response;
-      let compiledScript: Response;
-      let extraScript: Response;
+      let compiledScripts: Response;
+      let libraryScript: Response;
+      let held: http.IncomingMessage[];
       let pageLoads: number;
+      let scriptRequests: number;
 
       let sessionServer: http.Server;
       let pagesServer: http.Server;
@@ -89,22 +92,30 @@ describe('MainWindow', () => {
       let pagesUrl: string;
       let win: MainWindow | undefined;
 
+      // the host page asks for a library the workbench can start without,
+      // then for GWT's bootstrap script
       const hostPage = `<!DOCTYPE html><html><head><title>RStudio</title>
-        <script src="js/extra.js"></script>
+        <script src="js/library.min.js"></script>
         <script src="rstudio/rstudio.nocache.js"></script></head><body></body></html>`;
 
-      // GWT's bootstrap script fetches the compiled application from a script
-      // tag in a hidden iframe, once the page's document has loaded
+      // GWT's bootstrap script fetches the compiled application, and the
+      // scripts compiled in alongside it, from script tags in a hidden iframe,
+      // once the page's document has loaded
       const bootstrap = `
         var timer = setInterval(function () {
           if (!/loaded|complete/.test(document.readyState)) return;
           clearInterval(timer);
           var frame = document.createElement('iframe');
           document.body.appendChild(frame);
-          var script = frame.contentWindow.document.createElement('script');
-          script.src = new URL('rstudio/COMPILED.cache.js', location.href).href;
-          frame.contentWindow.document.body.appendChild(script);
+          ['rstudio/COMPILED.cache.js', 'rstudio/EDITOR.cache.js'].forEach(function (src) {
+            var script = frame.contentWindow.document.createElement('script');
+            script.src = new URL(src, location.href).href;
+            frame.contentWindow.document.body.appendChild(script);
+          });
         }, 10);`;
+
+      const connectPage = () =>
+        `<!DOCTYPE html><title>/connect</title><a id="retry_url" href="${sessionUrl}">Retry</a>`;
 
       async function listen(server: http.Server): Promise<string> {
         return new Promise((resolve) => {
@@ -113,8 +124,11 @@ describe('MainWindow', () => {
       }
 
       function sendScript(req: http.IncomingMessage, res: http.ServerResponse, response: Response, body: string) {
+        scriptRequests++;
         if (response === 'reset') {
           req.socket.resetAndDestroy();
+        } else if (response === 'hold') {
+          held.push(req);
         } else {
           res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(body);
         }
@@ -152,14 +166,17 @@ describe('MainWindow', () => {
               }
               res.writeHead(200, { 'Content-Type': 'text/html' }).end(hostPage);
               break;
-            case '/js/extra.js':
-              sendScript(req, res, extraScript, '');
+            case '/js/library.min.js':
+              sendScript(req, res, libraryScript, '');
               break;
             case '/rstudio/rstudio.nocache.js':
               sendScript(req, res, bootstrapScript, bootstrap);
               break;
             case '/rstudio/COMPILED.cache.js':
-              sendScript(req, res, compiledScript, 'window.parent.document.title = "workbench";');
+              sendScript(req, res, compiledScripts, 'window.parent.document.title = "workbench";');
+              break;
+            case '/rstudio/EDITOR.cache.js':
+              sendScript(req, res, compiledScripts, '');
               break;
             default:
               res.writeHead(404).end();
@@ -168,7 +185,8 @@ describe('MainWindow', () => {
 
         // the placeholder pages the desktop shows while retrying and on giving up
         pagesServer = http.createServer((req, res) => {
-          res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!DOCTYPE html><title>${req.url}</title>`);
+          const page = req.url === '/connect' ? connectPage() : `<!DOCTYPE html><title>${req.url}</title>`;
+          res.writeHead(200, { 'Content-Type': 'text/html' }).end(page);
         });
 
         sessionUrl = await listen(sessionServer);
@@ -195,9 +213,11 @@ describe('MainWindow', () => {
         globals.CONNECT_WINDOW_WEBPACK_ENTRY = `${pagesUrl}/connect`;
 
         bootstrapScript = 'ok';
-        compiledScript = 'ok';
-        extraScript = 'ok';
+        compiledScripts = 'ok';
+        libraryScript = 'ok';
+        held = [];
         pageLoads = 0;
+        scriptRequests = 0;
         win = new MainWindow(sessionUrl);
       });
 
@@ -221,11 +241,13 @@ describe('MainWindow', () => {
         return outcomes;
       }
 
+      const workbenchRan = () => win?.window.webContents.getTitle() === 'workbench';
+
       it('reports a successful load when every script arrives', async function () {
         this.timeout(15000);
         const outcomes = loadAndRecordOutcomes();
 
-        await waitFor('the compiled script to run', () => win?.window.webContents.getTitle() === 'workbench');
+        await waitFor('the compiled script to run', workbenchRan);
         await settle();
         assert.deepEqual(outcomes, [true]);
       });
@@ -240,31 +262,56 @@ describe('MainWindow', () => {
         assert.deepEqual(outcomes, [false]);
       });
 
-      it('reports a failed load when the compiled script is cut off after the page has loaded', async function () {
+      it('reports one failed load when the compiled scripts are cut off after the page has loaded', async function () {
         this.timeout(15000);
-        compiledScript = 'reset';
+        compiledScripts = 'hold';
         const outcomes = loadAndRecordOutcomes();
 
-        await waitFor('the load to be reported as failed', () => outcomes.includes(false));
+        await waitFor('the page to load and ask for both scripts', () => outcomes.length > 0 && held.length === 2);
+        assert.deepEqual(outcomes, [true]);
+
+        // Chromium asks again when a connection it was reusing is reset, so
+        // those requests have to be cut off as well
+        compiledScripts = 'reset';
+        held.forEach((req) => req.socket.resetAndDestroy());
+        await waitFor('the load to be reported as failed', () => outcomes.length > 1);
         await settle();
-        assert.strictEqual(outcomes.filter((ok) => !ok).length, 1);
-        assert.isFalse(outcomes[outcomes.length - 1]);
+        assert.deepEqual(outcomes, [true, false]);
       });
 
-      it('reports a page whose scripts all fail only once', async function () {
+      it('opens the workbench when a script it can start without is cut off', async function () {
         this.timeout(15000);
-        extraScript = 'reset';
-        bootstrapScript = 'reset';
+        libraryScript = 'reset';
         const outcomes = loadAndRecordOutcomes();
 
-        await waitFor('the load to finish', () => outcomes.length > 0);
+        await waitFor('the compiled script to run', workbenchRan);
         await settle();
-        assert.deepEqual(outcomes, [false]);
+        assert.deepEqual(outcomes, [true]);
       });
 
-      it('retries once, then shows the connection error page with the session still the retry target', async function () {
+      it('leaves a workbench that has initialized alone when a script is cut off', async function () {
+        this.timeout(15000);
+        const outcomes = loadAndRecordOutcomes();
+        await waitFor('the compiled script to run', workbenchRan);
+        win?.onWorkbenchInitialized();
+
+        // the workbench asks for another of its scripts, as it does for
+        // features that load on first use
+        compiledScripts = 'reset';
+        const requests = scriptRequests;
+        await win?.window.webContents.executeJavaScript(`
+          var script = document.createElement('script');
+          script.src = 'rstudio/EDITOR.cache.js';
+          document.head.appendChild(script);
+          undefined;`);
+        await waitFor('the script to be requested', () => scriptRequests > requests);
+        await settle();
+        assert.deepEqual(outcomes, [true]);
+      });
+
+      it('retries once, then shows the connection error page, whose Retry link starts over', async function () {
         this.timeout(30000);
-        compiledScript = 'reset';
+        compiledScripts = 'reset';
         const setErrorPageInfo = sinon.spy(appState().gwtCallback as GwtCallback, 'setErrorPageInfo');
         void win?.loadUrl(sessionUrl);
 
@@ -272,24 +319,37 @@ describe('MainWindow', () => {
         assert.strictEqual(pageLoads, 2);
         assert.strictEqual(setErrorPageInfo.lastCall.args[0].get('retry_url'), sessionUrl);
 
-        // following the page's Retry link is a fresh attempt, with the same handling
-        void win?.window.loadURL(sessionUrl);
+        // the session has to accept the request the link makes, and the load
+        // it starts is handled like the first
+        await win?.window.webContents.executeJavaScript('document.getElementById("retry_url").click()', true);
         await waitFor('the placeholder page', () => currentUrl() === `${pagesUrl}/loading`);
         await waitFor('the connection error page again', () => currentUrl() === `${pagesUrl}/connect`, 25000);
         assert.strictEqual(pageLoads, 4);
       });
 
-      // Kept last: a retry that succeeds leaves the module's count of reloads
-      // raised, so a later failure in this process would skip its retry.
-      it('loads the workbench when the retry succeeds', async function () {
+      it('retries each load of the workbench once', async function () {
         this.timeout(30000);
+        const visited: string[] = [];
+        win?.window.webContents.on('did-navigate', (_event, url) => visited.push(url));
+
+        // the first load fails, and its retry succeeds
         bootstrapScript = 'reset';
         void win?.loadUrl(sessionUrl);
-
         await waitFor('the placeholder page', () => currentUrl() === `${pagesUrl}/loading`);
         bootstrapScript = 'ok';
-        await waitFor('the compiled script to run', () => win?.window.webContents.getTitle() === 'workbench');
+        await waitFor('the compiled script to run', workbenchRan);
         assert.strictEqual(pageLoads, 2);
+        win?.onWorkbenchInitialized();
+
+        // so does a later load in the same window, such as a project switch
+        bootstrapScript = 'reset';
+        win?.window.webContents.reload();
+        await waitFor('the placeholder page again', () => currentUrl() === `${pagesUrl}/loading`);
+        bootstrapScript = 'ok';
+        await waitFor('the compiled script to run again', () => pageLoads === 4 && workbenchRan());
+        win?.onWorkbenchInitialized();
+
+        assert.notInclude(visited, `${pagesUrl}/connect`);
       });
     });
   }
@@ -362,11 +422,17 @@ describe('MainWindow', () => {
       ['a second script from a load that already failed', { didMainFrameLoadSuccessfully: false }, {}],
       // navigating away cancels the requests still in flight
       ['a request cancelled by a navigation', {}, { error: 'net::ERR_ABORTED' }],
-      ['a resource the workbench can start without', {}, { resourceType: 'image', url: `${sessionUrl}/images/x.png` }],
+      ['a resource that is not a script', {}, { resourceType: 'image', url: `${sessionUrl}/rstudio/clear.cache.gif` }],
+      ['a library the workbench can start without', {}, { url: `${sessionUrl}/js/diff.min.js` }],
+      ['a feature the workbench can start without', {}, { url: `${sessionUrl}/mathjax4/tex-mml-chtml.js` }],
       ["another window's request", {}, { webContentsId: 8 }],
       ['a request from a pane showing its own content', {}, { frame: {} as WebFrameMain }],
       ['a request whose frame is gone', {}, { frame: undefined }],
-      ['a script served by something other than the session', {}, { url: 'http://127.0.0.1:9876/rstudio/x.js' }],
+      [
+        'a script served by something other than the session',
+        {},
+        { url: 'http://127.0.0.1:9876/rstudio/rstudio.nocache.js' },
+      ],
       ['a request for a window that has been destroyed', { window: { isDestroyed: () => true } }, {}],
     ];
 

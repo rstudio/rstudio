@@ -90,6 +90,20 @@ function isSameOrigin(url: string, baseUrl?: string): boolean {
   }
 }
 
+// where the session serves the GWT module from
+const kGwtModulePath = '/rstudio/';
+
+/**
+ * Whether a URL is a script the workbench cannot start without: GWT's
+ * bootstrap script, the compiled application, or a script compiled in
+ * alongside it (the editor, for one). Anything else fetched during startup,
+ * such as MathJax, costs a feature when it is missing but still leaves a
+ * workbench that can be used.
+ */
+function isWorkbenchScript(url: string, baseUrl?: string): boolean {
+  return isSameOrigin(url, baseUrl) && new URL(url).pathname.startsWith(kGwtModulePath);
+}
+
 export class MainWindow extends GwtWindow {
   static FIRST_WORKBENCH_INITIALIZED = 'main-window-first_workbench_initialized';
   static URL_CHANGED = 'main-window-url_changed';
@@ -269,6 +283,10 @@ export class MainWindow extends GwtWindow {
     this.quitConfirmed = false;
     this.workbenchInitialized = true;
     this.isWorkbenchLoading = false;
+
+    // the next load of the workbench (a project switch, say) gets a retry of
+    // its own
+    reloadCount = 0;
     getEventBus().emit('main-window-loaded');
 
     this.executeJavaScript('window.desktopHooks.getActiveProjectName()')
@@ -553,7 +571,7 @@ export class MainWindow extends GwtWindow {
       details.resourceType !== 'script' ||
       details.error === 'net::ERR_ABORTED' ||
       details.frame !== this.window.webContents.mainFrame ||
-      !isSameOrigin(details.url, this.options.baseUrl)
+      !isWorkbenchScript(details.url, this.options.baseUrl)
     ) {
       return;
     }
