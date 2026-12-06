@@ -1,4 +1,4 @@
-import type { Frame, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { waitForConsoleIdle } from '../pages/console_pane.page';
 import type { Ace } from './ace';
 import { sleep } from './constants';
@@ -885,33 +885,24 @@ export async function waitForProjectOpen(
   //   as soon as it has its address (the main process fills that in once the
   //   page has loaded).
   // - Builds from before that change, and Server, are left with a blank
-  //   window. If the document in the window has still drawn nothing a grace
-  //   period after it loaded -- its body holds at most the hidden frame the
-  //   bootstrap runs the compiled application in -- reload to refetch the
-  //   bootstrap. A session that is merely slow has put up its progress
-  //   display, or its workbench, and is left alone.
+  //   window, or with whatever else was served in the workbench's place. If
+  //   no session has reported ready within a grace period of the switch,
+  //   reload. This is deliberately blunt, and is what this helper has always
+  //   done: nothing the window shows reliably tells a workbench that will
+  //   never start from one that is slow to, and reloading a slow one only
+  //   costs time.
   //
   // Polling, rather than inspecting the window once, is what keeps this
   // right when the window changes underneath: the error page can go up just
-  // after a blank window was seen, or interrupt the reload of one.
+  // after the window was looked at, or interrupt a reload.
   const started = Date.now();
   const remaining = () => Math.max(timeout - (Date.now() - started), 1);
   const grace = Math.min(20000, timeout / 3);
   let opened = false;
   let activePath: string | null = null;
+  let everReady = false;
   let reloaded = false;
   let retried = false;
-
-  // the grace period belongs to a document: the switch can spend most of one
-  // saving the outgoing project before the window navigates at all
-  let documentSince = started;
-  const onNavigated = (frame: Frame) => {
-    if (frame === page.mainFrame()) {
-      documentSince = Date.now();
-    }
-  };
-  page.on('framenavigated', onNavigated);
-
   while (Date.now() - started < timeout) {
     // Every hop is optional: GWT's bootstrap (rstudio.nocache.js) defines a
     // global function named `rstudio` seconds before ApplicationAutomation
@@ -924,17 +915,17 @@ export async function waitForProjectOpen(
         return {
           ready: window.rstudio?.ready === true,
           path: window.rstudio?.project?.path?.() ?? null,
-          blank: Array.from(document.body?.children ?? []).every((el) => ['IFRAME', 'SCRIPT'].includes(el.tagName)),
           onConnectionErrorPage: retryLink !== null,
           canRetry: !!retryLink?.getAttribute('href'),
         };
       }),
-      remaining(),
+      Math.min(remaining(), 5000),
       'waitForProjectOpen: inspecting the window',
     ).catch(() => null); // mid-navigation; look again
 
     if (showing) {
       activePath = showing.path;
+      everReady = everReady || showing.ready;
     }
     if (showing?.ready && isRequestedProject(showing.path)) {
       opened = true;
@@ -947,15 +938,14 @@ export async function waitForProjectOpen(
         console.log('waitForProjectOpen: connection error page showing after the switch; retrying once');
         await page.locator('a#retry_url').click({ timeout: remaining() }).catch(() => {});
       }
-    } else if (showing?.blank && !reloaded && Date.now() - documentSince >= grace) {
+    } else if (!everReady && !reloaded && Date.now() - started >= grace) {
       reloaded = true;
-      console.log(`waitForProjectOpen: window still blank ${grace}ms after the page loaded; reloading once`);
+      console.log(`waitForProjectOpen: no session ready ${grace}ms after the switch; reloading once`);
       await page.reload({ timeout: remaining() }).catch(() => {});
     }
 
     await page.waitForTimeout(100);
   }
-  page.off('framenavigated', onNavigated);
 
   // The target project never became ready. OpenProjectErrorEvent also sets
   // ready=true, so report the active path to distinguish a failed switch

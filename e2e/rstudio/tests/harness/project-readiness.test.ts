@@ -138,37 +138,38 @@ test('open follows the Retry link when the outgoing session reported ready first
 });
 
 // What a workbench document does as it starts: GWT's bootstrap defines a
-// global function named `rstudio` and adds a hidden frame to run the compiled
-// application in; the application draws its progress display, and later the
-// workbench; and the agent installs the bridge on the bootstrap's function.
-const kBootstrap = "function rstudio() {} document.body.appendChild(document.createElement('iframe')).id = 'rstudio';";
-const kDraw =
-  "document.body.insertAdjacentHTML('beforeend', '<div id=\"rstudio_console_input\"><textarea class=\"ace_text-input\"></textarea></div>');";
+// global function named `rstudio`, and the agent later installs the bridge
+// on that function.
+const kBootstrap = 'function rstudio() {}';
+const kConsole = '<div id="rstudio_console_input"><textarea class="ace_text-input"></textarea></div>';
 const installBridge = (ready: boolean, path: string) =>
   `rstudio.ready = ${ready}; rstudio.project = { path: function () { return '${path}'; }, open: function () {} };`;
+const workbench = (script: string) => `<!DOCTYPE html><title>workbench</title>${kConsole}<script>${script}</script>`;
 
-// Serves a workbench document per load of the window, and counts the loads.
-async function serveWorkbench(page: import('@playwright/test').Page, scriptForLoad: (load: number) => string) {
+// Serves a document per load of the window, and counts the loads.
+async function serveLoads(
+  page: import('@playwright/test').Page,
+  documentForLoad: (load: number) => { status?: number; body: string },
+) {
   const served = { loads: 0 };
   await page.route('http://workbench.test/', async (route) => {
     served.loads++;
-    await route.fulfill({
-      contentType: 'text/html',
-      body: `<!DOCTYPE html><title>workbench</title><body><script>${scriptForLoad(served.loads)}</script></body>`,
-    });
+    await route.fulfill({ contentType: 'text/html', ...documentForLoad(served.loads) });
   });
   await page.goto('http://workbench.test/');
   return served;
 }
 
 // In the tests below the helper is given 6 seconds, which makes its grace
-// period for a blank window 2 seconds.
+// period 2 seconds.
 
 test('open reports the project that is active when the requested one never opens', async ({ page }) => {
   // OpenProjectErrorEvent marks the session ready with its project unchanged.
   // The window must be left as it is, well past the grace period: a reload
   // would dismiss the error the session is showing.
-  const served = await serveWorkbench(page, () => `${kBootstrap} ${kDraw} ${installBridge(true, '/old/old.Rproj')}`);
+  const served = await serveLoads(page, () => ({
+    body: workbench(`${kBootstrap} ${installBridge(true, '/old/old.Rproj')}`),
+  }));
 
   await expect(openProject(page, '/new/new.Rproj', 6000)).rejects.toThrow(
     'did not become ready with the active project "/new/new.Rproj" within 6000ms (active project: /old/old.Rproj)',
@@ -176,36 +177,22 @@ test('open reports the project that is active when the requested one never opens
   expect(served.loads).toBe(1);
 });
 
-test('a window left blank is reloaded once', async ({ page }) => {
+test('a window whose workbench never starts is reloaded once', async ({ page }) => {
   // the first load gets no further than the bootstrap
-  const served = await serveWorkbench(page, (load) =>
-    load === 1 ? kBootstrap : `${kBootstrap} ${kDraw} ${installBridge(true, '/new/new.Rproj')}`,
-  );
+  const served = await serveLoads(page, (load) => ({
+    body: load === 1 ? workbench(kBootstrap) : workbench(`${kBootstrap} ${installBridge(true, '/new/new.Rproj')}`),
+  }));
 
   await waitForProjectOpen(page, '/new/new.Rproj', 6000);
   expect(served.loads).toBe(2);
 });
 
-test('a session that is slow to start is not reloaded', async ({ page }) => {
-  // the application draws its progress display at once, and the bridge
-  // appears only after the grace period
-  const served = await serveWorkbench(
-    page,
-    () => `${kBootstrap} ${kDraw} setTimeout(function () { ${installBridge(true, '/new/new.Rproj')} }, 3500);`,
-  );
-
-  await waitForProjectOpen(page, '/new/new.Rproj', 6000);
-  expect(served.loads).toBe(1);
-});
-
-test('the grace period for a blank window starts when its document loads', async ({ page }) => {
-  // The outgoing session takes 1.5 seconds to save before the window
-  // navigates, and the incoming one a second to draw anything: it is blank 2
-  // seconds after the switch began, but not 2 seconds after it loaded.
-  const served = await serveWorkbench(page, (load) =>
+test('a window showing something other than the workbench is reloaded once', async ({ page }) => {
+  // Server answers with its "offline" page while it cannot reach the session
+  const served = await serveLoads(page, (load) =>
     load === 1
-      ? `${kBootstrap} ${kDraw} ${installBridge(true, '/old/old.Rproj')} setTimeout(function () { location.reload(); }, 1500);`
-      : `${kBootstrap} setTimeout(function () { ${kDraw} ${installBridge(true, '/new/new.Rproj')} }, 1000);`,
+      ? { status: 503, body: '<!DOCTYPE html><title>RStudio</title><h1>RStudio is temporarily offline</h1>' }
+      : { body: workbench(`${kBootstrap} ${installBridge(true, '/new/new.Rproj')}`) },
   );
 
   await waitForProjectOpen(page, '/new/new.Rproj', 6000);
