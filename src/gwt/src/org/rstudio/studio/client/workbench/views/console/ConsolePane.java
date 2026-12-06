@@ -37,6 +37,7 @@ import org.rstudio.studio.client.workbench.views.console.Console.Language;
 import org.rstudio.studio.client.workbench.views.console.shell.Shell;
 import org.rstudio.studio.client.workbench.views.jobs.JobProgressPresenter;
 import org.rstudio.studio.client.workbench.views.jobs.model.LocalJobProgress;
+import org.rstudio.studio.client.workbench.views.source.SourceColumnManager;
 import org.rstudio.studio.client.workbench.ui.PaneManager;
 
 import com.google.gwt.aria.client.Roles;
@@ -73,7 +74,8 @@ public class ConsolePane extends WorkbenchPane
                       Commands commands,
                       Session session,
                       AriaLiveService ariaLive,
-                      Provider<PaneManager> pPaneManager)
+                      Provider<PaneManager> pPaneManager,
+                      Provider<SourceColumnManager> pSourceColumnManager)
    {
       // We pass no event bus here to prevent ActivatePaneEvent from being fired.
       // ActivatePaneEvent isn't necessary and causes an exception for the Console Pane.
@@ -97,7 +99,7 @@ public class ConsolePane extends WorkbenchPane
       // is always created during startup
       ensureWidget();
 
-      new Console(this, events, session, commands, pPaneManager);
+      new Console(this, events, session, commands, pPaneManager, pSourceColumnManager);
    }
 
    public void setWorkingDirectory(String directory)

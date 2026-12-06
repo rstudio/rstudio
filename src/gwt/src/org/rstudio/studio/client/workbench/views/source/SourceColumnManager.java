@@ -730,6 +730,22 @@ public class SourceColumnManager implements CommandPaletteEntrySource,
       return activeColumn_ != null && activeColumn_.getActiveEditor() != null;
    }
 
+   // Whether keyboard focus is in the editor of a script, whose code runs in
+   // the terminal rather than the console.
+   public boolean isScriptEditorFocused()
+   {
+      if (!hasActiveEditor())
+         return false;
+
+      EditingTarget target = activeColumn_.getActiveEditor();
+      TextFileType fileType = target.getTextFileType();
+      if (fileType == null || !fileType.isScript())
+         return false;
+
+      Element focused = DomUtils.getActiveElement();
+      return focused != null && target.asWidget().getElement().isOrHasChild(focused);
+   }
+
    public boolean isActiveEditor(EditingTarget editingTarget)
    {
       return hasActiveEditor() && activeColumn_.getActiveEditor() == editingTarget;
