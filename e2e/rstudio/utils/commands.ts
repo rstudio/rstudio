@@ -910,17 +910,22 @@ export async function waitForProjectOpen(
     // global function named `rstudio` seconds before ApplicationAutomation
     // installs the bridge on it. The evaluate is bounded because it has no
     // timeout of its own, and waits forever on a navigation that never
-    // commits.
+    // commits. The Retry link is followed in the same step that finds it, so
+    // that the window cannot move on to another page in between.
     const showing = await withDeadline(
-      page.evaluate(() => {
-        const retryLink = document.querySelector('a#retry_url');
+      page.evaluate((mayRetry) => {
+        const retryLink = document.querySelector<HTMLAnchorElement>('a#retry_url');
+        const followedRetry = mayRetry && !!retryLink?.getAttribute('href');
+        if (followedRetry) {
+          retryLink?.click();
+        }
         return {
           ready: window.rstudio?.ready === true,
           path: window.rstudio?.project?.path?.() ?? null,
           onConnectionErrorPage: retryLink !== null,
-          canRetry: !!retryLink?.getAttribute('href'),
+          followedRetry,
         };
-      }),
+      }, !retried),
       Math.min(remaining(), 5000),
       'waitForProjectOpen: inspecting the window',
     ).catch(() => null); // mid-navigation; look again
@@ -934,13 +939,12 @@ export async function waitForProjectOpen(
       break;
     }
 
-    if (showing?.onConnectionErrorPage) {
-      if (showing.canRetry && !retried) {
-        retried = true;
-        console.log('waitForProjectOpen: connection error page showing after the switch; retrying once');
-        await page.locator('a#retry_url').click({ timeout: remaining() }).catch(() => {});
-      }
-    } else if (!everReady && !reloaded && !retried && Date.now() - started >= grace) {
+    if (showing?.followedRetry) {
+      retried = true;
+      console.log('waitForProjectOpen: connection error page showing after the switch; retried once');
+    }
+    const onErrorPage = showing?.onConnectionErrorPage === true;
+    if (!onErrorPage && !everReady && !reloaded && !retried && Date.now() - started >= grace) {
       reloaded = true;
       console.log(`waitForProjectOpen: no session ready ${grace}ms after the switch; reloading once`);
       await page.reload({ timeout: remaining() }).catch(() => {});
