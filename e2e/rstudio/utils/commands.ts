@@ -890,7 +890,9 @@ export async function waitForProjectOpen(
   //   reload. This is deliberately blunt, and is what this helper has always
   //   done: nothing the window shows reliably tells a workbench that will
   //   never start from one that is slow to, and reloading a slow one only
-  //   costs time.
+  //   costs time. It is not used once Retry has been followed: that build
+  //   puts up the error page instead of leaving the window blank, and the
+  //   session the link loaded may be only a moment old.
   //
   // Polling, rather than inspecting the window once, is what keeps this
   // right when the window changes underneath: the error page can go up just
@@ -938,7 +940,7 @@ export async function waitForProjectOpen(
         console.log('waitForProjectOpen: connection error page showing after the switch; retrying once');
         await page.locator('a#retry_url').click({ timeout: remaining() }).catch(() => {});
       }
-    } else if (!everReady && !reloaded && Date.now() - started >= grace) {
+    } else if (!everReady && !reloaded && !retried && Date.now() - started >= grace) {
       reloaded = true;
       console.log(`waitForProjectOpen: no session ready ${grace}ms after the switch; reloading once`);
       await page.reload({ timeout: remaining() }).catch(() => {});

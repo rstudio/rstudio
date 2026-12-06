@@ -70,8 +70,12 @@ test('open requires ready and the requested project in the same session', async 
 // connection error page, with no bridge, until the page's Retry link is
 // followed. The link is in the page from the start, and gets its address a
 // moment later.
-async function installSwitchThatNeedsRetry(page: import('@playwright/test').Page, outgoingReportsReady: boolean) {
-  await page.evaluate((reportReady) => {
+async function installSwitchThatNeedsRetry(
+  page: import('@playwright/test').Page,
+  outgoingReportsReady: boolean,
+  timing = { errorPageAfter: 250, readyAfterRetry: 250 },
+) {
+  await page.evaluate(({ reportReady, errorPageAfter, readyAfterRetry }) => {
     const state = window as unknown as { retryClicks: string[] };
     state.retryClicks = [];
     let ready = false;
@@ -84,7 +88,7 @@ async function installSwitchThatNeedsRetry(page: import('@playwright/test').Page
           // and the window navigates only once that has been seen.
           ready = reportReady;
           if (!reportReady) {
-            setTimeout(() => showErrorPage(), 250);
+            setTimeout(() => showErrorPage(), errorPageAfter);
           }
           showErrorPage = () => {
             showErrorPage = () => {};
@@ -97,7 +101,7 @@ async function installSwitchThatNeedsRetry(page: import('@playwright/test').Page
               link.remove();
               setTimeout(() => {
                 window.rstudio = { ready: true, project: { path: () => target } } as typeof window.rstudio;
-              }, 250);
+              }, readyAfterRetry);
             };
             document.body.appendChild(link);
             setTimeout(() => link.setAttribute('href', '#session'), 500);
@@ -115,7 +119,7 @@ async function installSwitchThatNeedsRetry(page: import('@playwright/test').Page
       },
     });
     window.rstudio = bridge as unknown as typeof window.rstudio;
-  }, outgoingReportsReady);
+  }, { reportReady: outgoingReportsReady, ...timing });
 }
 
 const retryClicks = async (page: import('@playwright/test').Page) =>
@@ -133,6 +137,18 @@ test('open follows the Retry link when the outgoing session reported ready first
   await installSwitchThatNeedsRetry(page, true);
 
   await openProject(page, '/new/new.Rproj');
+  expect(await page.evaluate(() => window.rstudio!.project.path())).toBe('/new/new.Rproj');
+  expect(await retryClicks(page)).toEqual(['#session']);
+});
+
+test('open does not reload the session that a late Retry loaded', async ({ page }) => {
+  // With 6 seconds allowed, the helper would reload a window with no ready
+  // session after 2. Here the error page goes up at 1.3 seconds and has its
+  // address at 1.8, and the session the link loads is ready a second later.
+  // A reload would discard this page, and the session with it.
+  await installSwitchThatNeedsRetry(page, false, { errorPageAfter: 1300, readyAfterRetry: 1000 });
+
+  await openProject(page, '/new/new.Rproj', 6000);
   expect(await page.evaluate(() => window.rstudio!.project.path())).toBe('/new/new.Rproj');
   expect(await retryClicks(page)).toEqual(['#session']);
 });
