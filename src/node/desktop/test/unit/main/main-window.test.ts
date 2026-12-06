@@ -83,7 +83,11 @@ describe('MainWindow', () => {
       let compiledScripts: Response;
       let libraryScript: Response;
       let held: http.IncomingMessage[];
+
+      // the window's loads of the host page so far, and the ones (counting
+      // from 1) whose bootstrap script is cut off whatever bootstrapScript says
       let pageLoads: number;
+      let cutOffBootstrapOnLoads: number[];
       let scriptRequests: number;
 
       let sessionServer: http.Server;
@@ -170,7 +174,7 @@ describe('MainWindow', () => {
               sendScript(req, res, libraryScript, '');
               break;
             case '/rstudio/rstudio.nocache.js':
-              sendScript(req, res, bootstrapScript, bootstrap);
+              sendScript(req, res, cutOffBootstrapOnLoads.includes(pageLoads) ? 'reset' : bootstrapScript, bootstrap);
               break;
             case '/rstudio/COMPILED.cache.js':
               sendScript(req, res, compiledScripts, 'window.parent.document.title = "workbench";');
@@ -217,6 +221,7 @@ describe('MainWindow', () => {
         libraryScript = 'ok';
         held = [];
         pageLoads = 0;
+        cutOffBootstrapOnLoads = [];
         scriptRequests = 0;
         win = new MainWindow(sessionUrl);
       });
@@ -322,9 +327,11 @@ describe('MainWindow', () => {
         // the session has to accept the request the link makes, and the load
         // it starts is handled like the first
         await win?.window.webContents.executeJavaScript('document.getElementById("retry_url").click()', true);
-        await waitFor('the placeholder page', () => currentUrl() === `${pagesUrl}/loading`);
-        await waitFor('the connection error page again', () => currentUrl() === `${pagesUrl}/connect`, 25000);
-        assert.strictEqual(pageLoads, 4);
+        await waitFor(
+          'the connection error page again',
+          () => pageLoads === 4 && currentUrl() === `${pagesUrl}/connect`,
+          25000,
+        );
       });
 
       it('retries each load of the workbench once', async function () {
@@ -333,22 +340,23 @@ describe('MainWindow', () => {
         win?.window.webContents.on('did-navigate', (_event, url) => visited.push(url));
 
         // the first load fails, and its retry succeeds
-        bootstrapScript = 'reset';
+        cutOffBootstrapOnLoads = [1, 3];
         void win?.loadUrl(sessionUrl);
-        await waitFor('the placeholder page', () => currentUrl() === `${pagesUrl}/loading`);
-        bootstrapScript = 'ok';
-        await waitFor('the compiled script to run', workbenchRan);
-        assert.strictEqual(pageLoads, 2);
+        await waitFor('the compiled script to run', () => pageLoads === 2 && workbenchRan());
 
         // so does a later load in the same window, such as the workbench
         // reloading itself to apply a preference, or a project switch
-        bootstrapScript = 'reset';
         win?.window.webContents.reload();
-        await waitFor('the placeholder page again', () => currentUrl() === `${pagesUrl}/loading`);
-        bootstrapScript = 'ok';
         await waitFor('the compiled script to run again', () => pageLoads === 4 && workbenchRan());
 
-        assert.notInclude(visited, `${pagesUrl}/connect`);
+        assert.deepEqual(visited, [
+          `${sessionUrl}/`,
+          `${pagesUrl}/loading`,
+          `${sessionUrl}/`,
+          `${sessionUrl}/`,
+          `${pagesUrl}/loading`,
+          `${sessionUrl}/`,
+        ]);
       });
     });
   }
