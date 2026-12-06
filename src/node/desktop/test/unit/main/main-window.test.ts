@@ -339,15 +339,14 @@ describe('MainWindow', () => {
         bootstrapScript = 'ok';
         await waitFor('the compiled script to run', workbenchRan);
         assert.strictEqual(pageLoads, 2);
-        win?.onWorkbenchInitialized();
 
-        // so does a later load in the same window, such as a project switch
+        // so does a later load in the same window, such as the workbench
+        // reloading itself to apply a preference, or a project switch
         bootstrapScript = 'reset';
         win?.window.webContents.reload();
         await waitFor('the placeholder page again', () => currentUrl() === `${pagesUrl}/loading`);
         bootstrapScript = 'ok';
         await waitFor('the compiled script to run again', () => pageLoads === 4 && workbenchRan());
-        win?.onWorkbenchInitialized();
 
         assert.notInclude(visited, `${pagesUrl}/connect`);
       });

@@ -52,9 +52,6 @@ export function closeAllSatellites(mainWindow: BrowserWindow): void {
 declare const LOADING_WINDOW_WEBPACK_ENTRY: string;
 declare const CONNECT_WINDOW_WEBPACK_ENTRY: string;
 
-// number of times we've tried to reload in startup
-let reloadCount = 0;
-
 // amount of time to wait before each reload, in milliseconds
 const reloadWaitDuration = 200;
 
@@ -125,6 +122,11 @@ export class MainWindow extends GwtWindow {
   // true from the moment the main frame starts navigating to the session
   // until the workbench reports that it has initialized
   private isWorkbenchLoading = false;
+
+  // Each load of the workbench that fails is retried once. This is where that
+  // retry stands for the load in the main frame: not made, asked for (see
+  // reload()), or the load itself.
+  private retry: 'none' | 'requested' | 'loading' = 'none';
 
   constructor(url: string) {
     super({
@@ -208,6 +210,13 @@ export class MainWindow extends GwtWindow {
         this.didMainFrameLoadSuccessfully = true;
         this.didMainFrameFinishLoad = false;
         this.isWorkbenchLoading = isSameOrigin(url, this.options.baseUrl);
+
+        // any load of the workbench the desktop did not ask for as a retry
+        // (the first, the Retry link's, a reload by the workbench itself) is
+        // a new one, with a retry of its own
+        if (this.isWorkbenchLoading) {
+          this.retry = this.retry === 'requested' ? 'loading' : 'none';
+        }
       }
     });
 
@@ -283,10 +292,6 @@ export class MainWindow extends GwtWindow {
     this.quitConfirmed = false;
     this.workbenchInitialized = true;
     this.isWorkbenchLoading = false;
-
-    // the next load of the workbench (a project switch, say) gets a retry of
-    // its own
-    reloadCount = 0;
     getEventBus().emit('main-window-loaded');
 
     this.executeJavaScript('window.desktopHooks.getActiveProjectName()')
@@ -490,7 +495,7 @@ export class MainWindow extends GwtWindow {
     if (this.isErrorDisplayed) {
       return;
     }
-    reloadCount++;
+    this.retry = 'requested';
     this.loadUrl(this.options.baseUrl ?? '').catch((error: unknown) => logger().logError(error));
   }
 
@@ -501,7 +506,7 @@ export class MainWindow extends GwtWindow {
       // the session failed to launch and we're already showing
       // an error page to the user; nothing else to do here.
     } else {
-      if (reloadCount === 0) {
+      if (this.retry !== 'loading') {
         // the load failed, but we haven't yet received word that the
         // session has failed to load. let the user know that the R
         // session is still initializing, and then reload the page.
@@ -522,7 +527,6 @@ export class MainWindow extends GwtWindow {
             this.reload();
           });
       } else {
-        reloadCount = 0;
         this.onLoadFailed();
       }
     }
