@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openProject } from '@utils/commands';
+import { openProject, waitForProjectOpen } from '@utils/commands';
 import { closeProjectIfOpen } from '@utils/project';
 
 // Exercise the helpers against a controlled workbench lifecycle. Project
@@ -123,15 +123,72 @@ test('open follows the Retry link when the outgoing session reported ready first
   expect(await retryClicks(page)).toEqual(['#session']);
 });
 
-test('open reports the project that is active when the requested one never opens', async ({ page }) => {
-  await page.evaluate(() => {
-    window.rstudio = {
-      ready: true,
-      project: { path: () => '/old/old.Rproj', open: (_target: string) => {} },
-    } as typeof window.rstudio;
-  });
+// The agent installs the bridge on the global function named `rstudio` that
+// GWT's bootstrap defines, so that is what these documents do.
+const kBootstrap = 'function rstudio() {}';
+const kConsole = '<div id="rstudio_console_input"><textarea class="ace_text-input"></textarea></div>';
+const installBridge = (ready: boolean, path: string) =>
+  `rstudio.ready = ${ready}; rstudio.project = { path: function () { return '${path}'; }, open: function () {} };`;
 
-  await expect(openProject(page, '/new/new.Rproj', 1500)).rejects.toThrow(
-    'did not become ready with the active project "/new/new.Rproj" within 1500ms (active project: /old/old.Rproj)',
+// Serves a workbench document per load of the window, and counts the loads.
+async function serveWorkbench(page: import('@playwright/test').Page, scriptForLoad: (load: number) => string) {
+  const served = { loads: 0 };
+  await page.route('http://workbench.test/', async (route) => {
+    served.loads++;
+    await route.fulfill({
+      contentType: 'text/html',
+      body: `<!DOCTYPE html><title>workbench</title>${kConsole}<script>${scriptForLoad(served.loads)}</script>`,
+    });
+  });
+  await page.goto('http://workbench.test/');
+  return served;
+}
+
+test('open reports the project that is active when the requested one never opens', async ({ page }) => {
+  // OpenProjectErrorEvent marks the session ready with its project unchanged.
+  // The window must be left as it is, well past the grace period: a reload
+  // would dismiss the error the session is showing.
+  const served = await serveWorkbench(page, () => `${kBootstrap} ${installBridge(true, '/old/old.Rproj')}`);
+
+  await expect(openProject(page, '/new/new.Rproj', 3000)).rejects.toThrow(
+    'did not become ready with the active project "/new/new.Rproj" within 3000ms (active project: /old/old.Rproj)',
   );
+  expect(served.loads).toBe(1);
+});
+
+test('a window left blank after the switch is reloaded once', async ({ page }) => {
+  // the first load never gets as far as installing the bridge
+  const served = await serveWorkbench(page, (load) =>
+    load === 1 ? kBootstrap : `${kBootstrap} ${installBridge(true, '/new/new.Rproj')}`,
+  );
+
+  await waitForProjectOpen(page, '/new/new.Rproj', 6000);
+  expect(served.loads).toBe(2);
+});
+
+test('a session that is slow to become ready is not reloaded', async ({ page }) => {
+  // the bridge is installed at once, and deferred initialization outlasts
+  // the grace period (2 seconds of the 6 allowed)
+  const served = await serveWorkbench(
+    page,
+    () => `${kBootstrap} ${installBridge(false, '/new/new.Rproj')} setTimeout(function () { rstudio.ready = true; }, 3000);`,
+  );
+
+  await waitForProjectOpen(page, '/new/new.Rproj', 6000);
+  expect(served.loads).toBe(1);
+});
+
+test('the grace period for a blank window starts when its document loads', async ({ page }) => {
+  // The outgoing session takes 1.5 seconds to save before the window
+  // navigates, and the incoming one a second to install its bridge: it is
+  // still without one 2 seconds after the switch began, but not 2 seconds
+  // after it loaded.
+  const served = await serveWorkbench(page, (load) =>
+    load === 1
+      ? `${kBootstrap} ${installBridge(true, '/old/old.Rproj')} setTimeout(function () { location.reload(); }, 1500);`
+      : `${kBootstrap} setTimeout(function () { ${installBridge(true, '/new/new.Rproj')} }, 1000);`,
+  );
+
+  await waitForProjectOpen(page, '/new/new.Rproj', 6000);
+  expect(served.loads).toBe(2);
 });

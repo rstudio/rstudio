@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Frame, Page } from '@playwright/test';
 import { waitForConsoleIdle } from '../pages/console_pane.page';
 import type { Ace } from './ace';
 import { sleep } from './constants';
@@ -885,23 +885,34 @@ export async function waitForProjectOpen(
   //   as soon as it has its address (the main process fills that in once the
   //   page has loaded).
   // - Builds from before that change, and Server, are left with a blank
-  //   window. If, a grace period after the window last set out to load the
-  //   session, the automation bridge was never installed -- window.rstudio is
-  //   still the bootstrap's global function, or missing, rather than the
-  //   bridge object -- reload to refetch the bootstrap. A session that is
-  //   merely slow (bridge installed, ready still false) is left alone.
+  //   window. If the automation bridge is still missing a grace period after
+  //   the document in the window loaded, reload to refetch the bootstrap. A
+  //   session that is merely slow (bridge installed, ready still false) is
+  //   left alone. The bridge is recognized by what it provides: the agent
+  //   installs it on the global function named `rstudio` that the bootstrap
+  //   defines, so its type says nothing.
   //
   // Polling, rather than inspecting the window once, is what keeps this
   // right when the window changes underneath: the error page can go up just
   // after a blank window was seen, or interrupt the reload of one.
   const started = Date.now();
   const remaining = () => Math.max(timeout - (Date.now() - started), 1);
-  const grace = Math.min(20000, timeout);
+  const grace = Math.min(20000, timeout / 3);
   let opened = false;
   let activePath: string | null = null;
-  let loadingSince = started;
   let reloaded = false;
   let retried = false;
+
+  // the grace period belongs to a document: the switch can spend most of one
+  // saving the outgoing project before the window navigates at all
+  let documentSince = started;
+  const onNavigated = (frame: Frame) => {
+    if (frame === page.mainFrame()) {
+      documentSince = Date.now();
+    }
+  };
+  page.on('framenavigated', onNavigated);
+
   while (Date.now() - started < timeout) {
     // Every hop is optional: GWT's bootstrap (rstudio.nocache.js) defines a
     // global function named `rstudio` seconds before ApplicationAutomation
@@ -914,7 +925,7 @@ export async function waitForProjectOpen(
         return {
           ready: window.rstudio?.ready === true,
           path: window.rstudio?.project?.path?.() ?? null,
-          bridgeInstalled: typeof window.rstudio === 'object' && window.rstudio !== null,
+          bridgeInstalled: typeof window.rstudio?.project?.path === 'function',
           onConnectionErrorPage: retryLink !== null,
           canRetry: !!retryLink?.getAttribute('href'),
         };
@@ -936,16 +947,16 @@ export async function waitForProjectOpen(
         retried = true;
         console.log('waitForProjectOpen: connection error page showing after the switch; retrying once');
         await page.locator('a#retry_url').click({ timeout: remaining() }).catch(() => {});
-        loadingSince = Date.now();
       }
-    } else if (showing && !showing.bridgeInstalled && !reloaded && Date.now() - loadingSince >= grace) {
+    } else if (showing && !showing.bridgeInstalled && !reloaded && Date.now() - documentSince >= grace) {
       reloaded = true;
-      console.log(`waitForProjectOpen: automation bridge missing ${grace}ms after the switch; reloading once`);
+      console.log(`waitForProjectOpen: automation bridge missing ${grace}ms after the page loaded; reloading once`);
       await page.reload({ timeout: remaining() }).catch(() => {});
     }
 
     await page.waitForTimeout(100);
   }
+  page.off('framenavigated', onNavigated);
 
   // The target project never became ready. OpenProjectErrorEvent also sets
   // ready=true, so report the active path to distinguish a failed switch
