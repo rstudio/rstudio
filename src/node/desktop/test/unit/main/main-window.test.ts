@@ -81,14 +81,21 @@ describe('MainWindow', () => {
       // unanswered until the test deals with it
       let page: Response;
       let bootstrapScript: Response;
-      let compiledScripts: Response;
+      let compiledScript: Response;
       let libraryScript: Response;
+      let editorScript: Response;
       let heldPages: http.ServerResponse[];
       let heldScripts: http.IncomingMessage[];
 
-      // the window's loads of the host page, and its requests for scripts
+      // the window's loads of the host page so far, and the loads (counting
+      // from 1) on which the page is not valid HTTP, or its bootstrap script
+      // is cut off, whatever the settings above say
       let pageLoads: number;
-      let scriptRequests: number;
+      let garblePageOnLoads: number[];
+      let cutOffBootstrapOnLoads: number[];
+
+      // the scripts asked for so far, by path
+      let scriptRequests: string[];
 
       let sessionServer: http.Server;
       let pagesServer: http.Server;
@@ -103,21 +110,30 @@ describe('MainWindow', () => {
         <script src="js/library.min.js"></script>
         <script src="rstudio/rstudio.nocache.js"></script></head><body></body></html>`;
 
-      // GWT's bootstrap script fetches the compiled application, and the
-      // scripts compiled in alongside it, from script tags in a hidden iframe,
-      // once the page's document has loaded
+      // GWT's bootstrap script fetches the compiled application from a script
+      // tag in a hidden iframe, once the page's document has loaded
       const bootstrap = `
         var timer = setInterval(function () {
           if (!/loaded|complete/.test(document.readyState)) return;
           clearInterval(timer);
           var frame = document.createElement('iframe');
           document.body.appendChild(frame);
-          ['rstudio/COMPILED.cache.js', 'rstudio/EDITOR.cache.js'].forEach(function (src) {
-            var script = frame.contentWindow.document.createElement('script');
-            script.src = new URL(src, location.href).href;
-            frame.contentWindow.document.body.appendChild(script);
-          });
+          var script = frame.contentWindow.document.createElement('script');
+          script.src = new URL('rstudio/COMPILED.cache.js', location.href).href;
+          frame.contentWindow.document.body.appendChild(script);
         }, 10);`;
+
+      // the compiled application asks the session for its state, and loads
+      // the editor while it waits for the answer
+      const compiledApplication = `
+        var doc = window.parent.document;
+        doc.title = 'workbench';
+        var request = new XMLHttpRequest();
+        request.open('POST', new URL('rpc/client_init', doc.location.href).href);
+        request.send('{}');
+        var script = doc.createElement('script');
+        script.src = 'rstudio/EDITOR.cache.js';
+        doc.head.appendChild(script);`;
 
       const connectPage = () => `<!DOCTYPE html><title>connect</title><a id="retry_url" href="${sessionUrl}">Retry</a>`;
 
@@ -132,7 +148,7 @@ describe('MainWindow', () => {
       }
 
       function sendScript(req: http.IncomingMessage, res: http.ServerResponse, response: Response, body: string) {
-        scriptRequests++;
+        scriptRequests.push(req.url ?? '');
         if (response === 'reset') {
           req.socket.resetAndDestroy();
         } else if (response === 'hold') {
@@ -142,10 +158,11 @@ describe('MainWindow', () => {
         }
       }
 
-      // Cuts off the scripts being held. Chromium asks again when a connection
-      // it was reusing is reset, so those requests are cut off as well.
+      // Cuts off the compiled application while it is being held. Chromium
+      // asks again when a connection it was reusing is reset, so that request
+      // is cut off as well.
       function resetHeldScripts() {
-        compiledScripts = 'reset';
+        compiledScript = 'reset';
         heldScripts.forEach((req) => req.socket.resetAndDestroy());
       }
 
@@ -159,11 +176,13 @@ describe('MainWindow', () => {
         }
       }
 
-      // long enough for any further (unwanted) navigation to start
-      const settle = async () => new Promise((resolve) => setTimeout(resolve, 250));
+      // long enough for any further (unwanted) navigation to start, the wait
+      // before an automatic retry included
+      const settle = async () => new Promise((resolve) => setTimeout(resolve, 600));
 
       const currentUrl = () => win?.window.webContents.getURL() ?? '';
       const workbenchRan = () => win?.window.webContents.getTitle() === 'workbench';
+      const editorRequested = () => scriptRequests.includes('/rstudio/EDITOR.cache.js');
       const clickRetry = async () =>
         win?.window.webContents.executeJavaScript('document.getElementById("retry_url").click()', true);
 
@@ -177,7 +196,7 @@ describe('MainWindow', () => {
       before(async () => {
         sessionServer = http.createServer((req, res) => {
           // like the session, refuse anything that lacks the shared secret
-          // (the window's requests, that is; nothing else asks in these tests)
+          // (the desktop's own probes of the session among them)
           if (req.headers['x-shared-secret'] !== kSharedSecret) {
             res.writeHead(403).end();
             return;
@@ -186,7 +205,9 @@ describe('MainWindow', () => {
           switch (req.url) {
             case '/':
               pageLoads++;
-              if (page === 'hold') {
+              if (garblePageOnLoads.includes(pageLoads)) {
+                req.socket.end('this is not HTTP\r\n\r\n');
+              } else if (page === 'hold') {
                 heldPages.push(res);
               } else {
                 sendPage(res);
@@ -196,22 +217,27 @@ describe('MainWindow', () => {
               sendScript(req, res, libraryScript, '');
               break;
             case '/rstudio/rstudio.nocache.js':
-              sendScript(req, res, bootstrapScript, bootstrap);
+              sendScript(req, res, cutOffBootstrapOnLoads.includes(pageLoads) ? 'reset' : bootstrapScript, bootstrap);
               break;
             case '/rstudio/COMPILED.cache.js':
-              sendScript(req, res, compiledScripts, 'window.parent.document.title = "workbench";');
+              sendScript(req, res, compiledScript, compiledApplication);
               break;
             case '/rstudio/EDITOR.cache.js':
-              sendScript(req, res, compiledScripts, '');
+              sendScript(req, res, editorScript, '');
+              break;
+            case '/rpc/client_init':
+              res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}');
               break;
             default:
               res.writeHead(404).end();
           }
         });
 
-        // serves the connection error page, from an origin of its own
+        // serves the pages shown in place of the workbench, from an origin
+        // of their own
         pagesServer = http.createServer((req, res) => {
-          res.writeHead(200, { 'Content-Type': 'text/html' }).end(connectPage());
+          const body = req.url === '/connect' ? connectPage() : '<!DOCTYPE html><title>loading</title>';
+          res.writeHead(200, { 'Content-Type': 'text/html' }).end(body);
         });
 
         sessionUrl = await listen(sessionServer);
@@ -235,22 +261,27 @@ describe('MainWindow', () => {
         sinon.stub(ipcMain, 'on');
 
         sinon.stub(process, 'env').value({ ...process.env, RS_SHARED_SECRET: kSharedSecret });
+        globals.LOADING_WINDOW_WEBPACK_ENTRY = `${pagesUrl}/loading`;
         globals.CONNECT_WINDOW_WEBPACK_ENTRY = connectUrl;
 
         page = 'ok';
         bootstrapScript = 'ok';
-        compiledScripts = 'ok';
+        compiledScript = 'ok';
         libraryScript = 'ok';
+        editorScript = 'ok';
         heldPages = [];
         heldScripts = [];
         pageLoads = 0;
-        scriptRequests = 0;
+        garblePageOnLoads = [];
+        cutOffBootstrapOnLoads = [];
+        scriptRequests = [];
         win = new MainWindow(sessionUrl);
       });
 
       afterEach(() => {
         win?.window.destroy();
         win = undefined;
+        delete globals.LOADING_WINDOW_WEBPACK_ENTRY;
         delete globals.CONNECT_WINDOW_WEBPACK_ENTRY;
         sinon.restore();
         clearOptionsSingleton();
@@ -263,7 +294,10 @@ describe('MainWindow', () => {
         const visited = recordVisits();
         void win?.loadUrl(sessionUrl);
 
-        await waitFor('the compiled script to run', workbenchRan);
+        await waitFor(
+          'the compiled application to run and ask for the editor',
+          () => workbenchRan() && editorRequested(),
+        );
         await settle();
         assert.deepEqual(visited, [`${sessionUrl}/`]);
       });
@@ -281,15 +315,15 @@ describe('MainWindow', () => {
         assert.strictEqual(setErrorPageInfo.lastCall.args[0].get('retry_url'), sessionUrl);
       });
 
-      it('shows the connection error page once when the compiled scripts are cut off after the page has loaded', async function () {
+      it('shows the connection error page when the compiled application is cut off after the page has loaded', async function () {
         this.timeout(15000);
-        compiledScripts = 'hold';
+        compiledScript = 'hold';
         const visited = recordVisits();
         let loaded = false;
         win?.window.webContents.once('did-finish-load', () => (loaded = true));
         void win?.loadUrl(sessionUrl);
 
-        await waitFor('the page to load and ask for both scripts', () => loaded && heldScripts.length === 2);
+        await waitFor('the page to load and ask for the application', () => loaded && heldScripts.length === 1);
         assert.deepEqual(visited, [`${sessionUrl}/`]);
 
         resetHeldScripts();
@@ -298,46 +332,39 @@ describe('MainWindow', () => {
         assert.deepEqual(visited, [`${sessionUrl}/`, connectUrl]);
       });
 
-      it('opens the workbench when a script it can start without is cut off', async function () {
+      it('opens the workbench when a library the host page asks for is cut off', async function () {
         this.timeout(15000);
         libraryScript = 'reset';
         const visited = recordVisits();
         void win?.loadUrl(sessionUrl);
 
-        await waitFor('the compiled script to run', workbenchRan);
+        await waitFor('the compiled application to run', workbenchRan);
         await settle();
         assert.deepEqual(visited, [`${sessionUrl}/`]);
       });
 
-      it('leaves a workbench that has initialized alone when a script is cut off', async function () {
+      it('opens the workbench when a script the running application asks for is cut off', async function () {
         this.timeout(15000);
+        editorScript = 'reset';
         const visited = recordVisits();
         void win?.loadUrl(sessionUrl);
-        await waitFor('the compiled script to run', workbenchRan);
-        win?.onWorkbenchInitialized();
 
-        // the workbench asks for another of its scripts, as it does for
-        // features that load on first use
-        compiledScripts = 'reset';
-        const requests = scriptRequests;
-        await win?.window.webContents.executeJavaScript(`
-          var script = document.createElement('script');
-          script.src = 'rstudio/EDITOR.cache.js';
-          document.head.appendChild(script);
-          undefined;`);
-        await waitFor('the script to be requested', () => scriptRequests > requests);
+        await waitFor(
+          'the compiled application to run and ask for the editor',
+          () => workbenchRan() && editorRequested(),
+        );
         await settle();
         assert.deepEqual(visited, [`${sessionUrl}/`]);
       });
 
-      it('leaves a page that is being replaced alone when one of its scripts is cut off', async function () {
+      it('leaves a page that is being replaced alone when its application is cut off', async function () {
         this.timeout(15000);
-        compiledScripts = 'hold';
+        compiledScript = 'hold';
         const visited = recordVisits();
         void win?.loadUrl(sessionUrl);
-        await waitFor('the page to ask for both scripts', () => heldScripts.length === 2);
+        await waitFor('the page to ask for the application', () => heldScripts.length === 1);
 
-        // the workbench reloads itself, and its replacement is slow to arrive
+        // the page is reloaded, and its replacement is slow to arrive
         page = 'hold';
         win?.window.webContents.reload();
         await waitFor('the replacement to be asked for', () => heldPages.length === 1);
@@ -345,9 +372,9 @@ describe('MainWindow', () => {
         await settle();
         assert.deepEqual(visited, [`${sessionUrl}/`]);
 
-        compiledScripts = 'ok';
+        compiledScript = 'ok';
         heldPages.forEach(sendPage);
-        await waitFor('the compiled script to run', workbenchRan);
+        await waitFor('the compiled application to run', workbenchRan);
         await settle();
         assert.deepEqual(visited, [`${sessionUrl}/`, `${sessionUrl}/`]);
       });
@@ -356,19 +383,61 @@ describe('MainWindow', () => {
         this.timeout(30000);
         bootstrapScript = 'reset';
         const visited = recordVisits();
+        const errorPagesShown = () => visited.filter((url) => url === connectUrl).length;
         void win?.loadUrl(sessionUrl);
-        await waitFor('the connection error page', () => currentUrl() === connectUrl);
+        await waitFor('the connection error page', () => errorPagesShown() === 1);
 
         // the session has to accept the request the Retry link makes, and a
         // load that fails the same way ends up back here
         await clickRetry();
-        await waitFor('the connection error page again', () => pageLoads === 2 && currentUrl() === connectUrl);
+        await waitFor('the connection error page again', () => errorPagesShown() === 2);
 
         bootstrapScript = 'ok';
         await clickRetry();
-        await waitFor('the compiled script to run', workbenchRan);
+        await waitFor('the compiled application to run', workbenchRan);
         await settle();
         assert.deepEqual(visited, [`${sessionUrl}/`, connectUrl, `${sessionUrl}/`, connectUrl, `${sessionUrl}/`]);
+      });
+
+      it('stays put when the connection error page cannot be loaded either', async function () {
+        this.timeout(15000);
+        bootstrapScript = 'reset';
+
+        // nothing listens on this port, so the page fails to load at once
+        const unreachable = 'http://127.0.0.1:1/connect';
+        globals.CONNECT_WINDOW_WEBPACK_ENTRY = unreachable;
+        const started: string[] = [];
+        win?.window.webContents.on('did-start-navigation', (_event, url, _isInPlace, isMainFrame) => {
+          if (isMainFrame) {
+            started.push(url);
+          }
+        });
+        void win?.loadUrl(sessionUrl);
+
+        await waitFor('the connection error page to be asked for', () => started.includes(unreachable));
+        await settle();
+        assert.deepEqual(started, [sessionUrl + '/', unreachable]);
+        assert.strictEqual(pageLoads, 1);
+      });
+
+      it('retries a failed load of the document once for each visit to the connection error page', async function () {
+        this.timeout(30000);
+        const visited = recordVisits();
+
+        // the document fails to load, and on the automatic retry it arrives
+        // but its bootstrap script does not
+        garblePageOnLoads = [1, 3];
+        cutOffBootstrapOnLoads = [2];
+        void win?.loadUrl(sessionUrl);
+        await waitFor('the connection error page', () => visited.includes(connectUrl), 25000);
+        assert.strictEqual(pageLoads, 2);
+
+        // the load the Retry link starts fails as well, and is retried in turn
+        await clickRetry();
+        await waitFor('the compiled application to run', () => pageLoads === 4 && workbenchRan(), 25000);
+        await settle();
+        assert.strictEqual(pageLoads, 4);
+        assert.strictEqual(visited.filter((url) => url === connectUrl).length, 1);
       });
     });
   }
@@ -377,12 +446,13 @@ describe('MainWindow', () => {
     const sessionUrl = 'http://127.0.0.1:8787';
     const mainFrame = {} as WebFrameMain;
 
-    // a main window whose workbench is part-way through loading
-    function loadingWindow(state: Partial<Record<string, unknown>> = {}) {
+    // a main window whose workbench has yet to start running
+    function startingWindow(state: Partial<Record<string, unknown>> = {}) {
       return {
         window: { isDestroyed: () => false, webContents: { id: 7, mainFrame } },
         options: { baseUrl: sessionUrl },
-        isWorkbenchLoading: true,
+        isWorkbenchStarting: true,
+        isOwnRequest: MainWindow.prototype['isOwnRequest'],
         onLoadFailed: sinon.stub(),
         ...state,
       };
@@ -410,16 +480,25 @@ describe('MainWindow', () => {
       sinon.restore();
     });
 
-    it('fails the load for a workbench script that was cut off', () => {
-      const fake = loadingWindow();
+    it('fails the load when the bootstrap script was cut off', () => {
+      const fake = startingWindow();
       requestFailed(fake);
       assert.isTrue(fake.onLoadFailed.calledOnce);
     });
 
+    it('fails the load when the compiled application was cut off', () => {
+      const fake = startingWindow();
+      requestFailed(fake, {
+        url: `${sessionUrl}/rstudio/0123456789ABCDEF0123456789ABCDEF.cache.js`,
+        error: 'net::ERR_CONTENT_LENGTH_MISMATCH',
+      });
+      assert.isTrue(fake.onLoadFailed.calledOnce);
+    });
+
     it('fails a load once, however many of its scripts were cut off', () => {
-      const fake = loadingWindow();
+      const fake = startingWindow();
       requestFailed(fake);
-      requestFailed(fake, { url: `${sessionUrl}/rstudio/0123456789ABCDEF0123456789ABCDEF.cache.js` });
+      requestFailed(fake);
       assert.isTrue(fake.onLoadFailed.calledOnce);
     });
 
@@ -427,22 +506,21 @@ describe('MainWindow', () => {
       const nullLogger = new NullLogger();
       const logSpy = sinon.spy(nullLogger, 'logErrorMessage');
       setLogger(nullLogger);
-      requestFailed(loadingWindow());
+      requestFailed(startingWindow());
       assert.isTrue(logSpy.calledOnce);
       assert.include(logSpy.firstCall.args[0], `${sessionUrl}/rstudio/rstudio.nocache.js`);
       assert.include(logSpy.firstCall.args[0], 'net::ERR_CONNECTION_RESET');
     });
 
     const ignored: [string, Partial<Record<string, unknown>>, Partial<OnErrorOccurredListenerDetails>][] = [
-      // replacing a workbench that is already running would interrupt the user
-      ['a script that fails when the workbench is not loading', { isWorkbenchLoading: false }, {}],
+      // replacing a workbench that is running would cost more than the script
+      ['a script that fails once the application is running', { isWorkbenchStarting: false }, {}],
       // navigating away cancels the requests still in flight
       ['a request cancelled by a navigation', {}, { error: 'net::ERR_ABORTED' }],
       ['a resource that is not a script', {}, { resourceType: 'image', url: `${sessionUrl}/rstudio/clear.cache.gif` }],
       ['a library the workbench can start without', {}, { url: `${sessionUrl}/js/diff.min.js` }],
-      ['a feature the workbench can start without', {}, { url: `${sessionUrl}/mathjax4/tex-mml-chtml.js` }],
       ["another window's request", {}, { webContentsId: 8 }],
-      ['a request from a pane showing its own content', {}, { frame: {} as WebFrameMain }],
+      ['a request from a frame with a page of its own', {}, { frame: {} as WebFrameMain }],
       ['a request whose frame is gone', {}, { frame: undefined }],
       [
         'a script served by something other than the session',
@@ -454,7 +532,7 @@ describe('MainWindow', () => {
 
     for (const [what, state, details] of ignored) {
       it(`ignores ${what}`, () => {
-        const fake = loadingWindow(state);
+        const fake = startingWindow(state);
         requestFailed(fake, details);
         assert.isTrue(fake.onLoadFailed.notCalled);
       });

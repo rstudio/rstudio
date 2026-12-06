@@ -94,13 +94,12 @@ function isSameOrigin(url: string, baseUrl?: string): boolean {
 const kGwtModulePath = '/rstudio/';
 
 /**
- * Whether a URL is a script the workbench cannot start without: GWT's
- * bootstrap script, the compiled application, or a script compiled in
- * alongside it (the editor, for one). Anything else fetched during startup,
- * such as MathJax, costs a feature when it is missing but still leaves a
- * workbench that can be used.
+ * Whether a URL is served from the GWT module's directory, as the bootstrap
+ * script and the compiled application are. The libraries the host page also
+ * asks for are not: without one of those the workbench lacks a feature, but
+ * it starts.
  */
-function isWorkbenchScript(url: string, baseUrl?: string): boolean {
+function isGwtModuleUrl(url: string, baseUrl?: string): boolean {
   return isSameOrigin(url, baseUrl) && new URL(url).pathname.startsWith(kGwtModulePath);
 }
 
@@ -118,9 +117,9 @@ export class MainWindow extends GwtWindow {
   private isErrorDisplayed = false;
   private didMainFrameLoadSuccessfully = true;
 
-  // true while the page in the main frame is the workbench's and the
-  // workbench has yet to report that it has initialized
-  private isWorkbenchLoading = false;
+  // true while the page in the main frame is the workbench's and its compiled
+  // application has yet to start running
+  private isWorkbenchStarting = false;
 
   constructor(url: string) {
     super({
@@ -180,6 +179,12 @@ export class MainWindow extends GwtWindow {
     this.window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
       logger().logDebug(`${details.method} ${details.url} [${details.resourceType}]`);
 
+      // The compiled application's first act is to ask the session for its
+      // state, so a request made from script means that it is running.
+      if (this.isWorkbenchStarting && details.resourceType === 'xhr' && this.isOwnRequest(details)) {
+        this.isWorkbenchStarting = false;
+      }
+
       // If `details.frame.url` is defined, navigation is being triggered in the iframe
       // (e.g. clicking on an anchor tag within an iframe) as opposed to a request to load
       // the url from the iframe src
@@ -206,16 +211,19 @@ export class MainWindow extends GwtWindow {
       // the page in the main frame is on its way out (an in-place navigation
       // only changes the URL of the page that is there)
       if (isMainFrame && !isInPlace) {
-        this.isWorkbenchLoading = false;
+        this.isWorkbenchStarting = false;
       }
     });
 
     this.window.webContents.on('did-navigate', (event, url) => {
-      this.isWorkbenchLoading = isSameOrigin(url, this.options.baseUrl);
+      this.isWorkbenchStarting = isSameOrigin(url, this.options.baseUrl);
     });
 
+    // Only a failed load of the session is retried. A page shown in its place
+    // (the connection error page, say) that fails to load leaves nothing to
+    // retry, and asking for it again would only repeat the failure.
     this.window.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-      if (isMainFrame) {
+      if (isMainFrame && isSameOrigin(validatedURL, this.options.baseUrl)) {
         this.didMainFrameLoadSuccessfully = false;
       }
     });
@@ -284,7 +292,6 @@ export class MainWindow extends GwtWindow {
     // or reload for a new project context)
     this.quitConfirmed = false;
     this.workbenchInitialized = true;
-    this.isWorkbenchLoading = false;
     getEventBus().emit('main-window-loaded');
 
     this.executeJavaScript('window.desktopHooks.getActiveProjectName()')
@@ -520,7 +527,6 @@ export class MainWindow extends GwtWindow {
             this.reload();
           });
       } else {
-        reloadCount = 0;
         this.onLoadFailed();
       }
     }
@@ -530,6 +536,9 @@ export class MainWindow extends GwtWindow {
     if (this.isErrorDisplayed) {
       return;
     }
+
+    // a load started from the page's Retry link gets a retry of its own
+    reloadCount = 0;
 
     const vars = new Map<string, string>();
     vars.set('retry_url', this.options.baseUrl ?? '');
@@ -546,38 +555,38 @@ export class MainWindow extends GwtWindow {
    *
    * Software that filters localhost traffic (ad blockers, antivirus, VPN
    * clients) can cut off the session's responses after the page's document
-   * has gone through. Chromium reports such a page as loaded, but without its
-   * scripts the window stays blank (#19791).
+   * has gone through. Chromium reports such a page as loaded, but without
+   * GWT's bootstrap script and the compiled application the window stays
+   * blank (#19791).
    */
   onRequestFailed(details: OnErrorOccurredListenerDetails): void {
-    // the listener is registered on the session, which other windows share
-    // and which outlives this one
-    if (this.window.isDestroyed() || details.webContentsId !== this.window.webContents.id) {
+    // Once the compiled application is running, a script that fails to load
+    // costs a feature, and replacing the workbench would cost more.
+    if (!this.isWorkbenchStarting || !this.isOwnRequest(details)) {
       return;
     }
 
-    // Once the workbench is running, a script that fails to load costs one
-    // feature, and replacing the workbench would interrupt the user.
-    if (!this.isWorkbenchLoading) {
-      return;
-    }
-
-    // Requests cancelled by a navigation are not failures. Panes showing
-    // their own content (help, the viewer) load in frames of their own; GWT's
-    // script frame has no document of its own and reports as the main frame.
+    // Requests cancelled by a navigation are not failures. GWT's script frame
+    // has no document of its own, and reports as the main frame.
     if (
       details.resourceType !== 'script' ||
       details.error === 'net::ERR_ABORTED' ||
       details.frame !== this.window.webContents.mainFrame ||
-      !isWorkbenchScript(details.url, this.options.baseUrl)
+      !isGwtModuleUrl(details.url, this.options.baseUrl)
     ) {
       return;
     }
 
     // one report per page, however many of its scripts fail
-    this.isWorkbenchLoading = false;
+    this.isWorkbenchStarting = false;
     logger().logErrorMessage(`Failed to load ${details.url}: ${details.error}`);
     this.onLoadFailed();
+  }
+
+  // The web request listeners are registered on the session, which other
+  // windows share and which outlives this one.
+  private isOwnRequest(details: { webContentsId?: number }): boolean {
+    return !this.window.isDestroyed() && details.webContentsId === this.window.webContents.id;
   }
 
   setErrorDisplayed(): void {
