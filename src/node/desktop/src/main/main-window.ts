@@ -52,6 +52,9 @@ export function closeAllSatellites(mainWindow: BrowserWindow): void {
 declare const LOADING_WINDOW_WEBPACK_ENTRY: string;
 declare const CONNECT_WINDOW_WEBPACK_ENTRY: string;
 
+// number of times we've tried to reload in startup
+let reloadCount = 0;
+
 // amount of time to wait before each reload, in milliseconds
 const reloadWaitDuration = 200;
 
@@ -113,20 +116,11 @@ export class MainWindow extends GwtWindow {
 
   private sessionProcess?: ChildProcess;
   private isErrorDisplayed = false;
-
-  // state of the main frame's current page load: whether anything it needs
-  // has failed to load, and whether 'did-frame-finish-load' has been seen
   private didMainFrameLoadSuccessfully = true;
-  private didMainFrameFinishLoad = false;
 
-  // true from the moment the main frame starts navigating to the session
-  // until the workbench reports that it has initialized
+  // true while the page in the main frame is the workbench's and the
+  // workbench has yet to report that it has initialized
   private isWorkbenchLoading = false;
-
-  // Each load of the workbench that fails is retried once. This is where that
-  // retry stands for the load in the main frame: not made, asked for (the
-  // load failed, and reload() is about to run), or the load itself.
-  private retry: 'none' | 'requested' | 'loading' = 'none';
 
   constructor(url: string) {
     super({
@@ -204,20 +198,20 @@ export class MainWindow extends GwtWindow {
       }
     });
 
-    // an in-place navigation (a changed URL fragment) is not a new page load
     this.window.webContents.on('did-start-navigation', (event, url, isInPlace, isMainFrame) => {
-      if (isMainFrame && !isInPlace) {
+      if (isMainFrame) {
         this.didMainFrameLoadSuccessfully = true;
-        this.didMainFrameFinishLoad = false;
-        this.isWorkbenchLoading = isSameOrigin(url, this.options.baseUrl);
-
-        // any load of the workbench the desktop is not waiting to make as a
-        // retry (the first, the Retry link's, a reload by the workbench
-        // itself) is a new one, with a retry of its own
-        if (this.isWorkbenchLoading) {
-          this.retry = this.retry === 'requested' ? 'loading' : 'none';
-        }
       }
+
+      // the page in the main frame is on its way out (an in-place navigation
+      // only changes the URL of the page that is there)
+      if (isMainFrame && !isInPlace) {
+        this.isWorkbenchLoading = false;
+      }
+    });
+
+    this.window.webContents.on('did-navigate', (event, url) => {
+      this.isWorkbenchLoading = isSameOrigin(url, this.options.baseUrl);
     });
 
     this.window.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
@@ -239,7 +233,6 @@ export class MainWindow extends GwtWindow {
     // 'did-fail-load' and then pass that state along here.
     this.window.webContents.on('did-frame-finish-load', async (event, isMainFrame) => {
       if (isMainFrame) {
-        this.didMainFrameFinishLoad = true;
         this.menuCallback.cleanUpActions();
         this.onLoadFinished(this.didMainFrameLoadSuccessfully);
       }
@@ -491,14 +484,11 @@ export class MainWindow extends GwtWindow {
     // intentionally left blank
   }
 
-  /**
-   * Makes the retry of a failed load of the workbench, unless something else
-   * has loaded the workbench (or put up an error page) in the meantime.
-   */
   reload(): void {
-    if (this.isErrorDisplayed || this.retry !== 'requested') {
+    if (this.isErrorDisplayed) {
       return;
     }
+    reloadCount++;
     this.loadUrl(this.options.baseUrl ?? '').catch((error: unknown) => logger().logError(error));
   }
 
@@ -508,17 +498,12 @@ export class MainWindow extends GwtWindow {
     } else if (this.isErrorDisplayed) {
       // the session failed to launch and we're already showing
       // an error page to the user; nothing else to do here.
-    } else if (!this.isWorkbenchLoading) {
-      // a placeholder page failed to load, which leaves nothing to retry;
-      // asking for the page again would only repeat the failure
-      logger().logErrorMessage('A page shown in place of the workbench failed to load');
     } else {
-      if (this.retry !== 'loading') {
+      if (reloadCount === 0) {
         // the load failed, but we haven't yet received word that the
         // session has failed to load. let the user know that the R
         // session is still initializing, and then reload the page.
         startupCheckpoint('load-failed');
-        this.retry = 'requested';
         this.loadUrl(LOADING_WINDOW_WEBPACK_ENTRY, false).catch((error: unknown) => logger().logError(error));
         waitForUrlWithTimeout(this.options.baseUrl ?? '', reloadWaitDuration, reloadWaitDuration, 10)
           .then((error: Err) => {
@@ -535,6 +520,7 @@ export class MainWindow extends GwtWindow {
             this.reload();
           });
       } else {
+        reloadCount = 0;
         this.onLoadFailed();
       }
     }
@@ -555,7 +541,8 @@ export class MainWindow extends GwtWindow {
   }
 
   /**
-   * Treats a workbench script that could not be fetched as a failed page load.
+   * Shows the connection error page when a script the workbench cannot start
+   * without could not be fetched.
    *
    * Software that filters localhost traffic (ad blockers, antivirus, VPN
    * clients) can cut off the session's responses after the page's document
@@ -569,10 +556,9 @@ export class MainWindow extends GwtWindow {
       return;
     }
 
-    // Only while the workbench is loading, and only once per page load. Once
-    // the workbench is running, a script that fails to load costs one feature,
-    // and reloading would interrupt the user.
-    if (!this.isWorkbenchLoading || !this.didMainFrameLoadSuccessfully) {
+    // Once the workbench is running, a script that fails to load costs one
+    // feature, and replacing the workbench would interrupt the user.
+    if (!this.isWorkbenchLoading) {
       return;
     }
 
@@ -588,15 +574,10 @@ export class MainWindow extends GwtWindow {
       return;
     }
 
+    // one report per page, however many of its scripts fail
+    this.isWorkbenchLoading = false;
     logger().logErrorMessage(`Failed to load ${details.url}: ${details.error}`);
-    this.didMainFrameLoadSuccessfully = false;
-
-    // A script fetched while the document is parsed fails before
-    // 'did-frame-finish-load', whose handler then reports the failure. GWT
-    // fetches the compiled application afterwards.
-    if (this.didMainFrameFinishLoad) {
-      this.onLoadFinished(false);
-    }
+    this.onLoadFailed();
   }
 
   setErrorDisplayed(): void {

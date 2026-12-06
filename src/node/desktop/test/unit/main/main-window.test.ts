@@ -75,25 +75,26 @@ describe('MainWindow', () => {
 
       type Response = 'ok' | 'reset' | 'hold';
 
-      // what the stand-in session does with each script request; 'reset'
-      // drops the connection, the way software filtering localhost traffic
-      // does once the page's document has gone through, and 'hold' leaves the
-      // request unanswered until the test resets it
+      // what the stand-in session does with each request; 'reset' drops the
+      // connection, the way software filtering localhost traffic does once
+      // the page's document has gone through, and 'hold' leaves the request
+      // unanswered until the test deals with it
+      let page: Response;
       let bootstrapScript: Response;
       let compiledScripts: Response;
       let libraryScript: Response;
-      let held: http.IncomingMessage[];
+      let heldPages: http.ServerResponse[];
+      let heldScripts: http.IncomingMessage[];
 
-      // the window's loads of the host page so far, and the ones (counting
-      // from 1) whose bootstrap script is cut off whatever bootstrapScript says
+      // the window's loads of the host page, and its requests for scripts
       let pageLoads: number;
-      let cutOffBootstrapOnLoads: number[];
       let scriptRequests: number;
 
       let sessionServer: http.Server;
       let pagesServer: http.Server;
       let sessionUrl: string;
       let pagesUrl: string;
+      let connectUrl: string;
       let win: MainWindow | undefined;
 
       // the host page asks for a library the workbench can start without,
@@ -118,8 +119,7 @@ describe('MainWindow', () => {
           });
         }, 10);`;
 
-      const connectPage = () =>
-        `<!DOCTYPE html><title>/connect</title><a id="retry_url" href="${sessionUrl}">Retry</a>`;
+      const connectPage = () => `<!DOCTYPE html><title>connect</title><a id="retry_url" href="${sessionUrl}">Retry</a>`;
 
       async function listen(server: http.Server): Promise<string> {
         return new Promise((resolve) => {
@@ -127,15 +127,26 @@ describe('MainWindow', () => {
         });
       }
 
+      function sendPage(res: http.ServerResponse) {
+        res.writeHead(200, { 'Content-Type': 'text/html' }).end(hostPage);
+      }
+
       function sendScript(req: http.IncomingMessage, res: http.ServerResponse, response: Response, body: string) {
         scriptRequests++;
         if (response === 'reset') {
           req.socket.resetAndDestroy();
         } else if (response === 'hold') {
-          held.push(req);
+          heldScripts.push(req);
         } else {
           res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(body);
         }
+      }
+
+      // Cuts off the scripts being held. Chromium asks again when a connection
+      // it was reusing is reset, so those requests are cut off as well.
+      function resetHeldScripts() {
+        compiledScripts = 'reset';
+        heldScripts.forEach((req) => req.socket.resetAndDestroy());
       }
 
       async function waitFor(what: string, condition: () => boolean, timeoutMs = 10000): Promise<void> {
@@ -148,33 +159,44 @@ describe('MainWindow', () => {
         }
       }
 
-      // long enough for any further (unwanted) load reports to arrive
+      // long enough for any further (unwanted) navigation to start
       const settle = async () => new Promise((resolve) => setTimeout(resolve, 250));
 
       const currentUrl = () => win?.window.webContents.getURL() ?? '';
+      const workbenchRan = () => win?.window.webContents.getTitle() === 'workbench';
+      const clickRetry = async () =>
+        win?.window.webContents.executeJavaScript('document.getElementById("retry_url").click()', true);
+
+      // every page the window goes on to show
+      function recordVisits(): string[] {
+        const visited: string[] = [];
+        win?.window.webContents.on('did-navigate', (_event, url) => visited.push(url));
+        return visited;
+      }
 
       before(async () => {
         sessionServer = http.createServer((req, res) => {
           // like the session, refuse anything that lacks the shared secret
-          const isProbe = !req.headers['user-agent']?.includes('Electron');
-          if (!isProbe && req.headers['x-shared-secret'] !== kSharedSecret) {
+          // (the window's requests, that is; nothing else asks in these tests)
+          if (req.headers['x-shared-secret'] !== kSharedSecret) {
             res.writeHead(403).end();
             return;
           }
 
           switch (req.url) {
             case '/':
-              // the window's loads, not the desktop's probes of the session
-              if (!isProbe) {
-                pageLoads++;
+              pageLoads++;
+              if (page === 'hold') {
+                heldPages.push(res);
+              } else {
+                sendPage(res);
               }
-              res.writeHead(200, { 'Content-Type': 'text/html' }).end(hostPage);
               break;
             case '/js/library.min.js':
               sendScript(req, res, libraryScript, '');
               break;
             case '/rstudio/rstudio.nocache.js':
-              sendScript(req, res, cutOffBootstrapOnLoads.includes(pageLoads) ? 'reset' : bootstrapScript, bootstrap);
+              sendScript(req, res, bootstrapScript, bootstrap);
               break;
             case '/rstudio/COMPILED.cache.js':
               sendScript(req, res, compiledScripts, 'window.parent.document.title = "workbench";');
@@ -187,14 +209,14 @@ describe('MainWindow', () => {
           }
         });
 
-        // the placeholder pages the desktop shows while retrying and on giving up
+        // serves the connection error page, from an origin of its own
         pagesServer = http.createServer((req, res) => {
-          const page = req.url === '/connect' ? connectPage() : `<!DOCTYPE html><title>${req.url}</title>`;
-          res.writeHead(200, { 'Content-Type': 'text/html' }).end(page);
+          res.writeHead(200, { 'Content-Type': 'text/html' }).end(connectPage());
         });
 
         sessionUrl = await listen(sessionServer);
         pagesUrl = await listen(pagesServer);
+        connectUrl = `${pagesUrl}/connect`;
       });
 
       after(() => {
@@ -213,15 +235,15 @@ describe('MainWindow', () => {
         sinon.stub(ipcMain, 'on');
 
         sinon.stub(process, 'env').value({ ...process.env, RS_SHARED_SECRET: kSharedSecret });
-        globals.LOADING_WINDOW_WEBPACK_ENTRY = `${pagesUrl}/loading`;
-        globals.CONNECT_WINDOW_WEBPACK_ENTRY = `${pagesUrl}/connect`;
+        globals.CONNECT_WINDOW_WEBPACK_ENTRY = connectUrl;
 
+        page = 'ok';
         bootstrapScript = 'ok';
         compiledScripts = 'ok';
         libraryScript = 'ok';
-        held = [];
+        heldPages = [];
+        heldScripts = [];
         pageLoads = 0;
-        cutOffBootstrapOnLoads = [];
         scriptRequests = 0;
         win = new MainWindow(sessionUrl);
       });
@@ -229,7 +251,6 @@ describe('MainWindow', () => {
       afterEach(() => {
         win?.window.destroy();
         win = undefined;
-        delete globals.LOADING_WINDOW_WEBPACK_ENTRY;
         delete globals.CONNECT_WINDOW_WEBPACK_ENTRY;
         sinon.restore();
         clearOptionsSingleton();
@@ -237,66 +258,61 @@ describe('MainWindow', () => {
         new FilePath(configDirectory).removeIfExistsSync();
       });
 
-      // loads the stand-in session with the retry-and-error-page handling
-      // stubbed out, and returns the outcomes it was asked to handle
-      function loadAndRecordOutcomes(): boolean[] {
-        const outcomes: boolean[] = [];
-        sinon.stub(win as MainWindow, 'onLoadFinished').callsFake((ok: boolean) => void outcomes.push(ok));
-        void win?.loadUrl(sessionUrl);
-        return outcomes;
-      }
-
-      const workbenchRan = () => win?.window.webContents.getTitle() === 'workbench';
-
-      it('reports a successful load when every script arrives', async function () {
+      it('opens the workbench when every script arrives', async function () {
         this.timeout(15000);
-        const outcomes = loadAndRecordOutcomes();
+        const visited = recordVisits();
+        void win?.loadUrl(sessionUrl);
 
         await waitFor('the compiled script to run', workbenchRan);
         await settle();
-        assert.deepEqual(outcomes, [true]);
+        assert.deepEqual(visited, [`${sessionUrl}/`]);
       });
 
-      it('reports a failed load when the bootstrap script is cut off', async function () {
+      it('shows the connection error page when the bootstrap script is cut off', async function () {
         this.timeout(15000);
         bootstrapScript = 'reset';
-        const outcomes = loadAndRecordOutcomes();
+        const setErrorPageInfo = sinon.spy(appState().gwtCallback as GwtCallback, 'setErrorPageInfo');
+        const visited = recordVisits();
+        void win?.loadUrl(sessionUrl);
 
-        await waitFor('the load to finish', () => outcomes.length > 0);
+        await waitFor('the connection error page', () => currentUrl() === connectUrl);
         await settle();
-        assert.deepEqual(outcomes, [false]);
+        assert.deepEqual(visited, [`${sessionUrl}/`, connectUrl]);
+        assert.strictEqual(setErrorPageInfo.lastCall.args[0].get('retry_url'), sessionUrl);
       });
 
-      it('reports one failed load when the compiled scripts are cut off after the page has loaded', async function () {
+      it('shows the connection error page once when the compiled scripts are cut off after the page has loaded', async function () {
         this.timeout(15000);
         compiledScripts = 'hold';
-        const outcomes = loadAndRecordOutcomes();
+        const visited = recordVisits();
+        let loaded = false;
+        win?.window.webContents.once('did-finish-load', () => (loaded = true));
+        void win?.loadUrl(sessionUrl);
 
-        await waitFor('the page to load and ask for both scripts', () => outcomes.length > 0 && held.length === 2);
-        assert.deepEqual(outcomes, [true]);
+        await waitFor('the page to load and ask for both scripts', () => loaded && heldScripts.length === 2);
+        assert.deepEqual(visited, [`${sessionUrl}/`]);
 
-        // Chromium asks again when a connection it was reusing is reset, so
-        // those requests have to be cut off as well
-        compiledScripts = 'reset';
-        held.forEach((req) => req.socket.resetAndDestroy());
-        await waitFor('the load to be reported as failed', () => outcomes.length > 1);
+        resetHeldScripts();
+        await waitFor('the connection error page', () => currentUrl() === connectUrl);
         await settle();
-        assert.deepEqual(outcomes, [true, false]);
+        assert.deepEqual(visited, [`${sessionUrl}/`, connectUrl]);
       });
 
       it('opens the workbench when a script it can start without is cut off', async function () {
         this.timeout(15000);
         libraryScript = 'reset';
-        const outcomes = loadAndRecordOutcomes();
+        const visited = recordVisits();
+        void win?.loadUrl(sessionUrl);
 
         await waitFor('the compiled script to run', workbenchRan);
         await settle();
-        assert.deepEqual(outcomes, [true]);
+        assert.deepEqual(visited, [`${sessionUrl}/`]);
       });
 
       it('leaves a workbench that has initialized alone when a script is cut off', async function () {
         this.timeout(15000);
-        const outcomes = loadAndRecordOutcomes();
+        const visited = recordVisits();
+        void win?.loadUrl(sessionUrl);
         await waitFor('the compiled script to run', workbenchRan);
         win?.onWorkbenchInitialized();
 
@@ -311,110 +327,63 @@ describe('MainWindow', () => {
           undefined;`);
         await waitFor('the script to be requested', () => scriptRequests > requests);
         await settle();
-        assert.deepEqual(outcomes, [true]);
+        assert.deepEqual(visited, [`${sessionUrl}/`]);
       });
 
-      it('retries once, then shows the connection error page, whose Retry link starts over', async function () {
-        this.timeout(30000);
-        compiledScripts = 'reset';
-        const setErrorPageInfo = sinon.spy(appState().gwtCallback as GwtCallback, 'setErrorPageInfo');
+      it('leaves a page that is being replaced alone when one of its scripts is cut off', async function () {
+        this.timeout(15000);
+        compiledScripts = 'hold';
+        const visited = recordVisits();
         void win?.loadUrl(sessionUrl);
+        await waitFor('the page to ask for both scripts', () => heldScripts.length === 2);
 
-        await waitFor('the connection error page', () => currentUrl() === `${pagesUrl}/connect`, 25000);
-        assert.strictEqual(pageLoads, 2);
-        assert.strictEqual(setErrorPageInfo.lastCall.args[0].get('retry_url'), sessionUrl);
-
-        // the session has to accept the request the link makes, and the load
-        // it starts is handled like the first
-        await win?.window.webContents.executeJavaScript('document.getElementById("retry_url").click()', true);
-        await waitFor(
-          'the connection error page again',
-          () => pageLoads === 4 && currentUrl() === `${pagesUrl}/connect`,
-          25000,
-        );
-      });
-
-      it('retries each load of the workbench once', async function () {
-        this.timeout(30000);
-        const visited: string[] = [];
-        win?.window.webContents.on('did-navigate', (_event, url) => visited.push(url));
-
-        // the first load fails, and its retry succeeds
-        cutOffBootstrapOnLoads = [1, 3];
-        void win?.loadUrl(sessionUrl);
-        await waitFor('the compiled script to run', () => pageLoads === 2 && workbenchRan());
-
-        // so does a later load in the same window, such as the workbench
-        // reloading itself to apply a preference, or a project switch
+        // the workbench reloads itself, and its replacement is slow to arrive
+        page = 'hold';
         win?.window.webContents.reload();
-        await waitFor('the compiled script to run again', () => pageLoads === 4 && workbenchRan());
-
+        await waitFor('the replacement to be asked for', () => heldPages.length === 1);
+        resetHeldScripts();
         await settle();
-        assert.strictEqual(pageLoads, 4);
-        assert.notInclude(visited, `${pagesUrl}/connect`);
+        assert.deepEqual(visited, [`${sessionUrl}/`]);
+
+        compiledScripts = 'ok';
+        heldPages.forEach(sendPage);
+        await waitFor('the compiled script to run', workbenchRan);
+        await settle();
+        assert.deepEqual(visited, [`${sessionUrl}/`, `${sessionUrl}/`]);
       });
 
-      it('gives up when the connection error page cannot be loaded either', async function () {
+      it('loads the workbench again from the connection error page, with the same handling', async function () {
         this.timeout(30000);
-        compiledScripts = 'reset';
-
-        // nothing listens on this port, so the page fails to load at once
-        const connectUrl = 'http://127.0.0.1:1/connect';
-        globals.CONNECT_WINDOW_WEBPACK_ENTRY = connectUrl;
-        let attempts = 0;
-        win?.window.webContents.on('did-start-navigation', (_event, url, _isInPlace, isMainFrame) => {
-          if (isMainFrame && url === connectUrl) {
-            attempts++;
-          }
-        });
+        bootstrapScript = 'reset';
+        const visited = recordVisits();
         void win?.loadUrl(sessionUrl);
+        await waitFor('the connection error page', () => currentUrl() === connectUrl);
 
-        await waitFor('the connection error page to be asked for', () => attempts > 0, 25000);
+        // the session has to accept the request the Retry link makes, and a
+        // load that fails the same way ends up back here
+        await clickRetry();
+        await waitFor('the connection error page again', () => pageLoads === 2 && currentUrl() === connectUrl);
+
+        bootstrapScript = 'ok';
+        await clickRetry();
+        await waitFor('the compiled script to run', workbenchRan);
         await settle();
-        assert.strictEqual(attempts, 1);
-        assert.strictEqual(pageLoads, 2);
+        assert.deepEqual(visited, [`${sessionUrl}/`, connectUrl, `${sessionUrl}/`, connectUrl, `${sessionUrl}/`]);
       });
     });
   }
-
-  describe('reload', () => {
-    const retryingWindow = (retry: string) => ({
-      isErrorDisplayed: false,
-      options: { baseUrl: 'http://127.0.0.1:8787' },
-      retry,
-      loadUrl: sinon.stub().resolves(),
-    });
-
-    it('makes the retry that a failed load asked for', () => {
-      const fake = retryingWindow('requested');
-      MainWindow.prototype.reload.call(fake as unknown as MainWindow);
-      assert.isTrue(fake.loadUrl.calledOnceWithExactly('http://127.0.0.1:8787'));
-    });
-
-    // the wait before a retry can outlast the session it was waiting for;
-    // by then a replacement session may be up and running
-    it('leaves the workbench alone once another load of it has taken over', () => {
-      for (const retry of ['none', 'loading']) {
-        const fake = retryingWindow(retry);
-        MainWindow.prototype.reload.call(fake as unknown as MainWindow);
-        assert.isTrue(fake.loadUrl.notCalled, retry);
-      }
-    });
-  });
 
   describe('onRequestFailed', () => {
     const sessionUrl = 'http://127.0.0.1:8787';
     const mainFrame = {} as WebFrameMain;
 
-    // a main window part-way through loading the workbench
+    // a main window whose workbench is part-way through loading
     function loadingWindow(state: Partial<Record<string, unknown>> = {}) {
       return {
         window: { isDestroyed: () => false, webContents: { id: 7, mainFrame } },
         options: { baseUrl: sessionUrl },
         isWorkbenchLoading: true,
-        didMainFrameLoadSuccessfully: true,
-        didMainFrameFinishLoad: true,
-        onLoadFinished: sinon.stub(),
+        onLoadFailed: sinon.stub(),
         ...state,
       };
     }
@@ -444,14 +413,14 @@ describe('MainWindow', () => {
     it('fails the load for a workbench script that was cut off', () => {
       const fake = loadingWindow();
       requestFailed(fake);
-      assert.isTrue(fake.onLoadFinished.calledOnceWithExactly(false));
+      assert.isTrue(fake.onLoadFailed.calledOnce);
     });
 
-    it('leaves a load that has not finished to be reported when it does', () => {
-      const fake = loadingWindow({ didMainFrameFinishLoad: false });
+    it('fails a load once, however many of its scripts were cut off', () => {
+      const fake = loadingWindow();
       requestFailed(fake);
-      assert.isTrue(fake.onLoadFinished.notCalled);
-      assert.isFalse(fake.didMainFrameLoadSuccessfully);
+      requestFailed(fake, { url: `${sessionUrl}/rstudio/0123456789ABCDEF0123456789ABCDEF.cache.js` });
+      assert.isTrue(fake.onLoadFailed.calledOnce);
     });
 
     it('logs the script and the network error', () => {
@@ -465,9 +434,8 @@ describe('MainWindow', () => {
     });
 
     const ignored: [string, Partial<Record<string, unknown>>, Partial<OnErrorOccurredListenerDetails>][] = [
-      // reloading a workbench that is already running would interrupt the user
-      ['a script that fails once the workbench has initialized', { isWorkbenchLoading: false }, {}],
-      ['a second script from a load that already failed', { didMainFrameLoadSuccessfully: false }, {}],
+      // replacing a workbench that is already running would interrupt the user
+      ['a script that fails when the workbench is not loading', { isWorkbenchLoading: false }, {}],
       // navigating away cancels the requests still in flight
       ['a request cancelled by a navigation', {}, { error: 'net::ERR_ABORTED' }],
       ['a resource that is not a script', {}, { resourceType: 'image', url: `${sessionUrl}/rstudio/clear.cache.gif` }],
@@ -487,10 +455,8 @@ describe('MainWindow', () => {
     for (const [what, state, details] of ignored) {
       it(`ignores ${what}`, () => {
         const fake = loadingWindow(state);
-        const before = fake.didMainFrameLoadSuccessfully;
         requestFailed(fake, details);
-        assert.isTrue(fake.onLoadFinished.notCalled);
-        assert.strictEqual(fake.didMainFrameLoadSuccessfully, before);
+        assert.isTrue(fake.onLoadFailed.notCalled);
       });
     }
   });
