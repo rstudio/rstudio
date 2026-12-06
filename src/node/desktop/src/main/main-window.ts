@@ -14,7 +14,7 @@
  */
 
 import { ChildProcess } from 'child_process';
-import { BrowserWindow, dialog, session } from 'electron';
+import { BrowserWindow, dialog, OnErrorOccurredListenerDetails, session } from 'electron';
 
 import { Err, safeError } from '../core/err';
 import { logger } from '../core/logger';
@@ -82,6 +82,27 @@ async function preSeedAutomationCookies(targetUrl: string): Promise<void> {
   }
 }
 
+function isSameOrigin(url: string, baseUrl?: string): boolean {
+  try {
+    return new URL(url).origin === new URL(baseUrl ?? '').origin;
+  } catch {
+    return false;
+  }
+}
+
+// where the session serves the GWT module from
+const kGwtModulePath = '/rstudio/';
+
+/**
+ * Whether a URL is served from the GWT module's directory, as the bootstrap
+ * script and the compiled application are. The libraries the host page also
+ * asks for are not: without one of those the workbench lacks a feature, but
+ * it starts.
+ */
+function isGwtModuleUrl(url: string, baseUrl?: string): boolean {
+  return isSameOrigin(url, baseUrl) && new URL(url).pathname.startsWith(kGwtModulePath);
+}
+
 export class MainWindow extends GwtWindow {
   static FIRST_WORKBENCH_INITIALIZED = 'main-window-first_workbench_initialized';
   static URL_CHANGED = 'main-window-url_changed';
@@ -95,6 +116,10 @@ export class MainWindow extends GwtWindow {
   private sessionProcess?: ChildProcess;
   private isErrorDisplayed = false;
   private didMainFrameLoadSuccessfully = true;
+
+  // true while the page in the main frame is the workbench's and its compiled
+  // application has yet to start running
+  private isWorkbenchStarting = false;
 
   constructor(url: string) {
     super({
@@ -154,6 +179,12 @@ export class MainWindow extends GwtWindow {
     this.window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
       logger().logDebug(`${details.method} ${details.url} [${details.resourceType}]`);
 
+      // The compiled application's first act is to ask the session for its
+      // state, so a request made from script means that it is running.
+      if (this.isWorkbenchStarting && details.resourceType === 'xhr' && this.isOwnRequest(details)) {
+        this.isWorkbenchStarting = false;
+      }
+
       // If `details.frame.url` is defined, navigation is being triggered in the iframe
       // (e.g. clicking on an anchor tag within an iframe) as opposed to a request to load
       // the url from the iframe src
@@ -176,12 +207,33 @@ export class MainWindow extends GwtWindow {
       if (isMainFrame) {
         this.didMainFrameLoadSuccessfully = true;
       }
+
+      // the page in the main frame is on its way out (an in-place navigation
+      // only changes the URL of the page that is there)
+      if (isMainFrame && !isInPlace) {
+        this.isWorkbenchStarting = false;
+      }
     });
 
+    this.window.webContents.on('did-navigate', (event, url) => {
+      this.isWorkbenchStarting = isSameOrigin(url, this.options.baseUrl);
+    });
+
+    // Only a failed load of the session is retried. A page shown in its place
+    // (the connection error page, say) that fails to load leaves nothing to
+    // retry, and asking for it again would only repeat the failure.
     this.window.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-      if (isMainFrame) {
+      if (isMainFrame && isSameOrigin(validatedURL, this.options.baseUrl)) {
         this.didMainFrameLoadSuccessfully = false;
       }
+    });
+
+    // 'did-fail-load' only reports a page whose document failed to load. A
+    // page whose document arrived but whose scripts did not counts as loaded,
+    // and leaves the window blank, so watch for those failures as well
+    // (https://github.com/rstudio/rstudio/issues/19791)
+    this.window.webContents.session.webRequest.onErrorOccurred((details) => {
+      this.onRequestFailed(details);
     });
 
     // NOTE: This callback is called regardless of whether the frame's page was
@@ -265,17 +317,24 @@ export class MainWindow extends GwtWindow {
     return this.loadUrl(LOADING_WINDOW_WEBPACK_ENTRY, false);
   }
 
+  /**
+   * Loads a URL in the window. With updateBaseUrl false, the URL is a
+   * placeholder page shown in place of the session (which stays the base URL).
+   */
   async loadUrl(url: string, updateBaseUrl = true): Promise<void> {
-    // pass along the shared secret with every request
-    const filter = {
-      urls: [`${url}/*`],
-    };
-    session.defaultSession.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
-      details.requestHeaders['X-Shared-Secret'] = process.env.RS_SHARED_SECRET ?? '';
-      callback({ requestHeaders: details.requestHeaders });
-    });
-
     if (updateBaseUrl) {
+      // Pass along the shared secret with every request. Only one such
+      // listener can be registered, so a placeholder page must not claim it:
+      // the session refuses requests without the secret, including the ones
+      // made by following the connection error page's Retry link.
+      const filter = {
+        urls: [`${url}/*`],
+      };
+      session.defaultSession.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
+        details.requestHeaders['X-Shared-Secret'] = process.env.RS_SHARED_SECRET ?? '';
+        callback({ requestHeaders: details.requestHeaders });
+      });
+
       logger().logDebug(`Setting base URL: ${url}`);
       this.options.baseUrl = url;
     }
@@ -468,7 +527,6 @@ export class MainWindow extends GwtWindow {
             this.reload();
           });
       } else {
-        reloadCount = 0;
         this.onLoadFailed();
       }
     }
@@ -479,10 +537,56 @@ export class MainWindow extends GwtWindow {
       return;
     }
 
+    // a load started from the page's Retry link gets a retry of its own
+    reloadCount = 0;
+
     const vars = new Map<string, string>();
     vars.set('retry_url', this.options.baseUrl ?? '');
     appState().gwtCallback?.setErrorPageInfo(vars);
-    this.loadUrl(CONNECT_WINDOW_WEBPACK_ENTRY).catch((error: unknown) => logger().logError(error));
+
+    // the session stays the base URL, so that a load started from the page's
+    // Retry link carries the shared secret and is handled like any other
+    this.loadUrl(CONNECT_WINDOW_WEBPACK_ENTRY, false).catch((error: unknown) => logger().logError(error));
+  }
+
+  /**
+   * Shows the connection error page when a script the workbench cannot start
+   * without could not be fetched.
+   *
+   * Software that filters localhost traffic (ad blockers, antivirus, VPN
+   * clients) can cut off the session's responses after the page's document
+   * has gone through. Chromium reports such a page as loaded, but without
+   * GWT's bootstrap script and the compiled application the window stays
+   * blank (#19791).
+   */
+  onRequestFailed(details: OnErrorOccurredListenerDetails): void {
+    // Once the compiled application is running, a script that fails to load
+    // costs a feature, and replacing the workbench would cost more.
+    if (!this.isWorkbenchStarting || !this.isOwnRequest(details)) {
+      return;
+    }
+
+    // Requests cancelled by a navigation are not failures. GWT's script frame
+    // has no document of its own, and reports as the main frame.
+    if (
+      details.resourceType !== 'script' ||
+      details.error === 'net::ERR_ABORTED' ||
+      details.frame !== this.window.webContents.mainFrame ||
+      !isGwtModuleUrl(details.url, this.options.baseUrl)
+    ) {
+      return;
+    }
+
+    // one report per page, however many of its scripts fail
+    this.isWorkbenchStarting = false;
+    logger().logErrorMessage(`Failed to load ${details.url}: ${details.error}`);
+    this.onLoadFailed();
+  }
+
+  // The web request listeners are registered on the session, which other
+  // windows share and which outlives this one.
+  private isOwnRequest(details: { webContentsId?: number }): boolean {
+    return !this.window.isDestroyed() && details.webContentsId === this.window.webContents.id;
   }
 
   setErrorDisplayed(): void {
