@@ -64,6 +64,16 @@ bool isGithubRepository();
 
 core::Error initializeGit(const core::FilePath& workingDir);
 
+// Adds the entries RStudio wants ignored (.Rproj.user, and so on) to the
+// .gitignore at the root of a repository.
+//
+// A .gitignore that doesn't exist yet is created with a standard set of
+// entries; of those, only the Posit Assistant state directories are checked
+// against the ignore rules already in effect. One that exists is given just
+// the entries that those rules don't cover yet. Either way, an entry that
+// can't be checked is left out, and calling this again changes nothing.
+core::Error augmentGitIgnore(const core::FilePath& gitIgnoreFile);
+
 // Parses the output of 'git worktree list --porcelain' into one object per
 // worktree (path, head, branch, detached, bare, locked, prunable, is_main).
 core::json::Array parseWorktreeList(const std::string& output);
