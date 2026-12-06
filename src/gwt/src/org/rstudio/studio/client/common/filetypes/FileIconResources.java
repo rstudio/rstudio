@@ -158,6 +158,9 @@ public interface FileIconResources extends ClientBundle
    @Source("iconClojure_2x.png")
    ImageResource iconClojure2x();
 
+   @Source("iconCmake_2x.png")
+   ImageResource iconCmake2x();
+
    @Source("iconCoffee_2x.png")
    ImageResource iconCoffee2x();
 

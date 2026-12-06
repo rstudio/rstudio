@@ -337,6 +337,13 @@ public class TextFileType extends EditableFileType
       return null;
    }
 
+   // Whether a script of this type is run in the Terminal, rather than by
+   // system() in the R console
+   public boolean runsScriptInTerminal()
+   {
+      return false;
+   }
+
    public HashSet<AppCommand> getSupportedCommands(Commands commands)
    {
       HashSet<AppCommand> results = new HashSet<>();
