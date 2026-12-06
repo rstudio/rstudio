@@ -880,18 +880,25 @@ export async function waitForProjectOpen(
       .evaluate(() => typeof window.rstudio === 'object' && window.rstudio !== null)
       .catch(() => false);
     if (!bridgeInstalled) {
-      const onConnectionErrorPage = await page.locator('a#retry_url').count().then((n) => n > 0, () => false);
-      if (onConnectionErrorPage) {
-        console.log(`waitForProjectOpen: connection error page showing ${grace}ms after the switch; retrying once`);
+      const onConnectionErrorPage = async () =>
+        page.locator('a#retry_url').count().then((n) => n > 0, () => false);
+
+      if (!(await onConnectionErrorPage())) {
+        console.log(`waitForProjectOpen: automation bridge missing ${grace}ms after the switch; reloading once`);
+        await page.reload({ timeout: 30000 }).catch(() => {});
+      }
+
+      // Checked again after a reload: Desktop may have put the page up in the
+      // moment between the check above and the reload, which then only
+      // loaded the page again.
+      if (await onConnectionErrorPage()) {
+        console.log(`waitForProjectOpen: connection error page showing after the switch; retrying once`);
         // the link is in the page from the start, but gets its href from the
         // main process once the page has loaded; click() waits for it
         await page
           .locator('a#retry_url[href]:not([href=""])')
           .click({ timeout: Math.max(timeout - (Date.now() - started), 1000) })
           .catch(() => {});
-      } else {
-        console.log(`waitForProjectOpen: automation bridge missing ${grace}ms after the switch; reloading once`);
-        await page.reload({ timeout: 30000 }).catch(() => {});
       }
     }
     await page.waitForFunction(
