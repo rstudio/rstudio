@@ -151,7 +151,8 @@ COPY dependencies/windows 'C:\rstudio-tools\dependencies\windows'
 
 ENV DOCKER_IMAGE_BUILD=1
 WORKDIR C:/rstudio-tools/dependencies/windows
-RUN C:/rstudio-tools/dependencies/windows/install-dependencies.cmd
+# arm64: also the ARM64 libraries make-package.bat arm64 builds the ARM64 rsession with
+RUN C:/rstudio-tools/dependencies/windows/install-dependencies.cmd arm64
 ENV DOCKER_IMAGE_BUILD=
 
 #### this docker container will currently be used as a jenkins swarm slave, rather than instantiated on a swarm ####
