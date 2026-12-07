@@ -178,7 +178,7 @@ pipeline {
               "set \"rstudio_version_patch=${RSTUDIO_VERSION_PATCH}\" &&" +
               "set \"rstudio_version_suffix=${RSTUDIO_VERSION_SUFFIX}\" &&" +
               "set \"package_os=windows\" &&" +
-              "make-package.bat clean ${FLAVOR.toLowerCase()} &&" +
+              "make-package.bat clean ${FLAVOR.toLowerCase()} arm64 &&" +
               "cd ../.."
           }
         }
@@ -196,13 +196,17 @@ pipeline {
           environment {
             // rsession.dll carries the bulk of the session code and is loaded by
             // the rsession.exe / rsession-utf8.exe launcher stubs, so it needs a
-            // signature of its own; multiarch builds ship an x86 copy as well
+            // signature of its own; multiarch builds ship an x86 copy as well,
+            // and arm64 builds an ARM64 one
             EXECUTABLES = """^
               package\\win32\\build\\src\\cpp\\session\\rsession-utf8.exe ^
               package\\win32\\build\\src\\cpp\\session\\rsession.exe ^
               package\\win32\\build\\src\\cpp\\session\\rsession.dll ^
               package\\win32\\build\\src\\cpp\\session\\x86\\rsession.exe ^
               package\\win32\\build\\src\\cpp\\session\\x86\\rsession.dll ^
+              package\\win32\\build\\src\\cpp\\session\\arm64\\rsession-utf8.exe ^
+              package\\win32\\build\\src\\cpp\\session\\arm64\\rsession.exe ^
+              package\\win32\\build\\src\\cpp\\session\\arm64\\rsession.dll ^
               package\\win32\\build\\src\\cpp\\session\\consoleio\\consoleio.exe ^
               package\\win32\\build\\src\\cpp\\session\\postback\\rpostback.exe ^
               package\\win32\\build\\src\\cpp\\diagnostics\\diagnostics.exe ^
