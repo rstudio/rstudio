@@ -56,6 +56,10 @@ on:
         description: "Run only the build job (to seed the rstudio-tools / R-libs / sccache caches) and skip the e2e job."
         type: boolean
         default: false
+      run_r_tests:
+        description: "Also run the R tests (rstudio-tests --scope r) on the build. Only with build_from_source."
+        type: boolean
+        default: false
       post_pr_comment:
         description: "Post test results as a sticky comment on the PR. Pass true only from PR-triggered callers."
         type: boolean
@@ -96,6 +100,9 @@ on:
         type: boolean
         default: false
       build_only:
+        type: boolean
+        default: false
+      run_r_tests:
         type: boolean
         default: false
       post_pr_comment:
@@ -287,6 +294,17 @@ jobs:
           else
             ./make-package --arch=arm64 --build-dmg=0 --use-creds=0
           fi
+
+      # The R tests against this build, on request; Linux runs them in Jenkins.
+      - name: Run R tests
+        if: inputs.run_r_tests == true
+        working-directory: package/osx/build-arm64/src/cpp
+        run: |
+          if [ ! -x ./rstudio-tests ]; then
+            echo "::error::rstudio-tests isn't in package/osx/build-arm64/src/cpp"
+            exit 1
+          fi
+          ./rstudio-tests --scope r
 
       # Save only from main-scoped runs, and only on a key miss. A cache saved
       # from a PR run lands in that PR's merge-ref scope, which no other
