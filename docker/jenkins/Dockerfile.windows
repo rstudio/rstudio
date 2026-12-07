@@ -116,6 +116,14 @@ RUN `
 RUN $env:path += ';C:\R\R-3.6.3\bin\x64\' ;`
   [Environment]::SetEnvironmentVariable('Path', $env:path, [System.EnvironmentVariableTarget]::Machine);
 
+# install the ARM64 R that make-package.bat arm64 builds the ARM64 rsession against; not on the path
+RUN `
+  [System.Net.ServicePointManager]::SecurityProtocol = 3072 -bor 768 -bor 192 -bor 48; `
+  (New-Object System.Net.WebClient).DownloadFile('https://s3.amazonaws.com/rstudio-buildtools/R/R-4.4.0-win-arm64.zip', 'c:\R-4.4.0-win-arm64.zip') ;`
+  Expand-Archive c:\R-4.4.0-win-arm64.zip -DestinationPath 'C:\R\R-4.4.0-arm64' ;`
+  if (-Not (Test-Path 'C:\R\R-4.4.0-arm64\bin\R.dll')) { throw 'no bin\R.dll in C:\R\R-4.4.0-arm64' } ;`
+  Remove-Item c:\R-4.4.0-win-arm64.zip -Force
+
 # install smtools
 # TODO: remove the installation from the jenkinsfile once this is built into the base image
 RUN `
