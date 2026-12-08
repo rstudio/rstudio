@@ -90,6 +90,7 @@ set(CORE_SOURCE_FILES
    http/RequestParser.cpp
    http/Response.cpp
    http/SocketProxy.cpp
+   http/ReloadableCertificate.cpp
    http/Ssl.cpp
    http/SslContextCache.cpp
    http/URL.cpp
