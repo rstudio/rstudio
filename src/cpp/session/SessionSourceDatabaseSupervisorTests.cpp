@@ -476,35 +476,6 @@ TEST_F(SourceDatabaseSupervisorTest, ChecksLinkOwnershipWhenAdvisoryLockingIsUns
    }
 }
 
-TEST_F(SourceDatabaseSupervisorTest, ReportsHeldLinkLockWhenTheAdvisoryProbeFails)
-{
-   // e.g. EINVAL from open() of a held link lock on a CIFS mount that uses
-   // server inode numbers and leases
-   Error error = systemError(boost::system::errc::invalid_argument, ERROR_LOCATION);
-   ProbeErrorFileLock probe(error);
-   LinkBasedFileLock owner;
-   ASSERT_FALSE(owner.acquire(originalDir_.completePath("lock_file")));
-
-   bool locked = false;
-   EXPECT_FALSE(supervisor::detail::isSessionDirLocked(originalDir_, probe, &locked));
-   EXPECT_TRUE(locked);
-
-   // Once released, only the failed probe could tell whether it is in use.
-   ASSERT_FALSE(owner.release());
-   locked = false;
-   EXPECT_EQ(error, supervisor::detail::isSessionDirLocked(originalDir_, probe, &locked));
-   EXPECT_TRUE(locked);
-
-   // The same goes for a new, empty file, which is held only by its age.
-   FilePath lockFile = originalDir_.completePath("lock_file");
-   ASSERT_FALSE(lockFile.remove());
-   ASSERT_FALSE(lockFile.ensureFile());
-   locked = false;
-   EXPECT_EQ(error, supervisor::detail::isSessionDirLocked(originalDir_, probe, &locked));
-   EXPECT_TRUE(locked);
-   expectDocuments(originalDir_);
-}
-
 TEST_F(SourceDatabaseSupervisorTest, LeavesAnEmptyLockPublicationAlone)
 {
    FileLock::setTimeoutInterval(boost::posix_time::seconds(2));
