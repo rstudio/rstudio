@@ -105,4 +105,8 @@ public interface ChatConstants extends com.google.gwt.i18n.client.Messages {
     // Explain with Posit Assistant
     String explainNothingSelectedMessage();
     String explainFailedMessage(String error);
+
+    // Text for the chat input
+    String composerTextCopyMessage();
+    String composerTextCopyButton();
 }

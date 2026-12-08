@@ -50,8 +50,9 @@ enum class Delivery
    // Held until a backend finishes its handshake.
    Pending,
 
-   // The running backend does not accept the notification.
-   Unsupported
+   // The running backend does not accept the notification, so the client was
+   // asked to put the text in the chat input itself.
+   Client
 };
 
 // The value reported to the client for a Delivery.

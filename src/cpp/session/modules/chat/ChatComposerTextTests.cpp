@@ -93,5 +93,5 @@ TEST(ChatComposerText, DeliveryNames)
 {
    EXPECT_EQ("sent", deliveryName(Delivery::Sent));
    EXPECT_EQ("pending", deliveryName(Delivery::Pending));
-   EXPECT_EQ("unsupported", deliveryName(Delivery::Unsupported));
+   EXPECT_EQ("client", deliveryName(Delivery::Client));
 }

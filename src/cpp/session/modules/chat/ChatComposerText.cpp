@@ -33,11 +33,11 @@ std::string deliveryName(Delivery delivery)
          return "sent";
       case Delivery::Pending:
          return "pending";
-      case Delivery::Unsupported:
-         return "unsupported";
+      case Delivery::Client:
+         return "client";
    }
 
-   return "unsupported";
+   return "client";
 }
 
 json::Object queueComposerTextNotification(const std::string& text)

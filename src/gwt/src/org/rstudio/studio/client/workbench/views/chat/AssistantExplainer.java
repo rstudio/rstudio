@@ -50,8 +50,8 @@ import com.google.inject.Singleton;
 /**
  * Asks Posit Assistant to explain something the user pointed at: code in an
  * editor, text in the console, or an error. This class describes what was
- * pointed at; the session words the request (.rs.chat.explainPrompt) and puts
- * it in the chat input.
+ * pointed at; the session words the request (.rs.chat.explainPrompt) and sees
+ * that it reaches the chat input.
  */
 @Singleton
 public class AssistantExplainer
@@ -106,8 +106,8 @@ public class AssistantExplainer
          @Override
          public void onResponseReceived(JsObject response)
          {
-            // the session tells the user itself when the installed Posit
-            // Assistant can't take the request
+            // nothing more to do: a request that the session can't hand to
+            // Posit Assistant comes back as a ChatComposerTextEvent
          }
 
          @Override

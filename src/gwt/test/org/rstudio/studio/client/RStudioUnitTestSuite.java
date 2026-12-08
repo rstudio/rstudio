@@ -83,6 +83,7 @@ import org.rstudio.studio.client.workbench.prefs.model.PrefsTests;
 import org.rstudio.studio.client.workbench.views.environment.dataimport.model.DataImportPreviewResponseTests;
 import org.rstudio.studio.client.workbench.views.jobs.model.JobManagerTests;
 import org.rstudio.studio.client.workbench.views.jobs.view.JobsListTests;
+import org.rstudio.studio.client.workbench.views.chat.AssistantComposerTests;
 import org.rstudio.studio.client.workbench.views.chat.AssistantExplainerTests;
 import org.rstudio.studio.client.workbench.views.chat.PositAiInstallManagerTests;
 import org.rstudio.studio.client.workbench.views.output.lint.model.LintItemTests;
@@ -181,6 +182,7 @@ public class RStudioUnitTestSuite extends GWTTestSuite
       suite.addTestSuite(CodeSearchSuggestionTests.class);
       suite.addTestSuite(CommandShortcutReferenceTests.class);
       suite.addTestSuite(LintItemTests.class);
+      suite.addTestSuite(AssistantComposerTests.class);
       suite.addTestSuite(AssistantExplainerTests.class);
       suite.addTestSuite(PositAiInstallManagerTests.class);
       suite.addTestSuite(PackageLinkColumnTests.class);

@@ -863,6 +863,7 @@ public class ElementIds
 
    // Chat pane
    public final static String CHAT_RETURN_TO_MAIN_BUTTON = "chat_return_to_main_button";
+   public final static String CHAT_SATELLITE_FRAME = "chat_satellite_frame";
 
    // TextEntryModalDialog
    public final static String TEXT_ENTRY = "text_entry";

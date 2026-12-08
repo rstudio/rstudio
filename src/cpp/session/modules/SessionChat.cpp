@@ -1110,21 +1110,22 @@ void sendComposerText(core::system::ProcessOperations& ops,
    }
 }
 
-void reportComposerTextUnsupported()
+// For a backend that doesn't accept the notification: the client puts the
+// text in the chat input of the page it shows (ChatComposerTextEvent).
+void handComposerTextToClient(const std::string& text)
 {
-   WLOG("Posit Assistant {} does not accept {}",
+   DLOG("Posit Assistant {} does not accept {}; handing text to the client: length={}",
         s_positAssistantVersion,
-        chat_composer::kQueueComposerTextMethod);
+        chat_composer::kQueueComposerTextMethod,
+        text.size());
 
-   module_context::showMessage(
-      2,  // MSG_WARNING
-      "Posit Assistant",
-      "This version of Posit Assistant can't receive text from RStudio. "
-      "Update Posit Assistant, then try again.");
+   json::Object data;
+   data["text"] = text;
+   module_context::enqueClientEvent(ClientEvent(client_events::kChatComposerText, data));
 }
 
 // Hands text to the backend's chat input, or holds it until a backend is
-// ready. Tells the user when the running backend can't take it.
+// ready. A backend that can't take it leaves the job to the client.
 chat_composer::Delivery deliverComposerText(const std::string& text)
 {
    boost::shared_ptr<core::system::ProcessOperations> ops = s_chatBackendOps;
@@ -1138,8 +1139,8 @@ chat_composer::Delivery deliverComposerText(const std::string& text)
 
    if (!peerAdvertisesCapability(chat_composer::kQueueComposerTextMethod))
    {
-      reportComposerTextUnsupported();
-      return chat_composer::Delivery::Unsupported;
+      handComposerTextToClient(text);
+      return chat_composer::Delivery::Client;
    }
 
    sendComposerText(*ops, text);
@@ -1158,14 +1159,14 @@ void onHandshakeComplete(core::system::ProcessOperations& ops)
    if (texts.empty())
       return;
 
-   if (!peerAdvertisesCapability(chat_composer::kQueueComposerTextMethod))
-   {
-      reportComposerTextUnsupported();
-      return;
-   }
-
+   bool accepted = peerAdvertisesCapability(chat_composer::kQueueComposerTextMethod);
    for (const std::string& text : texts)
-      sendComposerText(ops, text);
+   {
+      if (accepted)
+         sendComposerText(ops, text);
+      else
+         handComposerTextToClient(text);
+   }
 }
 
 void drainNotificationQueueForExecution(core::system::ProcessOperations& ops,
