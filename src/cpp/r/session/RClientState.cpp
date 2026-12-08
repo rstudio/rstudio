@@ -40,7 +40,8 @@ const char * const kTemporaryExt = ".temporary";
 const char * const kPersistentExt = ".persistent";
 const char * const kProjPersistentExt = ".pper";
    
-void putState(const std::string& scope, 
+// Returns whether this gave the entry a value other than the one it had.
+bool putState(const std::string& scope,
               const std::string& entryName,
               const json::Value& entryValue,
               json::Object* pStateContainer)
@@ -54,64 +55,110 @@ void putState(const std::string& scope,
    }
    const json::Value& scopeValue = pStateContainer->operator[](scope);
    json::Object scopeObject = scopeValue.getObject();
-   
+
+   // the client also sends values that are the same as before
+   json::Object::Iterator entryPos = scopeObject.find(entryName);
+   if (entryPos != scopeObject.end() && (*entryPos).getValue() == entryValue)
+      return false;
+
    // insert the value into the scope
    scopeObject.insert(entryName, entryValue);
+   return true;
 }
 
-void putState(const std::string& scope,
-              const json::Object::Member& entry,
-              json::Object* pStateContainer)
-{
-   putState(scope, entry.getName(), entry.getValue(), pStateContainer);
-}
-   
-void mergeStateScope(const json::Object::Member& scopeMember,
-                     json::Object* pTargetState)
-{
-   const std::string& scope = scopeMember.getName();
-   const json::Value& value = scopeMember.getValue();
-   if ( value.isObject() )
-   {
-      const json::Object& stateObject = value.getObject();
-      std::for_each(stateObject.begin(),
-                    stateObject.end(),
-                    boost::bind(putState, scope, _1, pTargetState));
-   }
-   else
-   {
-      LOG_WARNING_MESSAGE("set_client_state call sent non json object data");
-   }
-}
-                     
-   
+// Merge sourceState into pTargetState. The scopes this changes there are
+// added to pChangedScopes, when given.
 void mergeState(const json::Object& sourceState,
-                json::Object* pTargetState)
+                json::Object* pTargetState,
+                std::set<std::string>* pChangedScopes = nullptr)
 {
-   std::for_each(sourceState.begin(), 
-                 sourceState.end(),
-                 boost::bind(mergeStateScope, _1, pTargetState));
+   for (const json::Object::Member& scopeMember : sourceState)
+   {
+      const std::string& scope = scopeMember.getName();
+      const json::Value& value = scopeMember.getValue();
+      if (!value.isObject())
+      {
+         LOG_WARNING_MESSAGE("set_client_state call sent non json object data");
+         continue;
+      }
+
+      const json::Object& stateObject = value.getObject();
+      for (const json::Object::Member& entry : stateObject)
+      {
+         bool changed = putState(scope, entry.getName(), entry.getValue(), pTargetState);
+         if (changed && pChangedScopes != nullptr)
+            pChangedScopes->insert(scope);
+      }
+   }
 }
 
-void commitState(const json::Object& stateContainer,
-                 const std::string& fileExt,
-                 const core::FilePath& stateDir,
-                 std::set<FilePath>* pCommittedFiles)
+Error writeStateFile(const FilePath& stateFile, const json::Value& state)
 {
+   std::ostringstream ostr;
+   state.writeFormatted(ostr);
+
+   // these files are ours alone and written often, so each write goes
+   // without the check for a link in the file's place
+   AtomicWriteOptions options;
+   options.followSymlinks = false;
+
+   return writeStringToFileAtomic(
+      stateFile,
+      ostr.str(),
+      string_utils::LineEndingPassthrough,
+      options);
+}
+
+// Write every scope of stateContainer. Returns the scopes that couldn't be
+// written, which are then still to be written by a later commit.
+std::set<std::string> commitState(const json::Object& stateContainer,
+                                  const std::string& fileExt,
+                                  const core::FilePath& stateDir,
+                                  std::set<FilePath>* pCommittedFiles)
+{
+   std::set<std::string> failedScopes;
    for (const json::Object::Member& member : stateContainer)
    {
-      // generate json
-      std::ostringstream ostr;
-      member.getValue().writeFormatted(ostr);
-      
-      // write to file; if this fails, the previous state for this scope is
-      // left in place, so it still counts as committed
+      // if the write fails, the previous state for this scope is left in
+      // place, so it still counts as committed
       FilePath stateFile = stateDir.completePath(member.getName() + fileExt);
       pCommittedFiles->insert(stateFile);
-      Error error = writeStringToFileAtomic(stateFile, ostr.str());
+      Error error = writeStateFile(stateFile, member.getValue());
       if (error)
+      {
          LOG_ERROR(error);
+         failedScopes.insert(member.getName());
+      }
    }
+
+   return failedScopes;
+}
+
+// Write the scopes of stateContainer named in pChangedScopes, removing each
+// from there once written. Returns false at the first one that can't be
+// written. That isn't logged: the caller commits everything instead, which
+// reports a failure that isn't just a missing directory.
+bool commitChangedState(const json::Object& stateContainer,
+                        const std::string& fileExt,
+                        const core::FilePath& stateDir,
+                        std::set<std::string>* pChangedScopes)
+{
+   while (!pChangedScopes->empty())
+   {
+      auto it = pChangedScopes->begin();
+      json::Object::Iterator pos = stateContainer.find(*it);
+      if (pos != stateContainer.end())
+      {
+         FilePath stateFile = stateDir.completePath(*it + fileExt);
+         Error error = writeStateFile(stateFile, (*pos).getValue());
+         if (error)
+            return false;
+      }
+
+      pChangedScopes->erase(it);
+   }
+
+   return true;
 }
    
 void restoreState(const core::FilePath& stateFilePath,
@@ -229,6 +276,13 @@ void ClientState::clear()
    temporaryState_.clear();
    persistentState_.clear();
    projectPersistentState_.clear();
+
+   // the files of the state that was just dropped are still where the last
+   // commit put them, so the next commit has to be a complete one
+   changedPersistent_.clear();
+   changedProjectPersistent_.clear();
+   committedStateDir_ = FilePath();
+   committedProjectStateDir_ = FilePath();
 }
  
 void ClientState::putTemporary(const std::string& scope, 
@@ -256,7 +310,7 @@ void ClientState::putPersistent(const std::string& scope,
 
 void ClientState::putPersistent(const json::Object& persistentState)
 {
-   mergeState(persistentState, &persistentState_);
+   mergeState(persistentState, &persistentState_, &changedPersistent_);
 }
 
 json::Value ClientState::getPersistent(const std::string& scope,
@@ -306,14 +360,42 @@ json::Value ClientState::getProjectPersistent(const std::string& scope,
 void ClientState::putProjectPersistent(
                               const json::Object& projectPersistentState)
 {
-   mergeState(projectPersistentState, &projectPersistentState_);
+   mergeState(projectPersistentState, &projectPersistentState_, &changedProjectPersistent_);
 }
 
+bool ClientState::commitChanges(const core::FilePath& stateDir,
+                                const core::FilePath& projectStateDir)
+{
+   if (committedStateDir_.isEmpty() ||
+       committedStateDir_ != stateDir ||
+       committedProjectStateDir_ != projectStateDir)
+   {
+      return false;
+   }
 
-Error ClientState::commit(ClientStateCommitType commitType, 
+   // none of it is on disk, after the commit that left these directories
+   temporaryState_.clear();
+
+   return commitChangedState(persistentState_, kPersistentExt, stateDir, &changedPersistent_) &&
+          commitChangedState(projectPersistentState_, kProjPersistentExt, projectStateDir, &changedProjectPersistent_);
+}
+
+Error ClientState::commit(ClientStateCommitType commitType,
                           const core::FilePath& stateDir,
                           const core::FilePath& projectStateDir)
 {
+   if (commitType == ClientStateCommitPersistentChanges)
+   {
+      if (commitChanges(stateDir, projectStateDir))
+         return Success();
+
+      commitType = ClientStateCommitPersistentOnly;
+   }
+
+   // until this commit is through, what the directories hold isn't known
+   committedStateDir_ = FilePath();
+   committedProjectStateDir_ = FilePath();
+
    Error error = stateDir.ensureDirectory();
    if (error)
       return error;
@@ -327,9 +409,9 @@ Error ClientState::commit(ClientStateCommitType commitType,
    std::set<FilePath> committedFiles;
 
    // always commit persistent state
-   commitState(persistentState_, kPersistentExt, stateDir, &committedFiles);
-   commitState(projectPersistentState_, kProjPersistentExt, projectStateDir, &committedFiles);
-  
+   changedPersistent_ = commitState(persistentState_, kPersistentExt, stateDir, &committedFiles);
+   changedProjectPersistent_ = commitState(projectPersistentState_, kProjPersistentExt, projectStateDir, &committedFiles);
+
    // commit all state if requested
    if (commitType == ClientStateCommitAll)
       commitState(temporaryState_, kTemporaryExt, stateDir, &committedFiles);
@@ -338,7 +420,16 @@ Error ClientState::commit(ClientStateCommitType commitType,
 
    removeUncommittedStateFiles(stateDir, committedFiles);
    removeUncommittedStateFiles(projectStateDir, committedFiles);
-   
+
+   // The files of the temporary state have to be removed by the next commit
+   // without it, and only a complete commit removes files, so the directories
+   // count as holding the persistent state only when that is all they got.
+   if (commitType == ClientStateCommitPersistentOnly)
+   {
+      committedStateDir_ = stateDir;
+      committedProjectStateDir_ = projectStateDir;
+   }
+
    return Success();
 }
    

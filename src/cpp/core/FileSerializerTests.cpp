@@ -765,6 +765,31 @@ TEST(FileSerializerTest, WriteStringAtomicRejectsSymlinkLoop)
    dir.remove();
 }
 
+// A writer that turns followSymlinks off saves the query for a link on every
+// write; a link found in its file's place is then replaced like any file.
+TEST(FileSerializerTest, WriteStringAtomicWithoutFollowingSymlinksReplacesLink)
+{
+   FilePath dir = scratchDir();
+   FilePath target = dir.completePath("target.json");
+   FilePath link = dir.completePath("link.json");
+   ASSERT_FALSE(writeStringToFile(target, "original\n"));
+   ASSERT_EQ(0, ::symlink(target.getAbsolutePath().c_str(), link.getAbsolutePath().c_str()));
+
+   AtomicWriteOptions options;
+   options.followSymlinks = false;
+   ASSERT_FALSE(writeStringToFileAtomic(link, "replaced\n", string_utils::LineEndingPassthrough, options));
+
+   EXPECT_FALSE(link.isSymlink());
+   std::string readback;
+   EXPECT_FALSE(readStringFromFile(link, &readback));
+   EXPECT_EQ("replaced\n", readback);
+   EXPECT_FALSE(readStringFromFile(target, &readback));
+   EXPECT_EQ("original\n", readback);
+   EXPECT_EQ(0, countAtomicWriteTempFiles(dir));
+
+   dir.remove();
+}
+
 // .Rhistory and similar user files are rewritten in place, which keeps other
 // links to the file pointing at the new contents.
 TEST(FileSerializerTest, WriteCollectionInPlaceKeepsHardLinks)

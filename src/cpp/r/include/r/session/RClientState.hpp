@@ -16,6 +16,7 @@
 #ifndef R_SESSION_CLIENT_STATE_HPP
 #define R_SESSION_CLIENT_STATE_HPP
 
+#include <set>
 #include <string>
 
 #include <boost/utility.hpp>
@@ -39,8 +40,22 @@ ClientState& clientState();
 
 enum ClientStateCommitType
 {
+   // Write the persistent and the temporary state, as a suspend does.
    ClientStateCommitAll,
+
+   // Write the persistent state and drop the temporary state, in memory and
+   // on disk. The directories end up holding exactly the persistent state:
+   // every scope is rewritten, and any other file in them is removed.
    ClientStateCommitPersistentOnly,
+
+   // As ClientStateCommitPersistentOnly, but when the previous commit already
+   // left the same directories holding the persistent state, write only the
+   // scopes that changed since and don't look at the directories otherwise.
+   // What another process did to them in the meantime is left as it is until
+   // the next commit of another type. Use this for commits made while the
+   // session runs, where every file written or listed is time the main thread
+   // spends waiting on the filesystem.
+   ClientStateCommitPersistentChanges,
 };
    
 class ClientState : boost::noncopyable
@@ -89,10 +104,24 @@ private:
    void restoreGlobalState(const core::FilePath& stateFile);
    void restoreProjectState(const core::FilePath& stateFile);
 
+   // Write the scopes that changed since the last commit. Returns false when
+   // that isn't enough to bring the directories up to date, or didn't work,
+   // and a complete commit is needed instead.
+   bool commitChanges(const core::FilePath& stateDir,
+                      const core::FilePath& projectStateDir);
+
 private:
    core::json::Object temporaryState_;
    core::json::Object persistentState_;
    core::json::Object projectPersistentState_;
+
+   // The directories the last commit left holding exactly the persistent
+   // state, apart from the scopes named in the two sets below, which changed
+   // since or couldn't be written. Empty when no commit has done so yet.
+   core::FilePath committedStateDir_;
+   core::FilePath committedProjectStateDir_;
+   std::set<std::string> changedPersistent_;
+   std::set<std::string> changedProjectPersistent_;
 };
 
 } // namespace session

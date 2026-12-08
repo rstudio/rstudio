@@ -83,6 +83,13 @@ struct AtomicWriteOptions
    // this off for files whose contents must survive a failed write, since an
    // in-place write that fails partway leaves the file truncated.
    bool allowInPlaceFallback = true;
+
+   // When the file is a symlink, replace the file it points to and keep the
+   // link. Finding out costs a query of the file per write (a round trip to
+   // the server on a network filesystem), so turn this off for files that are
+   // written often and that nobody has a reason to link elsewhere; a symlink
+   // found there is then replaced by a regular file.
+   bool followSymlinks = true;
 };
 
 // Writes a string to a file atomically: the contents are written to a
@@ -93,7 +100,8 @@ struct AtomicWriteOptions
 // When the file already exists, its permission bits (and, where the process
 // is allowed to set them, its owner and group) are carried over to the new
 // file. ACLs and extended attributes are not. If filePath is a symlink, the
-// file it points to is replaced and the link is kept.
+// file it points to is replaced and the link is kept, unless
+// AtomicWriteOptions::followSymlinks is off.
 //
 // If a temporary file can't be created next to the file (e.g. the directory
 // isn't writable, or is on a read-only filesystem), or the file can't be
