@@ -153,11 +153,20 @@ public class AssistantComposer
          var data = new win.DataTransfer();
          data.setData("text/plain", text);
 
+         // Firefox's constructor takes the text as dataType and data and
+         // ignores clipboardData; other browsers do the reverse
          var event = new win.ClipboardEvent("paste", {
             clipboardData: data,
+            dataType: "text/plain",
+            data: text,
             bubbles: true,
             cancelable: true
          });
+
+         // the editor would take an event without the text as an empty paste
+         var carried = event.clipboardData;
+         if (!carried || !carried.getData("text/plain"))
+            return false;
 
          // the editor cancels a paste it has handled itself
          return !input.dispatchEvent(event);
