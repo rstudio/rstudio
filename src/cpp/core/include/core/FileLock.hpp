@@ -209,6 +209,9 @@ public:
    // 0 restores the real fchmod() on new claim directories; any other value
    // fails it with that errno
    static void setForceClaimDirectoryChmodFailureForTesting(int errorNumber);
+   // report a public lock path and its owner file as different inodes, as a
+   // CIFS mount without server inode numbers does for a hard link's two names
+   static void setForceLinkIdentityMismatchForTesting(bool forceMismatch);
 #endif
 
    Error acquire(const FilePath& lockFilePath);

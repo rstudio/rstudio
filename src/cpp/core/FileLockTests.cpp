@@ -369,6 +369,7 @@ protected:
       LinkBasedFileLock::setForceClaimDirectoryAclFailureForTesting(0);
       LinkBasedFileLock::setForceClaimDirectoryForeignOwnerForTesting(false);
       LinkBasedFileLock::setForceClaimDirectoryChmodFailureForTesting(0);
+      LinkBasedFileLock::setForceLinkIdentityMismatchForTesting(false);
       AdvisoryFileLock::setForceChmodFailureForTesting(0);
    }
 
@@ -456,6 +457,7 @@ protected:
       LinkBasedFileLock::setForceClaimDirectoryAclFailureForTesting(0);
       LinkBasedFileLock::setForceClaimDirectoryForeignOwnerForTesting(false);
       LinkBasedFileLock::setForceClaimDirectoryChmodFailureForTesting(0);
+      LinkBasedFileLock::setForceLinkIdentityMismatchForTesting(false);
       AdvisoryFileLock::setForceChmodFailureForTesting(0);
       FileLock::cleanUp();
       FileLock::setTimeoutInterval(oldTimeout_);
@@ -586,6 +588,21 @@ TEST_F(FileLockingTest, LinkBasedLockCanOnlyBeAcquiredOnce)
    EXPECT_FALSE(second.isLocked(lockFilePath_));
    ASSERT_FALSE(second.acquire(lockFilePath_));
    EXPECT_TRUE(second.isLocked(lockFilePath_));
+   EXPECT_FALSE(second.release());
+}
+
+TEST_F(FileLockingTest, LinkLockIsAcquiredWhenLinkNamesReportDifferentInodes)
+{
+   LinkBasedFileLock::setForceLinkIdentityMismatchForTesting(true);
+   LinkBasedFileLock first;
+   LinkBasedFileLock second;
+
+   ASSERT_FALSE(first.acquire(lockFilePath_));
+   EXPECT_TRUE(first.isLocked(lockFilePath_));
+   EXPECT_TRUE(FileLock::isNoLockAvailable(second.acquire(lockFilePath_)));
+
+   ASSERT_FALSE(first.release());
+   ASSERT_FALSE(second.acquire(lockFilePath_));
    EXPECT_FALSE(second.release());
 }
 

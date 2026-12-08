@@ -112,6 +112,7 @@ bool s_forceFallback = false;
 int s_forceClaimDirectoryAclError = 0;
 bool s_forceClaimDirectoryForeignOwner = false;
 int s_forceClaimDirectoryChmodError = 0;
+bool s_forceLinkIdentityMismatch = false;
 #endif
 
 // Shared by the owner and registry snapshots. This mutex is never held by
@@ -2733,6 +2734,20 @@ Error releaseLockFiles(const FilePath& ownerFilePath,
    return Success();
 }
 
+// Whether the public lock path names the same inode as this owner file. Only
+// a match is evidence: a mount that numbers inodes per name (CIFS without
+// server inode numbers) reports a mismatch for a link that does exist.
+bool refersToOwnerFile(const FilePath& lockFilePath,
+                       const FilePath& ownerFilePath)
+{
+#ifdef RSTUDIO_UNIT_TESTS_ENABLED
+   if (s_forceLinkIdentityMismatch)
+      return false;
+#endif
+
+   return lockFilePath.isEquivalentTo(ownerFilePath);
+}
+
 Error writeLockFile(const FilePath& lockFilePath,
                     const Claim& claim,
                     std::string* pToken,
@@ -2789,31 +2804,16 @@ Error writeLockFile(const FilePath& lockFilePath,
    // a lost reply) after creating the link. What the public path now refers
    // to is authoritative: if it is our owner file, the lock is ours, and
    // giving up would leave a live-looking lock nobody refreshes.
+   //
+   // A call that reported success is not second-guessed this way: the inode
+   // comparison can only confirm a link, never rule one out (see
+   // refersToOwnerFile), so failing on a mismatch here would refuse every
+   // lock on such a mount.
    if (!linked)
-      linked = lockFilePath.isEquivalentTo(proxyPath);
+      linked = refersToOwnerFile(lockFilePath, proxyPath);
 
    if (linked)
    {
-      if (!lockFilePath.isEquivalentTo(proxyPath))
-      {
-         Error validationError = systemError(
-            boost::system::errc::io_error,
-            "Created lock does not refer to its owner file",
-            ERROR_LOCATION);
-         validationError.addProperty("lock-file", lockFilePath);
-         validationError.addProperty("owner-file", proxyPath);
-
-         // Take back whatever we published, and nothing else: a public path
-         // that does not refer to our owner belongs to someone else.
-         Error releaseError = releaseLockFiles(
-            proxyPath,
-            proxyDescriptor);
-         if (releaseError)
-            LOG_ERROR(releaseError);
-         ::close(proxyDescriptor);
-         return validationError;
-      }
-
       *pToken = token;
       *pOwnerFilePath = proxyPath;
       *pDescriptor = proxyDescriptor;
@@ -2852,7 +2852,7 @@ Error writeLockFile(const FilePath& lockFilePath,
 
       // A misreported link() can also surface here, as EEXIST on our own
       // owner file; check before giving the proxy up.
-      if (errorNumber == EEXIST && lockFilePath.isEquivalentTo(proxyPath))
+      if (errorNumber == EEXIST && refersToOwnerFile(lockFilePath, proxyPath))
       {
          *pToken = token;
          *pOwnerFilePath = proxyPath;
@@ -3207,6 +3207,12 @@ void LinkBasedFileLock::setForceClaimDirectoryChmodFailureForTesting(
    int errorNumber)
 {
    s_forceClaimDirectoryChmodError = errorNumber;
+}
+
+void LinkBasedFileLock::setForceLinkIdentityMismatchForTesting(
+   bool forceMismatch)
+{
+   s_forceLinkIdentityMismatch = forceMismatch;
 }
 #endif
 
