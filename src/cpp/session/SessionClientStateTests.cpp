@@ -115,6 +115,7 @@ protected:
       ClientState& state = clientState();
       state.clear();
       state.putPersistent("layout", "width", json::Value(100));
+      state.putPersistent("layout", "height", json::Value(50));
       state.putPersistent("history", "size", json::Value(5));
       state.putProjectPersistent("build", "target", json::Value(std::string("all")));
       state.putProjectPersistent("tabs", "active", json::Value(1));
@@ -173,6 +174,7 @@ TEST_F(ClientStateChangesTest, WritesOnlyChangedScopes)
    state.clear();
    ASSERT_FALSE(state.restore(stateDir_, projectStateDir_));
    EXPECT_EQ(200, state.getPersistent("layout", "width").getInt());
+   EXPECT_EQ(50, state.getPersistent("layout", "height").getInt());
    EXPECT_EQ(5, state.getPersistent("history", "size").getInt());
    EXPECT_EQ("all", state.getProjectPersistent("build", "target").getString());
    EXPECT_EQ(2, state.getProjectPersistent("tabs", "active").getInt());
