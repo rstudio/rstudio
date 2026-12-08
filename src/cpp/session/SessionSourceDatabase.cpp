@@ -99,30 +99,18 @@ std::time_t getCachedLastWriteTime(const std::string& path)
       return 0;
 }
 
-// What this process has learned about the properties kept for a document
-// path (url escaped), so that it needn't ask the filesystem again: put() runs
-// on every change to a document, and reading the index and rewriting the
-// properties each time is several round trips to the server when the project
-// is on a network filesystem. Entries are only ever added to the index, so
-// the file found there for a path stays the one to use.
-struct KnownProperties
-{
-   // the name of the file holding the properties
-   std::string file;
-
-   // what this process last wrote there; empty if it hasn't written it
-   std::string contents;
-};
-std::map<std::string, KnownProperties> s_knownProperties;
-
-FilePath propertiesDatabasePath()
-{
-   return module_context::scopedScratchPath().completePath(kSessionSourceDatabasePrefix "/prop");
-}
+// The properties this process last wrote for a document path (url escaped).
+// put() runs on every change to a document, and few of those change its
+// properties; with these remembered, the others needn't read the index and
+// rewrite the properties, which is several round trips to the server when the
+// project is on a network filesystem. Only the contents are remembered and not
+// where they went: the index is shared with the other sessions of the project,
+// so it is read again each time there is something to write.
+std::map<std::string, std::string> s_writtenProperties;
 
 Error getPropertiesDatabase(PropertiesDatabase* pDatabase)
 {
-   pDatabase->path = propertiesDatabasePath();
+   pDatabase->path = module_context::scopedScratchPath().completePath(kSessionSourceDatabasePrefix "/prop");
    Error error = pDatabase->path.ensureDirectory();
    if (error)
       return error;
@@ -135,64 +123,17 @@ Error getPropertiesDatabase(PropertiesDatabase* pDatabase)
       return Success();
 }
 
-Error writePropertiesFile(const FilePath& propertiesFilePath, const std::string& contents)
-{
-   // these files are ours alone and written often, so each write goes
-   // without the check for a link in the file's place
-   AtomicWriteOptions options;
-   options.targetMayBeSymlink = false;
-
-   return writeStringToFileAtomic(
-      propertiesFilePath,
-      contents,
-      string_utils::LineEndingPassthrough,
-      options);
-}
-
-Error readPropertiesFile(const FilePath& propertiesFilePath, json::Object* pProperties)
-{
-   std::string contents;
-   Error error = readStringFromFile(propertiesFilePath, &contents,
-                                    options().sourceLineEnding());
-   if (error)
-      return error;
-
-   // parse the json
-   json::Value value;
-   if ( value.parse(contents) )
-      return systemError(boost::system::errc::bad_message, ERROR_LOCATION);
-
-   // return it
-   if (json::isType<json::Object>(value))
-      *pProperties = value.getValue<json::Object>();
-   return Success();
-}
-
 Error putProperties(const std::string& path, const json::Object& properties)
 {
    // url escape path (so we can use key=value persistence)
    std::string escapedPath = http::util::urlEncode(path);
+
+   // most changes to a document leave its properties as they were
    std::string contents = properties.writeFormatted();
-
-   auto known = s_knownProperties.find(escapedPath);
-   if (known != s_knownProperties.end())
-   {
-      // most changes to a document leave its properties as they were
-      if (known->second.contents == contents)
-         return Success();
-
-      FilePath propertiesFilePath = propertiesDatabasePath().completePath(known->second.file);
-      Error error = writePropertiesFile(propertiesFilePath, contents);
-      if (!error)
-      {
-         known->second.contents = contents;
-         return Success();
-      }
-
-      // What we knew may no longer hold, e.g. after 'git clean' removed the
-      // directory. Start over from the index, which also recreates it.
-      s_knownProperties.erase(known);
-   }
+   auto written = s_writtenProperties.find(escapedPath);
+   bool wasWritten = written != s_writtenProperties.end();
+   if (wasWritten && written->second == contents)
+      return Success();
 
    // get properties database
    PropertiesDatabase propertiesDB;
@@ -205,15 +146,31 @@ Error putProperties(const std::string& path, const json::Object& properties)
    std::string propertiesFile = propertiesDB.index[escapedPath];
    if (propertiesFile.empty())
    {
+      // The index had an entry for this path when we wrote its properties.
+      // That it is gone means the database isn't the one we wrote to (its
+      // directory was removed, or another session replaced the index), so
+      // the other properties we remember writing may be missing from it too.
+      if (wasWritten)
+         s_writtenProperties.clear();
+
       FilePath propFile = file_utils::uniqueFilePath(propertiesDB.path);
       propertiesFile = propFile.getFilename();
       propertiesDB.index[escapedPath] = propertiesFile;
       updateIndex = true;
    }
 
+   // these files are ours alone and written often, so the write goes
+   // without the check for a link in the file's place
+   AtomicWriteOptions options;
+   options.targetMayBeSymlink = false;
+
    // write the file
    FilePath propertiesFilePath = propertiesDB.path.completePath(propertiesFile);
-   error = writePropertiesFile(propertiesFilePath, contents);
+   error = writeStringToFileAtomic(
+      propertiesFilePath,
+      contents,
+      string_utils::LineEndingPassthrough,
+      options);
    if (error)
       return error;
 
@@ -225,7 +182,7 @@ Error putProperties(const std::string& path, const json::Object& properties)
          return error;
    }
 
-   s_knownProperties[escapedPath] = { propertiesFile, contents };
+   s_writtenProperties[escapedPath] = contents;
    return Success();
 }
 
@@ -233,18 +190,6 @@ Error getProperties(const std::string& path, json::Object* pProperties)
 {
    // url escape path (so we can use key=value persistence)
    std::string escapedPath = http::util::urlEncode(path);
-
-   auto known = s_knownProperties.find(escapedPath);
-   if (known != s_knownProperties.end())
-   {
-      FilePath propertiesFilePath = propertiesDatabasePath().completePath(known->second.file);
-      Error error = readPropertiesFile(propertiesFilePath, pProperties);
-      if (!error)
-         return Success();
-
-      // as in putProperties(): start over from the index
-      s_knownProperties.erase(known);
-   }
 
    // get properties database
    PropertiesDatabase propertiesDB;
@@ -262,8 +207,22 @@ Error getProperties(const std::string& path, json::Object* pProperties)
    }
 
    // read the properties file
-   s_knownProperties[escapedPath].file = propertiesFile;
-   return readPropertiesFile(propertiesDB.path.completePath(propertiesFile), pProperties);
+   std::string contents;
+   FilePath propertiesFilePath = propertiesDB.path.completePath(propertiesFile);
+   error = readStringFromFile(propertiesFilePath, &contents,
+                              options().sourceLineEnding());
+   if (error)
+      return error;
+
+   // parse the json
+   json::Value value;
+   if ( value.parse(contents) )
+      return systemError(boost::system::errc::bad_message, ERROR_LOCATION);
+
+   // return it
+   if (json::isType<json::Object>(value))
+      *pProperties = value.getValue<json::Object>();
+   return Success();
 }
 
 json::Value pathToProjectPath(const std::string& path)
@@ -1206,6 +1165,9 @@ void onDocRemoved(const std::string& id, const std::string& path)
    std::map<std::string, std::string>::iterator it = s_idToPath.find(id);
    if (it != s_idToPath.end())
       s_idToPath.erase(it);
+
+   // its properties are written again if the path comes back
+   s_writtenProperties.erase(http::util::urlEncode(path));
 }
 
 void onDocRenamed(const std::string &, 

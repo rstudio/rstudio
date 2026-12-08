@@ -60,6 +60,33 @@ bool isRewritten(const FilePath& file)
    return std::time(nullptr) - file.getLastWriteTime() < kBackdateSeconds / 2;
 }
 
+// Moves a file or directory of the source database out of the way for the
+// length of a test, and puts it back afterwards. The database is the running
+// session's, with the documents of other tests in it (and a developer's own,
+// when the tests are run against their profile), so a test may not remove
+// from it what it didn't put there.
+class MovedAside
+{
+public:
+   MovedAside(const FilePath& path, const FilePath& holdingDir)
+      : path_(path),
+        saved_(holdingDir.completePath(path.getFilename()))
+   {
+      EXPECT_FALSE(path_.move(saved_));
+   }
+
+   ~MovedAside()
+   {
+      // what the test left in its place holds only the test's documents
+      EXPECT_FALSE(path_.removeIfExists());
+      EXPECT_FALSE(saved_.move(path_));
+   }
+
+private:
+   FilePath path_;
+   FilePath saved_;
+};
+
 // Documents with a path, whose properties the source database also keeps by
 // that path so that they outlive the document being closed.
 class SourceDatabasePropertiesTest : public ::testing::Test
@@ -160,47 +187,62 @@ TEST_F(SourceDatabasePropertiesTest, PutLeavesUnchangedPropertiesAlone)
    EXPECT_EQ("two", durableProperty(pDoc));
 }
 
-// Once the file for a path's properties is known, neither writing nor reading
-// them asks the index for it again. The index is moved away to show that:
-// had it been consulted, the write would have put the properties in a new
-// file and written an index naming it.
-TEST_F(SourceDatabasePropertiesTest, KnownPropertiesAreReachedWithoutTheIndex)
+// A put() that leaves the properties alone doesn't read the index either. The
+// index is moved away to show that: had it been read, the properties would
+// have gone to a new file and an index naming it would have been written.
+TEST_F(SourceDatabasePropertiesTest, PutWithUnchangedPropertiesDoesNotReadIndex)
 {
-   auto pDoc = openDocument("known.R");
+   auto pDoc = openDocument("index.R");
    setProperty(pDoc, "one");
    ASSERT_FALSE(put(pDoc));
-   FilePath file = propertiesFile(pDoc);
 
-   FilePath savedIndex = dir_.completePath("INDEX");
-   ASSERT_FALSE(indexFile().move(savedIndex));
+   MovedAside movedIndex(indexFile(), dir_);
 
-   setProperty(pDoc, "two");
+   pDoc->setContents("x <- 2\n");
    EXPECT_FALSE(put(pDoc));
    EXPECT_FALSE(indexFile().exists());
-   EXPECT_EQ("two", durableProperty(pDoc));
-
-   std::string contents;
-   EXPECT_FALSE(readStringFromFile(file, &contents));
-   EXPECT_NE(std::string::npos, contents.find("two"));
-
-   // other tests' documents are in the index too
-   EXPECT_FALSE(savedIndex.move(indexFile(), FilePath::MoveCrossDevice, true));
 }
 
-// e.g. .Rproj.user removed by 'git clean' while the session runs: what is
-// remembered about the properties directory no longer holds.
-TEST_F(SourceDatabasePropertiesTest, PutRecoversWhenPropertiesDirectoryWasRemoved)
+// Properties are remembered as written only for as long as the index leads
+// to them. When the database turns out not to be the one they were written
+// to (here its directory is gone, as after a 'git clean'), every document's
+// properties are written again, changed or not.
+TEST_F(SourceDatabasePropertiesTest, PutWritesPropertiesAgainWhenDatabaseWasReplaced)
 {
-   auto pDoc = openDocument("removed.R");
+   auto pChanged = openDocument("changed.R");
+   auto pUnchanged = openDocument("unchanged.R");
+   setProperty(pChanged, "one");
+   setProperty(pUnchanged, "kept");
+   ASSERT_FALSE(put(pChanged));
+   ASSERT_FALSE(put(pUnchanged));
+
+   MovedAside movedDatabase(propertiesDir(), dir_);
+
+   // a write to the new database finds the path missing from its index
+   setProperty(pChanged, "two");
+   ASSERT_FALSE(put(pChanged));
+   EXPECT_EQ("two", durableProperty(pChanged));
+
+   // which is when the other documents stop counting as written
+   pUnchanged->setContents("x <- 2\n");
+   ASSERT_FALSE(put(pUnchanged));
+   EXPECT_EQ("kept", durableProperty(pUnchanged));
+}
+
+// Closing a document forgets what was written for its path, so that opening
+// it again doesn't depend on what happened to the database in between.
+TEST_F(SourceDatabasePropertiesTest, PutWritesPropertiesAgainAfterDocumentWasClosed)
+{
+   auto pDoc = openDocument("closed.R");
    setProperty(pDoc, "one");
    ASSERT_FALSE(put(pDoc));
 
-   ASSERT_FALSE(propertiesDir().remove());
+   FilePath file = propertiesFile(pDoc);
+   backdate(file);
 
-   setProperty(pDoc, "two");
+   events().onDocRemoved(pDoc->id(), pDoc->path());
    ASSERT_FALSE(put(pDoc));
-   EXPECT_EQ("two", durableProperty(pDoc));
-   EXPECT_TRUE(propertiesFile(pDoc).exists());
+   EXPECT_TRUE(isRewritten(file));
 }
 
 } // namespace tests
