@@ -29,11 +29,19 @@ xcopy <- function(src, dst) {
    exec("cmd.exe", "/C", shQuote(cmd))
 }
 
-# One row per configuration: the vcvarsall.bat architecture, and the target
-# and flag that build-openssl.cmd passes on to Configure.
+# The debug libraries are only linked into Debug builds of RStudio, which are
+# never shipped, and their tests take several times longer to run than the
+# release ones. So they are built without running their tests, unless the
+# OPENSSL_TEST_DEBUG environment variable is set to 1; worth doing when moving
+# to a new OpenSSL release series or a new compiler.
+TEST_DEBUG <- identical(Sys.getenv("OPENSSL_TEST_DEBUG"), "1")
+
+# One row per configuration: the vcvarsall.bat architecture, whether to run the
+# tests, and the target and flag that build-openssl.cmd passes on to Configure.
 CONFIGS <- data.frame(
    name      = c("debug-32", "debug-64", "release-32", "release-64"),
    arch      = c("x86", "amd64", "x86", "amd64"),
+   test      = c(TEST_DEBUG, TEST_DEBUG, TRUE, TRUE),
    configure = c("debug-VC-WIN32 -d", "debug-VC-WIN64A -d", "VC-WIN32", "VC-WIN64A")
 )
 CONFIGS$dir <- sprintf("build-%s-%s", NAME, CONFIGS$name)
@@ -46,11 +54,11 @@ for (dir in CONFIGS$dir) {
    xcopy(NAME, dir)
 }
 
-# nmake compiles one file at a time, and the test suite takes longer to run
-# than the libraries take to build. So build the configurations side by side,
-# and have each run its tests in parallel (HARNESS_JOBS is OpenSSL's setting
-# for that), sharing the machine's cores between them.
-jobs <- max(1L, parallel::detectCores() %/% nrow(CONFIGS), na.rm = TRUE)
+# nmake compiles one file at a time, and the test suite takes about as long
+# to run as the libraries take to build. So build the configurations side by
+# side, and have each run its tests in parallel (HARNESS_JOBS is OpenSSL's
+# setting for that), sharing the machine's cores between those that run them.
+jobs <- max(1L, parallel::detectCores() %/% sum(CONFIGS$test), na.rm = TRUE)
 Sys.setenv(HARNESS_JOBS = jobs)
 
 section("Building OpenSSL (%i configurations in parallel)", nrow(CONFIGS))
@@ -59,7 +67,9 @@ started <- Sys.time()
 for (i in seq_len(nrow(CONFIGS))) {
 
    config <- CONFIGS[i, ]
-   progress("Building %s; output in %s", config$name, shQuote(config$log))
+   test <- if (config$test) "test" else "notest"
+   fmt <- "Building %s (%s); output in %s"
+   progress(fmt, config$name, test, shQuote(config$log))
 
    # Started without waiting, and not only for the parallelism: when it waits,
    # system2() also waits for every process the command leaves behind, and
@@ -67,7 +77,7 @@ for (i in seq_len(nrow(CONFIGS))) {
    owd <- setwd(config$dir)
    system2(
       command = "cmd.exe",
-      args    = c("/C", shQuote(script), config$arch, config$configure),
+      args    = c("/C", shQuote(script), config$arch, test, config$configure),
       stdout  = config$log,
       stderr  = config$log,
       wait    = FALSE
