@@ -553,6 +553,10 @@ Error SourceDocument::readFromJson(json::Object* pDocJson)
       json::Value path = docJson["path"];
       path_ = !path.isNull() ? path.getString() : std::string();
 
+      // kept as a copy: looking up a member the record lacks adds it, which
+      // can move the members that 'path' refers to
+      const std::string recordPath = path_;
+
       // if we have a project_path field then it supercedes the path field
       // (since it would correctly survive a moved project folder)
       std::string projPath = pathFromProjectPath(docJson["project_path"]);
@@ -575,7 +579,6 @@ Error SourceDocument::readFromJson(json::Object* pDocJson)
       // well, for the path the record names. That isn't path_ if the project
       // has moved since (see above), and then they are still to be written
       // for the path the document has now.
-      std::string recordPath = !path.isNull() ? path.getString() : std::string();
       writtenDurableProperties_ = durablePropertiesKey(recordPath);
 
       // it's possible that we could have failed to update the source database with the correct lastKnownWriteTime
