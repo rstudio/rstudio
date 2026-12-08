@@ -7,5 +7,5 @@
 -
 
 ### Dependencies
--
+- OpenSSL 3.5.10 (macOS and Windows)
 

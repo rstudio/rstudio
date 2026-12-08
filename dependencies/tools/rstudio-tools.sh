@@ -53,7 +53,7 @@ export MACOSX_DEPLOYMENT_TARGET="13.0"
 # builds it, install-openssl installs it, and src/cpp/CMakeLists.txt parses this
 # line, so keep its form. Windows pins its own in dependencies/windows/install-dependencies.cmd.
 #
-export RSTUDIO_OPENSSL_VERSION="3.5.9"
+export RSTUDIO_OPENSSL_VERSION="3.5.10"
 
 
 # version of node.js used for building
