@@ -29,61 +29,87 @@ xcopy <- function(src, dst) {
    exec("cmd.exe", "/C", shQuote(cmd))
 }
 
-# OpenSSL compiles its install paths into libcrypto, and at runtime reads
-# openssl.cnf and loads engines and modules from them. Keep its admin-protected
-# Program Files defaults (no --prefix/--openssldir) and stage the install
-# under each build tree with DESTDIR instead. RStudio ships no openssl.cnf,
-# so no-autoload-config also stops OpenSSL from loading one implicitly; only
-# an explicit config-load call in code would still read one.
-OPTS <- "no-asm no-shared no-autoload-config -DUNICODE -D_UNICODE"
+# One row per configuration: the vcvarsall.bat architecture, and the target
+# and flag that build-openssl.cmd passes on to Configure.
+CONFIGS <- data.frame(
+   name      = c("debug-32", "debug-64", "release-32", "release-64"),
+   arch      = c("x86", "amd64", "x86", "amd64"),
+   configure = c("debug-VC-WIN32 -d", "debug-VC-WIN64A -d", "VC-WIN32", "VC-WIN64A")
+)
+CONFIGS$dir <- sprintf("build-%s-%s", NAME, CONFIGS$name)
+CONFIGS$log <- file.path(getOption("log.dir"), sprintf("build-%s.txt", CONFIGS$name))
+CONFIGS$status <- file.path(CONFIGS$dir, "build-status.txt")
 
-section("Building OpenSSL 32bit (Debug)")
-TARGET <- sprintf("build-%s-debug-32", NAME)
-unlink(TARGET, recursive = TRUE)
-xcopy(NAME, TARGET)
-setwd(TARGET)
-destdir <- normalizePath(file.path(getwd(), "build"), winslash = "\\", mustWork = FALSE)
-exec("vcvarsall.bat", "x86 && perl Configure debug-VC-WIN32 -d", OPTS)
-exec("vcvarsall.bat", "x86 && nmake")
-exec("vcvarsall.bat", "x86 && nmake test")
-exec("vcvarsall.bat", paste0("x86 && nmake install_sw DESTDIR=", destdir))
-setwd("..")
+section("Preparing build trees")
+for (dir in CONFIGS$dir) {
+   unlink(dir, recursive = TRUE)
+   xcopy(NAME, dir)
+}
 
-section("Building OpenSSL 64bit (Debug)")
-TARGET <- sprintf("build-%s-debug-64", NAME)
-unlink(TARGET, recursive = TRUE)
-xcopy(NAME, TARGET)
-setwd(TARGET)
-destdir <- normalizePath(file.path(getwd(), "build"), winslash = "\\", mustWork = FALSE)
-exec("vcvarsall.bat", "amd64 && perl Configure debug-VC-WIN64A -d", OPTS)
-exec("vcvarsall.bat", "amd64 && nmake")
-exec("vcvarsall.bat", "amd64 && nmake test")
-exec("vcvarsall.bat", paste0("amd64 && nmake install_sw DESTDIR=", destdir))
-setwd("..")
+# nmake compiles one file at a time, and the test suite takes longer to run
+# than the libraries take to build. So build the configurations side by side,
+# and have each run its tests in parallel (HARNESS_JOBS is OpenSSL's setting
+# for that), sharing the machine's cores between them.
+jobs <- max(1L, parallel::detectCores() %/% nrow(CONFIGS), na.rm = TRUE)
+Sys.setenv(HARNESS_JOBS = jobs)
 
-section("Building OpenSSL 32bit (Release)")
-TARGET <- sprintf("build-%s-release-32", NAME)
-unlink(TARGET, recursive = TRUE)
-xcopy(NAME, TARGET)
-setwd(TARGET)
-destdir <- normalizePath(file.path(getwd(), "build"), winslash = "\\", mustWork = FALSE)
-exec("vcvarsall.bat", "x86 && perl Configure VC-WIN32", OPTS)
-exec("vcvarsall.bat", "x86 && nmake")
-exec("vcvarsall.bat", "x86 && nmake test")
-exec("vcvarsall.bat", paste0("x86 && nmake install_sw DESTDIR=", destdir))
-setwd("..")
+section("Building OpenSSL (%i configurations in parallel)", nrow(CONFIGS))
+script <- normalizePath("build-openssl.cmd")
+started <- Sys.time()
+for (i in seq_len(nrow(CONFIGS))) {
 
-section("Building OpenSSL 64bit (Release)")
-TARGET <- sprintf("build-%s-release-64", NAME)
-unlink(TARGET, recursive = TRUE)
-xcopy(NAME, TARGET)
-setwd(TARGET)
-destdir <- normalizePath(file.path(getwd(), "build"), winslash = "\\", mustWork = FALSE)
-exec("vcvarsall.bat", "amd64 && perl Configure VC-WIN64A", OPTS)
-exec("vcvarsall.bat", "amd64 && nmake")
-exec("vcvarsall.bat", "amd64 && nmake test")
-exec("vcvarsall.bat", paste0("amd64 && nmake install_sw DESTDIR=", destdir))
-setwd("..")
+   config <- CONFIGS[i, ]
+   progress("Building %s; output in %s", config$name, shQuote(config$log))
+
+   # Started without waiting, and not only for the parallelism: when it waits,
+   # system2() also waits for every process the command leaves behind, and
+   # cl.exe leaves a telemetry process (vctip.exe) running for minutes.
+   owd <- setwd(config$dir)
+   system2(
+      command = "cmd.exe",
+      args    = c("/C", shQuote(script), config$arch, config$configure),
+      stdout  = config$log,
+      stderr  = config$log,
+      wait    = FALSE
+   )
+   setwd(owd)
+
+}
+
+status <- rep(NA_integer_, nrow(CONFIGS))
+while (anyNA(status)) {
+
+   Sys.sleep(5)
+
+   for (i in which(is.na(status))) {
+
+      # the status file exists for a moment before its contents do
+      contents <- character()
+      if (file.exists(CONFIGS$status[[i]]))
+         contents <- readLines(CONFIGS$status[[i]], warn = FALSE)
+
+      if (length(contents) == 0L)
+         next
+
+      status[[i]] <- as.integer(contents[[1L]])
+      elapsed <- difftime(Sys.time(), started, units = "mins")
+      fmt <- "Finished %s after %.0f minutes [exit code %i]"
+      progress(fmt, CONFIGS$name[[i]], as.numeric(elapsed), status[[i]])
+
+   }
+
+}
+
+failed <- which(status != 0L)
+for (i in failed) {
+   printf("\nThe build of %s failed; the end of its output:\n\n", CONFIGS$name[[i]])
+   writeLines(tail(readLines(CONFIGS$log[[i]], warn = FALSE), n = 50L))
+}
+
+if (length(failed)) {
+   fmt <- "failed to build %s; see the output in %s"
+   fatal(fmt, paste(CONFIGS$name[failed], collapse = ", "), shQuote(getOption("log.dir")))
+}
 
 section("Building redistributible")
 unlink("dist", recursive = TRUE)
