@@ -1022,8 +1022,16 @@ int main(int argc, char * const argv[])
             return core::system::exitFailure(error, ERROR_LOCATION);
 
          serverUser = serverUserObj;
+      }
 
-         error = serverDataDir.changeOwnership(serverUserObj, true, shouldChownServerDataFile);
+      // must come before serverDataDir is made writable by all users, below
+      error = initializeStreamDirs(serverDataDir, serverUser);
+      if (error)
+         return core::system::exitFailure(error, ERROR_LOCATION);
+
+      if (serverUser)
+      {
+         error = serverDataDir.changeOwnership(*serverUser, true, shouldChownServerDataFile);
          if (error)
          {
             error.addProperty("description",

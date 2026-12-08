@@ -16,7 +16,10 @@
 #ifndef CORE_HTTP_LOCAL_STREAM_SOCKET_UTILS_HPP
 #define CORE_HTTP_LOCAL_STREAM_SOCKET_UTILS_HPP
 
+#include <algorithm>
 #include <cerrno>
+#include <string>
+#include <vector>
 
 #include <fcntl.h>
 #include <sys/file.h>
@@ -53,7 +56,77 @@ inline Error initializeStreamDir(const FilePath& streamDir)
       return Success();
    }
 }
-   
+
+// Creates a directory in which several users bind streams, or checks the one
+// that is already at streamDir. Its parent must exist.
+//
+// Whoever owns the directory can remove or replace every stream in it, and
+// where the parent is writable by all users, any of them may have created it.
+// So a directory that is already there is accepted only if it belongs to one
+// of trustedOwners, and a symlink is refused wherever it leads. On success
+// the directory is writable by all users and has the sticky bit set.
+inline Error initializeSharedStreamDir(const FilePath& streamDir,
+                                       const std::vector<uid_t>& trustedOwners)
+{
+   const std::string path = streamDir.getAbsolutePath();
+
+   if (::mkdir(path.c_str(), S_IRWXU) == -1 && errno != EEXIST)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      return error;
+   }
+
+   // Check and change the directory through a descriptor: the path could be
+   // made to lead somewhere else between a check of it and a change to it.
+   int fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+   if (fd == -1)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      error.addProperty("description",
+                        "The stream directory must be a directory, and not a "
+                        "symlink to one; remove it and start again");
+      return error;
+   }
+
+   BOOST_SCOPE_EXIT(fd)
+   {
+      ::close(fd);
+   }
+   BOOST_SCOPE_EXIT_END
+
+   struct stat info;
+   if (::fstat(fd, &info) == -1)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      return error;
+   }
+
+   if (std::find(trustedOwners.begin(), trustedOwners.end(), info.st_uid) == trustedOwners.end())
+   {
+      Error error = systemError(EACCES, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      error.addProperty("owner-user-id", info.st_uid);
+      error.addProperty("description",
+                        "The stream directory belongs to a user who is not "
+                        "trusted with other users' streams; remove it and "
+                        "start again");
+      return error;
+   }
+
+   const mode_t sharedMode = S_ISVTX | S_IRWXU | S_IRWXG | S_IRWXO;
+   if ((info.st_mode & sharedMode) != sharedMode && ::fchmod(fd, sharedMode) == -1)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      return error;
+   }
+
+   return Success();
+}
+
 inline Error initLocalStreamAcceptor(
    SocketAcceptorService<boost::asio::local::stream_protocol>& acceptorService,
    const core::FilePath& localStreamPath,

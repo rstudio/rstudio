@@ -16,9 +16,20 @@
 #ifndef SERVER_PATHS_HPP
 #define SERVER_PATHS_HPP
 
-#include <boost/algorithm/string/predicate.hpp>
+#include <cerrno>
+#include <vector>
 
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <boost/algorithm/string/predicate.hpp>
+#include <boost/optional.hpp>
+
+#include <shared_core/Error.hpp>
 #include <shared_core/FilePath.hpp>
+#include <shared_core/system/User.hpp>
+
+#include <core/http/LocalStreamSocketUtils.hpp>
 
 #include <monitor/MonitorConstants.hpp>
 
@@ -57,6 +68,41 @@ inline bool shouldChownServerDataFile(int depth, const FilePath& file)
       return false;
 
    return true;
+}
+
+// Creates the directories under serverDataDir in which rserver and sessions
+// bind their streams, or checks the ones an earlier start left there. Call
+// this before serverDataDir is made writable by all users: from then on, any
+// of them can create these directories first, and own them.
+inline Error initializeStreamDirs(const FilePath& serverDataDir,
+                                  const boost::optional<system::User>& serverUser)
+{
+   struct stat info;
+   if (::stat(serverDataDir.getAbsolutePath().c_str(), &info) == -1)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", serverDataDir);
+      return error;
+   }
+
+   // serverDataDir's owner is trusted along with root and the server user,
+   // because where root is squashed (as on some network filesystems), what
+   // rserver creates belongs to neither, and the ownership pass cannot change
+   // that. Only an administrator decides who owns serverDataDir.
+   std::vector<uid_t> trustedOwners = { 0, ::geteuid(), info.st_uid };
+   if (serverUser)
+      trustedOwners.push_back(serverUser->getUserId());
+
+   for (const char* streamDir : { kServerTmpDir, kSessionTmpDir })
+   {
+      Error error = core::http::initializeSharedStreamDir(
+         serverDataDir.completeChildPath(streamDir),
+         trustedOwners);
+      if (error)
+         return error;
+   }
+
+   return Success();
 }
 
 } // namespace server

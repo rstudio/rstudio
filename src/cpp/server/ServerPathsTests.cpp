@@ -79,6 +79,56 @@ TEST(ServerPathsTest, OwnershipPassPreservesSessionClaimLock)
       &identity));
 }
 
+TEST(ServerPathsTest, StreamDirsAreCreatedWritableByAllWithStickyBit)
+{
+   FilePath serverData;
+   ASSERT_FALSE(FilePath::tempFilePath(serverData));
+   ASSERT_FALSE(serverData.ensureDirectory());
+   BOOST_SCOPE_EXIT(&serverData)
+   {
+      serverData.removeIfExists();
+   }
+   BOOST_SCOPE_EXIT_END
+
+   ASSERT_FALSE(initializeStreamDirs(serverData, boost::none));
+
+   for (const char* streamDir : { kServerTmpDir, kSessionTmpDir })
+   {
+      struct stat info;
+      std::string path = serverData.completeChildPath(streamDir).getAbsolutePath();
+      ASSERT_EQ(::lstat(path.c_str(), &info), 0) << path;
+      EXPECT_TRUE(S_ISDIR(info.st_mode)) << path;
+
+      mode_t writableByAll = S_IRWXU | S_IRWXG | S_IRWXO;
+      EXPECT_EQ(info.st_mode & (writableByAll | S_ISVTX), writableByAll | S_ISVTX) << path;
+   }
+}
+
+TEST(ServerPathsTest, StreamDirThatIsASymlinkIsRefused)
+{
+   FilePath serverData;
+   ASSERT_FALSE(FilePath::tempFilePath(serverData));
+   ASSERT_FALSE(serverData.ensureDirectory());
+   BOOST_SCOPE_EXIT(&serverData)
+   {
+      serverData.removeIfExists();
+   }
+   BOOST_SCOPE_EXIT_END
+
+   FilePath elsewhere = serverData.completeChildPath("elsewhere");
+   ASSERT_FALSE(elsewhere.ensureDirectory());
+
+   for (const char* streamDir : { kServerTmpDir, kSessionTmpDir })
+   {
+      std::string path = serverData.completeChildPath(streamDir).getAbsolutePath();
+      ASSERT_EQ(::symlink(elsewhere.getAbsolutePath().c_str(), path.c_str()), 0) << path;
+
+      EXPECT_TRUE(initializeStreamDirs(serverData, boost::none)) << path;
+
+      ASSERT_EQ(::unlink(path.c_str()), 0) << path;
+   }
+}
+
 } // namespace tests
 } // namespace server
 } // namespace rstudio

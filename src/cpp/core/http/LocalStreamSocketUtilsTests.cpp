@@ -440,6 +440,106 @@ TEST_F(LocalStreamSocketUtilsTest, IdentityOfMissingPathIsAnError)
    EXPECT_EQ(error, systemError(boost::system::errc::no_such_file_or_directory, ErrorLocation()));
 }
 
+namespace {
+
+const mode_t kWritableByAll = S_IRWXU | S_IRWXG | S_IRWXO;
+
+// The permission bits of the file at path itself, and not of the file that a
+// symlink there leads to.
+mode_t permissionsOf(const FilePath& path)
+{
+   struct stat info;
+   if (::lstat(path.getAbsolutePath().c_str(), &info) == -1)
+   {
+      ADD_FAILURE() << "lstat() failed: errno " << errno;
+      return 0;
+   }
+
+   return info.st_mode & (S_ISUID | S_ISGID | S_ISVTX | kWritableByAll);
+}
+
+// A directory as a user other than the server could leave one: writable by
+// all users, with no sticky bit. chmod() because mkdir() applies the umask.
+void makeDirWritableByAll(const FilePath& path)
+{
+   ASSERT_EQ(::mkdir(path.getAbsolutePath().c_str(), S_IRWXU), 0);
+   ASSERT_EQ(::chmod(path.getAbsolutePath().c_str(), kWritableByAll), 0);
+}
+
+} // anonymous namespace
+
+TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirIsCreatedWritableByAllWithStickyBit)
+{
+   ASSERT_FALSE(initializeSharedStreamDir(streamPath_, { ::geteuid() }));
+
+   EXPECT_TRUE(streamPath_.isDirectory());
+   EXPECT_EQ(permissionsOf(streamPath_), kWritableByAll | S_ISVTX);
+}
+
+TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirLeftWithoutStickyBitGetsOne)
+{
+   makeDirWritableByAll(streamPath_);
+
+   ASSERT_FALSE(initializeSharedStreamDir(streamPath_, { ::geteuid() }));
+
+   EXPECT_EQ(permissionsOf(streamPath_), kWritableByAll | S_ISVTX);
+}
+
+TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirOfUntrustedOwnerIsRefused)
+{
+   makeDirWritableByAll(streamPath_);
+
+   // The directory belongs to this test's user, so trusting only some other
+   // user makes it one that an untrusted user created.
+   uid_t anotherUser = ::geteuid() + 1;
+   Error error = initializeSharedStreamDir(streamPath_, { anotherUser });
+
+   ASSERT_TRUE(error);
+   EXPECT_EQ(permissionsOf(streamPath_), kWritableByAll);
+
+   // the log must name the directory to remove, and who made it
+   EXPECT_EQ(error.getProperty("path"), streamPath_.getAbsolutePath());
+   EXPECT_EQ(error.getProperty("owner-user-id"), std::to_string(::geteuid()));
+   EXPECT_FALSE(error.getProperty("description").empty());
+}
+
+TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirThatIsASymlinkIsRefused)
+{
+   ASSERT_EQ(::mkdir(pinPath_.getAbsolutePath().c_str(), S_IRWXU), 0);
+   ASSERT_EQ(::symlink(pinPath_.getAbsolutePath().c_str(), streamPath_.getAbsolutePath().c_str()), 0);
+
+   Error error = initializeSharedStreamDir(streamPath_, { ::geteuid() });
+
+   ASSERT_TRUE(error);
+   EXPECT_EQ(permissionsOf(pinPath_), S_IRWXU);
+   EXPECT_EQ(error.getProperty("path"), streamPath_.getAbsolutePath());
+   EXPECT_FALSE(error.getProperty("description").empty());
+}
+
+TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirThatIsADanglingSymlinkIsRefused)
+{
+   ASSERT_EQ(::symlink(pinPath_.getAbsolutePath().c_str(), streamPath_.getAbsolutePath().c_str()), 0);
+
+   Error error = initializeSharedStreamDir(streamPath_, { ::geteuid() });
+
+   // removeIfExists() in TearDown() takes a dangling symlink for no file
+   EXPECT_EQ(::unlink(streamPath_.getAbsolutePath().c_str()), 0);
+
+   EXPECT_TRUE(error);
+   EXPECT_FALSE(pinPath_.exists());
+}
+
+TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirThatIsARegularFileIsRefused)
+{
+   ASSERT_FALSE(writeStringToFile(streamPath_, "untouched"));
+
+   EXPECT_TRUE(initializeSharedStreamDir(streamPath_, { ::geteuid() }));
+
+   std::string contents;
+   ASSERT_FALSE(readStringFromFile(streamPath_, &contents));
+   EXPECT_EQ(contents, "untouched");
+}
+
 } // namespace tests
 } // namespace http
 } // namespace core
