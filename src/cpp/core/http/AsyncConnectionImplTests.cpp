@@ -1175,6 +1175,175 @@ TEST(AsyncConnectionImpl, OversizedBodyIsRefusedWhileItIsStillBeingSent)
    EXPECT_EQ(0, handlerCalls);
 }
 
+TEST(AsyncConnectionImpl, OversizedHeadersAreRefusedWhileTheyAreStillBeingSent)
+{
+   boost::asio::io_context ioc;
+
+   tcp::acceptor acceptor(ioc, tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0));
+   unsigned short port = acceptor.local_endpoint().port();
+
+   int headersParsedCalls = 0;
+   int handlerCalls = 0;
+   boost::shared_ptr<TcpAsyncConnection> pConnection =
+      boost::make_shared<TcpAsyncConnection>(
+         ioc,
+         boost::shared_ptr<boost::asio::ssl::context>(),
+         /*requestSequence=*/1,
+         [&](boost::shared_ptr<TcpAsyncConnection>, http::Request*) -> bool {
+            headersParsedCalls++;
+            return true;
+         },
+         [&](boost::shared_ptr<TcpAsyncConnection>, http::Request*) {
+            handlerCalls++;
+         },
+         TcpAsyncConnection::ClosedHandler());
+
+   boost::system::error_code ec;
+   pConnection->socket().connect(
+      tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), port), ec);
+   ASSERT_FALSE(ec);
+
+   tcp::socket peer(ioc);
+   acceptor.accept(peer, ec);
+   ASSERT_FALSE(ec);
+
+   bool closedByServer = false;
+   pConnection->startReading();
+   std::thread server([&]() {
+      ioc.run_for(std::chrono::seconds(10));
+      closedByServer = pConnection->closed();
+
+      // a server that never answers would leave the reads below blocked
+      pConnection->close();
+   });
+
+   // as in OversizedBodyIsRefusedWhileItIsStillBeingSent: a header that never
+   // ends, with far more of it sent than the server reads before refusing
+   // it, so closing without lingering would reset the connection and lose
+   // the answer
+   std::string request =
+         "GET / HTTP/1.1\r\n"
+         "Host: localhost\r\n"
+         "X-Padding: " + std::string(4 * RequestParser::maxHeaderSize, 'x');
+   boost::system::error_code writeEc;
+   boost::asio::write(peer, boost::asio::buffer(request), writeEc);
+   EXPECT_FALSE(writeEc) << writeEc.message();
+
+   std::string received;
+   boost::system::error_code readEc;
+   boost::asio::read(peer, boost::asio::dynamic_buffer(received), readEc);
+   EXPECT_EQ(boost::asio::error::eof, readEc) << readEc.message();
+   EXPECT_EQ(0u, received.find("HTTP/1.1 431 Request Header Fields Too Large")) << received;
+
+   auto closeTime = std::chrono::steady_clock::now();
+   peer.close();
+   server.join();
+   EXPECT_TRUE(closedByServer);
+   EXPECT_LT(std::chrono::steady_clock::now() - closeTime, std::chrono::seconds(2));
+   EXPECT_EQ(0, headersParsedCalls);
+   EXPECT_EQ(0, handlerCalls);
+}
+
+// Sends a request whose body is still arriving to a connection that refuses
+// it with a 403, through whichever of the two callbacks is set, and expects
+// the client to read that answer.
+void expectRefusalIsDeliveredWhileTheBodyIsStillBeingSent(
+   const RequestFilter& requestFilter,
+   const TcpAsyncConnection::AdmissionHandler& admissionHandler)
+{
+   boost::asio::io_context ioc;
+
+   tcp::acceptor acceptor(ioc, tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0));
+   unsigned short port = acceptor.local_endpoint().port();
+
+   int headersParsedCalls = 0;
+   int handlerCalls = 0;
+   boost::shared_ptr<TcpAsyncConnection> pConnection =
+      boost::make_shared<TcpAsyncConnection>(
+         ioc,
+         boost::shared_ptr<boost::asio::ssl::context>(),
+         /*requestSequence=*/1,
+         [&](boost::shared_ptr<TcpAsyncConnection>, http::Request*) -> bool {
+            headersParsedCalls++;
+            return true;
+         },
+         [&](boost::shared_ptr<TcpAsyncConnection>, http::Request*) {
+            handlerCalls++;
+         },
+         TcpAsyncConnection::ClosedHandler(),
+         requestFilter,
+         ResponseFilter(),
+         admissionHandler);
+
+   boost::system::error_code ec;
+   pConnection->socket().connect(
+      tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), port), ec);
+   ASSERT_FALSE(ec);
+
+   tcp::socket peer(ioc);
+   acceptor.accept(peer, ec);
+   ASSERT_FALSE(ec);
+
+   bool closedByServer = false;
+   pConnection->startReading();
+   std::thread server([&]() {
+      ioc.run_for(std::chrono::seconds(10));
+      closedByServer = pConnection->closed();
+
+      // a server that never answers would leave the reads below blocked
+      pConnection->close();
+   });
+
+   // as in OversizedBodyIsRefusedWhileItIsStillBeingSent: more of the body
+   // than the server reads before it answers, so closing without lingering
+   // would reset the connection and lose the answer
+   std::string request =
+         "POST /rpc/client_init HTTP/1.1\r\n"
+         "Host: localhost\r\n"
+         "Content-Type: application/json\r\n"
+         "Content-Length: 104857600\r\n"
+         "\r\n" + std::string(4 * 1024 * 1024, 'x');
+   boost::system::error_code writeEc;
+   boost::asio::write(peer, boost::asio::buffer(request), writeEc);
+   EXPECT_FALSE(writeEc) << writeEc.message();
+
+   std::string received;
+   boost::system::error_code readEc;
+   boost::asio::read(peer, boost::asio::dynamic_buffer(received), readEc);
+   EXPECT_EQ(boost::asio::error::eof, readEc) << readEc.message();
+   EXPECT_EQ(0u, received.find("HTTP/1.1 403 Forbidden")) << received;
+
+   auto closeTime = std::chrono::steady_clock::now();
+   peer.close();
+   server.join();
+   EXPECT_TRUE(closedByServer);
+   EXPECT_LT(std::chrono::steady_clock::now() - closeTime, std::chrono::seconds(2));
+   EXPECT_EQ(0, headersParsedCalls);
+   EXPECT_EQ(0, handlerCalls);
+}
+
+TEST(AsyncConnectionImpl, RequestFilterRefusalIsDeliveredWhileTheBodyIsStillBeingSent)
+{
+   expectRefusalIsDeliveredWhileTheBodyIsStillBeingSent(
+      [](boost::asio::io_context&, http::Request*, http::RequestFilterContinuation continuation) {
+         boost::shared_ptr<http::Response> pResponse = boost::make_shared<http::Response>();
+         pResponse->setStatusCode(http::status::Forbidden);
+         continuation(pResponse);
+      },
+      TcpAsyncConnection::AdmissionHandler());
+}
+
+TEST(AsyncConnectionImpl, AdmissionRefusalIsDeliveredWhileTheBodyIsStillBeingSent)
+{
+   expectRefusalIsDeliveredWhileTheBodyIsStillBeingSent(
+      RequestFilter(),
+      [](boost::shared_ptr<TcpAsyncConnection>, http::Request*) {
+         boost::shared_ptr<http::Response> pResponse = boost::make_shared<http::Response>();
+         pResponse->setStatusCode(http::status::Forbidden);
+         return pResponse;
+      });
+}
+
 } // namespace tests
 } // namespace http
 } // namespace core

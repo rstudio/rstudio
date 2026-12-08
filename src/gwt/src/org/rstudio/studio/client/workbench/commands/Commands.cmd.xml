@@ -438,8 +438,12 @@ See `/src/gwt/tools/i18n-helpers/README.md`.
          <cmd refid="devtoolsLoadAll"/>
          <cmd refid="buildAll"/>
          <cmd refid="cleanAll"/>
+         <cmd refid="configureBuild"/>
          <separator/>
          <cmd refid="testPackage"/>
+         <cmd refid="makeInstall"/>
+         <separator/>
+         <cmd refid="makeTarget"/>
          <separator/>
          <cmd refid="checkPackage"/>
          <separator/>
@@ -3858,6 +3862,27 @@ See `/src/gwt/tools/i18n-helpers/README.md`.
         buttonLabel="Clean"
         context="packageDevelopment"
         desc="Clean all"/>
+
+   <cmd id="configureBuild"
+        label="Run Configure..."
+        menuLabel="_Run Configure..."
+        desc="Run the project's configure script"
+        context="packageDevelopment"
+        windowMode="main"/>
+
+   <cmd id="makeInstall"
+        label="Make Install"
+        menuLabel="_Install"
+        desc="Install what the project builds (make install)"
+        context="packageDevelopment"
+        windowMode="main"/>
+
+   <cmd id="makeTarget"
+        label="Make Target..."
+        menuLabel="_Make Target..."
+        desc="Run make for a target of the project's makefile"
+        context="packageDevelopment"
+        windowMode="main"/>
 
    <cmd id="buildSourcePackage"
         menuLabel="Build _Source Package"

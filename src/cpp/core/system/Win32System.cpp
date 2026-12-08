@@ -672,6 +672,10 @@ bool isRemotePath(const FilePath& filePath)
    if (path.empty())
       return false;
 
+   // PathIsNetworkPath only knows a UNC path written with backslashes, and
+   // FilePath normally holds the forward-slash form (//server/share)
+   std::replace(path.begin(), path.end(), L'/', L'\\');
+
    // PathIsNetworkPath recognizes UNC paths (\\server\share) as well as drive
    // letters mapped to network shares. Note that it does not detect drives
    // mapped via SUBST or DefineDosDevice, and it does not verify that the

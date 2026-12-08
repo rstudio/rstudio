@@ -733,7 +733,9 @@ TEST_F(SessionManagerTest, ConcurrentRemoveNoteAndLaunchStayConsistent)
    {
       boost::optional<PidType> pid = pendingLaunchPid(manager_, context);
       if (pid && *pid != -1)
+      {
          EXPECT_EQ(1u, notedPids.count(*pid)) << "unexpected pid " << *pid;
+      }
    }
    EXPECT_LE(pendingLaunchCount(manager_), contexts.size());
 }

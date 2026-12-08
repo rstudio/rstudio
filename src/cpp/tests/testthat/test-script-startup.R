@@ -53,7 +53,8 @@ runSessionScript <- function(blockSourceDatabase = FALSE,
    # saved state for its successor to restore. Here that's an R option (see
    # .rs.restoreOptions), and the environment: a variable it set, and where
    # the suspended session was reached (its ports, stream, and local peer),
-   # which a successor mustn't take for its own.
+   # which a successor mustn't take for its own. Nor what signed its requests
+   # to itself: its secret, or the key pair that sessions used before.
    if (seedPortZeroRestartContext)
    {
       restartContext <- file.path(root, "data", "ctx", "ctx-0")
@@ -66,7 +67,10 @@ runSessionScript <- function(blockSourceDatabase = FALSE,
             "RSTUDIO_SESSION_PORT=1",
             "RSTUDIO_STANDALONE_PORT=4",
             "RSTUDIO_SESSION_STREAM=saved-session",
-            "RS_LOCAL_PEER=/saved/peer"
+            "RS_LOCAL_PEER=/saved/peer",
+            "RSTUDIO_SESSION_POSTBACK_SECRET=saved-secret",
+            "RSTUDIO_SESSION_RSA_PRIVATE_KEY=saved-private-key",
+            "RSTUDIO_SESSION_RSA_PUBLIC_KEY=saved-public-key"
          ),
          file.path(restartContext, "environment_vars")
       )
@@ -247,6 +251,34 @@ test_that("a server session on www-port 0 restores a restart context for port 0,
       return()
 
    expect_equal(result$scriptOutput, c("restored", "restored", "unset", "unset"),
+                info = result$output)
+})
+
+test_that("a session verifying signatures signs with its own secret, not a saved one", {
+   # a session generates the secret that signs its requests to itself, and
+   # takes no other: with its predecessor's restored over it, rpostback would
+   # sign requests that this session refuses. The key pair that sessions used
+   # before isn't restored either, though nothing would read it. The script
+   # reports on the secret without writing it out
+   script <- paste(
+      "secret <- Sys.getenv('RSTUDIO_SESSION_POSTBACK_SECRET')",
+      "vars <- c('RSTUDIO_TESTS_PORT_ZERO_RESTART_CONTEXT', 'RSTUDIO_SESSION_RSA_PRIVATE_KEY', 'RSTUDIO_SESSION_RSA_PUBLIC_KEY')",
+      "writeLines(c(Sys.getenv(vars, 'unset'), identical(secret, 'saved-secret'), nchar(secret)), 'script-ran')",
+      sep = "; "
+   )
+
+   result <- runSessionScript(script = script, seedPortZeroRestartContext = TRUE,
+                              sessionArgs = c("--program-mode=server", "--standalone=1",
+                                              "--verify-signatures=1"))
+   expect_equal(result$status, 0L, info = result$output)
+   expect_true(result$scriptRan, info = result$output)
+
+   # the script wrote nothing to check; the failures above say why
+   if (!result$scriptRan)
+      return()
+
+   # 32 random bytes, in base64
+   expect_equal(result$scriptOutput, c("restored", "unset", "unset", "FALSE", "44"),
                 info = result$output)
 })
 

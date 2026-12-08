@@ -49,6 +49,12 @@ bool canStaySignedIn();
 
 bool isUserListCookieValid(const std::string& cookieValue);
 
+// Whether the request's headers alone show it comes from a signed-in user or
+// another client the server trusts. It is asked before the request's body is
+// read, to decide how large a body to accept, so it must not answer true for
+// a credential it has not checked.
+bool isRequestAuthenticated(const core::http::Request& request);
+
 bool shouldShowUserLicenseWarning();
 
 bool isUserAdmin(const std::string& username);

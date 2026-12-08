@@ -435,7 +435,7 @@ Error userGroups(const std::string& userName, std::vector<Group>* pGroups)
 
 void removeUserFromGroupCache(const std::string& username)
 {
-   int newSize;
+   int newSize = 0;
    LOCK_MUTEX(s_groupCacheMutex)
    {
       auto it = s_userGroupCache.find(username);

@@ -111,6 +111,8 @@ Note that the General project options are all overrides of existing global optio
 
 -   **Insert spaces for tab** --- Determine whether the tab key inserts multiple spaces rather than a tab character (soft tabs). Configure the number of spaces per soft-tab.
 
+-   **Tab character width** --- Set how wide a tab character is drawn in R and C/C++ files when that differs from the tab width, or 0 to use the tab width. When the two differ and spaces are not inserted for tab, the editor indents those files by the tab width and writes indentation as tab characters followed by spaces. For example, a tab width of 4 with a tab character width of 8 is the style of R's own sources: one level of indentation is four spaces, and two levels are one tab. Other files, R Markdown and Quarto documents among them, are not indented this way, since leading whitespace can be part of what their text means: there a tab character is as wide as the tab width and is one level of indentation. A Makefile is still indented with one tab per level, drawn at the tab character width.
+
 -   **Text encoding** --- Specify the default text encoding for source files. Note that source files which don't match the default encoding can still be opened correctly using the **File : Reopen with Encoding** menu command.
 
 ### Git/SVN

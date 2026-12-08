@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.google.gwt.core.client.JavaScriptException;
+import com.google.gwt.core.client.JsArrayString;
 import com.google.gwt.junit.client.GWTTestCase;
 
 public class StringUtilTests extends GWTTestCase
@@ -488,5 +489,202 @@ public class StringUtilTests extends GWTTestCase
       assertEquals("&&", StringUtil.htmlUnescape("&amp;&amp;"));
       assertEquals("<>", StringUtil.htmlUnescape("&lt;&gt;"));
       assertEquals("<<", StringUtil.htmlUnescape("&lt;&lt;"));
+   }
+
+   // -- StringUtil.detectMixedIndent tests -----------------------------------
+
+   // Repeats a block of lines, since detection wants several lines of evidence.
+   private static JsArrayString repeatLines(String block, int times)
+   {
+      JsArrayString lines = JsArrayString.createArray().cast();
+      for (int i = 0; i < times; i++)
+      {
+         for (String line : block.split("\n"))
+            lines.push(line);
+      }
+      lines.push("");
+      return lines;
+   }
+
+   public void testDetectMixedIndentInRStyleSource()
+   {
+      String block =
+         "static void f(int n)\n" +
+         "{\n" +
+         "    for (int i = 0; i < n; i++) {\n" +
+         "\tif (i % 2) {\n" +
+         "\t    g(i,\n" +
+         "\t      n);\n" +
+         "\t}\n" +
+         "    }\n" +
+         "}\n";
+
+      assertEquals(4, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
+   }
+
+   public void testDetectMixedIndentWithNarrowIndent()
+   {
+      String block =
+         "f <- function(n) {\n" +
+         "  for (i in n) {\n" +
+         "    if (i) {\n" +
+         "      while (TRUE) {\n" +
+         "\tg(i)\n" +
+         "      }\n" +
+         "    }\n" +
+         "  }\n" +
+         "}\n";
+
+      assertEquals(2, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
+   }
+
+   public void testDetectMixedIndentRejectsSpaceIndentedSource()
+   {
+      // eight spaces where mixed indentation would have a tab
+      String block =
+         "f <- function(n) {\n" +
+         "    for (i in n) {\n" +
+         "        g(i)\n" +
+         "\tstray(i)\n" +
+         "    }\n" +
+         "}\n";
+
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
+   }
+
+   public void testDetectMixedIndentRejectsTabIndentedSource()
+   {
+      // one tab per level, with spaces only to align a continuation line
+      String block =
+         "void f(int n,\n" +
+         "       int m)\n" +
+         "{\n" +
+         "\tfor (int i = 0; i < n; i++) {\n" +
+         "\t\tfor (int j = 0; j < m; j++) {\n" +
+         "\t\t\tg(i, j);\n" +
+         "\t\t\th(i, j);\n" +
+         "\t\t}\n" +
+         "\t}\n" +
+         "\tg(n, m);\n" +
+         "\th(n, m);\n" +
+         "\tg(m, n);\n" +
+         "\th(m, n);\n" +
+         "\treturn;\n" +
+         "}\n";
+
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
+   }
+
+   public void testDetectMixedIndentRejectsAlignedArguments()
+   {
+      // as many lines aligned to an argument as indented with a tab, but an
+      // indent of seven columns could not be written with tabs of eight
+      String block =
+         "void f(int n,\n" +
+         "       int m)\n" +
+         "{\n" +
+         "\tg(n, m);\n" +
+         "}\n";
+
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 10), 8));
+
+      // nor do six columns of alignment make three levels of two
+      block =
+         "int f(int n,\n" +
+         "      int m)\n" +
+         "{\n" +
+         "\tg(n, m);\n" +
+         "}\n";
+
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 10), 8));
+   }
+
+   public void testDetectMixedIndentNeedsEvidence()
+   {
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines("    a\n\tb\n", 2), 8));
+   }
+
+   public void testDetectMixedIndentWithMoreLinesAtSecondLevel()
+   {
+      String block =
+         "f <- function(n) {\n" +
+         "  for (i in n) {\n" +
+         "    g(i)\n" +
+         "    h(i)\n" +
+         "    while (TRUE) {\n" +
+         "      if (i) {\n" +
+         "\tg(i)\n" +
+         "      }\n" +
+         "    }\n" +
+         "  }\n" +
+         "}\n";
+
+      assertEquals(2, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
+   }
+
+   public void testDetectMixedIndentUsesTheGivenTabWidth()
+   {
+      String block =
+         "f <- function(n) {\n" +
+         "  for (i in n) {\n" +
+         "\tg(i)\n" +
+         "  }\n" +
+         "}\n";
+
+      // a tab is the second level at a width of four; at eight it would be the
+      // fourth, with nothing at the levels between
+      assertEquals(2, StringUtil.detectMixedIndent(repeatLines(block, 5), 4));
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 5), 8));
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 5), 2));
+   }
+
+   public void testDetectMixedIndentRejectsTabsNextToShallowLines()
+   {
+      // indented by two spaces, and never deep enough to need a tab: the
+      // tabs are in a string
+      String block =
+         "f <- function(con, n) {\n" +
+         "  for (i in n) {\n" +
+         "    if (i) {\n" +
+         "      g(i)\n" +
+         "    }\n" +
+         "  }\n" +
+         "  query <- \"\n" +
+         "\tSELECT *\n" +
+         "\tFROM t\n" +
+         "\tWHERE x = 1\n" +
+         "\tAND y = 2\n" +
+         "\tORDER BY z\n" +
+         "  \"\n" +
+         "  dbGetQuery(con, query)\n" +
+         "}\n";
+
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 1), 8));
+   }
+
+   public void testDetectMixedIndentIgnoresWhitespaceOnlyLines()
+   {
+      // four lines of code at four spaces, and four of only four spaces
+      String block =
+         "f <- function(x) {\n" +
+         "    if (x) {\n" +
+         "\tg(x)\n" +
+         "\th(x)\n" +
+         "\tk(x)\n" +
+         "    }\n" +
+         "    \n" +
+         "    \n" +
+         "}\n";
+
+      assertEquals(-1, StringUtil.detectMixedIndent(repeatLines(block, 2), 8));
+   }
+
+   public void testDetectIndentReadsTheLastLine()
+   {
+      JsArrayString lines = JsArrayString.createArray().cast();
+      for (String line : "a\n  b\n  c\n  d\n  e\n  f".split("\n"))
+         lines.push(line);
+
+      assertEquals(2, StringUtil.detectIndent(lines));
    }
 }

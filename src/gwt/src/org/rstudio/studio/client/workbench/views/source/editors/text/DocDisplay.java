@@ -151,6 +151,7 @@ public interface DocDisplay extends HasValueChangeHandlers<VoidResponse>,
    String getCurrentLine();
    String getCurrentLineUpToCursor();
    String getNextLineIndent();
+   void insertNewLine(String indent);
    // This returns null for most file types, but for Sweave it returns "R" or
    // "TeX". Use SweaveFileType constants to test for these values.
    String getLanguageMode(Position position);
@@ -217,6 +218,10 @@ public interface DocDisplay extends HasValueChangeHandlers<VoidResponse>,
    boolean getUseWrapMode();
    void setWrapLimitRange(Integer min, Integer max);
    void setTabSize(int tabSize);
+   void setTabCharacterWidth(int width);
+   String getTabString();
+   void enforceHardTabs();
+   void stopEnforcingHardTabs(boolean useSoftTabs);
    void autoDetectIndentation(boolean on);
    void setShowPrintMargin(boolean on);
    void setPrintMarginColumn(int column);

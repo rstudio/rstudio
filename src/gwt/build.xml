@@ -107,8 +107,30 @@
    <set-if-exists property="lib.dir" value="${env.SYSTEMDRIVE}/rstudio-tools/dependencies/common/gwtproject"/>
    <set-if-exists property="lib.dir" value="C:/rstudio-tools/dependencies/common/gwtproject"/>
 
+   <!-- An SDK named on the command line (see tools/build-gwt-README.md) is
+        not the installed one, so check-gwt-sdk has nothing to say about it. -->
+   <condition property="gwt.sdk.overridden">
+      <isset property="gwt.sdk"/>
+   </condition>
+
    <!-- Configure path to GWT SDK -->
    <property name="gwt.sdk" value="${lib.dir}/gwt/gwt-rstudio"/>
+
+   <!-- The SDK build this checkout expects: GWT_VERSION in install-gwt -->
+   <loadfile property="gwt.sdk.build"
+             srcfile="../../dependencies/common/install-gwt"
+             failonerror="false"
+             quiet="true">
+      <filterchain>
+         <linecontainsregexp>
+            <regexp pattern="^GWT_VERSION="/>
+         </linecontainsregexp>
+         <tokenfilter>
+            <replaceregex pattern="^GWT_VERSION=" replace=""/>
+         </tokenfilter>
+         <striplinebreaks/>
+      </filterchain>
+   </loadfile>
    <property name="gwt.extra.args" value=""/>
    <property name="gwt.style" value=""/>
    <property name="gwt.main.module" value="org.rstudio.studio.RStudio"/>
@@ -354,7 +376,29 @@
       </copy>
    </target>
 
-   <target name="javac" description="Compile java source">
+   <!-- The SDK does not record its build name, so go by what its install
+        left in ${lib.dir}: a file gwt-<build> (install-gwt), or a folder
+        <build> (install-dependencies.cmd on Windows). Without this, an SDK
+        older than the one the sources were written against compiles when it
+        can, and shows up as tests that fail on one machine only. -->
+   <target name="check-gwt-sdk" unless="gwt.sdk.overridden">
+      <fail>
+         <condition>
+            <and>
+               <isset property="gwt.sdk.build"/>
+               <not>
+                  <or>
+                     <available file="${lib.dir}/gwt-${gwt.sdk.build}"/>
+                     <available file="${lib.dir}/${gwt.sdk.build}"/>
+                  </or>
+               </not>
+            </and>
+         </condition>The GWT SDK in ${lib.dir} is not build ${gwt.sdk.build}, which this checkout expects.
+To install it, run dependencies/common/install-gwt (dependencies/windows/install-dependencies.cmd on Windows) in the checkout that directory belongs to.
+To build against another SDK instead, pass -Dgwt.sdk=&lt;path&gt;.</fail>
+   </target>
+
+   <target name="javac" depends="check-gwt-sdk" description="Compile java source">
       <mkdir dir="${build.dir}"/>
       <java-compile srcdir="${src.dir}" includes="com/google/**" deprecation="false">
          <compilerarg value="-Xlint:-deprecation"/>

@@ -845,6 +845,150 @@ TEST(HttpTest, StreamedFormIsNotLimited)
    EXPECT_FALSE(form.parser.bodyTooLarge());
 }
 
+namespace {
+
+// headerLines are the lines stating the length, each ending in CRLF
+std::string requestStatingItsLength(const std::string& headerLines)
+{
+   return "POST /test HTTP/1.1\r\n"
+          "Host: example.com\r\n" +
+          headerLines +
+          "\r\n" + std::string(10, 'x');
+}
+
+void expectLengthIsRefused(const std::string& headerLines)
+{
+   RequestParser parser;
+   Request request;
+   EXPECT_EQ(RequestParser::error, parseAfterHeaders(parser, request, requestStatingItsLength(headerLines)))
+      << headerLines;
+   EXPECT_FALSE(parser.bodyTooLarge()) << headerLines;
+   EXPECT_TRUE(request.body().empty()) << headerLines;
+}
+
+} // anonymous namespace
+
+// In each request refused below, Request::contentLength() would report a
+// length other than the one the parser went on to read.
+
+TEST(HttpTest, ConflictingContentLengthsAreRefused)
+{
+   expectLengthIsRefused("Content-Length: 10\r\ncontent-length: 5000\r\n");
+   expectLengthIsRefused("Content-Length: 5000\r\ncontent-length: 10\r\n");
+}
+
+TEST(HttpTest, FoldedContentLengthIsReadWhole)
+{
+   // the continuation line adds to the value after its first line has ended
+   expectLengthIsRefused("Content-Length: 10\r\n x\r\n");
+
+   RequestParser parser;
+   Request request;
+   EXPECT_EQ(
+      RequestParser::complete,
+      parseAfterHeaders(parser, request, requestStatingItsLength("Content-Length: 1\r\n 0\r\n")));
+   EXPECT_EQ(10u, request.contentLength());
+   EXPECT_EQ(10u, request.body().size());
+}
+
+TEST(HttpTest, ContentLengthThatIsNotAllDigitsIsRefused)
+{
+   expectLengthIsRefused("Content-Length: \r\n");
+   expectLengthIsRefused("Content-Length: +10\r\n");
+   expectLengthIsRefused("Content-Length: -1\r\n");
+   expectLengthIsRefused("Content-Length: 10 \r\n");
+   expectLengthIsRefused("Content-Length: ten\r\n");
+   expectLengthIsRefused("Content-Length: 99999999999999999999999999\r\n");
+}
+
+TEST(HttpTest, RepeatedContentLengthIsAccepted)
+{
+   RequestParser parser;
+   Request request;
+   EXPECT_EQ(
+      RequestParser::complete,
+      parseAfterHeaders(
+         parser,
+         request,
+         requestStatingItsLength("Content-Length: 10\r\ncontent-length: 10\r\n")));
+   EXPECT_EQ(10u, request.contentLength());
+   EXPECT_EQ(10u, request.body().size());
+}
+
+namespace {
+
+// a request with no body, whose request line and headers take `size` bytes
+std::string requestWithHeadersOf(std::size_t size)
+{
+   const std::string start = "GET /test HTTP/1.1\r\nHost: example.com\r\nX-Padding: ";
+   const std::string end = "\r\n\r\n";
+   return start + std::string(size - start.size() - end.size(), 'x') + end;
+}
+
+} // anonymous namespace
+
+TEST(HttpTest, HeadersAtTheLimitAreRead)
+{
+   std::string requestStr = requestWithHeadersOf(RequestParser::maxHeaderSize);
+   ASSERT_EQ(RequestParser::maxHeaderSize, requestStr.size());
+
+   RequestParser parser;
+   Request request;
+   EXPECT_EQ(RequestParser::complete, parseAfterHeaders(parser, request, requestStr));
+   EXPECT_FALSE(parser.headersTooLarge());
+}
+
+TEST(HttpTest, HeadersOverTheLimitAreRefused)
+{
+   RequestParser parser;
+   Request request;
+   EXPECT_EQ(
+      RequestParser::error,
+      parseAfterHeaders(parser, request, requestWithHeadersOf(RequestParser::maxHeaderSize + 1)));
+   EXPECT_TRUE(parser.headersTooLarge());
+   EXPECT_FALSE(parser.bodyTooLarge());
+}
+
+TEST(HttpTest, RequestLineThatNeverEndsIsRefusedAtTheHeaderLimit)
+{
+   RequestParser parser;
+   Request request;
+
+   const std::string start = "GET /";
+   ASSERT_EQ(
+      RequestParser::incomplete,
+      parser.parse(request, start.c_str(), start.c_str() + start.size()));
+
+   // the uri arrives in pieces, as it would from a socket, and never ends
+   const std::string chunk(64 * 1024, 'x');
+   uintmax_t sent = start.size();
+   RequestParser::status status = RequestParser::incomplete;
+   while (status == RequestParser::incomplete && sent <= 2 * RequestParser::maxHeaderSize)
+   {
+      status = parser.parse(request, chunk.c_str(), chunk.c_str() + chunk.size());
+      sent += chunk.size();
+   }
+
+   EXPECT_EQ(RequestParser::error, status);
+   EXPECT_TRUE(parser.headersTooLarge());
+   EXPECT_GT(sent, RequestParser::maxHeaderSize);
+   EXPECT_LE(sent, RequestParser::maxHeaderSize + chunk.size());
+   EXPECT_LE(request.uri().size(), RequestParser::maxHeaderSize);
+}
+
+TEST(HttpTest, BodyDoesNotCountTowardsTheHeaderLimit)
+{
+   const std::size_t bodySize = RequestParser::maxHeaderSize + 1;
+
+   RequestParser parser;
+   Request request;
+   EXPECT_EQ(
+      RequestParser::complete,
+      parseAfterHeaders(parser, request, postRequest("text/plain", bodySize, bodySize)));
+   EXPECT_FALSE(parser.headersTooLarge());
+   EXPECT_EQ(bodySize, request.body().size());
+}
+
 } // namespace tests
 } // namespace http
 } // namespace core

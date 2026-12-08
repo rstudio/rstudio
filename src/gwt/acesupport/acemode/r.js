@@ -60,6 +60,12 @@ define("mode/r", ["require", "exports", "module"], function(require, exports, mo
          return this.$outdent.autoOutdent(state, session, row);
       };
 
+      // Ace takes the session's indent size only in a mode that says its
+      // leading whitespace can be written as tabs then spaces.
+      this.allowsMixedIndent = function() {
+         return true;
+      };
+
       this.tokenRe = new RegExp("^[" + unicode.wordChars + "._]+", "g");
       this.nonTokenRe = new RegExp("^(?:[^" + unicode.wordChars + "._]|\\s)+", "g");
 

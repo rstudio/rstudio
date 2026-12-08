@@ -83,9 +83,8 @@ public class Mode extends JavaScriptObject
          String state,
          String line,
          String tab,
-         int tabSize,
          int row) /*-{
-      return this.getNextLineIndent(state, line, tab, tabSize, row);
+      return this.getNextLineIndent(state, line, tab, row);
    }-*/;
    
    public native final Tokenizer getTokenizer() /*-{

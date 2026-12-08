@@ -2284,7 +2284,8 @@ public class TextEditingTargetWidget
          {
             publishButton_.setQmd(publishPath);
          }
-         else if (type == SourceDocument.XT_PLUMBER_API)
+         else if (type == SourceDocument.XT_PLUMBER_API ||
+                  type == SourceDocument.XT_PLUMBER2_API)
          {
             publishButton_.setContentPath(publishPath, "");
             publishButton_.setContentType(RSConnect.CONTENT_TYPE_PLUMBER_API);

@@ -62,10 +62,23 @@ export interface BuildArtifact {
 
 /** The API's `products.electron.platforms` keys this platform needs. */
 export interface PlatformKeys {
-  /** the user-facing installer (DMG or exe), for "Quit and Download" */
+  /** the user-facing installer (DMG, exe, deb or rpm), for "Quit and Download" */
   download: string;
-  /** what the updater installs from: the zipped .app on macOS, the exe on Windows */
-  install: string;
+  /**
+   * what the updater installs from: the zipped .app on macOS, the exe on
+   * Windows; null on Linux, where updates are only announced
+   */
+  install: string | null;
+}
+
+/** The package format of a Linux distribution, which picks the package it is offered. */
+export type LinuxPackageFormat = 'deb' | 'rpm';
+
+/** How a Linux copy of RStudio was installed, which picks the download it is offered. */
+export interface LinuxInstall {
+  format: LinuxPackageFormat;
+  /** installed from the .deb or .rpm, rather than unpacked from the tarball */
+  packaged: boolean;
 }
 
 /**
@@ -171,11 +184,18 @@ export function updateIndexUrl(baseUrl: string, channel: UpdateChannel, branch: 
 }
 
 /**
- * The platform entries to read, or null when the platform has no in-app
- * update support (Linux installs come from the distribution's package
- * manager; see #4186).
+ * The platform entries to read, or null when the builds site has nothing
+ * for this platform. Linux is told about an update but never installs one
+ * (#4186 tracks package repositories), so it reads only what `linux` should
+ * download: the package for its format, or that format's tarball for a copy
+ * that was unpacked rather than installed, which installing the package
+ * would leave as it is. It gets nothing when the format is unknown.
  */
-export function platformKeys(platform: NodeJS.Platform, arch: string): PlatformKeys | null {
+export function platformKeys(
+  platform: NodeJS.Platform,
+  arch: string,
+  linux: LinuxInstall | null = null,
+): PlatformKeys | null {
   switch (platform) {
     case 'darwin':
       // the macOS build is universal, so one entry serves both architectures
@@ -184,9 +204,53 @@ export function platformKeys(platform: NodeJS.Platform, arch: string): PlatformK
       return arch === 'arm64'
         ? { download: 'windows-arm64', install: 'windows-arm64' }
         : { download: 'windows', install: 'windows' };
+    case 'linux': {
+      // each format is built once, the .deb on jammy and the .rpm on rhel9;
+      // the site's other Ubuntu and RHEL entries link those same files, and
+      // the release API's build indexes list only these two
+      if (!linux || (arch !== 'x64' && arch !== 'arm64')) {
+        return null;
+      }
+      let key: string;
+      if (linux.format === 'deb') {
+        key = arch === 'x64' ? 'jammy-amd64' : 'jammy-arm64';
+      } else {
+        key = arch === 'x64' ? 'rhel9-x86_64' : 'rhel9-arm64';
+      }
+      return { download: linux.packaged ? key : `${key}-xcopy`, install: null };
+    }
     default:
       return null;
   }
+}
+
+/**
+ * The package format of the distribution an os-release(5) file describes,
+ * from its ID and ID_LIKE; null for a distribution the builds site has no
+ * package for (openSUSE, Arch, ...).
+ */
+export function linuxPackageFormat(osRelease: string): LinuxPackageFormat | null {
+  const ids = new Set<string>();
+  for (const line of osRelease.split('\n')) {
+    const match = /^\s*(ID|ID_LIKE)\s*=\s*(.*?)\s*$/.exec(line);
+    if (!match) {
+      continue;
+    }
+    const value = match[2].replace(/^(["'])(.*)\1$/, '$2');
+    for (const id of value.toLowerCase().split(/\s+/)) {
+      if (id.length > 0) {
+        ids.add(id);
+      }
+    }
+  }
+
+  if (ids.has('debian') || ids.has('ubuntu')) {
+    return 'deb';
+  }
+  if (ids.has('rhel') || ids.has('fedora') || ids.has('centos')) {
+    return 'rpm';
+  }
+  return null;
 }
 
 function asObject(value: unknown, what: string): Record<string, unknown> {
