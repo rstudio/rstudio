@@ -69,6 +69,8 @@ inline Error initializeStreamDir(const FilePath& streamDir)
 // with an owner who is not trusted:
 //
 // - With newOwner, which needs root, the directory is given to that user.
+//   Where the filesystem does not let root do that, the failure is logged
+//   and the directory is used as it is.
 // - Without it, the directory is refused unless it belongs to one of
 //   trustedOwners.
 //

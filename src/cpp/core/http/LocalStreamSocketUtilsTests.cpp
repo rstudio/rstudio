@@ -490,8 +490,10 @@ TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirLeftWithoutStickyBitGetsOne)
 TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirKeepsSetgidWhenItGetsStickyBit)
 {
    makeDirWritableByAll(streamPath_);
-   ASSERT_EQ(::chmod(streamPath_.getAbsolutePath().c_str(), kWritableByAll | S_ISGID), 0);
-   if (permissionsOf(streamPath_) != (kWritableByAll | S_ISGID))
+
+   // some systems refuse the bit, and some leave it out without saying so
+   bool refused = ::chmod(streamPath_.getAbsolutePath().c_str(), kWritableByAll | S_ISGID) == -1;
+   if (refused || permissionsOf(streamPath_) != (kWritableByAll | S_ISGID))
       GTEST_SKIP() << "this user cannot set setgid on a directory here";
 
    ASSERT_FALSE(initializeSharedStreamDir(streamPath_, { ::geteuid() }));
