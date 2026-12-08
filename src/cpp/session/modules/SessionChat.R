@@ -1583,9 +1583,9 @@ delayedAssign(
       return("")
 
    paste0(
-      "Investigate in my ", session, " instead of reasoning from the code ",
+      "Check this in my ", session, " rather than reasoning from the code ",
       "alone, and show what you find with a few concrete examples from my ",
-      "data. Don't change my objects or files while investigating."
+      "data. Don't change my objects or files without asking first."
    )
 })
 
@@ -1724,7 +1724,16 @@ delayedAssign(
       ))
    }
 
-   parts <- c(parts, .rs.chat.explainGuidance("r"))
+   # an error is about its cause more than about the data, and what ran before
+   # it is often part of that cause
+   guidance <- paste0(
+      "Find the cause in my R session rather than from the code alone: check ",
+      "the objects involved, and the recent console output for what led up ",
+      "to it. Start with the cause, then show what you checked. Don't change ",
+      "my objects or files without asking first."
+   )
+
+   parts <- c(parts, guidance)
    paste(parts[nzchar(parts)], collapse = "\n\n")
 })
 

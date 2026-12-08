@@ -429,9 +429,9 @@ test_that("chat.explainPrompt describes code from an editor by file and lines", 
       "```",
       "",
       paste0(
-         "Investigate in my R session instead of reasoning from the code alone, ",
+         "Check this in my R session rather than reasoning from the code alone, ",
          "and show what you find with a few concrete examples from my data. ",
-         "Don't change my objects or files while investigating."
+         "Don't change my objects or files without asking first."
       ),
       sep = "\n"
    )
@@ -468,10 +468,10 @@ test_that("chat.explainPrompt asks for an investigation only where a session can
 
    sql <- .rs.chat.explainPrompt(c(context, language = "sql"))
    expect_match(sql, "```sql\nSELECT 1\n```", fixed = TRUE)
-   expect_false(grepl("Investigate in my", sql, fixed = TRUE))
+   expect_false(grepl("Check this in my", sql, fixed = TRUE))
 
    python <- .rs.chat.explainPrompt(c(context, language = "python"))
-   expect_match(python, "Investigate in my Python session", fixed = TRUE)
+   expect_match(python, "Check this in my Python session", fixed = TRUE)
 })
 
 test_that("chat.explainPrompt points at the console contents for a console selection", {
@@ -483,7 +483,7 @@ test_that("chat.explainPrompt points at the console contents for a console selec
 
    expect_match(prompt, "Explain why I got this in the R console:\n\n```\n[1] 37000\n```", fixed = TRUE)
    expect_match(prompt, "Read the recent console contents", fixed = TRUE)
-   expect_match(prompt, "Investigate in my R session", fixed = TRUE)
+   expect_match(prompt, "Check this in my R session", fixed = TRUE)
 })
 
 test_that("chat.explainPrompt includes an error's command and traceback when known", {
@@ -515,9 +515,10 @@ test_that("chat.explainPrompt includes an error's command and traceback when kno
       "```",
       "",
       paste0(
-         "Investigate in my R session instead of reasoning from the code alone, ",
-         "and show what you find with a few concrete examples from my data. ",
-         "Don't change my objects or files while investigating."
+         "Find the cause in my R session rather than from the code alone: ",
+         "check the objects involved, and the recent console output for what ",
+         "led up to it. Start with the cause, then show what you checked. ",
+         "Don't change my objects or files without asking first."
       ),
       sep = "\n"
    )
