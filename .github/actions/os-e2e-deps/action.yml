@@ -67,6 +67,14 @@ inputs:
       them evicts the caches PR builds do read.
     required: false
     default: "true"
+  package-repo:
+    description: >
+      Repository to install R packages from, in place of Posit Package
+      Manager. For an R that Package Manager has no binaries for, such as
+      Windows ARM64 (https://cran.r-universe.dev). Leave empty for Package
+      Manager.
+    required: false
+    default: ""
 
 outputs:
   r-version:
@@ -430,6 +438,7 @@ runs:
         E2E_ROOT: ${{ inputs.working-directory }}
         R_USER_CACHE_DIR: ${{ github.workspace }}/.r-pkg-cache
         INSTALL_REQUIRED: ${{ inputs.install-required-packages }}
+        PACKAGE_REPO: ${{ inputs.package-repo }}
         # The install targets R_LIBS_USER while the cache path and the
         # PW_RSTUDIO_R_LIBS_USER export use the r-libs-user input; set the
         # former from the latter so they can't diverge on a caller whose
@@ -457,6 +466,9 @@ runs:
           fi
         else
           export PKG_REPO="https://packagemanager.posit.co/cran/latest"
+        fi
+        if [ -n "$PACKAGE_REPO" ]; then
+          export PKG_REPO="$PACKAGE_REPO"
         fi
         echo "[os-e2e-deps] R package repo: $PKG_REPO"
         SCRIPT="$(mktemp -t install-deps.XXXXXX.R)"

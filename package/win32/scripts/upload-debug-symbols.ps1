@@ -27,6 +27,10 @@ param(
     [Parameter(Mandatory=$false)]
     [string]$buildDir32 = (Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath "build32"),
 
+    # The ARM64 session build directory (builds with 'arm64')
+    [Parameter(Mandatory=$false)]
+    [string]$buildDirArm64 = (Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath "build-arm64"),
+
     # Create the archive but skip the S3 upload
     [Parameter(Mandatory=$false)]
     [switch]$dryRun
@@ -39,8 +43,8 @@ $bucket = "s3://rstudio-debug-symbols"
 # The PDBs for the binaries we ship; keep in sync with the executables signed
 # in Jenkinsfile.windows. Note that rsession-shared.pdb belongs to rsession.dll
 # (see src/cpp/session/CMakeLists.txt), and carries most of the session debug
-# info. The archive keeps one folder per architecture, since the 32-bit and
-# 64-bit PDBs share file names.
+# info. The archive keeps one folder per architecture, since the x64, x86 and
+# ARM64 PDBs share file names.
 $pdbs = @(
     @{ Dir = $buildDir;   Path = "src\cpp\session\rsession.pdb";            Dest = "x64" },
     @{ Dir = $buildDir;   Path = "src\cpp\session\rsession-utf8.pdb";       Dest = "x64" },
@@ -49,7 +53,10 @@ $pdbs = @(
     @{ Dir = $buildDir;   Path = "src\cpp\session\postback\rpostback.pdb";  Dest = "x64" },
     @{ Dir = $buildDir;   Path = "src\cpp\diagnostics\diagnostics.pdb";     Dest = "x64" },
     @{ Dir = $buildDir32; Path = "src\cpp\session\rsession.pdb";            Dest = "x86" },
-    @{ Dir = $buildDir32; Path = "src\cpp\session\rsession-shared.pdb";     Dest = "x86" }
+    @{ Dir = $buildDir32; Path = "src\cpp\session\rsession-shared.pdb";     Dest = "x86" },
+    @{ Dir = $buildDirArm64; Path = "src\cpp\session\rsession.pdb";        Dest = "arm64" },
+    @{ Dir = $buildDirArm64; Path = "src\cpp\session\rsession-utf8.pdb";   Dest = "arm64" },
+    @{ Dir = $buildDirArm64; Path = "src\cpp\session\rsession-shared.pdb"; Dest = "arm64" }
 )
 
 # The 32-bit session is only present in multiarch builds (the default on CI;
@@ -57,6 +64,13 @@ $pdbs = @(
 if (-not (Test-Path $buildDir32)) {
     Write-Warning "32-bit build directory $buildDir32 not found; skipping x86 PDBs"
     $pdbs = @($pdbs | Where-Object { $_.Dir -ne $buildDir32 })
+}
+
+# The ARM64 session is only present in builds with 'arm64' (see make-package.bat),
+# so skip it with a warning when absent.
+if (-not (Test-Path $buildDirArm64)) {
+    Write-Warning "ARM64 build directory $buildDirArm64 not found; skipping arm64 PDBs"
+    $pdbs = @($pdbs | Where-Object { $_.Dir -ne $buildDirArm64 })
 }
 
 # Verify all expected PDBs are present before staging any of them.

@@ -156,6 +156,26 @@ if (-Not (Test-Path -Path "C:\R")) {
     Write-Host "C:\R already exists, skipping R installation"
 }
 
+# install the ARM64 R that make-package.bat arm64 builds against; checked on its own folder, so a machine with R 3.6.3 still gets it
+$RArm64Home = "C:\R\R-4.4.0-arm64"
+if (-Not (Test-Path -Path $RArm64Home)) {
+    $RArm64Zip = "C:\R-4.4.0-win-arm64.zip"
+    if (-Not (Test-Path -Path $RArm64Zip)) {
+        Invoke-DownloadFile https://rstudio-buildtools.s3.amazonaws.com/R/R-4.4.0-win-arm64.zip $RArm64Zip -Verbose
+    } else {
+        Write-Host "Using previously downloaded ARM64 R zip"
+    }
+    Write-Host "Installing the ARM64 R..."
+    Expand-Archive -Path $RArm64Zip -DestinationPath $RArm64Home
+    if (-Not (Test-Path -Path "$RArm64Home\bin\R.dll")) {
+        Write-Error "ARM64 R installation failed: no bin\R.dll in $RArm64Home"
+        exit
+    }
+    if ($DeleteDownloads) { Remove-Item $RArm64Zip -Force -ErrorAction SilentlyContinue }
+} else {
+    Write-Host "$RArm64Home already exists, skipping ARM64 R installation"
+}
+
 # install chocolatey
 Invoke-Expression ((New-Object System.Net.WebClient).DownloadString('https://chocolatey.org/install.ps1'))
 refreshenv
