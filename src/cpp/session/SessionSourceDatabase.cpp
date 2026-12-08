@@ -478,19 +478,19 @@ Error SourceDocument::updateDirty()
    return Success();
 }
 
-std::string SourceDocument::durablePropertiesKey() const
+std::string SourceDocument::durablePropertiesKey(const std::string& path) const
 {
-   return path_ + "\n" + properties_.writeFormatted();
+   return path + "\n" + properties_.writeFormatted();
 }
 
 bool SourceDocument::durablePropertiesWritten() const
 {
-   return writtenDurableProperties_ == durablePropertiesKey();
+   return writtenDurableProperties_ == durablePropertiesKey(path_);
 }
 
 void SourceDocument::setDurablePropertiesWritten()
 {
-   writtenDurableProperties_ = durablePropertiesKey();
+   writtenDurableProperties_ = durablePropertiesKey(path_);
 }
 
 void SourceDocument::editProperties(json::Object& properties)
@@ -570,6 +570,13 @@ Error SourceDocument::readFromJson(json::Object* pDocJson)
       // read safely (migration)
       json::Value properties = docJson["properties"];
       properties_ = !properties.isNull() ? properties.getValue<json::Object>() : json::Object();
+
+      // The put() that wrote this record wrote its properties by path as
+      // well, for the path the record names. That isn't path_ if the project
+      // has moved since (see above), and then they are still to be written
+      // for the path the document has now.
+      std::string recordPath = !path.isNull() ? path.getString() : std::string();
+      writtenDurableProperties_ = durablePropertiesKey(recordPath);
 
       // it's possible that we could have failed to update the source database with the correct lastKnownWriteTime
       // but the actual file has been updated more recently - in that case, take the newer version that we have cached
@@ -830,13 +837,7 @@ Error get(const std::string& id, bool includeContents, boost::shared_ptr<SourceD
    if (jsonDoc.find("contents") == jsonDoc.end())
       jsonDoc["contents"] = std::string();
    
-   error = pDoc->readFromJson(&jsonDoc);
-   if (error)
-      return error;
-
-   // the put() that wrote this record wrote its properties by path as well
-   pDoc->setDurablePropertiesWritten();
-   return Success();
+   return pDoc->readFromJson(&jsonDoc);
 }
 
 Error getDurableProperties(const std::string& path, json::Object* pProperties)

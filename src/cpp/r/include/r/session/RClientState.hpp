@@ -53,8 +53,8 @@ enum ClientStateCommitType
    // scopes that changed since and don't look at the directories otherwise.
    // What another process did to them in the meantime is left as it is until
    // the next commit of another type. Use this for commits made while the
-   // session runs, where every file written or listed is time the main thread
-   // spends waiting on the filesystem.
+   // session runs, where every file written or listed is time a request
+   // (usually handled on the main thread) spends waiting on the filesystem.
    ClientStateCommitPersistentChanges,
 };
    

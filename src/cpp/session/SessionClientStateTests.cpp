@@ -92,7 +92,10 @@ void backdate(const FilePath& file)
 
 bool isRewritten(const FilePath& file)
 {
-   return std::time(nullptr) - file.getLastWriteTime() < kBackdateSeconds / 2;
+   // a file that is gone wasn't left alone either
+   std::time_t lastWriteTime = 0;
+   EXPECT_FALSE(file.getLastWriteTime(lastWriteTime)) << file.getAbsolutePath();
+   return std::time(nullptr) - lastWriteTime < kBackdateSeconds / 2;
 }
 
 // The state the tests below start from: two scopes of each kind, committed.
