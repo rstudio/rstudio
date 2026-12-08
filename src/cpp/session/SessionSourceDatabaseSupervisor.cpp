@@ -367,13 +367,23 @@ Error isSessionDirLocked(const FilePath& sessionDir, const FileLock& advisoryLoc
       // a descriptor for an advisory lock held by this process. Unsupported
       // locking is the only inspection failure we can safely disregard.
       Error error = advisoryLock.isLocked(lockFile, pLocked);
-      if (error && !isLockingUnsupported(error))
-         return error;
       if (!error && *pLocked)
          return Success();
+      Error advisoryError = isLockingUnsupported(error) ? Success() : error;
 
 #ifndef _WIN32
       error = LinkBasedFileLock().isLocked(lockFile, pLocked);
+
+      // Any other failed advisory probe leaves the answer unknown, unless a
+      // link lock is held: that answers the question by itself. The probe
+      // fails this way (EINVAL from open()) for every held link lock on a
+      // CIFS mount that uses server inode numbers and leases.
+      if (advisoryError && (error || !*pLocked))
+      {
+         *pLocked = true;
+         return advisoryError;
+      }
+
       if (error || !*pLocked || lockFile.isSymlink() || lockFile.getSize() != 0 ||
           std::chrono::steady_clock::now() >= deadline)
       {
@@ -381,6 +391,9 @@ Error isSessionDirLocked(const FilePath& sessionDir, const FileLock& advisoryLoc
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
 #else
+      if (advisoryError)
+         return advisoryError;
+
       *pLocked = false;
       return Success();
 #endif
