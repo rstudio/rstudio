@@ -18,8 +18,6 @@
 #include <string>
 #include <vector>
 #include <algorithm>
-#include <iterator>
-#include <map>
 
 #include <boost/algorithm/string.hpp>
 #include <boost/regex.hpp>
@@ -101,31 +99,6 @@ std::time_t getCachedLastWriteTime(const std::string& path)
       return 0;
 }
 
-// The properties this process last wrote for a document path (url escaped).
-// put() runs on every change to a document, and few of those change its
-// properties; with these remembered, the others needn't read the index and
-// rewrite the properties, which is several round trips to the server when the
-// project is on a network filesystem. Only the contents are remembered and not
-// where they went: the index is shared with the other sessions of the project,
-// so it is read again each time there is something to write.
-std::map<std::string, std::string> s_writtenProperties;
-
-// Forget the properties written for paths that index has no entry for. It had
-// one when they were written, so the database isn't the one they went to any
-// more (its directory was removed, or another session replaced the index),
-// and they are to be written again whether they change or not.
-void forgetPropertiesMissingFrom(const std::map<std::string, std::string>& index)
-{
-   auto it = s_writtenProperties.begin();
-   while (it != s_writtenProperties.end())
-   {
-      if (index.count(it->first) == 0)
-         it = s_writtenProperties.erase(it);
-      else
-         it = std::next(it);
-   }
-}
-
 Error getPropertiesDatabase(PropertiesDatabase* pDatabase)
 {
    pDatabase->path = module_context::scopedScratchPath().completePath(kSessionSourceDatabasePrefix "/prop");
@@ -146,20 +119,11 @@ Error putProperties(const std::string& path, const json::Object& properties)
    // url escape path (so we can use key=value persistence)
    std::string escapedPath = http::util::urlEncode(path);
 
-   // most changes to a document leave its properties as they were
-   std::string contents = properties.writeFormatted();
-   auto written = s_writtenProperties.find(escapedPath);
-   if (written != s_writtenProperties.end() && written->second == contents)
-      return Success();
-
    // get properties database
    PropertiesDatabase propertiesDB;
    Error error = getPropertiesDatabase(&propertiesDB);
    if (error)
       return error;
-
-   // whichever document brought us here, the index was just read
-   forgetPropertiesMissingFrom(propertiesDB.index);
 
    // use existing properties file if it exists, otherwise create new
    bool updateIndex = false;
@@ -172,8 +136,8 @@ Error putProperties(const std::string& path, const json::Object& properties)
       updateIndex = true;
    }
 
-   // these files are ours alone and written often, so the write goes
-   // without the check for a link in the file's place
+   // this file is ours alone, so the write goes without the check for a
+   // link in its place
    AtomicWriteOptions options;
    options.targetMayBeSymlink = false;
 
@@ -181,7 +145,7 @@ Error putProperties(const std::string& path, const json::Object& properties)
    FilePath propertiesFilePath = propertiesDB.path.completePath(propertiesFile);
    error = writeStringToFileAtomic(
       propertiesFilePath,
-      contents,
+      properties.writeFormatted(),
       string_utils::LineEndingPassthrough,
       options);
    if (error)
@@ -189,14 +153,9 @@ Error putProperties(const std::string& path, const json::Object& properties)
 
    // update the index if necessary
    if (updateIndex)
-   {
-      error = writeStringMapToFile(propertiesDB.indexFile, propertiesDB.index);
-      if (error)
-         return error;
-   }
-
-   s_writtenProperties[escapedPath] = contents;
-   return Success();
+      return writeStringMapToFile(propertiesDB.indexFile, propertiesDB.index);
+   else
+      return Success();
 }
 
 Error getProperties(const std::string& path, json::Object* pProperties)
@@ -517,6 +476,21 @@ Error SourceDocument::updateDirty()
          dirty_ = false;
    }
    return Success();
+}
+
+std::string SourceDocument::durablePropertiesKey() const
+{
+   return path_ + "\n" + properties_.writeFormatted();
+}
+
+bool SourceDocument::durablePropertiesWritten() const
+{
+   return writtenDurableProperties_ == durablePropertiesKey();
+}
+
+void SourceDocument::setDurablePropertiesWritten()
+{
+   writtenDurableProperties_ = durablePropertiesKey();
 }
 
 void SourceDocument::editProperties(json::Object& properties)
@@ -856,7 +830,13 @@ Error get(const std::string& id, bool includeContents, boost::shared_ptr<SourceD
    if (jsonDoc.find("contents") == jsonDoc.end())
       jsonDoc["contents"] = std::string();
    
-   return pDoc->readFromJson(&jsonDoc);
+   error = pDoc->readFromJson(&jsonDoc);
+   if (error)
+      return error;
+
+   // the put() that wrote this record wrote its properties by path as well
+   pDoc->setDurablePropertiesWritten();
+   return Success();
 }
 
 Error getDurableProperties(const std::string& path, json::Object* pProperties)
@@ -1008,12 +988,19 @@ Error put(boost::shared_ptr<SourceDocument> pDoc, bool writeContents, bool retry
    if (error)
       return error;
 
-   // write properties to durable storage (if there is a path)
-   if (!pDoc->path().empty())
+   // Write properties to durable storage (if there is a path), unless that
+   // was done when the document's record was last written and neither has
+   // changed since. That is the usual case (a document is read, has its
+   // contents changed and is put back), and it saves reading the index and
+   // rewriting the properties, which is several round trips to the server
+   // when the project is on a network filesystem.
+   if (!pDoc->path().empty() && !pDoc->durablePropertiesWritten())
    {
       error = putProperties(pDoc->path(), pDoc->properties());
       if (error)
          LOG_ERROR(error);
+      else
+         pDoc->setDurablePropertiesWritten();
    }
 
    return Success();
@@ -1178,24 +1165,17 @@ void onDocRemoved(const std::string& id, const std::string& path)
    std::map<std::string, std::string>::iterator it = s_idToPath.find(id);
    if (it != s_idToPath.end())
       s_idToPath.erase(it);
-
-   // its properties are written again if the path comes back
-   s_writtenProperties.erase(http::util::urlEncode(path));
 }
 
-void onDocRenamed(const std::string& oldPath,
+void onDocRenamed(const std::string &, 
                   boost::shared_ptr<SourceDocument> pDoc)
 {
    s_idToPath[pDoc->id()] = pDoc->path();
-
-   // as when a document is removed
-   s_writtenProperties.erase(http::util::urlEncode(oldPath));
 }
 
 void onRemoveAll()
 {
    s_idToPath.clear();
-   s_writtenProperties.clear();
 }
 
 SEXP rs_getDocumentProperties(SEXP pathSEXP, SEXP includeContentsSEXP)

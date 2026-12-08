@@ -61,7 +61,8 @@ bool isRewritten(const FilePath& file)
 }
 
 // Documents with a path, whose properties the source database also keeps by
-// that path so that they outlive the document being closed.
+// that path so that they outlive the document being closed. The database is
+// the test session's own; the tests only read its index.
 class SourceDatabasePropertiesTest : public ::testing::Test
 {
 protected:
@@ -82,14 +83,29 @@ protected:
       dir_.removeIfExists();
    }
 
-   boost::shared_ptr<SourceDocument> openDocument(const std::string& fileName)
+   std::string aliasedPath(const std::string& fileName)
    {
       FilePath path = dir_.completeChildPath(fileName);
       EXPECT_FALSE(writeStringToFile(path, "x <- 1\n"));
+      return module_context::createAliasedPath(path);
+   }
 
+   // A new document with a property set, as opening a file leaves it.
+   boost::shared_ptr<SourceDocument> openDocument(const std::string& fileName)
+   {
       auto pDoc = boost::make_shared<SourceDocument>(kSourceDocumentTypeRSource);
-      EXPECT_FALSE(pDoc->setPathAndContents(module_context::createAliasedPath(path)));
+      EXPECT_FALSE(pDoc->setPathAndContents(aliasedPath(fileName)));
+      setProperty(pDoc, "one");
+      EXPECT_FALSE(put(pDoc));
       docs_.push_back(pDoc);
+      return pDoc;
+   }
+
+   // The document as a later request finds it: read from its record.
+   static boost::shared_ptr<SourceDocument> load(const std::string& id)
+   {
+      auto pDoc = boost::make_shared<SourceDocument>();
+      EXPECT_FALSE(get(id, pDoc));
       return pDoc;
    }
 
@@ -100,57 +116,28 @@ protected:
       pDoc->editProperties(properties);
    }
 
-   static std::string durableProperty(boost::shared_ptr<SourceDocument> pDoc)
+   static std::string durableProperty(const std::string& path)
    {
       json::Object properties;
-      EXPECT_FALSE(getDurableProperties(pDoc->path(), &properties));
+      EXPECT_FALSE(getDurableProperties(path, &properties));
 
       std::string value;
       EXPECT_FALSE(json::readObject(properties, "marker", value));
       return value;
    }
 
-   static FilePath propertiesDir()
+   // The file the index gives for the properties kept for a path.
+   static FilePath propertiesFile(const std::string& path)
    {
-      return module_context::scopedScratchPath().completePath(kSessionSourceDatabasePrefix "/prop");
-   }
+      FilePath propertiesDir =
+         module_context::scopedScratchPath().completePath(kSessionSourceDatabasePrefix "/prop");
 
-   static FilePath indexFile()
-   {
-      return propertiesDir().completePath("INDEX");
-   }
-
-   static std::map<std::string, std::string> readIndex()
-   {
       std::map<std::string, std::string> index;
-      EXPECT_FALSE(readStringMapFromFile(indexFile(), &index));
-      return index;
-   }
+      EXPECT_FALSE(readStringMapFromFile(propertiesDir.completePath("INDEX"), &index));
 
-   static bool isInIndex(boost::shared_ptr<SourceDocument> pDoc)
-   {
-      return readIndex().count(http::util::urlEncode(pDoc->path())) != 0;
-   }
-
-   // Take the documents' paths out of the index, which is what a session
-   // finds after the index was replaced by one that never had them (another
-   // session's, or a new one once the directory was removed). The database
-   // is the running session's, so only the tests' own entries are touched.
-   static void removeFromIndex(const std::vector<boost::shared_ptr<SourceDocument>>& docs)
-   {
-      std::map<std::string, std::string> index = readIndex();
-      for (const boost::shared_ptr<SourceDocument>& pDoc : docs)
-         index.erase(http::util::urlEncode(pDoc->path()));
-
-      EXPECT_FALSE(writeStringMapToFile(indexFile(), index));
-   }
-
-   // The file the index gives for the document's properties.
-   static FilePath propertiesFile(boost::shared_ptr<SourceDocument> pDoc)
-   {
-      std::string fileName = readIndex()[http::util::urlEncode(pDoc->path())];
+      std::string fileName = index[http::util::urlEncode(path)];
       EXPECT_FALSE(fileName.empty());
-      return propertiesDir().completePath(fileName);
+      return propertiesDir.completePath(fileName);
    }
 
    FilePath dir_;
@@ -160,99 +147,61 @@ protected:
 } // anonymous namespace
 
 // Every change to a document goes through put(), and few of them change its
-// properties.
+// path or properties.
 TEST_F(SourceDatabasePropertiesTest, PutLeavesUnchangedPropertiesAlone)
 {
    auto pDoc = openDocument("unchanged.R");
-   setProperty(pDoc, "one");
-   ASSERT_FALSE(put(pDoc));
+   EXPECT_EQ("one", durableProperty(pDoc->path()));
 
-   FilePath file = propertiesFile(pDoc);
+   FilePath file = propertiesFile(pDoc->path());
    ASSERT_TRUE(file.exists());
    backdate(file);
 
+   // the same object put again
    pDoc->setContents("x <- 2\n");
    ASSERT_FALSE(put(pDoc));
    EXPECT_FALSE(isRewritten(file));
-   EXPECT_EQ("one", durableProperty(pDoc));
 
-   setProperty(pDoc, "two");
-   ASSERT_FALSE(put(pDoc));
-   EXPECT_TRUE(isRewritten(file));
-   EXPECT_EQ("two", durableProperty(pDoc));
+   // and the document as read back by a later request
+   auto pLoaded = load(pDoc->id());
+   pLoaded->setContents("x <- 3\n");
+   ASSERT_FALSE(put(pLoaded));
+   EXPECT_FALSE(isRewritten(file));
+   EXPECT_EQ("one", durableProperty(pDoc->path()));
 }
 
-// A put() that leaves the properties alone doesn't read the index either.
-// The document's entry is taken out of the index to show that: had the index
-// been read, the properties would have been registered in it again.
-TEST_F(SourceDatabasePropertiesTest, PutWithUnchangedPropertiesDoesNotReadIndex)
+TEST_F(SourceDatabasePropertiesTest, PutWritesChangedProperties)
 {
-   auto pDoc = openDocument("index.R");
-   setProperty(pDoc, "one");
-   ASSERT_FALSE(put(pDoc));
-   ASSERT_TRUE(isInIndex(pDoc));
+   auto pDoc = openDocument("changed.R");
+   FilePath file = propertiesFile(pDoc->path());
+   backdate(file);
 
-   removeFromIndex({ pDoc });
+   auto pLoaded = load(pDoc->id());
+   setProperty(pLoaded, "two");
+   ASSERT_FALSE(put(pLoaded));
+   EXPECT_TRUE(isRewritten(file));
+   EXPECT_EQ("two", durableProperty(pDoc->path()));
 
-   pDoc->setContents("x <- 2\n");
-   EXPECT_FALSE(put(pDoc));
-   EXPECT_FALSE(isInIndex(pDoc));
+   // a property set to the value it has is no change
+   backdate(file);
+   pLoaded = load(pDoc->id());
+   setProperty(pLoaded, "two");
+   ASSERT_FALSE(put(pLoaded));
+   EXPECT_FALSE(isRewritten(file));
 }
 
-// Properties count as written only for as long as the index leads to them.
-// Whichever document's properties are written next, the index read for that
-// shows which of the others it has lost, and those are written again on
-// their next put(), changed or not.
-TEST_F(SourceDatabasePropertiesTest, PutWritesPropertiesAgainWhenIndexLostThem)
+// As a Save As does: the properties are the same, but nothing has been
+// written for the new path yet.
+TEST_F(SourceDatabasePropertiesTest, PutWritesPropertiesForNewPath)
 {
-   auto pUnchanged = openDocument("unchanged.R");
-   auto pChanged = openDocument("changed.R");
-   setProperty(pUnchanged, "kept");
-   setProperty(pChanged, "one");
-   ASSERT_FALSE(put(pUnchanged));
-   ASSERT_FALSE(put(pChanged));
+   auto pDoc = openDocument("before.R");
 
-   removeFromIndex({ pUnchanged, pChanged });
+   auto pLoaded = load(pDoc->id());
+   ASSERT_FALSE(pLoaded->setPathAndContents(aliasedPath("after.R")));
+   ASSERT_FALSE(put(pLoaded));
 
-   // a document not seen before is what reads the index
-   auto pOther = openDocument("other.R");
-   setProperty(pOther, "other");
-   ASSERT_FALSE(put(pOther));
-
-   pUnchanged->setContents("x <- 2\n");
-   ASSERT_FALSE(put(pUnchanged));
-   EXPECT_EQ("kept", durableProperty(pUnchanged));
-
-   setProperty(pChanged, "two");
-   ASSERT_FALSE(put(pChanged));
-   EXPECT_EQ("two", durableProperty(pChanged));
-   EXPECT_EQ("other", durableProperty(pOther));
-}
-
-// Once a document has left a path (closed, or saved under another name),
-// what was written for the path is forgotten, so that a document coming back
-// to it doesn't depend on what happened to the database in between.
-TEST_F(SourceDatabasePropertiesTest, PutWritesPropertiesAgainAfterDocumentLeftPath)
-{
-   auto pDoc = openDocument("left.R");
-   setProperty(pDoc, "one");
-   ASSERT_FALSE(put(pDoc));
-   FilePath file = propertiesFile(pDoc);
-
-   backdate(file);
-   events().onDocRemoved(pDoc->id(), pDoc->path());
-   ASSERT_FALSE(put(pDoc));
-   EXPECT_TRUE(isRewritten(file));
-
-   backdate(file);
-   events().onDocRenamed(pDoc->path(), pDoc);
-   ASSERT_FALSE(put(pDoc));
-   EXPECT_TRUE(isRewritten(file));
-
-   backdate(file);
-   events().onRemoveAll();
-   ASSERT_FALSE(put(pDoc));
-   EXPECT_TRUE(isRewritten(file));
+   EXPECT_EQ("one", durableProperty(pLoaded->path()));
+   EXPECT_EQ("one", durableProperty(pDoc->path()));
 }
 
 } // namespace tests
