@@ -17,7 +17,9 @@ runs:
     # previous entry through the restore key, and the superseded archive
     # (~350 MB) would otherwise ride along in every later entry. Only the
     # release x64 OpenSSL build is linked (src/cpp/CMakeLists.txt; CI builds
-    # RelWithDebInfo without MULTIARCH). Every Boost variant stays:
+    # RelWithDebInfo without MULTIARCH); both ARM64 builds stay, since
+    # install-dependencies.cmd arm64 reinstalls them if either is missing.
+    # Every Boost variant stays:
     # install-soci.R builds SOCI against all four whenever SOCI is rebuilt.
     - name: Trim rstudio-tools
       shell: pwsh
@@ -40,7 +42,7 @@ runs:
           Get-Item -LiteralPath "$deps\common\copilot-language-server-js" -ErrorAction SilentlyContinue
           Get-ChildItem -Path "$deps\windows\openssl-*" -Directory |
             ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Directory } |
-            Where-Object { $_.Name -notlike '*-release-64' }
+            Where-Object { $_.Name -notlike '*-release-64' -and $_.Name -notlike '*-arm64' }
         )
         $freed = 0
         foreach ($item in $remove) {

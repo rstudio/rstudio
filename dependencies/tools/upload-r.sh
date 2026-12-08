@@ -20,7 +20,8 @@
 #    upload-r.sh 4.6.1 macos-arm64 windows-x86_64
 #
 # Sources are CRAN for Windows and macOS, and Posit's r-builds CDN for Linux
-# (the same places rig pulled from). Both lay their files out inconsistently
+# (the same places rig pulled from), plus r-hub's GitHub releases for Windows
+# ARM64. CRAN and r-builds lay their files out inconsistently
 # -- CRAN moves macOS builds between OS-codename directories across releases,
 # retires old Windows installers into base/old/, and eventually moves whole
 # major series off to cran-archive.r-project.org (R 3.x lives there now) --
@@ -40,6 +41,7 @@ AWS_BUCKET="s3://rstudio-buildtools"
 CRAN="https://cran.r-project.org"
 CRAN_ARCHIVE="https://cran-archive.r-project.org"
 RBUILDS="https://cdn.posit.co/r"
+RHUB="https://github.com/r-hub/R/releases/download"
 
 # Every platform CI installs R on. The key doubles as the token in the
 # mirrored filename, so it has to stay in sync with the platform detection in
@@ -60,6 +62,8 @@ ALL_PLATFORMS=(
    rhel-9-aarch64
    rhel-10-x86_64
    rhel-10-aarch64
+   # Last, so a version r-hub hasn't built yet stops the run after the others
+   windows-aarch64
 )
 
 # Candidate upstream URLs for one platform, most-likely first. More than one
@@ -78,6 +82,10 @@ r_source_urls() {
          echo "${CRAN}/bin/windows/base/R-${version}-win.exe"
          echo "${CRAN}/bin/windows/base/old/${version}/R-${version}-win.exe"
          echo "${CRAN_ARCHIVE}/bin/windows/base/old/${version}/R-${version}-win.exe"
+         ;;
+
+      windows-aarch64)
+         echo "${RHUB}/v${version}/R-${version}-aarch64.exe"
          ;;
 
       macos-arm64)

@@ -4,7 +4,8 @@ description: >
   (rstudio-buildtools) S3 bucket. Replaces rig, which was a recurring CI flake
   source: every `rig add` reached out to GitHub's API and to CRAN at job time,
   so any hiccup at either failed a job that had nothing to do with R. The
-  mirrored installer is a byte-identical copy of the same CRAN .exe (see
+  mirrored installer is a byte-identical copy of the same CRAN .exe (r-hub's
+  for ARM64; see
   dependencies/tools/upload-r.sh), fetched in one unauthenticated GET from a
   bucket the build already depends on.
 
@@ -22,6 +23,13 @@ inputs:
       isn't in the bucket yet.
     required: false
     default: ""
+  arch:
+    description: >-
+      Which R to install: "x64" (the default) or "arm64". The ARM64 R installs
+      to C:\R\R-<version>-arm64 and keeps its programs in bin rather than
+      bin\x64.
+    required: false
+    default: "x64"
   base-url:
     description: >-
       Root of the mirrored R installers. Empty derives it from RSTUDIO_BUILDTOOLS
@@ -42,6 +50,7 @@ runs:
       shell: pwsh
       env:
         R_VERSION: ${{ inputs.r-version }}
+        INSTALL_ARCH: ${{ inputs.arch }}
         BASE_URL: ${{ inputs.base-url }}
       run: |
         $ErrorActionPreference = 'Stop'
@@ -91,7 +100,17 @@ runs:
           exit 1
         }
 
-        $asset = "R-$env:R_VERSION-windows-x86_64.exe"
+        # platform is upload-r.sh's name for it; rArch is what R.version$arch reports
+        switch ($env:INSTALL_ARCH) {
+          'x64'   { $platform = 'windows-x86_64';  $rArch = 'x86_64';  $suffix = '';       $binSub = 'bin\x64' }
+          'arm64' { $platform = 'windows-aarch64'; $rArch = 'aarch64'; $suffix = '-arm64'; $binSub = 'bin' }
+          default {
+            Write-Error "arch must be 'x64' or 'arm64', got '$env:INSTALL_ARCH'."
+            exit 1
+          }
+        }
+
+        $asset = "R-$env:R_VERSION-$platform.exe"
         $url = "$env:BASE_URL/$env:R_VERSION/$asset"
         $installer = Join-Path $env:RUNNER_TEMP $asset
 
@@ -99,7 +118,7 @@ runs:
         try {
           Invoke-WebRequest -Uri $url -OutFile $installer -MaximumRetryCount 5 -RetryIntervalSec 10
         } catch {
-          Write-Error "Could not download $url. If R $env:R_VERSION is newly pinned, mirror it first with dependencies/tools/upload-r.sh $env:R_VERSION windows-x86_64."
+          Write-Error "Could not download $url. If R $env:R_VERSION is newly pinned, mirror it first with dependencies/tools/upload-r.sh $env:R_VERSION $platform."
           exit 1
         }
 
@@ -109,7 +128,7 @@ runs:
         # keeps the location knowable before R is on PATH -- which is what the
         # r-home output and the CMake junction downstream need. No spaces in
         # the path, so nothing downstream has to quote it.
-        $rHome = "C:\R\R-$env:R_VERSION"
+        $rHome = "C:\R\R-$env:R_VERSION$suffix"
         $p = Start-Process -FilePath $installer `
           -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$rHome" `
           -Wait -PassThru
@@ -122,7 +141,7 @@ runs:
 
         Remove-Item $installer -Force
 
-        $rBin = Join-Path $rHome 'bin\x64'
+        $rBin = Join-Path $rHome $binSub
         $rExe = Join-Path $rBin 'R.exe'
         $rScript = Join-Path $rBin 'Rscript.exe'
         if (-not (Test-Path $rExe) -or -not (Test-Path $rScript)) {
@@ -162,6 +181,11 @@ runs:
         Write-Host "Installed R: $installed (from $asset) at $rHome"
         if ($installed -ne $env:R_VERSION) {
           Write-Error "Requested R $env:R_VERSION but the install at $rHome reports $installed."
+          exit 1
+        }
+        $installedArch = (& $rScript --vanilla -e "cat(R.version`$arch)").Trim()
+        if ($installedArch -ne $rArch) {
+          Write-Error "Requested a $rArch R but the install at $rHome reports $installedArch."
           exit 1
         }
 

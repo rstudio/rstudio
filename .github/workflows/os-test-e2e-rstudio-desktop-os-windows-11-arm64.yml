@@ -1,8 +1,9 @@
 name: "Test: E2E Playwright RStudio (Desktop, Windows 11 arm64, Open Source)"
 
-# Windows-on-ARM users run the x86_64 RStudio build under x64 emulation, so
-# that is what this engine tests. Test job only -- the build job and R stay
-# x86_64 (os-install-r-windows fetches the x86_64 installer).
+# Windows-on-ARM users run the x64 RStudio under x64 emulation, with an ARM64
+# rsession when their R is ARM64. The build job builds that package on an x64
+# runner (make-package.bat arm64, against the ARM64 R 4.4.0 from
+# rstudio-buildtools); the test job installs an ARM64 R unless r_arch says x64.
 
 on:
   workflow_dispatch:
@@ -24,6 +25,13 @@ on:
           dependencies/tools/upload-r.sh.
         type: string
         default: ""
+      r_arch:
+        description: "Which R the tests run against: the ARM64 R (the default) or the x64 R under emulation."
+        type: choice
+        options:
+          - arm64
+          - x64
+        default: arm64
       project:
         description: "Playwright project to run: 'desktop' or 'server'. OS and edition are auto-filtered from the host platform and PW_RSTUDIO_EDITION."
         type: string
@@ -79,6 +87,10 @@ on:
       r_version:
         type: string
         default: ""
+      r_arch:
+        description: "arm64 (the default) or x64: which R the tests run against."
+        type: string
+        default: "arm64"
       project:
         type: string
         default: "desktop"
@@ -258,8 +270,9 @@ jobs:
       # marks entries trimmed before saving (see "Trim rstudio-tools before
       # caching"). The v2 restore key lets the first v3 save start from an
       # untrimmed entry instead of a cold install; it is a no-op once v2
-      # entries age out. The key and the trim match the Windows Server 2025
-      # workflow's, whose build job is the same, so the two share entries.
+      # entries age out. This job also installs the ARM64 libraries, so it
+      # keeps its own key, starting from the Windows Server 2025 workflow's
+      # entries when it has none.
       # Restore-only; Save rstudio-tools cache runs after the build (from
       # main-scoped runs only) so deps are cached even when compilation fails.
       - name: Restore rstudio-tools deps
@@ -267,8 +280,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RSTUDIO_TOOLS_ROOT }}
-          key: rstudio-tools-win64-v3-${{ hashFiles('dependencies/common/install-*', 'dependencies/common/rig.cmake', 'dependencies/windows/install-*.cmd', 'dependencies/windows/install-soci/**', 'dependencies/windows/tools.R', 'dependencies/tools/rstudio-tools.cmd') }}
+          key: rstudio-tools-win-arm64-v1-${{ hashFiles('dependencies/common/install-*', 'dependencies/common/rig.cmake', 'dependencies/windows/install-*.cmd', 'dependencies/windows/install-soci/**', 'dependencies/windows/tools.R', 'dependencies/tools/rstudio-tools.cmd') }}
           restore-keys: |
+            rstudio-tools-win-arm64-v1-
             rstudio-tools-win64-v3-
             rstudio-tools-win64-v2-
 
@@ -457,6 +471,23 @@ jobs:
             exit 1
           }
 
+      # make-package.bat arm64 builds the ARM64 rsession against this R
+      # (its default LIBR_HOME_ARM64), as the official build image does.
+      - name: Install ARM64 R for the ARM64 rsession
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $url = 'https://rstudio-buildtools.s3.amazonaws.com/R/R-4.4.0-win-arm64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'R-4.4.0-win-arm64.zip'
+          $rHome = 'C:\R\R-4.4.0-arm64'
+          Invoke-WebRequest -Uri $url -OutFile $zip -MaximumRetryCount 5 -RetryIntervalSec 10
+          Expand-Archive -Path $zip -DestinationPath $rHome
+          Remove-Item $zip -Force
+          if (-not (Test-Path "$rHome\bin\R.dll")) {
+            Write-Error "No bin\R.dll in $rHome after unpacking $url"
+            exit 1
+          }
+
       # install-dependencies.cmd (via tools.R) locates Visual Studio with
       # vswhere, so no junction is needed. We still add VC\Auxiliary\Build to
       # GITHUB_PATH so vcvarsall.bat is on PATH for make-package.bat (which
@@ -466,12 +497,12 @@ jobs:
 
       # install-dependencies.cmd targets the VS 2026 toolset (msvc145) and the
       # "Visual Studio 18 2026" CMake generator by default, matching this
-      # runner's Visual Studio 2026.
+      # runner's Visual Studio 2026. arm64 adds the ARM64 libraries.
       - name: Install build dependencies
         id: install-deps
         working-directory: dependencies/windows
         shell: cmd
-        run: install-dependencies.cmd
+        run: install-dependencies.cmd arm64
 
       # The setup steps above only need the runner's initial headroom; the
       # build below is what needs the space the background cleanup frees.
@@ -516,7 +547,8 @@ jobs:
       # (Removing 'quick' means cpack -G NSIS runs and produces the .exe, which
       # includes rsession.exe, vcredist DLLs, GWT output, and all cmake-installed
       # resources -- unlike a raw electron-packager zip which is missing them.)
-      - name: Build RStudio Desktop (x64)
+      # arm64: also build the ARM64 rsession (about 21 minutes more).
+      - name: Build RStudio Desktop (x64, with the ARM64 rsession)
         id: build
         working-directory: package/win32
         shell: cmd
@@ -529,16 +561,15 @@ jobs:
         run: |
           if "%GWT_CACHE_HIT%"=="true" (
             echo GWT cache hit -- using nogwt flag
-            make-package.bat nozip nogwt
+            make-package.bat nozip nogwt arm64
           ) else (
             echo GWT cache miss -- compiling GWT from scratch
-            make-package.bat nozip
+            make-package.bat nozip arm64
           )
 
       # Drop what no later build reads before saving the tools cache (~1 GB of
       # a ~2.1 GB entry; see the action for what goes). The Windows Server
-      # 2025 workflow saves the same key and runs the same action. Same
-      # condition as the save below; a failed trim only means a larger entry.
+      # 2025 workflow runs the same action. Same condition as the save below; a failed trim only means a larger entry.
       - name: Trim rstudio-tools before caching
         if: always() && steps.install-deps.conclusion == 'success' && github.ref == 'refs/heads/main' && steps.tools-cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -690,6 +721,7 @@ jobs:
         uses: ./.github/actions/os-install-r-windows
         with:
           r-version: ${{ inputs.r_version }}
+          arch: ${{ inputs.r_arch }}
 
       # Build-from-source path: download and install the NSIS installer produced
       # by the build job above. Runs the same /allusers /S silent install as the
@@ -825,8 +857,11 @@ jobs:
         with:
           r-libs-user: ${{ env.R_LIBS_USER }}
           # Playwright browser binaries are architecture-specific; keep this
-          # engine off the shared x86_64 Windows cache keys.
-          cache-scope: "windows11-arm64"
+          # engine off the shared x86_64 Windows cache keys. The R library is
+          # too, so the scope also names the R.
+          cache-scope: "windows11-arm64-r-${{ inputs.r_arch }}"
+          # Package Manager has no Windows ARM64 binaries.
+          package-repo: ${{ inputs.r_arch == 'arm64' && 'https://cran.r-universe.dev' || '' }}
           # The database stack is left off until arm64 ODBC drivers are
           # verified; the Connections pane specs skip with a reason.
           install-required-packages: "true"
