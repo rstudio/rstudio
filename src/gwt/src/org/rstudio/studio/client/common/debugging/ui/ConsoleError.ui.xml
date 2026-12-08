@@ -109,6 +109,9 @@
                     styleName="{style.errorCommandImage} rerun_image"/>
            <g:Button styleName="{style.errorCommandText} rerun_text" ui:field="rerunText"/>
         </g:HTMLPanel>
+        <g:HTMLPanel>
+           <g:Button styleName="{style.errorCommandText} explain_text" ui:field="explainText"/>
+        </g:HTMLPanel>
      </g:HTMLPanel>
      <g:HTML ui:field="errorMessage" styleName="{style.errorMessage}"></g:HTML>
      <g:HTMLPanel ui:field="framePanel" visible="false" styleName="{style.framePanel} stack_trace">

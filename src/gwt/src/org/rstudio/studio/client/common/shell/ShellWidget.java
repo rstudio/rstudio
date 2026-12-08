@@ -563,6 +563,12 @@ public class ShellWidget extends Composite implements ShellDisplay,
       events_.fireEvent(new RunCommandWithDebugEvent(command));
    }
 
+   @Override
+   public String getErrorDocumentPath()
+   {
+      return null;
+   }
+
    /**
     * Records that the newest error was written without an error box (e.g. while
     * the debugger is active), so older boxes no longer hold the latest error.

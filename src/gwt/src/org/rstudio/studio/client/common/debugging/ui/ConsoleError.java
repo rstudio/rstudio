@@ -26,6 +26,7 @@ import org.rstudio.studio.client.common.debugging.model.ErrorFrame;
 import org.rstudio.studio.client.common.debugging.model.UnhandledError;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefsAccessor;
+import org.rstudio.studio.client.workbench.views.chat.AssistantExplainer;
 
 import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JsArray;
@@ -54,6 +55,12 @@ public class ConsoleError extends Composite
    {
       void onErrorBoxResize();
       void runCommandWithDebug(String command);
+
+      /**
+       * @return The path of the document whose chunk raised the error; null if
+       *    the error didn't come from a chunk, or its document was never saved.
+       */
+      String getErrorDocumentPath();
    }
 
    public ConsoleError(UnhandledError error,
@@ -66,7 +73,8 @@ public class ConsoleError extends Composite
       
       observer_ = observer;
       command_ = command;
-      
+      error_ = error;
+
       initWidget(uiBinder.createAndBindUi(this));
       
       // If we're using extended condition highlighting for console errors,
@@ -119,6 +127,13 @@ public class ConsoleError extends Composite
                observer_.onErrorBoxResize();
                observer_.runCommandWithDebug(command_);
             }
+            else if (target.hasClassName("explain_text"))
+            {
+               explainer_.explain(AssistantExplainer.errorContext(
+                     error_,
+                     command_,
+                     observer_.getErrorDocumentPath()));
+            }
          }
       };
 
@@ -127,6 +142,11 @@ public class ConsoleError extends Composite
       rerunText.setText(constants_.rerunWithDebugText());
       rerunText.setVisible(command_ != null);
       rerunImage.setVisible(command_ != null);
+
+      // An error keeps the button it was shown with; turning Posit Assistant
+      // on or off later affects new errors only.
+      explainText.setText(constants_.explainErrorText());
+      explainText.setVisible(explainer_.isAvailable());
 
       DOM.sinkEvents(this.getElement(), Event.ONCLICK);
       DOM.setEventListener(this.getElement(), onConsoleErrorClick);
@@ -140,9 +160,10 @@ public class ConsoleError extends Composite
    }
    
    @Inject
-   private void initialize(UserPrefs prefs)
+   private void initialize(UserPrefs prefs, AssistantExplainer explainer)
    {
       prefs_ = prefs;
+      explainer_ = explainer;
    }
    
    public void setTracebackVisible(boolean visible)
@@ -192,21 +213,25 @@ public class ConsoleError extends Composite
       String hint = constants_.focusLastConsoleErrorHint(shortcut);
       showTracebackText.setTitle(hint);
       rerunText.setTitle(hint);
+      explainText.setTitle(hint);
    }
 
    @UiField Button showTracebackText;
    @UiField Image showTracebackImage;
    @UiField Button rerunText;
    @UiField Image rerunImage;
+   @UiField Button explainText;
    @UiField HTMLPanel framePanel;
    @UiField HTML errorMessage;
    
    private Observer observer_;
    private boolean showingTraceback_ = false;
    private String command_;
+   private final UnhandledError error_;
    private static final StudioClientCommonConstants constants_ = GWT.create(StudioClientCommonConstants.class);
    
    // Injected
    private UserPrefs prefs_;
+   private AssistantExplainer explainer_;
    
 }

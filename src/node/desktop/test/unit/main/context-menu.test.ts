@@ -17,8 +17,15 @@
 import { describe } from 'mocha';
 import { assert } from 'chai';
 import sinon from 'sinon';
+import i18next from 'i18next';
 import { NullLogger, setLogger } from '../../../src/core/logger';
-import { _createContextMenuTemplate, _isOverTerminal, _selectAllInTerminal } from '../../../src/main/context-menu';
+import {
+  _canExplain,
+  _createContextMenuTemplate,
+  _explain,
+  _isOverTerminal,
+  _selectAllInTerminal,
+} from '../../../src/main/context-menu';
 
 describe('ContextMenu', () => {
   it('Context menu is created correctly', () => {
@@ -279,6 +286,117 @@ describe('ContextMenu', () => {
       const params = textParams(sinon.stub().rejects(new Error('frame detached')));
 
       assert.isFalse(await _isOverTerminal(params));
+      assert.isTrue(errorLog.calledOnce);
+      assert.include(errorLog.firstCall.args[0], 'frame detached');
+    });
+  });
+
+  describe('explain menu', () => {
+    let errorLog: sinon.SinonSpy;
+
+    beforeEach(() => {
+      const log = new NullLogger();
+      setLogger(log);
+      errorLog = sinon.spy(log, 'logErrorMessage');
+    });
+
+    afterEach(() => {
+      sinon.restore();
+    });
+
+    const textParams = (executeJavaScript: sinon.SinonStub, parent: unknown = null): any => ({
+      hasImageContents: false,
+      editFlags: { canCut: true, canCopy: true, canPaste: true, canSelectAll: true },
+      frame: { parent, executeJavaScript },
+    });
+
+    // after Cut, Copy, Paste, Select All and a separator
+    const kExplainIndex = 5;
+
+    it('offers an explanation only when asked to', () => {
+      const params = textParams(sinon.stub());
+
+      const without: any[] = _createContextMenuTemplate({} as any, params);
+      const offered: any[] = _createContextMenuTemplate({} as any, params, false, 'linux', true);
+
+      // the item and the separator that sets it apart
+      assert.strictEqual(offered.length, without.length + 2);
+      assert.strictEqual(offered[kExplainIndex].label, i18next.t('contextMenu.explainWithAssistant'));
+      assert.strictEqual(without[kExplainIndex].role, 'reload');
+      assert.isUndefined(offered[kExplainIndex].role);
+    });
+
+    it('puts the explanation after the clipboard actions, in a group of its own', () => {
+      const template: any[] = _createContextMenuTemplate({} as any, textParams(sinon.stub()), false, 'linux', true);
+
+      assert.isFunction(template[kExplainIndex].click);
+      assert.strictEqual(template[kExplainIndex - 1].type, 'separator');
+      assert.strictEqual(template[kExplainIndex + 1].type, 'separator');
+    });
+
+    it('invokes the command in the frame the menu was opened in', async () => {
+      const executeJavaScript = sinon.stub().resolves();
+      const params = textParams(executeJavaScript);
+      const template: any[] = _createContextMenuTemplate({} as any, params, false, 'linux', true);
+
+      template[kExplainIndex].click();
+      await Promise.resolve();
+
+      assert.isTrue(executeJavaScript.calledOnce);
+      assert.include(executeJavaScript.firstCall.args[0], "invokeCommand('explainWithAssistant')");
+    });
+
+    it('_canExplain asks the frame whether the command applies', async () => {
+      const params = textParams(sinon.stub().resolves(true));
+
+      assert.isTrue(await _canExplain(params));
+
+      const script = params.frame.executeJavaScript.firstCall.args[0];
+      assert.include(script, "isCommandVisible('explainWithAssistant')");
+      assert.include(script, 'ace_text-input');
+      assert.include(script, 'rstudio_console_output');
+    });
+
+    it('_canExplain is false when the command does not apply', async () => {
+      assert.isFalse(await _canExplain(textParams(sinon.stub().resolves(false))));
+    });
+
+    it('_canExplain is false for image menus without running the check', async () => {
+      const params = { ...textParams(sinon.stub().resolves(true)), hasImageContents: true };
+
+      assert.isFalse(await _canExplain(params));
+      assert.isTrue(params.frame.executeJavaScript.notCalled);
+    });
+
+    it('_canExplain is false in an iframe without running the check', async () => {
+      const params = textParams(sinon.stub().resolves(true), {});
+
+      assert.isFalse(await _canExplain(params));
+      assert.isTrue(params.frame.executeJavaScript.notCalled);
+    });
+
+    it('_canExplain is false when the frame is gone', async () => {
+      assert.isFalse(await _canExplain({ hasImageContents: false, frame: null } as any));
+    });
+
+    it('_canExplain logs and is false when the check fails', async () => {
+      const params = textParams(sinon.stub().rejects(new Error('frame detached')));
+
+      assert.isFalse(await _canExplain(params));
+      assert.isTrue(errorLog.calledOnce);
+      assert.include(errorLog.firstCall.args[0], 'frame detached');
+    });
+
+    it('_explain logs when the frame is gone', async () => {
+      await _explain(null);
+
+      assert.isTrue(errorLog.calledOnce);
+      assert.include(errorLog.firstCall.args[0], 'frame is gone');
+    });
+
+    it('_explain logs when the command fails', async () => {
+      await _explain({ executeJavaScript: sinon.stub().rejects(new Error('frame detached')) } as any);
+
       assert.isTrue(errorLog.calledOnce);
       assert.include(errorLog.firstCall.args[0], 'frame detached');
     });

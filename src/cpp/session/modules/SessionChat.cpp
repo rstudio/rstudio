@@ -27,6 +27,7 @@
 #include "chat/ChatSlots.hpp"
 #include "chat/ChatStaticFiles.hpp"
 #include "chat/ChatBackendStdout.hpp"
+#include "chat/ChatComposerText.hpp"
 #include "chat/ChatExecutionDeadline.hpp"
 #include "chat/ChatUpdateThrottle.hpp"
 
@@ -175,6 +176,10 @@ static bool s_peerSentCapabilities = false;
 // The set of JSON-RPC methods the peer advertised it can handle.
 static std::set<std::string> s_peerCapabilities;
 
+// Whether the running backend has completed protocol/getVersion, so that
+// s_peerCapabilities describes it.
+static bool s_handshakeComplete = false;
+
 // ============================================================================
 // Project-specific assistant options (assistant and chat provider)
 // ============================================================================
@@ -206,6 +211,14 @@ bool peerHasCapability(const std::string& method)
    if (!s_peerSentCapabilities)
       return true;
    return s_peerCapabilities.count(method) > 0;
+}
+
+// Returns true only if the peer named the method in its handshake. For methods
+// added after peers began sending capabilities: a peer that sends none
+// predates them, so the "assume full compatibility" rule above would be wrong.
+bool peerAdvertisesCapability(const std::string& method)
+{
+   return s_peerSentCapabilities && s_peerCapabilities.count(method) > 0;
 }
 
 // ============================================================================
@@ -282,6 +295,7 @@ namespace chat_selector = rstudio::session::modules::chat::selector;
 namespace chat_slots = rstudio::session::modules::chat::slots;
 namespace chat_staticfiles = rstudio::session::modules::chat::staticfiles;
 namespace chat_execution = rstudio::session::modules::chat::execution;
+namespace chat_composer = rstudio::session::modules::chat::composer_text;
 
 // Constants used throughout
 using chat_constants::kProtocolVersion;
@@ -1068,6 +1082,90 @@ bool requestBackendShutdown(core::system::ProcessOperations& ops,
    }
 
    return true;
+}
+
+// ============================================================================
+// Composer text
+// ============================================================================
+// Text for Posit Assistant's chat input that was asked for before a backend
+// could take it; see onHandshakeComplete().
+static chat_composer::PendingComposerText s_pendingComposerText;
+
+void sendComposerText(core::system::ProcessOperations& ops,
+                      const std::string& text)
+{
+   std::string body = chat_composer::queueComposerTextNotification(text).write();
+   std::string message = fmt::format(
+       "Content-Length: {}\r\n\r\n{}",
+       body.size(),
+       body
+   );
+
+   DLOG("Sending composer text: length={}", text.size());
+
+   Error error = ops.writeToStdin(message, false);
+   if (error)
+   {
+      ELOG("Failed to send composer text: {}", error.getMessage());
+   }
+}
+
+void reportComposerTextUnsupported()
+{
+   WLOG("Posit Assistant {} does not accept {}",
+        s_positAssistantVersion,
+        chat_composer::kQueueComposerTextMethod);
+
+   module_context::showMessage(
+      2,  // MSG_WARNING
+      "Posit Assistant",
+      "This version of Posit Assistant can't receive text from RStudio. "
+      "Update Posit Assistant, then try again.");
+}
+
+// Hands text to the backend's chat input, or holds it until a backend is
+// ready. Tells the user when the running backend can't take it.
+chat_composer::Delivery deliverComposerText(const std::string& text)
+{
+   boost::shared_ptr<core::system::ProcessOperations> ops = s_chatBackendOps;
+   if (s_chatBackendPid == -1 || !ops || !s_handshakeComplete)
+   {
+      s_pendingComposerText.add(
+         text,
+         chat_composer::PendingComposerText::Clock::now());
+      return chat_composer::Delivery::Pending;
+   }
+
+   if (!peerAdvertisesCapability(chat_composer::kQueueComposerTextMethod))
+   {
+      reportComposerTextUnsupported();
+      return chat_composer::Delivery::Unsupported;
+   }
+
+   sendComposerText(*ops, text);
+   return chat_composer::Delivery::Sent;
+}
+
+// The peer's capabilities are now known, so text that was waiting for them
+// can go out. Posit Assistant holds the text until a chat input is ready for
+// it, so this does not wait for the chat UI to load.
+void onHandshakeComplete(core::system::ProcessOperations& ops)
+{
+   s_handshakeComplete = true;
+
+   std::vector<std::string> texts = s_pendingComposerText.take(
+      chat_composer::PendingComposerText::Clock::now());
+   if (texts.empty())
+      return;
+
+   if (!peerAdvertisesCapability(chat_composer::kQueueComposerTextMethod))
+   {
+      reportComposerTextUnsupported();
+      return;
+   }
+
+   for (const std::string& text : texts)
+      sendComposerText(ops, text);
 }
 
 void drainNotificationQueueForExecution(core::system::ProcessOperations& ops,
@@ -3785,6 +3883,8 @@ void handleGetProtocolVersion(core::system::ProcessOperations& ops,
    result["capabilities"] = capsArray;
 
    sendJsonRpcResponse(ops, requestId, result);
+
+   onHandshakeComplete(ops);
 }
 
 void handleGetConsoleContent(core::system::ProcessOperations& ops,
@@ -5395,6 +5495,7 @@ void onBackendExit(int exitCode, uint64_t generation)
    s_chatBackendOps.reset();
    s_peerSentCapabilities = false;
    s_peerCapabilities.clear();
+   s_handshakeComplete = false;
    s_chatBackendRestartCount = kMaxRestartAttempts;
 
    // Notify client of backend exit (with correct crashed flag)
@@ -5550,6 +5651,11 @@ Error startChatBackend(bool resumeConversation)
 
    uint64_t generation = ++s_chatBackendGeneration;
    s_backendStdout.start(generation);
+
+   // The exit callback of a backend that was force-terminated can arrive
+   // after its replacement starts, where it is ignored as stale; reset here
+   // too so the replacement is never taken for one that has shaken hands.
+   s_handshakeComplete = false;
 
    // A stale flag from a previous unreaped generation must not classify a
    // later crash of this backend as an expected shutdown.
@@ -5841,6 +5947,30 @@ Error chatNotifyUILoaded(const json::JsonRpcRequest& request,
    DLOG("Chat UI loaded notification received, setting s_resumeChat = true");
    s_resumeChat = true;
    pResponse->setResult(json::Value());
+   return Success();
+}
+
+// Asks Posit Assistant to explain something the user pointed at: a selection
+// in an editor or the console, or an error. The client describes what was
+// pointed at and activates the chat pane; the request text is built here.
+Error chatExplain(const json::JsonRpcRequest& request,
+                  json::JsonRpcResponse* pResponse)
+{
+   json::Object context;
+   Error error = core::json::readParams(request.params, &context);
+   if (error)
+      return error;
+
+   std::string prompt;
+   error = r::exec::RFunction(".rs.chat.explainPrompt", context).call(&prompt);
+   if (error)
+      return error;
+
+   chat_composer::Delivery delivery = deliverComposerText(prompt);
+
+   json::Object result;
+   result["status"] = chat_composer::deliveryName(delivery);
+   pResponse->setResult(result);
    return Success();
 }
 
@@ -6725,6 +6855,7 @@ Error initialize()
       (bind(registerRpcMethod, "chat_get_update_status", chatGetUpdateStatus))
       (bind(registerRpcMethod, "chat_doc_focused", chatDocFocused))
       (bind(registerRpcMethod, "chat_notify_ui_loaded", chatNotifyUILoaded))
+      (bind(registerRpcMethod, "chat_explain", chatExplain))
       (bind(registerUriHandler, "/ai-chat", handleAIChatRequest))
       (bind(sourceModuleRFile, "SessionChat.R"))
       ;

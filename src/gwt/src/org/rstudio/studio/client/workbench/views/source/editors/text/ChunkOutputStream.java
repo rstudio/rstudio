@@ -38,6 +38,7 @@ import org.rstudio.studio.client.rmarkdown.model.NotebookFrameMetadata;
 import org.rstudio.studio.client.rmarkdown.model.NotebookHtmlMetadata;
 import org.rstudio.studio.client.rmarkdown.model.NotebookPlotMetadata;
 import org.rstudio.studio.client.rmarkdown.model.RmdChunkOutputUnit;
+import org.rstudio.studio.client.workbench.views.source.SourceColumnManager;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 import org.rstudio.studio.client.workbench.views.source.editors.text.rmd.ChunkOutputUi;
 
@@ -383,6 +384,18 @@ public class ChunkOutputStream extends FlowPanel
    public void runCommandWithDebug(String command)
    {
       // not implemented (this is is only useful in the console)
+   }
+
+   @Override
+   public String getErrorDocumentPath()
+   {
+      // asked for when a button in the error box is used, and a chunk's
+      // output can only be reached while its document is the active one
+      SourceColumnManager manager = RStudioGinjector.INSTANCE.getSourceColumnManager();
+      if (!manager.hasActiveEditor())
+         return null;
+
+      return manager.getActive().getActiveEditor().getPath();
    }
 
    @Override

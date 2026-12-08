@@ -113,6 +113,7 @@ import org.rstudio.studio.client.workbench.snippets.SnippetHelper;
 import org.rstudio.studio.client.workbench.snippets.model.SnippetsChangedEvent;
 import org.rstudio.studio.client.workbench.ui.PaneManager;
 import org.rstudio.studio.client.workbench.ui.unsaved.UnsavedChangesDialog;
+import org.rstudio.studio.client.workbench.views.chat.AssistantExplainer;
 import org.rstudio.studio.client.workbench.views.console.shell.editor.InputEditorDisplay;
 import org.rstudio.studio.client.workbench.views.console.shell.events.SuppressNextShellFocusEvent;
 import org.rstudio.studio.client.workbench.views.files.model.DirectoryListing;
@@ -311,8 +312,10 @@ public class Source implements InsertSourceEvent.Handler,
                  ConsoleEditorProvider consoleEditorProvider,
                  RnwWeaveRegistry rnwWeaveRegistry,
                  DependencyManager dependencyManager,
-                 Provider<SourceWindowManager> pWindowManager)
+                 Provider<SourceWindowManager> pWindowManager,
+                 AssistantExplainer explainer)
    {
+      explainer_ = explainer;
       commands_ = commands;
       binder.bind(commands, this);
       columnManager_ = sourceColumnManager;
@@ -944,6 +947,44 @@ public class Source implements InsertSourceEvent.Handler,
                }
             });
       }
+   }
+
+   @Handler
+   public void onExplainWithAssistant()
+   {
+      InputEditorDisplay console = consoleEditorProvider_.getConsoleEditor();
+      JsObject consoleContext = explainer_.consoleSelectionContext(console);
+      if (consoleContext != null)
+      {
+         explainer_.explain(consoleContext);
+         return;
+      }
+
+      columnManager_.withTarget(
+            null,
+            (TextEditingTarget target) ->
+            {
+               JsObject context = explainContextFor(target, console);
+               if (context == null)
+                  explainer_.showNothingToExplain();
+               else
+                  explainer_.explain(context);
+            },
+            () -> explainer_.showNothingToExplain());
+   }
+
+   private JsObject explainContextFor(TextEditingTarget target, InputEditorDisplay console)
+   {
+      if (!target.isVisualModeActivated())
+         return AssistantExplainer.editorContext(target.activeDisplay(), target.getPath(), true);
+
+      // in the visual editor code lives in one small editor per chunk, whose
+      // rows don't correspond to lines of the document
+      AceEditor chunkEditor = AceEditor.getLastFocusedEditor();
+      if (chunkEditor == null || chunkEditor == console)
+         return null;
+
+      return AssistantExplainer.editorContext(chunkEditor, target.getPath(), false);
    }
 
    @Handler
@@ -3432,6 +3473,7 @@ public class Source implements InsertSourceEvent.Handler,
    private final Session session_;
    private UserPrefs userPrefs_;
    private final ConsoleEditorProvider consoleEditorProvider_;
+   private final AssistantExplainer explainer_;
    private final RnwWeaveRegistry rnwWeaveRegistry_;
 
    private boolean suspendSourceNavigationAdding_;

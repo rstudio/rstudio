@@ -101,4 +101,8 @@ public interface ChatConstants extends com.google.gwt.i18n.client.Messages {
     String chatPoppedOutMessage();
     String chatBringToFrontButton();
     String chatReturnHereButton();
+
+    // Explain with Posit Assistant
+    String explainNothingSelectedMessage();
+    String explainFailedMessage(String error);
 }

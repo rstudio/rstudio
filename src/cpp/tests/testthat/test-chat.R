@@ -410,3 +410,225 @@ test_that("chat.callExpressionBoundaryHook swallows hook errors", {
 
    expect_silent(.rs.chat.callExpressionBoundaryHook(".test_error_hook", quote(1), 1, TRUE, TRUE))
 })
+
+test_that("chat.explainPrompt describes code from an editor by file and lines", {
+   prompt <- .rs.chat.explainPrompt(list(
+      kind = "editor",
+      text = "joined <- left_join(orders, customers, by = \"id\")\n",
+      path = "/project/analysis.R",
+      start_line = 12,
+      end_line = 12,
+      language = "R"
+   ))
+
+   expected <- paste(
+      "Explain what this code from `/project/analysis.R` (line 12) does, and why it gives the result it does:",
+      "",
+      "```r",
+      "joined <- left_join(orders, customers, by = \"id\")",
+      "```",
+      "",
+      paste0(
+         "Investigate in my R session instead of reasoning from the code alone, ",
+         "and show what you find with a few concrete examples from my data. ",
+         "Don't change my objects or files while investigating."
+      ),
+      sep = "\n"
+   )
+
+   expect_identical(prompt, expected)
+})
+
+test_that("chat.explainPrompt names a line range and an unsaved document", {
+   prompt <- .rs.chat.explainPrompt(list(
+      kind = "editor",
+      text = "x <- 1\ny <- 2",
+      path = "",
+      start_line = 3,
+      end_line = 4,
+      language = "r"
+   ))
+
+   expect_match(prompt, "from an unsaved document (lines 3-4) does", fixed = TRUE)
+})
+
+test_that("chat.explainPrompt expands a home-relative path", {
+   prompt <- .rs.chat.explainPrompt(list(
+      kind = "editor",
+      text = "x <- 1",
+      path = "~/analysis.R",
+      language = "r"
+   ))
+
+   expect_match(prompt, sprintf("from `%s` does", path.expand("~/analysis.R")), fixed = TRUE)
+})
+
+test_that("chat.explainPrompt asks for an investigation only where a session can run the code", {
+   context <- list(kind = "editor", text = "SELECT 1", path = "/project/query.sql")
+
+   sql <- .rs.chat.explainPrompt(c(context, language = "sql"))
+   expect_match(sql, "```sql\nSELECT 1\n```", fixed = TRUE)
+   expect_false(grepl("Investigate in my", sql, fixed = TRUE))
+
+   python <- .rs.chat.explainPrompt(c(context, language = "python"))
+   expect_match(python, "Investigate in my Python session", fixed = TRUE)
+})
+
+test_that("chat.explainPrompt points at the console contents for a console selection", {
+   prompt <- .rs.chat.explainPrompt(list(
+      kind = "console",
+      text = "[1] 37000",
+      language = "r"
+   ))
+
+   expect_match(prompt, "Explain why I got this in the R console:\n\n```\n[1] 37000\n```", fixed = TRUE)
+   expect_match(prompt, "Read the recent console contents", fixed = TRUE)
+   expect_match(prompt, "Investigate in my R session", fixed = TRUE)
+})
+
+test_that("chat.explainPrompt includes an error's command and traceback when known", {
+   prompt <- .rs.chat.explainPrompt(list(
+      kind = "error",
+      text = "Error in f(1) : object 'scores' not found\n",
+      command = "f(1)",
+      traceback = list("g(x)", "f(1)")
+   ))
+
+   expected <- paste(
+      "Explain why this error occurred, and how to fix it:",
+      "",
+      "```",
+      "Error in f(1) : object 'scores' not found",
+      "```",
+      "",
+      "It came from running:",
+      "",
+      "```r",
+      "f(1)",
+      "```",
+      "",
+      "Traceback, innermost call first:",
+      "",
+      "```",
+      "1. g(x)",
+      "2. f(1)",
+      "```",
+      "",
+      paste0(
+         "Investigate in my R session instead of reasoning from the code alone, ",
+         "and show what you find with a few concrete examples from my data. ",
+         "Don't change my objects or files while investigating."
+      ),
+      sep = "\n"
+   )
+
+   expect_identical(prompt, expected)
+})
+
+test_that("chat.explainPrompt leaves out what an error's context doesn't have", {
+   prompt <- .rs.chat.explainPrompt(list(
+      kind = "error",
+      text = "Error: boom",
+      traceback = list()
+   ))
+
+   expect_false(grepl("It came from running", prompt, fixed = TRUE))
+   expect_false(grepl("Traceback", prompt, fixed = TRUE))
+   expect_false(grepl("chunk", prompt, fixed = TRUE))
+})
+
+test_that("chat.explainPrompt shows an error message as it reads in the console", {
+   # as RStudio records it with condition highlighting on
+   message <- paste0(
+      .rs.globalCallingHandlers.group(
+         paste0(.rs.globalCallingHandlers.highlight("Error"), " in g() : boom"),
+         "error"
+      ),
+      "\n"
+   )
+
+   prompt <- .rs.chat.explainPrompt(list(kind = "error", text = message))
+
+   expect_match(prompt, "```\nError in g() : boom\n```", fixed = TRUE)
+   expect_false(grepl("\033", prompt, fixed = TRUE))
+})
+
+test_that("chat.stripEscapes removes colors and hyperlinks but keeps their text", {
+   expect_identical(.rs.chat.stripEscapes("\033[1;31mred\033[0m text"), "red text")
+
+   link <- "\033]8;;https://example.com\aexample\033]8;;\a"
+   expect_identical(.rs.chat.stripEscapes(link), "example")
+
+   link <- "\033]8;;file:///a.R\033\\a.R\033]8;;\033\\"
+   expect_identical(.rs.chat.stripEscapes(link), "a.R")
+
+   expect_identical(.rs.chat.stripEscapes("x[1] <- g(h)"), "x[1] <- g(h)")
+})
+
+test_that("chat.explainPrompt asks about session-only objects for an error in a chunk", {
+   prompt <- .rs.chat.explainPrompt(list(
+      kind = "error",
+      text = "Error: object 'scores' not found",
+      path = "/project/report.Rmd"
+   ))
+
+   expect_match(prompt, "The code is in a chunk of `/project/report.Rmd`.", fixed = TRUE)
+   expect_match(prompt, "that the document never creates", fixed = TRUE)
+})
+
+test_that("chat.explainPrompt rejects a context it cannot describe", {
+   expect_error(
+      .rs.chat.explainPrompt(list(kind = "plot", text = "x")),
+      "unknown explain context kind"
+   )
+
+   expect_error(
+      .rs.chat.explainPrompt(list(kind = "editor", text = "")),
+      "nothing to explain"
+   )
+
+   expect_error(
+      .rs.chat.explainPrompt(list(kind = "editor", text = "  \n\t")),
+      "nothing to explain"
+   )
+
+   expect_error(
+      .rs.chat.explainPrompt(list(kind = "editor")),
+      "nothing to explain"
+   )
+})
+
+test_that("chat.codeBlock fences text with more backticks than the text contains", {
+   expect_identical(.rs.chat.codeBlock("x <- 1", "r"), "```r\nx <- 1\n```")
+
+   chunk <- "```{r}\nx <- 1\n```"
+   expect_identical(.rs.chat.codeBlock(chunk), paste0("````\n", chunk, "\n````"))
+
+   expect_identical(.rs.chat.codeBlock("a ````` b"), "``````\na ````` b\n``````")
+})
+
+test_that("chat.truncateForPrompt cuts text by lines and by characters", {
+   short <- .rs.chat.truncateForPrompt("a\nb\n")
+   expect_identical(short, list(text = "a\nb", truncated = FALSE))
+
+   long <- paste(seq_len(10), collapse = "\n")
+   byLines <- .rs.chat.truncateForPrompt(long, maxLines = 3L)
+   expect_identical(byLines, list(text = "1\n2\n3", truncated = TRUE))
+
+   byChars <- .rs.chat.truncateForPrompt(strrep("x", 50L), maxChars = 10L)
+   expect_identical(byChars, list(text = strrep("x", 10L), truncated = TRUE))
+})
+
+test_that("chat.explainPrompt says when the code was cut short", {
+   code <- paste(sprintf("x%d <- %d", seq_len(500), seq_len(500)), collapse = "\n")
+   prompt <- .rs.chat.explainPrompt(list(
+      kind = "editor",
+      text = code,
+      path = "/project/long.R",
+      language = "r"
+   ))
+
+   expect_match(prompt, "x200 <- 200\n```", fixed = TRUE)
+   expect_false(grepl("x201 <- 201", prompt, fixed = TRUE))
+   expect_match(prompt, "The code is cut short here; read the file for the rest.", fixed = TRUE)
+})

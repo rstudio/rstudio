@@ -37,6 +37,57 @@ const kTerminalSelectAllScript = `(() => {
   return true;
 })()`;
 
+const kExplainCommand = 'explainWithAssistant';
+
+// The command acts on the selection in a code editor or in the console's output (see
+// Source.onExplainWithAssistant). Ace moves its text input under the pointer when it handles
+// a right-click, so that input having focus means the menu is over an editor.
+const kCanExplainScript = `(() => {
+  const hooks = window.desktopHooks;
+  if (!hooks?.isCommandVisible('${kExplainCommand}') || !hooks.isCommandEnabled('${kExplainCommand}')) {
+    return false;
+  }
+  if (document.activeElement?.classList.contains('ace_text-input') === true) {
+    return true;
+  }
+  const selection = window.getSelection();
+  const output = document.getElementById('rstudio_console_output');
+  return selection !== null && !selection.isCollapsed && output !== null && output.contains(selection.anchorNode);
+})()`;
+
+/**
+ * Whether Explain with Posit Assistant applies where the menu was opened: the command is
+ * available in this window, and the menu is over a code editor or selected console output.
+ */
+export const _canExplain = async (params: Electron.ContextMenuParams): Promise<boolean> => {
+  if (params.hasImageContents) {
+    return false;
+  }
+
+  // The command's handler reads the top-level frame's editors and console.
+  if (params.frame === null || params.frame.parent !== null) {
+    return false;
+  }
+
+  try {
+    return (await params.frame.executeJavaScript(kCanExplainScript)) === true;
+  } catch (error: unknown) {
+    logger().logErrorMessage(`Failed to check whether the context menu can offer an explanation: ${error}`);
+    return false;
+  }
+};
+
+export const _explain = async (frame: Electron.WebFrameMain | null): Promise<void> => {
+  try {
+    if (frame === null) {
+      throw new Error('the frame is gone');
+    }
+    await frame.executeJavaScript(`window.desktopHooks.invokeCommand('${kExplainCommand}')`);
+  } catch (error: unknown) {
+    logger().logErrorMessage(`Failed to ask Posit Assistant for an explanation: ${error}`);
+  }
+};
+
 /**
  * Whether the menu is over the Terminal pane, i.e. xterm's helper textarea has focus.
  */
@@ -74,7 +125,8 @@ export const _selectAllInTerminal = async (frame: Electron.WebFrameMain | null):
 
 export const showContextMenu = async (sender: WebContents, params: Electron.ContextMenuParams): Promise<void> => {
   const overTerminal = await _isOverTerminal(params);
-  const template = _createContextMenuTemplate(sender, params, overTerminal);
+  const canExplain = !overTerminal && (await _canExplain(params));
+  const template = _createContextMenuTemplate(sender, params, overTerminal, process.platform, canExplain);
 
   const menu = Menu.buildFromTemplate(template);
   menu.popup();
@@ -84,17 +136,19 @@ export const showContextMenu = async (sender: WebContents, params: Electron.Cont
  * @param overTerminal The menu is over the Terminal pane: Select All selects the terminal's
  *   buffer, and on Windows / Linux the terminal's copy and paste keys (Ctrl+Shift+C /
  *   Ctrl+Shift+V) are shown instead of Ctrl+C / Ctrl+V, which the terminal sends to the shell.
+ * @param canExplain Offer Explain with Posit Assistant; see _canExplain.
  */
 export const _createContextMenuTemplate = (
   sender: WebContents,
   params: Electron.ContextMenuParams,
   overTerminal = false,
   platform: NodeJS.Platform = process.platform,
+  canExplain = false,
 ): ContextMenuItem[] => {
   if (params.hasImageContents) {
     return createContextMenuImageTemplate(sender, params);
   } else {
-    return createContextMenuTextTemplate(sender, params, overTerminal, platform);
+    return createContextMenuTextTemplate(sender, params, overTerminal, platform, canExplain);
   }
 };
 
@@ -204,6 +258,7 @@ const createContextMenuTextTemplate = (
   params: Electron.ContextMenuParams,
   overTerminal: boolean,
   platform: NodeJS.Platform,
+  canExplain: boolean,
 ): ContextMenuItem[] => {
   // On macOS the terminal's keys are Cmd+C / Cmd+V / Cmd+A, matching the role defaults.
   const terminalShortcuts = overTerminal && platform !== 'darwin';
@@ -255,6 +310,14 @@ const createContextMenuTextTemplate = (
     template.push({ label: i18next.t('contextMenu.selectAll'), role: 'selectAll' });
   } else {
     template.push({ label: i18next.t('contextMenu.selectAll'), enabled: false });
+  }
+
+  if (canExplain) {
+    template.push({ type: 'separator' });
+    template.push({
+      label: i18next.t('contextMenu.explainWithAssistant'),
+      click: () => void _explain(params.frame),
+    });
   }
 
   template.push({ type: 'separator' });
