@@ -127,7 +127,7 @@ public class ConsoleError extends Composite
                observer_.onErrorBoxResize();
                observer_.runCommandWithDebug(command_);
             }
-            else if (target.hasClassName("explain_text"))
+            else if (target.hasClassName("explain_text") || target.hasClassName("explain_image"))
             {
                explainer_.explain(AssistantExplainer.errorContext(
                      error_,
@@ -147,6 +147,7 @@ public class ConsoleError extends Composite
       // on or off later affects new errors only.
       explainText.setText(constants_.explainErrorText());
       explainText.setVisible(explainer_.isAvailable());
+      explainImage.setVisible(explainer_.isAvailable());
 
       DOM.sinkEvents(this.getElement(), Event.ONCLICK);
       DOM.setEventListener(this.getElement(), onConsoleErrorClick);
@@ -221,6 +222,7 @@ public class ConsoleError extends Composite
    @UiField Button rerunText;
    @UiField Image rerunImage;
    @UiField Button explainText;
+   @UiField Image explainImage;
    @UiField HTMLPanel framePanel;
    @UiField HTML errorMessage;
    
