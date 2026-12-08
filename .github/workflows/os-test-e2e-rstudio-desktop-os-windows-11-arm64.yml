@@ -3,7 +3,8 @@ name: "Test: E2E Playwright RStudio (Desktop, Windows 11 arm64, Open Source)"
 # Windows-on-ARM users run the x64 RStudio under x64 emulation, with an ARM64
 # rsession when their R is ARM64. The build job builds that package on an x64
 # runner (make-package.bat arm64, against the ARM64 R 4.4.0 from
-# rstudio-buildtools); the test job installs an ARM64 R unless r_arch says x64.
+# rstudio-buildtools); the test job installs an ARM64 R to test that build, and
+# an x64 R to test a daily, unless r_arch says otherwise.
 
 on:
   workflow_dispatch:
@@ -26,12 +27,13 @@ on:
         type: string
         default: ""
       r_arch:
-        description: "Which R the tests run against: the ARM64 R (the default) or the x64 R under emulation."
+        description: "Which R the tests run against. auto: the ARM64 R when building from source, else the x64 R (dailies have no ARM64 rsession yet)."
         type: choice
         options:
+          - auto
           - arm64
           - x64
-        default: arm64
+        default: auto
       project:
         description: "Playwright project to run: 'desktop' or 'server'. OS and edition are auto-filtered from the host platform and PW_RSTUDIO_EDITION."
         type: string
@@ -88,9 +90,9 @@ on:
         type: string
         default: ""
       r_arch:
-        description: "arm64 (the default) or x64: which R the tests run against."
+        description: "auto (the default), arm64 or x64: which R the tests run against. auto is ARM64 when building from source, else x64."
         type: string
-        default: "arm64"
+        default: "auto"
       project:
         type: string
         default: "desktop"
@@ -695,6 +697,8 @@ jobs:
       R_LIBS_USER: ${{ github.workspace }}\R-libs
       PW_SANDBOX_ROOT: ${{ github.workspace }}\pw-sandbox
       PW_SANDBOX_ROOT_CREATE: '1'
+      # r_arch resolved: auto is ARM64 only for this run's own build, which has the ARM64 rsession
+      E2E_R_ARCH: ${{ (inputs.r_arch == 'arm64' || inputs.r_arch == 'x64') && inputs.r_arch || ((inputs.build_from_source && inputs.rstudio_installer_url == '') && 'arm64' || 'x64') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -721,7 +725,7 @@ jobs:
         uses: ./.github/actions/os-install-r-windows
         with:
           r-version: ${{ inputs.r_version }}
-          arch: ${{ inputs.r_arch }}
+          arch: ${{ env.E2E_R_ARCH }}
 
       # Build-from-source path: download and install the NSIS installer produced
       # by the build job above. Runs the same /allusers /S silent install as the
@@ -859,9 +863,9 @@ jobs:
           # Playwright browser binaries are architecture-specific; keep this
           # engine off the shared x86_64 Windows cache keys. The R library is
           # too, so the scope also names the R.
-          cache-scope: "windows11-arm64-r-${{ inputs.r_arch }}"
+          cache-scope: "windows11-arm64-r-${{ env.E2E_R_ARCH }}"
           # Package Manager has no Windows ARM64 binaries.
-          package-repo: ${{ inputs.r_arch == 'arm64' && 'https://cran.r-universe.dev' || '' }}
+          package-repo: ${{ env.E2E_R_ARCH == 'arm64' && 'https://cran.r-universe.dev' || '' }}
           # The database stack is left off until arm64 ODBC drivers are
           # verified; the Connections pane specs skip with a reason.
           install-required-packages: "true"
