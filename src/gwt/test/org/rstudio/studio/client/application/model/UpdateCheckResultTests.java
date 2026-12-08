@@ -27,6 +27,7 @@ public class UpdateCheckResultTests extends GWTTestCase
    private static final String DESKTOP =
          "{\"status\":\"available\",\"update-version\":\"2026.10.1+239\"," +
          "\"update-url\":\"https://dl.test/RStudio.dmg\",\"update-urgent\":\"0\"," +
+         "\"update-message\":\"RStudio 2026.10.1+239 is now available\"," +
          "\"can-install\":true,\"confirm-with-session\":true}";
    private static final String DESKTOP_UP_TO_DATE =
          "{\"status\":\"up-to-date\",\"confirm-with-session\":true}";
@@ -66,6 +67,21 @@ public class UpdateCheckResultTests extends GWTTestCase
       assertEquals("https://dl.test/RStudio.dmg", result.getUpdateUrl());
       assertTrue(result.canInstall());
       assertEquals(1, result.getUpdateUrgency());
+
+      // the session sends no message here, so the desktop's stays
+      assertEquals("RStudio 2026.10.1+239 is now available", result.getUpdateMessage());
+   }
+
+   public void testTheSessionsMessageIsShownForTheSameVersion()
+   {
+      String session = SESSION.replace("}",
+            ",\"update-message\":\"This release fixes a security issue.\"}");
+      UpdateCheckResult result = UpdateCheckResult.reconcile(
+            UpdateCheckResult.fromJson(DESKTOP),
+            UpdateCheckResult.fromJson(session));
+      assertEquals("This release fixes a security issue.", result.getUpdateMessage());
+      assertEquals("https://dl.test/RStudio.dmg", result.getUpdateUrl());
+      assertTrue(result.canInstall());
    }
 
    public void testTheSessionWinsWhenTheVersionsDiffer()

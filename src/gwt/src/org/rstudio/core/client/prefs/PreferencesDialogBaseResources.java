@@ -30,6 +30,7 @@ public interface PreferencesDialogBaseResources extends ClientBundle
       String section();
       String activeSection();
       String indent();
+      String fieldRow();
       String tight();
       String nudgeRight();
       String nudgeRightPlus();

@@ -150,15 +150,14 @@ SEXP rs_invokeRpc(SEXP name, SEXP args)
       std::cout << std::endl;
    }
 
-   // convert JSON response back to R
-   SEXP result = R_NilValue;
-   r::sexp::Protect protect;
-   result = r::sexp::create(response.result(), &protect);
-
-   // raise an R error if the RPC returns an error
+   // raise an R error if the RPC returns an error. this comes ahead of the
+   // conversion below: an R error must not unwind past a Protect that holds
+   // entries (see RInternal.hpp)
    rpc::raiseJsonRpcResponseError(response);
 
-   return result;
+   // convert JSON response back to R
+   r::sexp::Protect protect;
+   return r::sexp::create(response.result(), &protect);
 }
 
 } // anonymous namespace
@@ -211,28 +210,15 @@ struct RpcHandlerInvocation
    // leave R's context stack pointing at its frame; it's rethrown after
    std::exception_ptr exception;
 
-   // R's error message from before the handler ran, which is cleared while it
-   // runs. an interrupt writes no message, and clears R's pending flag and
-   // RStudio's wasInterrupted (the newline R prints) before it unwinds, so
-   // before R 4.0 an empty message is how the backstop tells one from an
-   // error; comparing with this one instead would take a repeat of the same
-   // error for one
-   std::string previousErrorMessage;
-
    // set as R signals an error that nothing the handler ran caught (from
-   // R 4.0). the message alone can't tell such an error from an interrupt
-   // that follows one the handler caught, which leaves its message behind
+   // R 4.0), which is what tells an error from an interrupt. R's error
+   // message can't: an interrupt writes none, but leaves the one from an
+   // earlier error (the user's, or one the handler caught), and it isn't
+   // cleared for the handler, as R code the handler runs for the user (an
+   // addin) may read it with geterrmessage(). before R 4.0 the message is all
+   // there is, so an interrupt is only reported as one when R holds none
    bool errorSignaled;
 };
-
-// puts back R's error message from before the handler ran, unless the handler
-// wrote another: R code the request was handled during (the user's, say) may
-// read it with geterrmessage()
-void restorePreviousErrorMessage(const RpcHandlerInvocation& invocation)
-{
-   if (r::exec::getErrorMessage().empty())
-      r::exec::setErrorMessage(invocation.previousErrorMessage);
-}
 
 SEXP invokeRpcHandlerImpl(void* data)
 {
@@ -278,7 +264,6 @@ void answerInterruptedRpc(void* data, Rboolean jump)
    bool interrupted = r::runtime::hasCallingErrorHandler() ?
             !pInvocation->errorSignaled :
             errorMessage.empty();
-   restorePreviousErrorMessage(*pInvocation);
 
    // the unwinding carries on past invokeRpcHandler(), so held after-response
    // work is dropped, as the handler's remaining work is, and a continuation
@@ -367,14 +352,21 @@ void invokeRpcHandler(const json::JsonRpcAsyncFunction& handler,
    // reaches it. like any context, it restores R's handler stack when it
    // ends, so after-response work (which can register calling handlers) is
    // held until it has (see RpcDelivery)
-   RpcHandlerInvocation invocation = { &handler, &request, &continuation, pDelivery.get(), nullptr, r::exec::getErrorMessage(), false };
+   RpcHandlerInvocation invocation = { &handler, &request, &continuation, pDelivery.get(), nullptr, false };
    pDelivery->deferAfterResponse = true;
-   r::sexp::Protect protect;
-   SEXP tokenSEXP;
-   protect.add(tokenSEXP = R_MakeUnwindCont());
-   r::exec::setErrorMessage(std::string());
+
+   // an R error carries on unwinding past here, and where the jump runs C++
+   // destructors (Windows), this frame has to stand that:
+   // - PROTECT() rather than r::sexp::Protect. R resets its protect stack to
+   //   the jump target's before it jumps, so a Protect would then unprotect
+   //   an entry R had already dropped, leaving the stack one short for
+   //   whatever runs next
+   // - no temporaries just ahead of R_UnwindProtect(). an optimized MSVC
+   //   build takes it (extern "C") for a call that can't throw, and would
+   //   destroy a second time a temporary that was destroyed just ahead of it
+   SEXP tokenSEXP = PROTECT(R_MakeUnwindCont());
    R_UnwindProtect(invokeRpcHandlerNotingErrors, &invocation, answerInterruptedRpc, &invocation, tokenSEXP);
-   restorePreviousErrorMessage(invocation);
+   UNPROTECT(1);
    pDelivery->deferAfterResponse = false;
 
    boost::function<void()> afterResponse;
@@ -419,25 +411,60 @@ void formatRpcRequest(SEXP name,
       std::cout << std::endl;
 }
 
+std::string jsonRpcResponseErrorMessage(json::JsonRpcResponse& response)
+{
+   json::Value value = response.error();
+   if (!value.isObject())
+      return std::string();
+
+   // the fields are read as JsonRpcResponse::setError() writes them: 'code' is
+   // an integer, and 'error' is null unless the error came from running the
+   // method, when it's an object holding that error's own code, category and
+   // message. a field that's missing, or of another type, is left out
+   json::Object rpcError = value.getObject();
+
+   std::string message;
+   if (json::readObject(rpcError, "message", message) || message.empty())
+      message = "Unknown error";
+
+   // what the method had to say about the error, when that's text
+   std::string clientInfo;
+   if (!json::readObject(rpcError, "client_info", clientInfo) && !clientInfo.empty())
+      message += ": " + clientInfo;
+
+   int code = 0;
+   bool hasCode = !json::readObject(rpcError, "code", code);
+
+   json::Object executionError;
+   if (!json::readObject(rpcError, "error", executionError))
+   {
+      std::string field;
+      if (!json::readObject(executionError, "message", field))
+         message += ", Error " + field;
+      if (!json::readObject(executionError, "category", field))
+         message += ", Category " + field;
+
+      // the outer code says only that the method failed
+      int executionCode = 0;
+      if (!json::readObject(executionError, "code", executionCode))
+      {
+         code = executionCode;
+         hasCode = true;
+      }
+   }
+
+   if (hasCode)
+      message += ", Code " + std::to_string(code);
+
+   return message;
+}
+
 void raiseJsonRpcResponseError(json::JsonRpcResponse& response)
 {
    // raise an R error if the RPC returns an error
-   if (response.error().getType() == json::Type::OBJECT)
-   {
-      // formulate verbose error string
-      json::Object err = response.error().getObject();
-      std::string message = err["message"].getString();
-      if (err.find("error") != err.end())
-         message += ", Error " + err["error"].getString();
-      if (err.find("category") != err.end())
-         message += ", Category " + err["category"].getString();
-      if (err.find("code") != err.end())
-         message += ", Code " + err["code"].getString();
-      if (err.find("location") != err.end())
-         message += " at " + err["location"].getString();
-
+   std::string message = jsonRpcResponseErrorMessage(response);
+   if (!message.empty())
       r::exec::error(message);
-   }
 }
 
 void sendJsonAsyncPendingResponse(const core::json::JsonRpcRequest &request,

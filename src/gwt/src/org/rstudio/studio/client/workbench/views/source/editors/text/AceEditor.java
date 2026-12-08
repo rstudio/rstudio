@@ -391,11 +391,18 @@ public class AceEditor implements DocDisplay
 
          final Position start = getSelectionStart();
 
+         // Asked now: the paste can rewrite the whitespace in front of it (as
+         // tabs, with mixed indentation), and the column then no longer says
+         // where that whitespace ends.
+         String firstLinePrefix = getSession().getTextRange(
+               Range.fromPoints(Position.create(start.getRow(), 0), start));
+         final boolean startsWithinCode = firstLinePrefix.trim().length() != 0;
+
          Scheduler.get().scheduleDeferred(() ->
          {
             Range range = Range.fromPoints(start, getSelectionEnd());
             if (shouldIndentOnPaste())
-               indentPastedRange(range);
+               indentPastedRange(range, startsWithinCode);
          });
       });
 
@@ -1076,13 +1083,9 @@ public class AceEditor implements DocDisplay
       return keyboard_.isShiftKeyDown();
    }
 
-   private void indentPastedRange(Range range)
+   private void indentPastedRange(Range range, boolean startsWithinCode)
    {
-      String firstLinePrefix = getSession().getTextRange(
-            Range.fromPoints(Position.create(range.getStart().getRow(), 0),
-                             range.getStart()));
-
-      if (firstLinePrefix.trim().length() != 0)
+      if (startsWithinCode)
       {
          Position newStart = Position.create(range.getStart().getRow() + 1, 0);
          if (newStart.compareTo(range.getEnd()) >= 0)
@@ -1357,6 +1360,9 @@ public class AceEditor implements DocDisplay
       getSession().setEditorMode(
             fileType_.getEditorLanguage().getParserName(),
             false);
+
+      // the mode decides whether a tab character has a width of its own
+      applyTabSizes();
 
       handlers_.fireEvent(new EditorModeChangedEvent(getModeId()));
    }
@@ -3124,9 +3130,62 @@ public class AceEditor implements DocDisplay
       getSession().setWrapLimitRange(min, max);
    }
 
+   // Here the "tab size" is the size of one level of indentation, as in the
+   // 'num_spaces_for_tab' preference. A tab character is as wide as that
+   // unless it has been given a width of its own.
    public void setTabSize(int tabSize)
    {
-      getSession().setTabSize(tabSize);
+      indentSize_ = tabSize;
+      applyTabSizes();
+   }
+
+   public void setTabCharacterWidth(int width)
+   {
+      tabCharacterWidth_ = width;
+      applyTabSizes();
+   }
+
+   // The text of one level of indentation.
+   public String getTabString()
+   {
+      return getSession().getTabString();
+   }
+
+   // For files where a leading tab is syntax (e.g. a Makefile): one level of
+   // indentation is always one tab character, whatever the tab settings are.
+   public void enforceHardTabs()
+   {
+      enforceHardTabs_ = true;
+      setUseSoftTabs(false);
+      applyTabSizes();
+   }
+
+   // For a file renamed to one that isn't indented with tabs.
+   public void stopEnforcingHardTabs(boolean useSoftTabs)
+   {
+      if (!enforceHardTabs_)
+         return;
+
+      enforceHardTabs_ = false;
+      setUseSoftTabs(useSoftTabs);
+      applyTabSizes();
+   }
+
+   private void applyTabSizes()
+   {
+      EditSession session = getSession();
+      int indentSize = indentSize_ > 0 ? indentSize_ : session.getTabSize();
+
+      // A tab character has a width of its own only where a level need not
+      // be one tab (a mode that can be indented with tabs then spaces), or
+      // where a level is one tab whatever its size. In any other mode Ace
+      // indents by the tab size, so that has to be the size of a level.
+      boolean levelIsOneTab = enforceHardTabs_ || session.modeIndentsWithTabs();
+      boolean hasTabCharacterWidth = tabCharacterWidth_ > 0 &&
+            (levelIsOneTab || session.modeAllowsMixedIndent());
+
+      session.setTabSize(hasTabCharacterWidth ? tabCharacterWidth_ : indentSize);
+      session.setIndentSize(enforceHardTabs_ ? 0 : indentSize);
    }
 
    public void autoDetectIndentation(boolean on)
@@ -3137,6 +3196,25 @@ public class AceEditor implements DocDisplay
       JsArrayString lines = getLines();
       if (lines.length() < 5)
          return;
+
+      // a tab that was given a width is read at that width
+      int tabWidth = tabCharacterWidth_ > 0
+            ? tabCharacterWidth_
+            : StringUtil.MIXED_INDENT_TAB_WIDTH;
+
+      // Where leading whitespace is syntax or text, tabs among spaces are
+      // not a way of indenting to look for.
+      int mixedIndentSize = getSession().modeAllowsMixedIndent()
+            ? StringUtil.detectMixedIndent(lines, tabWidth)
+            : -1;
+
+      if (mixedIndentSize > 0)
+      {
+         setUseSoftTabs(false);
+         setTabCharacterWidth(tabWidth);
+         setTabSize(mixedIndentSize);
+         return;
+      }
 
       int indentSize = StringUtil.detectIndent(lines);
       if (indentSize > 0)
@@ -3375,14 +3453,28 @@ public class AceEditor implements DocDisplay
       String line = StringUtil.substring(getCurrentLine(),
             0, cursorPosition.getColumn());
       String tab = session.getTabString();
-      int tabSize = session.getTabSize();
 
       return session.getMode().getNextLineIndent(
             state,
             line,
             tab,
-            tabSize,
             row);
+   }
+
+   @Override
+   public void insertNewLine(String indent)
+   {
+      insertCode("\n" + indent);
+
+      // Only once the rows exist: the session leaves the whitespace alone
+      // where it belongs to a multi-line string, which the indent alone
+      // doesn't say.
+      EditSession session = getSession();
+      for (Range range : session.getSelection().getAllRanges())
+      {
+         int row = range.getEnd().getRow();
+         session.normalizeRowIndents(row, row);
+      }
    }
 
    @Override
@@ -4426,7 +4518,7 @@ public class AceEditor implements DocDisplay
 
    public int getTabSize()
    {
-      return widget_.getEditor().getSession().getTabSize();
+      return widget_.getEditor().getSession().getIndentSize();
    }
 
    // TODO: Enable similar logic for C++ mode?
@@ -5599,6 +5691,9 @@ public class AceEditor implements DocDisplay
    private final AceBackgroundHighlighter bgChunkHighlighter_;
    private final AceEditorBackgroundLinkHighlighter bgLinkHighlighter_;
    private int scrollTarget_ = 0;
+   private int indentSize_ = 0;
+   private int tabCharacterWidth_ = 0;
+   private boolean enforceHardTabs_ = false;
    private HandlerRegistration scrollCompleteReg_;
    private final AceEditorMixins mixins_;
    private final AceEditorEditLinesHelper editLines_;

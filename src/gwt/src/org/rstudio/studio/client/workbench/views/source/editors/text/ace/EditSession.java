@@ -124,6 +124,32 @@ public class EditSession extends JavaScriptObject
       this.setTabSize(tabSize);
    }-*/;
 
+   public native final int getIndentSize() /*-{
+      return this.getIndentSize();
+   }-*/;
+
+   public native final void setIndentSize(int indentSize) /*-{
+      this.setIndentSize(indentSize);
+   }-*/;
+
+   public native final void normalizeRowIndents(int startRow, int endRow) /*-{
+      this.normalizeRowIndents(startRow, endRow);
+   }-*/;
+
+   // Whether a document in this mode can be indented with tabs then spaces.
+   // Ace asks the mode the same way before it takes the indent size.
+   public native final boolean modeAllowsMixedIndent() /*-{
+      var mode = this.getMode();
+      return !!mode && !!mode.allowsMixedIndent && !!mode.allowsMixedIndent();
+   }-*/;
+
+   // Whether a level of indentation is one tab in this mode whatever the tab
+   // settings are, as in a makefile.
+   public native final boolean modeIndentsWithTabs() /*-{
+      var mode = this.getMode();
+      return !!mode && !!mode.$indentWithTabs;
+   }-*/;
+
    /**
     * Number of rows
     */

@@ -64,6 +64,58 @@ test_that(".rs.formatDataColumn() drops format() padding from non-character colu
    expect_equal(.rs.formatDataColumn(x, 1, 2), c("  indented", "x"))
 })
 
+# https://github.com/rstudio/rstudio/issues/19926
+test_that(".rs.formatDataColumn() formats only the rows in the requested page", {
+   # stands in for classes built on vctrs (blob, haven_labelled), whose `[`
+   # rejects an index past the end where a base vector returns NA
+   registerS3method("[", "rs_strict", function(x, i) {
+      if (is.logical(i))
+         i <- which(i)
+
+      if (any(i > length(x)))
+         stop("Can't subset elements past the end.")
+
+      structure(unclass(x)[i], class = class(x))
+   })
+
+   x <- structure(c("a", "b", "c", "d", "e"), class = "rs_strict")
+   expect_equal(.rs.formatDataColumn(x, 1, 5), c("a", "b", "c", "d", "e"))
+   expect_equal(.rs.formatDataColumn(x, 2, 3), c("b", "c", "d"))
+   expect_equal(.rs.formatDataColumn(x, 4, 50), c("d", "e"))
+
+   # a page with no rows: the request starts past the end of the column
+   expect_equal(.rs.formatDataColumn(x, 6, 0), character())
+   expect_equal(.rs.formatDataColumn(x, 11, -5), character())
+
+   # a filter or search that matched nothing leaves a zero-row frame
+   df <- data.frame(name = c("Alice", "Bob"), stringsAsFactors = FALSE)
+   df$strict <- structure(c("a", "b"), class = "rs_strict")
+   out <- .rs.applyTransform(df, c("character|zzz", ""), "", integer(), character())
+   expect_equal(nrow(out), 0L)
+   expect_equal(.rs.formatDataColumn(out$name, 1, 0), character())
+   expect_equal(.rs.formatDataColumn(out$strict, 1, 0), character())
+})
+
+test_that(".rs.formatDataColumn() formats a zero-row vctrs column", {
+   skip_if_not_installed("vctrs")
+
+   x <- vctrs::new_vctr(integer(), class = "rs_test_vctr")
+   expect_equal(.rs.formatDataColumn(x, 1, 0), character())
+})
+
+test_that(".rs.formatRowNames() formats only the rows in the requested page", {
+   # automatic (compact) row names
+   df <- data.frame(x = 1:5)
+   expect_equal(.rs.formatRowNames(df, 2, 3), c("2", "3", "4"))
+   expect_equal(.rs.formatRowNames(df, 4, 50), c("4", "5"))
+   expect_equal(.rs.formatRowNames(df[0, , drop = FALSE], 1, 0), character())
+
+   # explicit row names are sent JSON-quoted
+   df <- data.frame(x = 1:3, row.names = c("a", "b", "c"))
+   expect_equal(unname(.rs.formatRowNames(df, 2, 2)), c('"b"', '"c"'))
+   expect_equal(unname(.rs.formatRowNames(df[0, , drop = FALSE], 1, 0)), character())
+})
+
 test_that(".rs.flattenFrame() handles matrices and data frames", {
    tbl1 <- data.frame(x = 1:2)
    df_col <- data.frame(y = 1:2, z = 1:2)

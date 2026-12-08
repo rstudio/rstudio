@@ -311,6 +311,58 @@ function retokenizeRow(tokenizer, lines, saved, startState, row) {
 
 })();
 
+// ---------------------------------------------------------------------------
+// Mixed indentation (#19876): a mode opts in for a whole document, and this
+// one can't. A tab in front of a chunk fence, in the YAML header or in a
+// Python chunk changes what the text means, so with tabs wider than a level
+// of indentation the document is still indented one tab to a level.
+// ---------------------------------------------------------------------------
+(function() {
+
+  var RMarkdownMode = require("mode/rmarkdown").Mode;
+
+  var host = document.createElement("div");
+  document.getElementById("testEditor").appendChild(host);
+
+  var editor = ace.edit(host);
+  editor.setBehavioursEnabled(false);
+  var session = editor.getSession();
+  session.setMode(new RMarkdownMode(false, session));
+  session.setOptions({ useSoftTabs: false, tabSize: 4, indentSize: 2 });
+
+  var lines = [
+    "---",
+    "output:",
+    "  description: |",
+    "    text",
+    "---",
+    "",
+    "    ```{r}",
+    "    f <- function() {",
+    "    }",
+    "    ```",
+    "",
+    "```{python}",
+    "if x:",
+    "    y = 1",
+    "```"
+  ];
+
+  session.setValue(lines.join("\n"));
+
+  check("an R Markdown document is not in mixed indentation",
+        session.getUseMixedIndent(), false);
+  check("a level of indentation is one tab",
+        session.getTabString(), "\t");
+
+  session.normalizeRowIndents(0, lines.length - 1);
+  check("every row keeps its whitespace",
+        session.getValue(), lines.join("\n"));
+
+  editor.destroy();
+
+})();
+
 document.getElementById("passed").innerText = passed;
 document.getElementById("failed").innerText = failed;
 

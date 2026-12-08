@@ -131,7 +131,9 @@ protected:
          return;
 
       if (mode == JournalMode::Wal)
+      {
          ASSERT_FALSE(pSource_->executeStr("PRAGMA wal_checkpoint(TRUNCATE);"));
+      }
 
       pSource_.reset();
 

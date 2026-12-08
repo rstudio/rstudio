@@ -83,6 +83,7 @@ namespace {
 
 module_context::WaitForMethodFunction s_waitForRequestDocumentSave;
 module_context::WaitForMethodFunction s_waitForRequestDocumentClose;
+bool s_startupFilesOpened = false;
 
 struct FormatData
 {
@@ -280,6 +281,7 @@ void writeDocToJson(boost::shared_ptr<SourceDocument> pDoc,
       json::Object projConfigJson;
       
       projConfigJson["tab_size"] = projConfig.numSpacesForTab;
+      projConfigJson["tab_character_width"] = projConfig.tabCharacterWidth;
       projConfigJson["use_soft_tabs"] = projConfig.useSpacesForTab;
       projConfigJson["strip_trailing_whitespace"] = projConfig.stripTrailingWhitespace;
       projConfigJson["ensure_trailing_newline"] = projConfig.autoAppendNewline;
@@ -1213,50 +1215,6 @@ Error reopen(std::string id, std::string fileType, std::string encoding,
    return Success();
 }
 
-Error insertDocument(std::string path, int insertIndex)
-{
-   FilePath documentPath = module_context::resolveAliasedPath(path);
-   if (!module_context::isPathViewAllowed(documentPath))
-      return systemError(boost::system::errc::operation_not_permitted, ERROR_LOCATION);
-
-   // ensure the file exists
-   if (!documentPath.exists())
-      return core::fileNotFoundError(documentPath, ERROR_LOCATION);
-   
-   // ensure the file is not binary
-   if (!module_context::isTextFile(documentPath)) 
-      return systemError(boost::system::errc::illegal_byte_sequence, ERROR_LOCATION);
-
-   // set the doc contents to the specified file
-   std::string type = inferDocumentType(documentPath, "text");
-   boost::shared_ptr<SourceDocument> pDoc(new SourceDocument(type));
-   pDoc->setEncoding("UTF-8");
-   Error error = pDoc->setPathAndContents(path, false);
-   if (error)
-   {
-      error = pDoc->setPathAndContents(path, true);
-      if (error)
-         return error;
-   }
-
-   // recover durable properties if they are available
-   json::Object properties;
-   error = source_database::getDurableProperties(path, &properties);
-   if (!error)
-      pDoc->editProperties(properties);
-   else
-      LOG_ERROR(error);
-
-   // set relative order (client will receive docs in relative order on init)
-   pDoc->setRelativeOrder(insertIndex);
-
-   error = sourceDatabasePutWithUpdatedContents(pDoc);
-   if (error) 
-      return error;
-
-   return Success();
-}
-
 } // anonymous namespace
 
 Error revertDocument(const json::JsonRpcRequest& request,
@@ -1949,25 +1907,73 @@ SEXP rs_readSourceDocument(SEXP idSEXP)
    return r::sexp::create(pDoc->contents(), &protect);
 }
 
+// Returns why a file named by --open-files cannot open in the source editor,
+// or an empty string if it can.
+std::string startupFileProblem(const FilePath& filePath)
+{
+   if (!module_context::isPathViewAllowed(filePath))
+      return "the path is restricted";
+   if (!filePath.exists())
+      return "the file does not exist";
+   if (!module_context::isTextFile(filePath))
+      return "the file is not a text file";
+   return std::string();
+}
+
+// The client picks the file type from the file name. It falls back to the mime type
+// only for a name it does not know, and opens nothing for a mime type that is not
+// text/*. startupFileProblem() already checked that the file is text, so report
+// text/plain: a file such as an .svg then opens as plain text instead of not at all.
+ClientEvent startupFileEditEvent(const FilePath& filePath)
+{
+   json::Object fileJson = module_context::createFileSystemItem(filePath);
+   fileJson["mime_type"] = "text/plain";
+
+   json::Object eventJson;
+   eventJson["file"] = fileJson;
+   eventJson["position"] = json::Value();
+   return ClientEvent(client_events::kFileEdit, eventJson);
+}
+
+// Opens the files named by --open-files (the open_file parameter of the Workbench
+// API launch_session method). Only the first client init opens them, so a browser
+// reload does not reopen files that the user closed.
+void openStartupFiles()
+{
+   if (s_startupFilesOpened)
+      return;
+   s_startupFilesOpened = true;
+
+   emitStartupFileEdits(session::options().openFiles(), module_context::enqueClientEvent);
+}
+
 } // anonymous namespace
 
-Error clientInitDocuments(core::json::Array* pJsonDocs)
-{   
-   if (!session::options().openFiles().empty()) {
-      // insert documents to open on session load
-      std::vector<std::string> filesToOpen;
-      boost::split(filesToOpen, session::options().openFiles(), boost::is_any_of(","));
-      int insertIndex = numSourceDocuments();
-      for(std::string fileToOpen : filesToOpen)
-      {
-         insertIndex = insertIndex + 1;
-         Error error = insertDocument(fileToOpen, insertIndex);
-         if (error) {
-            return error;
-         }
-      }
-   }
+void emitStartupFileEdits(const std::string& openFiles,
+                          const boost::function<void(const ClientEvent&)>& emit)
+{
+   std::vector<std::string> paths;
+   boost::split(paths, openFiles, boost::is_any_of(","));
+   for (const std::string& path : paths)
+   {
+      if (path.empty())
+         continue;
 
+      FilePath filePath = module_context::resolveAliasedPath(path);
+      std::string problem = startupFileProblem(filePath);
+      if (!problem.empty())
+      {
+         LOG_WARNING_MESSAGE("Not opening '" + filePath.getAbsolutePath() +
+                             "' from --open-files: " + problem);
+         continue;
+      }
+
+      emit(startupFileEditEvent(filePath));
+   }
+}
+
+Error clientInitDocuments(core::json::Array* pJsonDocs)
+{
    source_database::events().onRemoveAll();
 
    // get the docs and sort them by relative order
@@ -2011,6 +2017,8 @@ Error initialize()
    // connect to events
    using namespace module_context;
    module_context::events().onShutdown.connect(onShutdown);
+   if (!session::options().openFiles().empty())
+      module_context::events().onClientInit.connect(openStartupFiles);
 
    // add suspend/resume handler
    addSuspendHandler(SuspendHandler(boost::bind(onSuspend, _2), onResume));

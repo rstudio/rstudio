@@ -59,6 +59,7 @@
 
 
 #include <server/auth/ServerAuthHandler.hpp>
+#include <server/auth/ServerAuthHandlerOverlay.hpp>
 #include <server/auth/ServerValidateUser.hpp>
 #include <server/auth/ServerSecureUriHandler.hpp>
 
@@ -88,6 +89,7 @@
 #include "ServerOffline.hpp"
 #include "ServerPAMAuth.hpp"
 #include "ServerREnvironment.hpp"
+#include "ServerRequestBodyLimit.hpp"
 #include "ServerSetupDb.hpp"
 #include "ServerXdgVars.hpp"
 #include "ServerLogVars.hpp"
@@ -226,6 +228,37 @@ auth::SecureAsyncUriHandlerFunction secureAsyncFileHandler()
 // http server
 boost::shared_ptr<http::AsyncServer> s_pHttpServer;
 
+// the filter given to uri_handlers::setRequestFilter(), which runs after ours
+http::RequestFilter s_requestFilter;
+
+bool isSignedIn(const http::Request& request)
+{
+   // offline mode serves requests with no auth handler to ask
+   return auth::handler::isRegistered() &&
+          auth::handler::overlay::isRequestAuthenticated(request);
+}
+
+void requestFilter(
+            boost::asio::io_context& ioContext,
+            http::Request* pRequest,
+            http::RequestFilterContinuation continuation)
+{
+   // Handlers check for a sign-in only once a request's body has been read,
+   // so a body nobody has signed in for is limited here, where the headers
+   // have been parsed and none of the body has.
+   boost::shared_ptr<http::Response> pRefusal = unauthenticatedBodyRefusal(*pRequest, isSignedIn);
+   if (pRefusal)
+   {
+      continuation(pRefusal);
+      return;
+   }
+
+   if (s_requestFilter)
+      s_requestFilter(ioContext, pRequest, continuation);
+   else
+      continuation(boost::shared_ptr<http::Response>());
+}
+
 Error httpServerInit()
 {
    http::Headers additionalHeaders;
@@ -256,6 +289,8 @@ Error httpServerInit()
    int maxRequestSizeMb = options().wwwMaxRequestSizeMb();
    BOOST_ASSERT(maxRequestSizeMb >= 0);
    http::RequestParser::setMaxBufferedBodySize(static_cast<uintmax_t>(maxRequestSizeMb) * 1024 * 1024);
+
+   s_pHttpServer->setRequestFilter(requestFilter);
 
    // initialize
    return rstudio::server::httpServerInit(s_pHttpServer.get());
@@ -691,7 +726,7 @@ void setBlockingDefault(const http::UriHandlerFunction& handler)
 
 void setRequestFilter(const core::http::RequestFilter& filter)
 {
-   s_pHttpServer->setRequestFilter(filter);
+   s_requestFilter = filter;
 }
 
 void setResponseFilter(const core::http::ResponseFilter& filter)

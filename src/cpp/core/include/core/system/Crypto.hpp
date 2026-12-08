@@ -42,6 +42,11 @@ core::Error HMAC_SHA2(const std::string& data,
                       const std::vector<unsigned char>& key,
                       std::vector<unsigned char>* pHMAC);
 
+// Compares in time that depends only on the lengths, so that checking a MAC
+// does not tell the sender how much of it was right.
+bool constantTimeEquals(const std::string& lhs,
+                        const std::string& rhs);
+
 core::Error sha256(const std::string& message,
                    std::string* pHash);
 

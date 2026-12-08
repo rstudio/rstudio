@@ -820,18 +820,19 @@ bool verifyRequestSignature(const core::http::Request& request)
    if (!options().verifySignatures() || !options().standalone())
       return true;
 
-   // determine which signing key pair to use
-   // we use an automatically generated key for postback requests
-   // (since we do not have access to the private key of rserver)
-   std::string signingKey = options().signingKey();
-   if (request.headerValue("X-Session-Postback") == "1")
-      signingKey = options().sessionRsaPublicKey();
-
-   // ensure specified signature is valid
    // note: we do not validate the signing username if we are running in a root container
-   Error error = !core::system::effectiveUserIsRoot() ?
-                    server_core::sessions::verifyRequestSignature(signingKey, core::system::username(), request) :
-                    server_core::sessions::verifyRequestSignature(signingKey, request);
+   std::string expectedUser;
+   if (!core::system::effectiveUserIsRoot())
+      expectedUser = core::system::username();
+
+   // ensure specified signature is valid. postback requests are signed with
+   // a secret this session generated (since the sender does not have access
+   // to the private key of rserver), and all others with rserver's key
+   Error error = server_core::sessions::verifySessionRequestSignature(
+      options().signingKey(),
+      options().sessionPostbackSecret(),
+      expectedUser,
+      request);
 
    if (error)
    {

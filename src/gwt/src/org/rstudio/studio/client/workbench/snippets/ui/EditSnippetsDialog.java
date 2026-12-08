@@ -141,8 +141,12 @@ public class EditSnippetsDialog extends ModalDialogBase implements TextDisplay
      
       // editor
       docDisplay_ = new AceEditor();
-      docDisplay_.setUseSoftTabs(false);
       docDisplay_.setTabSize(uiPrefs_.numSpacesForTab().getValue());
+      docDisplay_.setTabCharacterWidth(uiPrefs_.tabCharacterWidth().getValue());
+
+      // the body of a snippet is indented with one tab, as wide as tabs are
+      // in the source editor
+      docDisplay_.enforceHardTabs();
       docDisplay_.addValueChangeHandler(new ValueChangeHandler<VoidResponse>() {
          @Override
          public void onValueChange(ValueChangeEvent<VoidResponse> event)

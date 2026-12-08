@@ -162,6 +162,7 @@
     "keepCurrent": "Conserver l'application actuelle"
   },
   "updaterTs": {
+    "updateAvailable": "RStudio {{version}} est maintenant disponible (vous utilisez {{current}})",
     "updateNotInstalled": "RStudio {{version}} n'a pas été installé.",
     "otherWindowsWereOpen": "D'autres fenêtres RStudio étaient encore ouvertes lorsque RStudio a quitté. Fermez-les, puis choisissez Aide > Vérifier les mises à jour au prochain démarrage de RStudio pour réessayer.",
     "couldNotCheckOtherWindows": "RStudio n'a pas pu vérifier si d'autres fenêtres RStudio étaient ouvertes. Choisissez Aide > Vérifier les mises à jour au prochain démarrage de RStudio pour réessayer.",

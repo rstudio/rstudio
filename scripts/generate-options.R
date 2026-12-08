@@ -201,7 +201,11 @@ generateQmd <- function (optionsJson, overlayOptionsJson, sourceFile, overlayFil
          }
          
          default <- option$defaultValue
-         if (identical(type, "string") && (is.null(default) || identical(default, "") || identical(default, "std::string()"))) {
+         isUnsetString <- identical(type, "string") && (is.null(default) || identical(default, "std::string()"))
+
+         # an empty default of any type needs a placeholder: the empty code
+         # span "``" written below would not be Markdown
+         if (isUnsetString || identical(default, "")) {
             default <- "<empty string>"
          } else if (identical(type, "bool") && identical(typeof(default), "logical")) {
             default <- if (default) "1" else "0"
@@ -227,7 +231,7 @@ generateQmd <- function (optionsJson, overlayOptionsJson, sourceFile, overlayFil
                                    sprintf("#### **%s** %s  \n", optionName, proHeader),
                                    description, "  \n  \n",
                                    sprintf("Type: %s  \n", type),
-                                   sprintf("Default: `%s  `\n  \n", default))
+                                   sprintf("Default: `%s`  \n  \n", default))
       }
       
       if (str_length(categoryOptions) > 0) {

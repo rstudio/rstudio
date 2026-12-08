@@ -244,6 +244,18 @@
    clear = function() { .rs.clearUserPref("num_spaces_for_tab") }
 )
 
+# Width of a tab character
+#
+# The number of columns a tab character occupies in R and C/C++ files. When 0, a
+# tab character is as wide as one level of indentation. When this differs from
+# the number of spaces for Tab and spaces are not inserted for Tab, indentation
+# in those files is written as tab characters followed by spaces.
+.rs.uiPrefs$tabCharacterWidth <- list(
+   get = function() { .rs.getUserPref("tab_character_width") },
+   set = function(value) { .rs.setUserPref("tab_character_width", value) },
+   clear = function() { .rs.clearUserPref("tab_character_width") }
+)
+
 # Auto-detect indentation in files
 #
 # Whether to automatically detect indentation settings from file contents.

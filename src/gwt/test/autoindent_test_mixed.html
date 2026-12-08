@@ -1,0 +1,201 @@
+<!DOCTYPE HTML>
+<html>
+<head>
+  <script type="text/javascript" src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/ace-uncompressed.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/yaml_highlight_rules.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/colors.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/utils.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/auto_brace_insert.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/doc_comment_highlight_rules.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/tex_highlight_rules.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/token_cursor.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/token_utils.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/rainbow_paren_highlight_rules.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/r_highlight_rules.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/r_matching_brace_outdent.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/r_scope_tree.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/r_code_model.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/r.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/cpp_scope_tree.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/cpp_code_model.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/c_cpp_fold_mode.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/c_cpp_style_behaviour.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/c_cpp_matching_brace_outdent.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/c_cpp_highlight_rules.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/c_cpp.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/yaml.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/python_highlight_rules.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/python.js"></script>
+  <style type="text/css">
+  pre {
+    margin-bottom: 30px;
+    padding: 3px;
+    border: 1px solid #999;
+    tab-size: 8;
+  }
+  </style>
+</head>
+<body>
+
+<!--
+  Indentation when a tab character is 8 columns wide but one level of
+  indentation is 4, written as tabs followed by spaces (the style of R's own
+  sources). Each test types its lines and then Enter (and then `then`, if
+  given), and expects the last line to be indented with exactly `expected`.
+-->
+
+<h2>Mixed Indentation Tests</h2>
+<p>Passed: <span id="passed"></span>, Failed: <span id="failed"></span></p>
+<div id="editors" style="display: none;"></div>
+<ol id="results"></ol>
+
+<script type="text/javascript">
+var RMode = require("mode/r").Mode;
+var CppMode = require("mode/c_cpp").Mode;
+var YamlMode = require("mode/yaml").Mode;
+var PythonMode = require("mode/python").Mode;
+var RCodeModel = require("mode/r_code_model");
+require("mode/auto_brace_insert").setInsertMatching(true);
+
+var T = "\t";
+
+var tests = [
+
+  // R: each level is four columns; eight of them are a tab
+  { mode: "r", lines: ["f <- function() {"], expected: "    " },
+  { mode: "r", lines: ["f <- function() {", "    if (x) {"], expected: T },
+  { mode: "r", lines: ["f <- function() {", "    if (x) {", T + "while (y) {"], expected: T + "    " },
+  { mode: "r", lines: ["f <- function() {", "    if (x) {", T + "while (y) {", T + "    repeat {"], expected: T + T },
+
+  // R: the line itself may not be written as tabs then spaces
+  { mode: "r", lines: ["f <- function() {", "    if (x) {", "        while (y) {"], expected: T + "    " },
+
+  // R: a closing brace takes the indentation of the line it matches
+  { mode: "r", lines: ["f <- function() {", "    if (x) {", T + "y"], then: "}", expected: "    " },
+  { mode: "r", lines: ["f <- function() {", "        if (x) {", T + "    y"], then: "}", expected: T },
+
+  // R: arguments either one level in, or aligned to the first argument
+  { mode: "r", lines: ["f <- function() {", "    if (x) {", T + "plot(x,"], expected: T + "    " },
+  { mode: "r", vertical: true, lines: ["f <- function() {", "    plot(x,"], expected: T + " " },
+  { mode: "r", vertical: true, lines: ["f <- function() {", "    if (x) {", T + "plot(x,"], expected: T + "     " },
+  { mode: "r", vertical: true, lines: ["f <- function() {", "    if (x) {", T + "while (y) {", T + "    plot(x,"], expected: T + T + " " },
+  { mode: "r", vertical: true, lines: ["f <- function() {", "    if (x) {", T + "while (y) {", T + "    plot(xx,", T + T + " yy,"], expected: T + T + " " },
+  { mode: "r", vertical: true, lines: ["fn(" + T + "x,"], expected: T },
+
+  // C++: the same levels
+  { mode: "cpp", lines: ["void f() {"], expected: "    " },
+  { mode: "cpp", lines: ["void f() {", "    if (x) {"], expected: T },
+  { mode: "cpp", lines: ["void f() {", "    if (x) {", T + "while (y) {"], expected: T + "    " },
+  { mode: "cpp", lines: ["void f() {", "    if (x) {", T + "while (y) {", T + "    do {"], expected: T + T },
+
+  // C++: a statement without braces is one level in; its brace is not
+  { mode: "cpp", lines: ["void f() {", "    if (x)"], expected: T },
+  { mode: "cpp", lines: ["void f() {", "    if (x)"], then: "{", expected: "    " },
+  { mode: "cpp", lines: ["void f() {", "    if (x) {", T + "y;"], then: "}", expected: "    " },
+
+  // C++: alignment is to a screen column, where a tab is 8 columns but 1 character
+  { mode: "cpp", vertical: true, lines: ["void f() {", "    foo(a,"], expected: T },
+  { mode: "cpp", vertical: true, lines: ["void f() {", "    if (x) {", T + "foo(a,"], expected: T + "    " },
+  { mode: "cpp", vertical: true, lines: ["void f() {", "    if (x) {", T + "while (y) {", T + "    foo(a,"], expected: T + T },
+  { mode: "cpp", vertical: true, lines: ["void f() {", "    if (x) {", T + "for (int i = 0;"], expected: T + "     " },
+  { mode: "cpp", lines: ["void f() {", "    if (x) {", T + "foo(a,"], expected: T + "    " },
+  { mode: "cpp", lines: ["void f() {", T + "std::cout << x"], then: "<<", expected: T + T + "  " },
+
+  // C++: leaving a continued #define removes one level, not one character
+  { mode: "cpp", lines: ["    #define A \\", T + "b"], expected: "    " },
+  { mode: "cpp", lines: [T + "#define A \\", T + "    b"], expected: T },
+
+  // YAML and Python don't opt in: a tab under spaces is an error in both. The
+  // indent size is not in force, and a level is one tab, as without it.
+  { mode: "yaml", lines: ["a:", T + "b: ["], expected: T + T },
+  { mode: "python", lines: ["def f(x):", T + "if x:"], expected: T + T },
+  { mode: "python", lines: ["def f(x):", T + "if x:", T + T + "return 1"], expected: T },
+
+  // Python: with spaces for the Tab key, a level is those spaces
+  { mode: "python", softTabs: true, lines: ["def f(x):", "    if x:"], expected: "        " }
+
+];
+
+function show(indent) {
+  return indent.replace(/\t/g, "\\t").replace(/ /g, "\u00b7");
+}
+
+function runTest(test) {
+
+  RCodeModel.setVerticallyAlignFunctionArgs(!!test.vertical);
+
+  var host = document.createElement("div");
+  document.getElementById("editors").appendChild(host);
+
+  var editor = ace.edit(host);
+  var session = editor.getSession();
+  session.setOptions({ useSoftTabs: false, tabSize: 8, indentSize: 4 });
+  if (test.softTabs)
+    session.setOptions({ useSoftTabs: true, tabSize: 4, indentSize: 0 });
+
+  if (test.mode === "r") {
+    session.setMode(new RMode(false, session));
+  } else if (test.mode === "yaml") {
+    session.setMode(new YamlMode());
+  } else if (test.mode === "python") {
+    session.setMode(new PythonMode());
+  } else {
+    // as in autoindent_test_cpp.html: behaviours insert text of their own
+    editor.setBehavioursEnabled(false);
+    session.setMode(new CppMode(false, session));
+  }
+
+  editor.insert(test.lines.join("\n"));
+  editor.insert("\n");
+  if (test.then)
+    editor.insert(test.then);
+
+  var line = session.getLine(session.getLength() - 1);
+  var indent = line.match(/^(\s*)/)[1];
+  editor.destroy();
+
+  return indent;
+}
+
+var passed = 0, failed = 0;
+var results = document.getElementById("results");
+tests.forEach(function(test) {
+
+  var indent = runTest(test);
+  var ok = indent === test.expected;
+  if (ok)
+    passed++;
+  else
+    failed++;
+
+  var item = document.createElement("li");
+  var pre = document.createElement("pre");
+  pre.style.backgroundColor = ok ? "#BFB" : "pink";
+  pre.textContent =
+    "[" + test.mode + (test.vertical ? ", vertical-args" : "") + "]\n" +
+    test.lines.join("\n") + "\n" +
+    indent + (test.then || "|") + "\n\n" +
+    "indent: " + show(indent) + (ok ? "" : "    expected: " + show(test.expected));
+  item.appendChild(pre);
+
+  // the headless runner lists the lines that start with "[FAIL]"
+  if (!ok) {
+    var summary = document.createElement("div");
+    summary.textContent =
+      "[FAIL] " + test.mode + (test.vertical ? ", vertical-args" : "") + ": after " +
+      JSON.stringify(test.lines[test.lines.length - 1]) +
+      " got " + show(indent) + ", expected " + show(test.expected);
+    item.appendChild(summary);
+  }
+
+  results.appendChild(item);
+
+});
+
+RCodeModel.setVerticallyAlignFunctionArgs(false);
+
+document.getElementById("passed").innerText = passed;
+document.getElementById("failed").innerText = failed;
+</script>
+</body>
+</html>
