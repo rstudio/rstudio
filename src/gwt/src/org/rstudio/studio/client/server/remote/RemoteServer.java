@@ -103,6 +103,7 @@ import org.rstudio.studio.client.packrat.model.PackratPackageAction;
 import org.rstudio.studio.client.packrat.model.PackratPrerequisites;
 import org.rstudio.studio.client.packrat.model.PackratStatus;
 import org.rstudio.studio.client.panmirror.server.PanmirrorZoteroCollectionSpec;
+import org.rstudio.studio.client.plumber.model.PlumberPublishInfo;
 import org.rstudio.studio.client.plumber.model.PlumberRunCmd;
 import org.rstudio.studio.client.projects.model.NewPackageOptions;
 import org.rstudio.studio.client.projects.model.NewProjectContext;
@@ -183,6 +184,8 @@ import org.rstudio.studio.client.workbench.prefs.views.PythonInterpreters;
 import org.rstudio.studio.client.workbench.projects.RenvAction;
 import org.rstudio.studio.client.workbench.snippets.model.SnippetData;
 import org.rstudio.studio.client.workbench.views.buildtools.model.BookdownFormats;
+import org.rstudio.studio.client.workbench.views.buildtools.model.BuildConfigureContext;
+import org.rstudio.studio.client.workbench.views.buildtools.model.BuildMakeTargets;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatConsoleWaitEvent;
 import org.rstudio.studio.client.workbench.views.chat.server.ChatServerOperations;
 import org.rstudio.studio.client.workbench.views.connections.model.ConnectionId;
@@ -5168,6 +5171,31 @@ public class RemoteServer implements Server
    }
 
    @Override
+   public void getBuildConfigureContext(
+                     String buildDir,
+                     ServerRequestCallback<BuildConfigureContext> requestCallback)
+   {
+      sendRequest(RPC_SCOPE, GET_BUILD_CONFIGURE_CONTEXT, buildDir, requestCallback);
+   }
+
+   @Override
+   public void setBuildConfigureOptions(String buildDir,
+                                        String args,
+                                        ServerRequestCallback<Void> requestCallback)
+   {
+      JSONArray params = new JSONArray();
+      params.set(0, new JSONString(buildDir));
+      params.set(1, new JSONString(args));
+      sendRequest(RPC_SCOPE, SET_BUILD_CONFIGURE_OPTIONS, params, requestCallback);
+   }
+
+   @Override
+   public void getBuildMakeTargets(ServerRequestCallback<BuildMakeTargets> requestCallback)
+   {
+      sendRequest(RPC_SCOPE, GET_BUILD_MAKE_TARGETS, requestCallback);
+   }
+
+   @Override
    public void terminateBuild(ServerRequestCallback<Boolean> requestCallback)
    {
       sendRequest(RPC_SCOPE, TERMINATE_BUILD, requestCallback);
@@ -5581,6 +5609,18 @@ public class RemoteServer implements Server
    }
 
    @Override
+   public void getPlumberPublishInfo(String path,
+                                     ServerRequestCallback<PlumberPublishInfo> requestCallback)
+   {
+      JSONArray params = new JSONArray();
+      params.set(0, new JSONString(path));
+      sendRequest(RPC_SCOPE,
+            GET_PLUMBER_PUBLISH_INFO,
+            params,
+            requestCallback);
+   }
+
+   @Override
    public void getRSConnectAccountList(
          ServerRequestCallback<JsArray<RSConnectAccount>> requestCallback)
    {
@@ -5662,11 +5702,13 @@ public class RemoteServer implements Server
    @Override
    public void forgetRSConnectDeployments(String sourceFile,
                                           String outputFile,
+                                          boolean sourceIsAppDir,
                                           ServerRequestCallback<VoidResponse> requestCallback)
    {
       JSONArray params = new JSONArrayBuilder()
             .add(sourceFile)
             .add(outputFile)
+            .add(sourceIsAppDir)
             .get();
 
       sendRequest(RPC_SCOPE, FORGET_RSCONNECT_DEPLOYMENTS, params, requestCallback);
@@ -7706,6 +7748,9 @@ public class RemoteServer implements Server
    private static final String INSTALL_BUILD_TOOLS = "install_build_tools";
    private static final String START_BUILD = "start_build";
    private static final String TERMINATE_BUILD = "terminate_build";
+   private static final String GET_BUILD_CONFIGURE_CONTEXT = "get_build_configure_context";
+   private static final String SET_BUILD_CONFIGURE_OPTIONS = "set_build_configure_options";
+   private static final String GET_BUILD_MAKE_TARGETS = "get_build_make_targets";
    private static final String DEVTOOLS_LOAD_ALL_PATH = "devtools_load_all_path";
 
    private static final String LIST_ENVIRONMENT = "list_environment";
@@ -7750,6 +7795,7 @@ public class RemoteServer implements Server
    private static final String CREATE_PLUMBER_API = "create_plumber_api";
    private static final String GET_PLUMBER_VIEWER_TYPE = "get_plumber_viewer_type";
    private static final String GET_PLUMBER_RUN_CMD = "get_plumber_run_cmd";
+   private static final String GET_PLUMBER_PUBLISH_INFO = "get_plumber_publish_info";
 
    private static final String GET_RSCONNECT_ACCOUNT_LIST = "get_rsconnect_account_list";
    private static final String REMOVE_RSCONNECT_ACCOUNT = "remove_rsconnect_account";

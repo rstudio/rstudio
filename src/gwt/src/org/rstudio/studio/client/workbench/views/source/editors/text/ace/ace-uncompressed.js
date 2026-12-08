@@ -2438,7 +2438,7 @@ var Tokenizer = /** @class */ (function () {
                 else {
                     if (token.type)
                         tokens.push(token);
-                    token = { type: type, value: skipped, column: match.index };
+                    token = { type: type, value: skipped, column: lastIndex };
                 }
             }
             for (var i = 0; i < match.length - 2; i++) {
@@ -2512,9 +2512,11 @@ var Tokenizer = /** @class */ (function () {
                     if (token.type)
                         tokens.push(token);
                     token = {
-                        value: line.substring(lastIndex, lastIndex += 500),
-                        type: "overflow"
+                        value: line.substring(lastIndex, lastIndex + 500),
+                        type: "overflow",
+                        column: lastIndex
                     };
+                    lastIndex += token.value.length;
                 }
                 currentState = "start";
                 stack = [];
@@ -38032,6 +38034,118 @@ exports.Mode = Mode;
 
 });
 
+define("ace/bundled_modes",["require","exports","module","ace/mode/abap","ace/mode/actionscript","ace/mode/ada","ace/mode/applescript","ace/mode/asciidoc","ace/mode/autohotkey","ace/mode/batchfile","ace/mode/behaviour","ace/mode/c9search","ace/mode/cirru","ace/mode/clojure","ace/mode/cobol","ace/mode/coffee","ace/mode/coldfusion","ace/mode/csharp","ace/mode/css","ace/mode/curly","ace/mode/d","ace/mode/dart","ace/mode/diff","ace/mode/django","ace/mode/dockerfile","ace/mode/dot","ace/mode/eiffel","ace/mode/elixir","ace/mode/elm","ace/mode/erlang","ace/mode/fortran","ace/mode/forth","ace/mode/ftl","ace/mode/gcode","ace/mode/gherkin","ace/mode/gitignore","ace/mode/glsl","ace/mode/golang","ace/mode/groovy","ace/mode/haml","ace/mode/handlebars","ace/mode/haskell","ace/mode/haxe","ace/mode/html","ace/mode/ini","ace/mode/io","ace/mode/jack","ace/mode/jade","ace/mode/java","ace/mode/javascript","ace/mode/julia","ace/mode/latex","ace/mode/less","ace/mode/liquid","ace/mode/lisp","ace/mode/livescript","ace/mode/logiql","ace/mode/lsl","ace/mode/lua","ace/mode/luapage","ace/mode/lucene","ace/mode/makefile","ace/mode/markdown","ace/mode/mask","ace/mode/matlab","ace/mode/mel","ace/mode/mushcode","ace/mode/mysql","ace/mode/nix","ace/mode/objectivec","ace/mode/ocaml","ace/mode/pascal","ace/mode/perl","ace/mode/pgsql","ace/mode/php","ace/mode/powershell","ace/mode/praat","ace/mode/prolog","ace/mode/properties","ace/mode/protobuf","ace/mode/python","ace/mode/ruby","ace/mode/rust","ace/mode/sass","ace/mode/scad","ace/mode/scala","ace/mode/scheme","ace/mode/scss","ace/mode/sh","ace/mode/sjs","ace/mode/smarty","ace/mode/snippets","ace/mode/space","ace/mode/sql","ace/mode/stylus","ace/mode/swift","ace/mode/svg","ace/mode/tcl","ace/mode/tex","ace/mode/text","ace/mode/textile","ace/mode/toml","ace/mode/twig","ace/mode/typescript","ace/mode/vala","ace/mode/vbscript","ace/mode/velocity","ace/mode/verilog","ace/mode/vhdl","ace/mode/xml","ace/mode/yaml"], function(require, exports, module){"use strict";
+require("./mode/abap");
+require("./mode/actionscript");
+require("./mode/ada");
+require("./mode/applescript");
+require("./mode/asciidoc");
+require("./mode/autohotkey");
+require("./mode/batchfile");
+require("./mode/behaviour");
+require("./mode/c9search");
+require("./mode/cirru");
+require("./mode/clojure");
+require("./mode/cobol");
+require("./mode/coffee");
+require("./mode/coldfusion");
+require("./mode/csharp");
+require("./mode/css");
+require("./mode/curly");
+require("./mode/d");
+require("./mode/dart");
+require("./mode/diff");
+require("./mode/django");
+require("./mode/dockerfile");
+require("./mode/dot");
+require("./mode/eiffel");
+require("./mode/elixir");
+require("./mode/elm");
+require("./mode/erlang");
+require("./mode/fortran");
+require("./mode/forth");
+require("./mode/ftl");
+require("./mode/gcode");
+require("./mode/gherkin");
+require("./mode/gitignore");
+require("./mode/glsl");
+require("./mode/golang");
+require("./mode/groovy");
+require("./mode/haml");
+require("./mode/handlebars");
+require("./mode/haskell");
+require("./mode/haxe");
+require("./mode/html");
+require("./mode/ini");
+require("./mode/io");
+require("./mode/jack");
+require("./mode/jade");
+require("./mode/java");
+require("./mode/javascript");
+require("./mode/julia");
+require("./mode/latex");
+require("./mode/less");
+require("./mode/liquid");
+require("./mode/lisp");
+require("./mode/livescript");
+require("./mode/logiql");
+require("./mode/lsl");
+require("./mode/lua");
+require("./mode/luapage");
+require("./mode/lucene");
+require("./mode/makefile");
+require("./mode/markdown");
+require("./mode/mask");
+require("./mode/matlab");
+require("./mode/mel");
+require("./mode/mushcode");
+require("./mode/mysql");
+require("./mode/nix");
+require("./mode/objectivec");
+require("./mode/ocaml");
+require("./mode/pascal");
+require("./mode/perl");
+require("./mode/pgsql");
+require("./mode/php");
+require("./mode/powershell");
+require("./mode/praat");
+require("./mode/prolog");
+require("./mode/properties");
+require("./mode/protobuf");
+require("./mode/python");
+require("./mode/ruby");
+require("./mode/rust");
+require("./mode/sass");
+require("./mode/scad");
+require("./mode/scala");
+require("./mode/scheme");
+require("./mode/scss");
+require("./mode/sh");
+require("./mode/sjs");
+require("./mode/smarty");
+require("./mode/snippets");
+require("./mode/space");
+require("./mode/sql");
+require("./mode/stylus");
+require("./mode/swift");
+require("./mode/svg");
+require("./mode/tcl");
+require("./mode/tex");
+require("./mode/text");
+require("./mode/textile");
+require("./mode/toml");
+require("./mode/twig");
+require("./mode/typescript");
+require("./mode/vala");
+require("./mode/vbscript");
+require("./mode/velocity");
+require("./mode/verilog");
+require("./mode/vhdl");
+require("./mode/xml");
+require("./mode/yaml");
+
+});
+
 define("ace/lib/event",["require","exports","module","ace/lib/keys","ace/lib/useragent"], function(require, exports, module){"use strict"; var keys = require("./keys");
 var useragent = require("./useragent");
 var pressedKeys = null;
@@ -41779,7 +41893,7 @@ var Selection = /** @class */ (function () {
             }
         }
         else {
-            var tabSize = this.session.getTabSize();
+            var tabSize = this.session.getIndentSize();
             if (this.wouldMoveIntoSoftTab(cursor, tabSize, -1) && !this.session.getNavigateWithinSoftTabs()) {
                 this.moveCursorBy(0, -tabSize);
             }
@@ -41799,7 +41913,7 @@ var Selection = /** @class */ (function () {
             }
         }
         else {
-            var tabSize = this.session.getTabSize();
+            var tabSize = this.session.getIndentSize();
             var cursor = this.lead;
             if (this.wouldMoveIntoSoftTab(cursor, tabSize, 1) && !this.session.getNavigateWithinSoftTabs()) {
                 this.moveCursorBy(0, tabSize);
@@ -45132,6 +45246,7 @@ var Document = require("./document").Document;
 var BackgroundTokenizer = require("./background_tokenizer").BackgroundTokenizer;
 var SearchHighlight = require("./search_highlight").SearchHighlight;
 var UndoManager = require("./undomanager").UndoManager;
+var STRING_TOKEN_RE = /\bstring\b/;
 var EditSession = /** @class */ (function () {
     function EditSession(text, mode) { this.doc;
         this.$breakpoints = [];
@@ -45301,6 +45416,8 @@ var EditSession = /** @class */ (function () {
         this.$bidiHandler.onChange(delta);
         this.$resetRowCache(delta.start.row);
         var removedFolds = this.$updateInternalDataOnChange(delta);
+        if (this.$rewritesIndent)
+            delta.rewritesIndent = true;
         if (!this.$fromUndo && this.$undoManager) {
             if (removedFolds && removedFolds.length) {
                 this.$undoManager.add({
@@ -45420,8 +45537,8 @@ var EditSession = /** @class */ (function () {
         return this.$undoManager || this.$defaultUndoManager;
     };
     EditSession.prototype.getTabString = function () {
-        if (this.getUseSoftTabs()) {
-            return lang.stringRepeat(" ", this.getTabSize());
+        if (this.getUseSoftTabs() || this.$hasSeparateIndentSize()) {
+            return lang.stringRepeat(" ", this.getIndentSize());
         }
         else {
             return "\t";
@@ -45439,8 +45556,186 @@ var EditSession = /** @class */ (function () {
     EditSession.prototype.getTabSize = function () {
         return this.$tabSize;
     };
+    EditSession.prototype.setIndentSize = function (indentSize) {
+        this.setOption("indentSize", indentSize);
+    };
+    EditSession.prototype.getIndentSize = function () {
+        var mode = this.$mode;
+        if (!mode || !mode.allowsMixedIndent || !mode.allowsMixedIndent())
+            return this.$tabSize;
+        return this.$indentSize || this.$tabSize;
+    };
+    EditSession.prototype.$onChangeIndentSize = function (oldSize) {
+        if (this.getIndentSize() === oldSize)
+            return;
+        this._signal("changeTabSize");
+        this.$wrapAgain();
+    };
+    EditSession.prototype.$wrapAgain = function () {
+        if (!this.$useWrapMode)
+            return;
+        this.$bidiHandler.markAsDirty();
+        this.$useWrapMode = false;
+        this.setUseWrapMode(true);
+    };
+    EditSession.prototype.$hasSeparateIndentSize = function () {
+        return this.getIndentSize() !== this.$tabSize;
+    };
+    EditSession.prototype.getUseMixedIndent = function () {
+        return !this.getUseSoftTabs() && this.$hasSeparateIndentSize();
+    };
+    EditSession.prototype.getIndentString = function (columns) {
+        if (this.getUseSoftTabs())
+            return lang.stringRepeat(" ", columns);
+        var tabSize = this.$tabSize;
+        return lang.stringRepeat("\t", Math.floor(columns / tabSize)) + lang.stringRepeat(" ", columns % tabSize);
+    };
+    EditSession.prototype.getIndentColumns = function (indent) {
+        return this.$getStringScreenWidth(indent)[0];
+    };
+    EditSession.prototype.normalizeIndent = function (indent) {
+        if (!this.getUseMixedIndent() || !/^[ \t]*$/.test(indent))
+            return indent;
+        return this.getIndentString(this.getIndentColumns(indent));
+    };
+    EditSession.prototype.normalizeRowIndents = function (startRow, endRow) {
+        if (!this.getUseMixedIndent() || startRow > endRow)
+            return;
+        this.$tokenizeAbove(startRow);
+        for (var row = startRow; row <= endRow; row++) {
+            if (this.$startsInString(row))
+                continue;
+            var indent = /^[ \t]*/.exec(this.getLine(row))[0];
+            this.$replaceRowIndent(row, indent, this.normalizeIndent(indent));
+        }
+    };
+    EditSession.prototype.$normalizeInsertedIndents = function (start, end) {
+        if (start.row === end.row && start.column === end.column)
+            return;
+        var startRow = start.row;
+        if (/\S/.test(this.getLine(startRow).slice(0, start.column)))
+            startRow++;
+        var endRow = end.column === 0 ? end.row - 1 : end.row;
+        this.normalizeRowIndents(startRow, endRow);
+    };
+    EditSession.prototype.$tokenizeAbove = function (row) {
+        var tokenizer = this.bgTokenizer;
+        for (var above = Math.min(tokenizer.currentLine, row); above < row; above++)
+            tokenizer.getTokens(above);
+    };
+    EditSession.prototype.$startsInString = function (row) {
+        this.bgTokenizer.getTokens(row);
+        var state = row > 0 ? this.getState(row - 1) : "start";
+        var space = this.bgTokenizer.tokenizer.getLineTokens(" ", state).tokens[0];
+        return !!space && STRING_TOKEN_RE.test(space.type);
+    };
+    EditSession.prototype.$continuesString = function (row) {
+        this.$tokenizeAbove(row);
+        return this.$startsInString(row);
+    };
+    EditSession.prototype.$shiftRowIndents = function (startRow, endRow, delta) {
+        this.$tokenizeAbove(startRow);
+        for (var row = startRow; row <= endRow; row++) {
+            if (row > 0)
+                this.bgTokenizer.getTokens(row - 1);
+            if (this.$startsInString(row))
+                continue;
+            var indent = /^[ \t]*/.exec(this.getLine(row))[0];
+            var columns = Math.max(0, this.getIndentColumns(indent) + delta);
+            this.$replaceRowIndent(row, indent, this.getIndentString(columns));
+        }
+    };
+    EditSession.prototype.removeIndentLevel = function (row) {
+        var line = this.getLine(row);
+        if (!this.getUseMixedIndent()) {
+            var whitespace = /^\s*/.exec(line)[0];
+            var tab = this.getTabString();
+            if (whitespace.slice(-tab.length) === tab)
+                this.remove(new Range(row, whitespace.length - tab.length, row, whitespace.length));
+            return;
+        }
+        var indent = /^[ \t]*/.exec(line)[0];
+        var size = this.getIndentSize();
+        var columns = this.getIndentColumns(indent);
+        if (columns < size)
+            return;
+        if (this.$continuesString(row))
+            return;
+        this.$replaceRowIndent(row, indent, this.getIndentString(columns - size));
+    };
+    EditSession.prototype.$autoOutdentRow = function (state, row) {
+        this.$rewritesIndent = true;
+        try {
+            this.$mode.autoOutdent(state, this, row);
+        }
+        finally {
+            this.$rewritesIndent = false;
+        }
+        var indent = /^[ \t]*/.exec(this.getLine(row))[0];
+        this.$replaceRowIndent(row, indent, this.normalizeIndent(indent));
+    };
+    EditSession.prototype.$getIndentBoundaries = function (indent) {
+        var columns = [0];
+        for (var i = 0; i < indent.length; i++) {
+            var column = columns[i];
+            columns.push(column + (indent[i] === "\t" ? this.getScreenTabSize(column) : 1));
+        }
+        return columns;
+    };
+    EditSession.prototype.$replaceRowIndent = function (row, oldIndent, newIndent) {
+        if (oldIndent === newIndent)
+            return;
+        this.$rewritesIndent = true;
+        try {
+            this.$replaceRowIndentStretches(row, oldIndent, newIndent);
+        }
+        finally {
+            this.$rewritesIndent = false;
+        }
+    };
+    EditSession.prototype.$replaceRowIndentStretches = function (row, oldIndent, newIndent) {
+        var oldColumns = this.$getIndentBoundaries(oldIndent);
+        var newColumns = this.$getIndentBoundaries(newIndent);
+        if (oldColumns[oldIndent.length] !== newColumns[newIndent.length]) {
+            var common = 0;
+            while (common < oldIndent.length && oldIndent[common] === newIndent[common])
+                common++;
+            this.$replaceIndentStretch(row, common, oldIndent.length, newIndent.slice(common));
+            return;
+        }
+        var oldEnd = oldIndent.length;
+        var newEnd = newIndent.length;
+        while (oldEnd > 0) {
+            var oldStart = oldEnd - 1;
+            var newStart = newEnd - 1;
+            while (oldColumns[oldStart] !== newColumns[newStart]) {
+                if (oldColumns[oldStart] > newColumns[newStart])
+                    oldStart--;
+                else
+                    newStart--;
+            }
+            var stretch = newIndent.slice(newStart, newEnd);
+            if (stretch !== oldIndent.slice(oldStart, oldEnd))
+                this.$replaceIndentStretch(row, oldStart, oldEnd, stretch);
+            oldEnd = oldStart;
+            newEnd = newStart;
+        }
+    };
+    EditSession.prototype.$replaceIndentStretch = function (row, start, end, text) {
+        if (start === end) {
+            this.doc.insertInLine({ row: row, column: start }, text);
+            return;
+        }
+        if (!text) {
+            this.doc.removeInLine(row, start, end);
+            return;
+        }
+        this.doc.removeInLine(row, start + 1, end);
+        this.doc.insertInLine({ row: row, column: start + 1 }, text);
+        this.doc.removeInLine(row, start, start + 1);
+    };
     EditSession.prototype.isTabStop = function (position) {
-        return this.$useSoftTabs && (position.column % this.$tabSize === 0);
+        return this.$useSoftTabs && (position.column % this.getIndentSize() === 0);
     };
     EditSession.prototype.setNavigateWithinSoftTabs = function (navigateWithinSoftTabs) {
         this.setOption("navigateWithinSoftTabs", navigateWithinSoftTabs);
@@ -45682,6 +45977,7 @@ var EditSession = /** @class */ (function () {
         if (this.$mode === mode)
             return;
         var oldMode = this.$mode;
+        var oldIndentSize = this.getIndentSize();
         this.$mode = mode;
         this.$stopWorker();
         if (this.$useWorker)
@@ -45699,6 +45995,7 @@ var EditSession = /** @class */ (function () {
             if (mode.attachToSession)
                 mode.attachToSession(this);
             this.$options.wrapMethod.set.call(this, this.$wrapMethod);
+            this.$onChangeIndentSize(oldIndentSize);
             this.$setFolding(mode.foldingRules);
             this.bgTokenizer.start(0);
             this._emit("changeMode", { oldMode: oldMode, mode: mode });
@@ -45821,8 +46118,17 @@ var EditSession = /** @class */ (function () {
         if (!dontSelect && this.$undoSelect) {
             if (deltas.selectionBefore)
                 this.selection.fromJSON(deltas.selectionBefore);
-            else
-                this.selection.setRange(this.$getUndoSelection(deltas, true));
+            else {
+                var edits = deltas.filter(function (delta) {
+                    return !delta.rewritesIndent;
+                });
+                var range = this.$getUndoSelection(edits, true);
+                if (!range) {
+                    range = this.$getUndoSelection(deltas, true);
+                    range.setEnd(range.start.row, range.start.column);
+                }
+                this.selection.setRange(range);
+            }
         }
         this.$fromUndo = false;
     };
@@ -45839,8 +46145,15 @@ var EditSession = /** @class */ (function () {
         if (!dontSelect && this.$undoSelect) {
             if (deltas.selectionAfter)
                 this.selection.fromJSON(deltas.selectionAfter);
-            else
-                this.selection.setRange(this.$getUndoSelection(deltas, false));
+            else {
+                var range = this.$getUndoSelection(deltas, false);
+                var rewritten = deltas.some(function (delta) {
+                    return delta.rewritesIndent;
+                });
+                if (rewritten)
+                    range.setEnd(range.start.row, range.start.column);
+                this.selection.setRange(range);
+            }
         }
         this.$fromUndo = false;
     };
@@ -45926,14 +46239,22 @@ var EditSession = /** @class */ (function () {
         return toRange;
     };
     EditSession.prototype.indentRows = function (startRow, endRow, indentString) {
+        if (this.getUseMixedIndent() && /^\t+$/.test(indentString)) {
+            this.$shiftRowIndents(startRow, endRow, indentString.length * this.getIndentSize());
+            return;
+        }
         indentString = indentString.replace(/\t/g, this.getTabString());
         for (var row = startRow; row <= endRow; row++)
             this.doc.insertInLine({ row: row, column: 0 }, indentString);
     };
     EditSession.prototype.outdentRows = function (range) {
         var rowRange = range.collapseRows();
+        if (this.getUseMixedIndent()) {
+            this.$shiftRowIndents(rowRange.start.row, rowRange.end.row, -this.getIndentSize());
+            return;
+        }
         var deleteRange = new Range(0, 0, 0, 0);
-        var size = this.getTabSize();
+        var size = this.getIndentSize();
         for (var i = rowRange.start.row; i <= rowRange.end.row; ++i) {
             var line = this.getLine(i);
             deleteRange.start.row = i;
@@ -46243,6 +46564,7 @@ var EditSession = /** @class */ (function () {
         var lastSplit = 0, lastDocSplit = 0;
         var isCode = this.$wrapAsCode;
         var indentedSoftWrap = this.$indentedSoftWrap;
+        var indentSize = this.getIndentSize();
         var maxIndent = wrapLimit <= Math.max(2 * tabSize, 8)
             || indentedSoftWrap === false ? 0 : Math.floor(wrapLimit / 2);
         function getWrapIndent() {
@@ -46263,7 +46585,7 @@ var EditSession = /** @class */ (function () {
                 }
             }
             if (isCode && indentedSoftWrap !== false)
-                indentation += tabSize;
+                indentation += indentSize;
             return Math.min(indentation, maxIndent);
         }
         function addSplit(screenPos) {
@@ -46837,9 +47159,24 @@ config.defineOptions(EditSession.prototype, "session", {
                 this.$rowLengthCache = [];
                 this.$tabSize = tabSize;
                 this._signal("changeTabSize");
+                this.$wrapAgain();
             }
         },
         initialValue: 4,
+        handlesSet: true
+    },
+    indentSize: {
+        set: function (indentSize) {
+            indentSize = parseInt(indentSize);
+            if (!(indentSize > 0))
+                indentSize = 0;
+            if (this.$indentSize !== indentSize) {
+                var oldSize = this.getIndentSize();
+                this.$indentSize = indentSize;
+                this.$onChangeIndentSize(oldSize);
+            }
+        },
+        initialValue: 0,
         handlesSet: true
     },
     navigateWithinSoftTabs: { initialValue: false },
@@ -48363,12 +48700,18 @@ var GutterKeyboardHandler = /** @class */ (function () {
                 return;
             }
             e.preventDefault();
-            var row = this.editor.getCursorPosition().row;
-            if (!this.editor.isRowVisible(row))
-                this.editor.scrollToLine(row, true, true);
+            var row = this.editor.session.getRowFoldStart(this.editor.getCursorPosition().row);
+            if (!this.editor.isRowFullyVisible(row))
+                this.editor.scrollToLine(row, true, false);
             setTimeout(
             function () {
-                var index = this.$rowToRowIndex(this.gutterLayer.$cursorCell.row);
+                var root = this.element.getRootNode ? this.element.getRootNode() : this.element.ownerDocument;
+                if (root.activeElement !== this.element)
+                    return;
+                this.editor.renderer.updateFull(true);
+                var index = this.$rowToRowIndex(row);
+                if (index === null)
+                    return;
                 var nearestFoldLaneWidgetIndex = this.$findNearestFoldLaneWidget(index);
                 var nearestAnnotationIndex = this.$findNearestAnnotation(index);
                 if (nearestFoldLaneWidgetIndex === null && nearestAnnotationIndex === null)
@@ -48469,7 +48812,8 @@ var GutterKeyboardHandler = /** @class */ (function () {
                         }.bind(this), 10);
                         break;
                     }
-                    else if (this.gutterLayer.session.foldWidgets[this.$rowIndexToRow(this.activeRowIndex)] === 'end') {
+                    else if (this.gutterLayer.session.foldWidgets[row] === 'end') {
+                        this.$activateEndFoldWidget(row, e);
                         break;
                     }
                     return;
@@ -48481,8 +48825,55 @@ var GutterKeyboardHandler = /** @class */ (function () {
             return;
         }
     };
+    GutterKeyboardHandler.prototype.$getFoldWithRange = function (range) {
+        if (!range)
+            return null;
+        var fold = this.editor.session.getFoldAt(range.start.row, range.start.column, 1);
+        return fold && fold.range.isEqual(range) ? fold : null;
+    };
+    GutterKeyboardHandler.prototype.$activateEndFoldWidget = function (row, e) {
+        var session = this.editor.session;
+        var range = session.getFoldWidgetRange(row, true);
+        var widget = this.$getFoldWidget(this.activeRowIndex);
+        this.$blurFoldWidget(this.activeRowIndex);
+        var fold = this.$getFoldWithRange(range);
+        var folded = false;
+        if (fold) {
+            session.expandFold(fold);
+        }
+        else {
+            session.onFoldWidgetClick(row, e);
+            fold = this.$getFoldWithRange(range);
+            folded = !!fold;
+        }
+        var invalid = /\bace_invalid\b/.test(widget.className);
+        var widgetRow = folded ? range.start.row : row;
+        this.editor.renderer.updateFull(true);
+        if (!this.editor.isRowFullyVisible(widgetRow)) {
+            this.editor.scrollToLine(widgetRow, true, false);
+            this.editor.renderer.updateFull(true);
+        }
+        var widgetIndex = this.$rowToRowIndex(widgetRow);
+        var takesFocus = widgetIndex !== null && this.$isFoldWidgetVisible(widgetIndex);
+        if (takesFocus && folded) {
+            var lineEnd = session.getLine(widgetRow).length;
+            takesFocus = session.foldWidgets[widgetRow] === "start"
+                && session.getFoldAt(widgetRow, lineEnd, 1) === fold;
+        }
+        if (takesFocus) {
+            this.activeRowIndex = widgetIndex;
+            this.$focusFoldWidget(widgetIndex);
+            if (invalid)
+                this.$getFoldWidget(widgetIndex).classList.add("ace_invalid");
+        }
+        else {
+            this.activeRowIndex = null;
+            this.activeLane = null;
+            this.element.focus();
+        }
+    };
     GutterKeyboardHandler.prototype.$blurGutter = function () {
-        if (this.activeRowIndex !== null) {
+        if (this.activeRowIndex !== null && this.lines.get(this.activeRowIndex)) {
             switch (this.activeLane) {
                 case "fold":
                     this.$blurFoldWidget(this.activeRowIndex);
@@ -48747,7 +49138,7 @@ exports.GutterKeyboardEvent = GutterKeyboardEvent;
 
 });
 
-define("ace/editor",["require","exports","module","ace/lib/fixoldbrowsers","ace/mode/abap","ace/mode/actionscript","ace/mode/ada","ace/mode/applescript","ace/mode/asciidoc","ace/mode/autohotkey","ace/mode/batchfile","ace/mode/behaviour","ace/mode/c9search","ace/mode/cirru","ace/mode/clojure","ace/mode/cobol","ace/mode/coffee","ace/mode/coldfusion","ace/mode/csharp","ace/mode/css","ace/mode/curly","ace/mode/d","ace/mode/dart","ace/mode/diff","ace/mode/django","ace/mode/dockerfile","ace/mode/dot","ace/mode/eiffel","ace/mode/elixir","ace/mode/elm","ace/mode/erlang","ace/mode/fortran","ace/mode/forth","ace/mode/ftl","ace/mode/gcode","ace/mode/gherkin","ace/mode/gitignore","ace/mode/glsl","ace/mode/golang","ace/mode/groovy","ace/mode/haml","ace/mode/handlebars","ace/mode/haskell","ace/mode/haxe","ace/mode/html","ace/mode/ini","ace/mode/io","ace/mode/jack","ace/mode/jade","ace/mode/java","ace/mode/javascript","ace/mode/julia","ace/mode/latex","ace/mode/less","ace/mode/liquid","ace/mode/lisp","ace/mode/livescript","ace/mode/logiql","ace/mode/lsl","ace/mode/lua","ace/mode/luapage","ace/mode/lucene","ace/mode/makefile","ace/mode/markdown","ace/mode/mask","ace/mode/matlab","ace/mode/mel","ace/mode/mushcode","ace/mode/mysql","ace/mode/nix","ace/mode/objectivec","ace/mode/ocaml","ace/mode/pascal","ace/mode/perl","ace/mode/pgsql","ace/mode/php","ace/mode/powershell","ace/mode/praat","ace/mode/prolog","ace/mode/properties","ace/mode/protobuf","ace/mode/python","ace/mode/ruby","ace/mode/rust","ace/mode/sass","ace/mode/scad","ace/mode/scala","ace/mode/scheme","ace/mode/scss","ace/mode/sh","ace/mode/sjs","ace/mode/smarty","ace/mode/snippets","ace/mode/space","ace/mode/sql","ace/mode/stylus","ace/mode/swift","ace/mode/svg","ace/mode/tcl","ace/mode/tex","ace/mode/text","ace/mode/textile","ace/mode/toml","ace/mode/twig","ace/mode/typescript","ace/mode/vala","ace/mode/vbscript","ace/mode/velocity","ace/mode/verilog","ace/mode/vhdl","ace/mode/xml","ace/mode/yaml","ace/lib/oop","ace/lib/dom","ace/lib/lang","ace/lib/useragent","ace/keyboard/textinput","ace/mouse/mouse_handler","ace/mouse/fold_handler","ace/keyboard/keybinding","ace/edit_session","ace/search","ace/range","ace/lib/event_emitter","ace/commands/command_manager","ace/commands/default_commands","ace/config","ace/token_iterator","ace/keyboard/gutter_handler","ace/config","ace/clipboard","ace/lib/keys","ace/lib/event","ace/tooltip"], function(require, exports, module){"use strict";
+define("ace/editor",["require","exports","module","ace/lib/fixoldbrowsers","ace/bundled_modes","ace/lib/oop","ace/lib/dom","ace/lib/lang","ace/lib/useragent","ace/keyboard/textinput","ace/mouse/mouse_handler","ace/mouse/fold_handler","ace/keyboard/keybinding","ace/edit_session","ace/search","ace/range","ace/lib/event_emitter","ace/commands/command_manager","ace/commands/default_commands","ace/config","ace/token_iterator","ace/keyboard/gutter_handler","ace/config","ace/clipboard","ace/lib/keys","ace/lib/event","ace/tooltip"], function(require, exports, module){"use strict";
 var __values = (this && this.__values) || function(o) {
     var s = typeof Symbol === "function" && Symbol.iterator, m = s && o[s], i = 0;
     if (m) return m.call(o);
@@ -48760,114 +49151,7 @@ var __values = (this && this.__values) || function(o) {
     throw new TypeError(s ? "Object is not iterable." : "Symbol.iterator is not defined.");
 };
 require("./lib/fixoldbrowsers");
-require("./mode/abap");
-require("./mode/actionscript");
-require("./mode/ada");
-require("./mode/applescript");
-require("./mode/asciidoc");
-require("./mode/autohotkey");
-require("./mode/batchfile");
-require("./mode/behaviour");
-require("./mode/c9search");
-require("./mode/cirru");
-require("./mode/clojure");
-require("./mode/cobol");
-require("./mode/coffee");
-require("./mode/coldfusion");
-require("./mode/csharp");
-require("./mode/css");
-require("./mode/curly");
-require("./mode/d");
-require("./mode/dart");
-require("./mode/diff");
-require("./mode/django");
-require("./mode/dockerfile");
-require("./mode/dot");
-require("./mode/eiffel");
-require("./mode/elixir");
-require("./mode/elm");
-require("./mode/erlang");
-require("./mode/fortran");
-require("./mode/forth");
-require("./mode/ftl");
-require("./mode/gcode");
-require("./mode/gherkin");
-require("./mode/gitignore");
-require("./mode/glsl");
-require("./mode/golang");
-require("./mode/groovy");
-require("./mode/haml");
-require("./mode/handlebars");
-require("./mode/haskell");
-require("./mode/haxe");
-require("./mode/html");
-require("./mode/ini");
-require("./mode/io");
-require("./mode/jack");
-require("./mode/jade");
-require("./mode/java");
-require("./mode/javascript");
-require("./mode/julia");
-require("./mode/latex");
-require("./mode/less");
-require("./mode/liquid");
-require("./mode/lisp");
-require("./mode/livescript");
-require("./mode/logiql");
-require("./mode/lsl");
-require("./mode/lua");
-require("./mode/luapage");
-require("./mode/lucene");
-require("./mode/makefile");
-require("./mode/markdown");
-require("./mode/mask");
-require("./mode/matlab");
-require("./mode/mel");
-require("./mode/mushcode");
-require("./mode/mysql");
-require("./mode/nix");
-require("./mode/objectivec");
-require("./mode/ocaml");
-require("./mode/pascal");
-require("./mode/perl");
-require("./mode/pgsql");
-require("./mode/php");
-require("./mode/powershell");
-require("./mode/praat");
-require("./mode/prolog");
-require("./mode/properties");
-require("./mode/protobuf");
-require("./mode/python");
-require("./mode/ruby");
-require("./mode/rust");
-require("./mode/sass");
-require("./mode/scad");
-require("./mode/scala");
-require("./mode/scheme");
-require("./mode/scss");
-require("./mode/sh");
-require("./mode/sjs");
-require("./mode/smarty");
-require("./mode/snippets");
-require("./mode/space");
-require("./mode/sql");
-require("./mode/stylus");
-require("./mode/swift");
-require("./mode/svg");
-require("./mode/tcl");
-require("./mode/tex");
-require("./mode/text");
-require("./mode/textile");
-require("./mode/toml");
-require("./mode/twig");
-require("./mode/typescript");
-require("./mode/vala");
-require("./mode/vbscript");
-require("./mode/velocity");
-require("./mode/verilog");
-require("./mode/vhdl");
-require("./mode/xml");
-require("./mode/yaml");
+require("./bundled_modes");
 var oop = require("./lib/oop");
 var dom = require("./lib/dom");
 var lang = require("./lib/lang");
@@ -49186,10 +49470,13 @@ var Editor = /** @class */ (function () {
                 session.$bracketHighlight = null;
             }
             var pos = self.getCursorPosition();
+            var handler = self.getKeyboardHandler();
+            var isBackwards = handler && handler.$getDirectionForHighlight && handler.$getDirectionForHighlight(self);
             if (self.$vimModeHandler != null) {
                 var status = self.$vimModeHandler.getStatusText(self);
                 if (status === '') {
                     pos.column += 1;
+                    isBackwards = undefined;
                 }
                 else if (status !== 'INSERT') {
                     if (self.getHighlightIndentGuides())
@@ -49197,8 +49484,6 @@ var Editor = /** @class */ (function () {
                     return;
                 }
             }
-            var handler = self.getKeyboardHandler();
-            var isBackwards = handler && handler.$getDirectionForHighlight && handler.$getDirectionForHighlight(self);
             var ranges = session.getMatchingBracketRanges(pos, isBackwards);
             if (!ranges) {
                 var iterator = new TokenIterator(session, pos.row, pos.column);
@@ -49423,6 +49708,38 @@ var Editor = /** @class */ (function () {
             e = { text: e };
         this._signal("paste", e);
         var text = e.text;
+        var session = this.session;
+        if (!session.getUseMixedIndent() || !/[ \t]/.test(text))
+            return this.$insertPastedText(text);
+        var doc = session.getDocument();
+        var inserted = [];
+        var onChange = function (delta) {
+            if (delta.action == "insert") {
+                var end = doc.createAnchor(delta.end.row, delta.end.column);
+                end.$insertRight = true;
+                inserted.push({
+                    start: doc.createAnchor(delta.start.row, delta.start.column),
+                    end: end
+                });
+            }
+        };
+        doc.on("change", onChange);
+        try {
+            var result = this.$insertPastedText(text);
+        }
+        finally {
+            doc.off("change", onChange);
+        }
+        inserted.forEach(function (range) {
+            var start = range.start.getPosition();
+            var end = range.end.getPosition();
+            range.start.detach();
+            range.end.detach();
+            session.$normalizeInsertedIndents(start, end);
+        });
+        return result;
+    };
+    Editor.prototype.$insertPastedText = function (text) {
         var lineMode = text === clipboard.lineMode;
         var session = this.session;
         if (!this.inMultiSelectMode || this.inVirtualSelectionMode) {
@@ -49457,10 +49774,13 @@ var Editor = /** @class */ (function () {
         var session = this.session;
         var mode = session.getMode();
         var cursor = this.getCursorPosition();
+        var transformed = false;
+        var typed = text;
         if (this.getBehavioursEnabled() && !pasted) {
             var transform = mode.transformAction(session.getState(cursor.row), 'insertion', this, session, text);
             if (transform) {
                 if (text !== transform.text) {
+                    transformed = true;
                     if (!this.inVirtualSelectionMode) {
                         this.session.mergeUndoDeltas = false;
                         this.mergeNextCommand = false;
@@ -49469,7 +49789,7 @@ var Editor = /** @class */ (function () {
                 text = transform.text;
             }
         }
-        if (text == "\t")
+        if (text == "\t" && session.getUseSoftTabs())
             text = this.session.getTabString();
         if (!this.selection.isEmpty()) {
             var range = this.getSelectionRange();
@@ -49505,10 +49825,18 @@ var Editor = /** @class */ (function () {
         if (this.$enableAutoIndent) {
             if (session.getDocument().isNewLine(text)) {
                 var lineIndent = mode.getNextLineIndent(lineState, line.slice(0, cursor.column), session.getTabString());
-                session.insert({ row: cursor.row + 1, column: 0 }, lineIndent);
+                if (lineIndent) {
+                    session.insert({ row: cursor.row + 1, column: 0 }, lineIndent);
+                    session.normalizeRowIndents(cursor.row + 1, cursor.row + 1);
+                }
             }
             if (shouldOutdent)
                 mode.autoOutdent(lineState, session, cursor.row);
+        }
+        if (transformed && session.getDocument().isNewLine(typed)) {
+            var addedRows = text.split("\n").length - 1;
+            if (addedRows > 0)
+                session.normalizeRowIndents(cursor.row + 1, cursor.row + addedRows);
         }
     };
     Editor.prototype.autoIndent = function () {
@@ -49524,15 +49852,26 @@ var Editor = /** @class */ (function () {
         for (var i = 0; i < ranges.length; i++) {
             var startRow = ranges[i].start.row;
             var endRow = ranges[i].end.row;
+            var mixed = session.getUseMixedIndent();
+            if (mixed)
+                session.$tokenizeAbove(startRow);
             for (var row = startRow; row <= endRow; row++) {
+                var line = session.getLine(row);
+                var currIndent = mode.$getIndent(line);
+                var inString = false;
                 if (row > 0) {
+                    if (mixed)
+                        session.bgTokenizer.getTokens(row - 1);
                     prevLineState = session.getState(row - 1);
                     prevLine = session.getLine(row - 1);
                     lineIndent = mode.getNextLineIndent(prevLineState, prevLine, tab);
+                    inString = mixed && session.$startsInString(row);
+                    lineIndent = inString ? currIndent : session.normalizeIndent(lineIndent);
                 }
-                var line = session.getLine(row);
-                var currIndent = mode.$getIndent(line);
-                if (lineIndent !== currIndent) {
+                if (mixed) {
+                    session.$replaceRowIndent(row, currIndent, lineIndent);
+                }
+                else if (lineIndent !== currIndent) {
                     if (currIndent.length > 0) {
                         var range = new Range(row, 0, row, currIndent.length);
                         session.remove(range);
@@ -49541,7 +49880,10 @@ var Editor = /** @class */ (function () {
                         session.insert({ row: row, column: 0 }, lineIndent);
                     }
                 }
-                mode.autoOutdent(prevLineState, session, row);
+                if (!mixed)
+                    mode.autoOutdent(prevLineState, session, row);
+                else if (!inString)
+                    session.$autoOutdentRow(prevLineState, row);
             }
         }
     };
@@ -49692,7 +50034,49 @@ var Editor = /** @class */ (function () {
     Editor.prototype.getFadeFoldWidgets = function () {
         return this.getOption("fadeFoldWidgets");
     };
+    Editor.prototype.$moveToIndentStop = function (forward) {
+        var session = this.session;
+        if (!session.getUseMixedIndent())
+            return false;
+        var range = this.getSelectionRange();
+        var cursor = range.start;
+        var line = session.getLine(cursor.row);
+        var before = line.slice(0, cursor.column);
+        if (!/^[ \t]*$/.test(before) || (!forward && !before))
+            return false;
+        var indentEnd = /^[ \t]*/.exec(line)[0].length;
+        var foldLine = session.getFoldLine(cursor.row);
+        var folded = foldLine && foldLine.folds.some(function (fold) {
+            if (fold.start.row < cursor.row)
+                return fold.end.row >= cursor.row;
+            return fold.start.row === cursor.row && fold.start.column < indentEnd;
+        });
+        if (folded)
+            return false;
+        if (session.$continuesString(cursor.row))
+            return false;
+        if (!range.isEmpty()) {
+            session.remove(range);
+            this.clearSelection();
+        }
+        line = session.getLine(cursor.row);
+        var size = session.getIndentSize();
+        var column = session.getIndentColumns(before);
+        var target = forward ? column + size - column % size : (Math.ceil(column / size) - 1) * size;
+        var indent = /^[ \t]*/.exec(line)[0];
+        var columns = session.getIndentColumns(indent) + target - column;
+        var newIndent = session.getIndentString(columns);
+        session.$replaceRowIndent(cursor.row, indent, newIndent);
+        var boundaries = session.$getIndentBoundaries(newIndent);
+        var cursorColumn = 0;
+        while (cursorColumn < newIndent.length && boundaries[cursorColumn] < target)
+            cursorColumn++;
+        this.selection.moveTo(cursor.row, cursorColumn);
+        return true;
+    };
     Editor.prototype.remove = function (dir) {
+        if (dir == "left" && this.selection.isEmpty() && this.$moveToIndentStop(false))
+            return;
         if (this.selection.isEmpty()) {
             if (dir == "left")
                 this.selection.selectLeft();
@@ -49824,9 +50208,14 @@ var Editor = /** @class */ (function () {
         }
         var line = session.getLine(range.start.row);
         var position = range.start;
-        var size = session.getTabSize();
+        var size = session.getIndentSize();
         var column = session.documentToScreenColumn(position.row, position.column);
-        if (this.session.getUseSoftTabs()) {
+        if (session.getUseMixedIndent()) {
+            if (this.$moveToIndentStop(true))
+                return;
+            return this.insert(lang.stringRepeat(" ", size - column % size));
+        }
+        if (session.getUseSoftTabs()) {
             var count = (size - column % size);
             var indentString = lang.stringRepeat(" ", count);
         }
@@ -50909,6 +51298,7 @@ config.defineOptions(Editor.prototype, "editor", {
     useSoftTabs: "session",
     navigateWithinSoftTabs: "session",
     tabSize: "session",
+    indentSize: "session",
     wrap: "session",
     indentedSoftWrap: "session",
     foldStyle: "session",
@@ -51006,7 +51396,9 @@ var VARIABLES = {
         return mode.lineCommentStart || "";
     },
     CURRENT_YEAR: date.bind(null, { year: "numeric" }),
-    CURRENT_YEAR_SHORT: date.bind(null, { year: "2-digit" }),
+    CURRENT_YEAR_SHORT: function () {
+        return ("0" + new Date().getFullYear() % 100).slice(-2);
+    },
     CURRENT_MONTH: date.bind(null, { month: "numeric" }),
     CURRENT_MONTH_NAME: date.bind(null, { month: "long" }),
     CURRENT_MONTH_NAME_SHORT: date.bind(null, { month: "short" }),
@@ -51286,7 +51678,11 @@ var SnippetManager = /** @class */ (function () {
         if (options === void 0) { options = {}; }
         var processedSnippet = processSnippetText.call(this, editor, snippetText, options);
         var range = editor.getSelectionRange();
-        var end = editor.session.replace(range, processedSnippet.text);
+        var session = editor.session;
+        var unchanged = processedSnippet.text === session.getTextRange(range);
+        var end = session.replace(range, processedSnippet.text);
+        if (session.getUseMixedIndent() && !unchanged)
+            end = normalizeSnippetIndents(session, processedSnippet.tabstops, range.start, end);
         var tabstopManager = new TabstopManager(editor);
         var selectionId = editor.inVirtualSelectionMode && editor.selection.index;
         tabstopManager.addTabstops(processedSnippet.tabstops, range.start, end, selectionId);
@@ -51522,6 +51918,33 @@ var SnippetManager = /** @class */ (function () {
     return SnippetManager;
 }());
 oop.implement(SnippetManager.prototype, EventEmitter);
+var normalizeSnippetIndents = function (session, tabstops, start, end) {
+    var doc = session.getDocument();
+    var endAnchor = doc.createAnchor(end.row, end.column);
+    var moved = [];
+    tabstops.forEach(function (ts) {
+        ts.forEach(function (p) {
+            [p.start, p.end].forEach(function (point) {
+                if (!point)
+                    return;
+                var offset = point.row === 0 ? start.column : 0;
+                moved.push({
+                    point: point,
+                    offset: offset,
+                    anchor: doc.createAnchor(start.row + point.row, offset + point.column)
+                });
+            });
+        });
+    });
+    session.$normalizeInsertedIndents(start, end);
+    moved.forEach(function (m) {
+        m.point.column = m.anchor.column - m.offset;
+        m.anchor.detach();
+    });
+    end = endAnchor.getPosition();
+    endAnchor.detach();
+    return end;
+};
 var processSnippetText = function (editor, snippetText, options) {
     if (options === void 0) { options = {}; }
     var cursor = editor.getCursorPosition();
@@ -51532,11 +51955,17 @@ var processSnippetText = function (editor, snippetText, options) {
         indentString = indentString.slice(0, cursor.column);
     snippetText = snippetText.replace(/\r/g, "");
     var tokens = this.tokenizeTmSnippet(snippetText);
+    var mixed = editor.session.getUseMixedIndent();
+    if (mixed) {
+        tokens = tokens.map(function (x) {
+            return typeof x == "string" ? x.replace(/\t/g, tabString) : x;
+        });
+    }
     tokens = this.resolveVariables(tokens, editor);
     tokens = tokens.map(function (x) {
         if (x == "\n" && !options.excludeExtraIndent)
             return x + indentString;
-        if (typeof x == "string")
+        if (typeof x == "string" && !mixed)
             return x.replace(/\t/g, tabString);
         return x;
     });
@@ -53801,7 +54230,8 @@ var Text = /** @class */ (function () {
     };
     Text.prototype.$computeTabString = function () {
         var tabSize = this.session.getTabSize();
-        this.tabSize = tabSize; var tabStr = this.$tabStrings = [0];
+        this.tabSize = tabSize;
+        this.indentSize = this.session.getIndentSize(); var tabStr = this.$tabStrings = [0];
         for (var i = 1; i < tabSize + 1; i++) {
             if (this.showTabs) {
                 var span = this.dom.createElement("span");
@@ -54040,7 +54470,66 @@ var Text = /** @class */ (function () {
         }
         return screenColumn + value.length;
     };
+    Text.prototype.$renderIndentGuideByColumn = function (parent, value, max) {
+        var indent = /^[ \t]*/.exec(value)[0];
+        if (!indent || indent.length - 1 >= max)
+            return value;
+        if (this.session.getIndentColumns(indent) >= this.MAX_LINE_LENGTH)
+            return value;
+        var covers = [];
+        var ends = [];
+        for (var i = 0; i < indent.length; i++) {
+            var width = indent[i] == "\t" ? this.session.getScreenTabSize(covers.length) : 1;
+            for (var j = 0; j < width; j++) {
+                covers.push(indent[i]);
+                ends.push(j == width - 1 ? 1 : 0);
+            }
+        }
+        var size = this.indentSize;
+        var guideColumns = Math.floor((covers.length - 1) / size) * size;
+        if (guideColumns == 0)
+            return value;
+        var endColumn = guideColumns;
+        while (!ends[endColumn - 1])
+            endColumn++;
+        var chars = 0;
+        for (var column = 0; column < endColumn; column++)
+            chars += ends[column];
+        if (chars >= max)
+            return value;
+        for (var start = 0; start < endColumn; start += size) {
+            var end = Math.min(start + size, endColumn);
+            var isTab = covers[start] == "\t";
+            var invisible = isTab ? this.showTabs : this.showSpaces;
+            var text = "";
+            var charCount = 0;
+            for (var column = start; column < end; column++) {
+                var visible = covers[column] == "\t" ? this.showTabs && this.TAB_CHAR : this.showSpaces && this.SPACE_CHAR;
+                text += visible || " ";
+                charCount += ends[column];
+            }
+            var span = this.dom.createElement("span");
+            span.className = (start < guideColumns ? "ace_indent-guide" : "")
+                + (invisible ? " ace_invisible ace_invisible_" + (isTab ? "tab" : "space") : "");
+            span.textContent = text;
+            if (span.firstChild)
+                span.firstChild["charCount"] = charCount;
+            parent.appendChild(span);
+        }
+        this.$indentGuideColumns = endColumn;
+        this.$highlightIndentGuide();
+        return value.substr(chars);
+    };
+    Text.prototype.$indentGuideLength = function (line) {
+        var indent = /^\s*/.exec(line)[0];
+        if (this.session.$hasSeparateIndentSize())
+            return this.session.getIndentColumns(indent);
+        return indent.length;
+    };
     Text.prototype.renderIndentGuide = function (parent, value, max) {
+        this.$indentGuideColumns = 0;
+        if (this.session.$hasSeparateIndentSize())
+            return this.$renderIndentGuideByColumn(parent, value, max);
         var cols = value.search(this.$indentGuideRe);
         if (cols <= 0 || cols >= max)
             return value;
@@ -54076,8 +54565,8 @@ var Text = /** @class */ (function () {
         if (!lines)
             return;
         var cursor = this.session.selection.getCursor();
-        var initialIndent = /^\s*/.exec(this.session.doc.getLine(cursor.row))[0].length;
-        var elementIndentLevel = Math.floor(initialIndent / this.tabSize);
+        var initialIndent = this.$indentGuideLength(this.session.doc.getLine(cursor.row));
+        var elementIndentLevel = Math.floor(initialIndent / this.indentSize);
         this.$highlightIndentGuideMarker = {
             indentLevel: elementIndentLevel,
             start: cursor.row
@@ -54103,7 +54592,7 @@ var Text = /** @class */ (function () {
                 this.$highlightIndentGuideMarker.dir = 1;
                 for (var i = cursor.row + 1; i < lines.length; i++) {
                     var line = lines[i];
-                    var currentIndent = /^\s*/.exec(line)[0].length;
+                    var currentIndent = this.$indentGuideLength(line);
                     if (line !== '') {
                         this.$highlightIndentGuideMarker.end = i;
                         if (currentIndent <= initialIndent)
@@ -54189,6 +54678,7 @@ var Text = /** @class */ (function () {
             if (i == 0 && this.displayIndentGuides) {
                 chars = value.length;
                 value = this.renderIndentGuide(lineEl, value, splitChars);
+                screenColumn = this.$indentGuideColumns;
                 if (!value)
                     continue;
                 chars -= value.length;
@@ -54227,6 +54717,7 @@ var Text = /** @class */ (function () {
             var value = token.value;
             if (i == 0 && this.displayIndentGuides) {
                 value = this.renderIndentGuide(parent, value);
+                screenColumn = this.$indentGuideColumns;
                 if (!value)
                     continue;
             }
@@ -54236,7 +54727,7 @@ var Text = /** @class */ (function () {
         }
     };
     Text.prototype.$renderOverflowMessage = function (parent, screenColumn, token, value, hide) {
-        token && this.$renderToken(parent, screenColumn, token, value.slice(0, this.MAX_LINE_LENGTH - screenColumn));
+        token && this.$renderToken(parent, screenColumn, token, value.slice(0, Math.max(0, this.MAX_LINE_LENGTH - screenColumn)));
         var overflowEl = this.dom.createElement("span");
         overflowEl.className = "ace_inline_button ace_keyword ace_toggle_wrap";
         overflowEl.textContent = hide ? "<hide>" : "<click to see more...>";

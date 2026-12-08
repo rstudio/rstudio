@@ -124,6 +124,14 @@ public class RProjectConfig extends JavaScriptObject
       this.num_spaces_for_tab = numSpacesForTab;
    }-*/;
 
+   public native final int getTabCharacterWidth() /*-{
+      return this.tab_character_width || 0;
+   }-*/;
+
+   public native final void setTabCharacterWidth(int tabCharacterWidth) /*-{
+      this.tab_character_width = tabCharacterWidth;
+   }-*/;
+
    public native final int getUseNativePipeOperator() /*-{
        return this.use_native_pipe_operator;
    }-*/;

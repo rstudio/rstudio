@@ -37,6 +37,7 @@ var Utils = require("mode/utils");
 
 require("mixins/token_iterator");     // adds mixins to TokenIterator.prototype
 require("mixins/multi_select_guard"); // exception-safety for multi-select state
+require("mixins/fold_widget_click");  // fold widget clicks right after a tokenizer update
 
 
 
@@ -480,6 +481,13 @@ oop.inherits(RStudioEditSession, EditSession);
       var start = range.start.row;
       var end = range.end.row;
 
+      // Where indentation is written again as tabs then spaces, rows that
+      // start inside a string are left as they are: their whitespace is
+      // text, and stops matching the rows around it otherwise.
+      var isMixedIndent = this.getUseMixedIndent();
+      if (isMixedIndent)
+         this.$tokenizeAbove(start);
+
       // First line is always unindented
       if (start === 0) {
          this.applyIndent(0, "");
@@ -490,6 +498,13 @@ oop.inherits(RStudioEditSession, EditSession);
       {
          var state = Utils.getPrimaryState(this, i - 1);
          if (Utils.endsWith(state, "qstring") || state === "rawstring")
+            continue;
+
+         // the text of a here-document, and the line that ends it
+         if (/heredoc$/i.test(state))
+            continue;
+
+         if (isMixedIndent && this.$startsInString(i))
             continue;
 
          var newIndent = mode.getNextLineIndent(state,
@@ -519,7 +534,7 @@ oop.inherits(RStudioEditSession, EditSession);
    this.applyIndent = function(lineNum, indent) {
       var line = this.getLine(lineNum);
       var matchLen = line.match(/^\s*/g)[0].length;
-      this.replace(new Range(lineNum, 0, lineNum, matchLen), indent);
+      this.replace(new Range(lineNum, 0, lineNum, matchLen), this.normalizeIndent(indent));
    };
 
    this.setDisableOverwrite = function(disableOverwrite) {
@@ -605,6 +620,7 @@ function cloneSession(session) {
    var clone = new RStudioEditSession(session.getDocument(), new TextMode());
    clone.setUndoManager(session.getUndoManager());
    clone.setTabSize(session.getTabSize());
+   clone.setIndentSize(session.getOption("indentSize"));
    clone.setUseSoftTabs(session.getUseSoftTabs());
    clone.setOverwrite(session.getOverwrite());
    clone.setUseWrapMode(session.getUseWrapMode());

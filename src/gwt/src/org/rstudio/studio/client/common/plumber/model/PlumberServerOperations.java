@@ -14,6 +14,7 @@
  */
 package org.rstudio.studio.client.common.plumber.model;
 
+import org.rstudio.studio.client.plumber.model.PlumberPublishInfo;
 import org.rstudio.studio.client.plumber.model.PlumberRunCmd;
 import org.rstudio.studio.client.server.ServerRequestCallback;
 
@@ -24,4 +25,8 @@ public interface PlumberServerOperations
    void getPlumberRunCmd(
                String plumberFile,
                ServerRequestCallback<PlumberRunCmd> requestCallback);
+
+   void getPlumberPublishInfo(
+               String path,
+               ServerRequestCallback<PlumberPublishInfo> requestCallback);
 }

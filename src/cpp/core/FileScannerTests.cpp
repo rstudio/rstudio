@@ -41,7 +41,9 @@ TEST(FileScannerTests, RecordsFailedRegistrationAndClearsFailureAfterRetry)
       FilePath blocked = root.completeChildPath("blocked");
       ASSERT_FALSE(blocked.ensureDirectory());
       if (!empty)
+      {
          ASSERT_FALSE(writeStringToFile(blocked.completeChildPath("source.R"), "x <- 1\n"));
+      }
       ASSERT_FALSE(writeStringToFile(root.completeChildPath("healthy.R"), "y <- 2\n"));
 
       tree<FileInfo> files;

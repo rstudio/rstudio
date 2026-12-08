@@ -414,10 +414,10 @@ public class DesktopApplicationHeader implements ApplicationHeader,
 
    private void checkForUpdates(final boolean manual)
    {
-      // the desktop frame checks the builds site itself and can download and
-      // install the update; where it can't (Linux, Pro builds, a build not on
-      // the site, site unreachable, RSTUDIO_DISABLE_IN_APP_UPDATES set) the
-      // session's check runs as before
+      // the desktop frame checks the builds site itself and, except on Linux,
+      // can download and install the update; where it can't check (Pro
+      // builds, a build not on the site, site unreachable,
+      // RSTUDIO_DISABLE_IN_APP_UPDATES set) the session's check runs as before
       if (!Desktop.hasDesktopFrame())
       {
          checkForUpdatesViaSession(manual);

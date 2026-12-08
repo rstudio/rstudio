@@ -135,7 +135,7 @@ public class RSConnectAccountList extends Composite implements CanSetControlId
       }
 
       int idx = accountList_.getSelectedIndex();
-      if (idx < accounts_.size()) 
+      if (idx >= 0 && idx < accounts_.size())
       {
          return accounts_.get(idx);
       }

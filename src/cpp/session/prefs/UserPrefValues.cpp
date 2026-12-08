@@ -349,6 +349,19 @@ core::Error UserPrefValues::setNumSpacesForTab(int val)
 }
 
 /**
+ * The number of columns a tab character occupies in R and C/C++ files. When 0, a tab character is as wide as one level of indentation. When this differs from the number of spaces for Tab and spaces are not inserted for Tab, indentation in those files is written as tab characters followed by spaces.
+ */
+int UserPrefValues::tabCharacterWidth()
+{
+   return readPref<int>("tab_character_width");
+}
+
+core::Error UserPrefValues::setTabCharacterWidth(int val)
+{
+   return writePref("tab_character_width", val);
+}
+
+/**
  * Whether to automatically detect indentation settings from file contents.
  */
 bool UserPrefValues::autoDetectIndentation()
@@ -4120,6 +4133,7 @@ std::vector<std::string> UserPrefValues::allKeys()
       kAllowSourceColumns,
       kUseSpacesForTab,
       kNumSpacesForTab,
+      kTabCharacterWidth,
       kAutoDetectIndentation,
       kShowGitDiffGutter,
       kShowMargin,
