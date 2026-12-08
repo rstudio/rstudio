@@ -105,10 +105,10 @@ protected:
    }
 
    // The document as a later request finds it: read from its record.
-   static boost::shared_ptr<SourceDocument> load(const std::string& id)
+   static boost::shared_ptr<SourceDocument> load(const std::string& id, bool includeContents = true)
    {
       auto pDoc = boost::make_shared<SourceDocument>();
-      EXPECT_FALSE(get(id, pDoc));
+      EXPECT_FALSE(get(id, includeContents, pDoc));
       return pDoc;
    }
 
@@ -173,23 +173,24 @@ TEST_F(SourceDatabasePropertiesTest, PutLeavesUnchangedPropertiesAlone)
    EXPECT_EQ("one", durableProperty(pDoc->path()));
 }
 
+// As modify_document_properties does it: without the document's contents.
 TEST_F(SourceDatabasePropertiesTest, PutWritesChangedProperties)
 {
    auto pDoc = openDocument("changed.R");
    FilePath file = propertiesFile(pDoc->path());
    backdate(file);
 
-   auto pLoaded = load(pDoc->id());
+   auto pLoaded = load(pDoc->id(), false);
    setProperty(pLoaded, "two");
-   ASSERT_FALSE(put(pLoaded));
+   ASSERT_FALSE(put(pLoaded, false));
    EXPECT_TRUE(isRewritten(file));
    EXPECT_EQ("two", durableProperty(pDoc->path()));
 
    // a property set to the value it has is no change
    backdate(file);
-   pLoaded = load(pDoc->id());
+   pLoaded = load(pDoc->id(), false);
    setProperty(pLoaded, "two");
-   ASSERT_FALSE(put(pLoaded));
+   ASSERT_FALSE(put(pLoaded, false));
    EXPECT_FALSE(isRewritten(file));
 }
 

@@ -389,11 +389,16 @@ bool ClientState::commitChanges(const core::FilePath& stateDir,
       return false;
    }
 
-   // none of it is on disk, after the commit that left these directories
-   temporaryState_.clear();
+   if (!commitChangedState(persistentState_, kPersistentExt, stateDir, &changedPersistent_) ||
+       !commitChangedState(projectPersistentState_, kProjPersistentExt, projectStateDir, &changedProjectPersistent_))
+   {
+      return false;
+   }
 
-   return commitChangedState(persistentState_, kPersistentExt, stateDir, &changedPersistent_) &&
-          commitChangedState(projectPersistentState_, kProjPersistentExt, projectStateDir, &changedProjectPersistent_);
+   // as a complete commit of persistent state does once it is through; none
+   // of it is on disk, after the commit that left these directories
+   temporaryState_.clear();
+   return true;
 }
 
 Error ClientState::commit(ClientStateCommitType commitType,
