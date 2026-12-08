@@ -300,6 +300,37 @@ TEST_F(ClientStateChangesTest, CommitToOtherDirectoriesIsComplete)
    otherProjectStateDir.remove();
 }
 
+// A scope whose file can't be replaced (here a directory is in its place; on
+// Windows, typically another program has the file open) is that file's
+// problem: the other changes are written, nothing else is, and the scope is
+// written once it can be.
+TEST_F(ClientStateChangesTest, KeepsScopeThatCouldNotBeWritten)
+{
+   ASSERT_FALSE(layoutFile_.remove());
+   ASSERT_FALSE(layoutFile_.ensureDirectory());
+
+   ClientState& state = clientState();
+   state.putPersistent("layout", "width", json::Value(200));
+   state.putPersistent("history", "size", json::Value(6));
+   ASSERT_FALSE(commitChanges());
+
+   EXPECT_TRUE(layoutFile_.isDirectory());
+   EXPECT_TRUE(isRewritten(historyFile_));
+   EXPECT_FALSE(isRewritten(buildFile_));
+   EXPECT_FALSE(isRewritten(tabsFile_));
+
+   ASSERT_FALSE(layoutFile_.remove());
+   backdate(historyFile_);
+   ASSERT_FALSE(commitChanges());
+
+   EXPECT_TRUE(layoutFile_.isRegularFile());
+   EXPECT_FALSE(isRewritten(historyFile_));
+
+   state.clear();
+   ASSERT_FALSE(state.restore(stateDir_, projectStateDir_));
+   EXPECT_EQ(200, state.getPersistent("layout", "width").getInt());
+}
+
 // e.g. .Rproj.user removed by 'git clean' while the session runs: the scope
 // that changed can't be written on its own, and the rest is gone as well.
 TEST_F(ClientStateChangesTest, RecoversWhenDirectoryWasRemoved)

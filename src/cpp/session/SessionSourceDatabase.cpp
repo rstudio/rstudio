@@ -18,6 +18,8 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <iterator>
+#include <map>
 
 #include <boost/algorithm/string.hpp>
 #include <boost/regex.hpp>
@@ -108,6 +110,22 @@ std::time_t getCachedLastWriteTime(const std::string& path)
 // so it is read again each time there is something to write.
 std::map<std::string, std::string> s_writtenProperties;
 
+// Forget the properties written for paths that index has no entry for. It had
+// one when they were written, so the database isn't the one they went to any
+// more (its directory was removed, or another session replaced the index),
+// and they are to be written again whether they change or not.
+void forgetPropertiesMissingFrom(const std::map<std::string, std::string>& index)
+{
+   auto it = s_writtenProperties.begin();
+   while (it != s_writtenProperties.end())
+   {
+      if (index.count(it->first) == 0)
+         it = s_writtenProperties.erase(it);
+      else
+         it = std::next(it);
+   }
+}
+
 Error getPropertiesDatabase(PropertiesDatabase* pDatabase)
 {
    pDatabase->path = module_context::scopedScratchPath().completePath(kSessionSourceDatabasePrefix "/prop");
@@ -131,8 +149,7 @@ Error putProperties(const std::string& path, const json::Object& properties)
    // most changes to a document leave its properties as they were
    std::string contents = properties.writeFormatted();
    auto written = s_writtenProperties.find(escapedPath);
-   bool wasWritten = written != s_writtenProperties.end();
-   if (wasWritten && written->second == contents)
+   if (written != s_writtenProperties.end() && written->second == contents)
       return Success();
 
    // get properties database
@@ -141,18 +158,14 @@ Error putProperties(const std::string& path, const json::Object& properties)
    if (error)
       return error;
 
+   // whichever document brought us here, the index was just read
+   forgetPropertiesMissingFrom(propertiesDB.index);
+
    // use existing properties file if it exists, otherwise create new
    bool updateIndex = false;
    std::string propertiesFile = propertiesDB.index[escapedPath];
    if (propertiesFile.empty())
    {
-      // The index had an entry for this path when we wrote its properties.
-      // That it is gone means the database isn't the one we wrote to (its
-      // directory was removed, or another session replaced the index), so
-      // the other properties we remember writing may be missing from it too.
-      if (wasWritten)
-         s_writtenProperties.clear();
-
       FilePath propFile = file_utils::uniqueFilePath(propertiesDB.path);
       propertiesFile = propFile.getFilename();
       propertiesDB.index[escapedPath] = propertiesFile;
@@ -1170,15 +1183,19 @@ void onDocRemoved(const std::string& id, const std::string& path)
    s_writtenProperties.erase(http::util::urlEncode(path));
 }
 
-void onDocRenamed(const std::string &, 
+void onDocRenamed(const std::string& oldPath,
                   boost::shared_ptr<SourceDocument> pDoc)
 {
    s_idToPath[pDoc->id()] = pDoc->path();
+
+   // as when a document is removed
+   s_writtenProperties.erase(http::util::urlEncode(oldPath));
 }
 
 void onRemoveAll()
 {
    s_idToPath.clear();
+   s_writtenProperties.clear();
 }
 
 SEXP rs_getDocumentProperties(SEXP pathSEXP, SEXP includeContentsSEXP)

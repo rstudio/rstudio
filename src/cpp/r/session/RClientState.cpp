@@ -134,30 +134,39 @@ std::set<std::string> commitState(const json::Object& stateContainer,
    return failedScopes;
 }
 
-// Write the scopes of stateContainer named in pChangedScopes, removing each
-// from there once written. Returns false at the first one that can't be
-// written. That isn't logged: the caller commits everything instead, which
-// reports a failure that isn't just a missing directory.
+// Write the scopes of stateContainer named in pChangedScopes, and leave there
+// the ones that couldn't be written, for a later commit. Returns false if
+// stateDir is gone (e.g. .Rproj.user was removed by 'git clean'): then none
+// of the state is on disk any more, and it takes a complete commit to put it
+// back.
 bool commitChangedState(const json::Object& stateContainer,
                         const std::string& fileExt,
                         const core::FilePath& stateDir,
                         std::set<std::string>* pChangedScopes)
 {
-   while (!pChangedScopes->empty())
+   std::set<std::string> failedScopes;
+   for (const std::string& scope : *pChangedScopes)
    {
-      auto it = pChangedScopes->begin();
-      json::Object::Iterator pos = stateContainer.find(*it);
-      if (pos != stateContainer.end())
-      {
-         FilePath stateFile = stateDir.completePath(*it + fileExt);
-         Error error = writeStateFile(stateFile, (*pos).getValue());
-         if (error)
-            return false;
-      }
+      json::Object::Iterator pos = stateContainer.find(scope);
+      if (pos == stateContainer.end())
+         continue;
 
-      pChangedScopes->erase(it);
+      FilePath stateFile = stateDir.completePath(scope + fileExt);
+      Error error = writeStateFile(stateFile, (*pos).getValue());
+      if (!error)
+         continue;
+
+      // asked only now, as it is a query of the filesystem
+      if (!stateDir.exists())
+         return false;
+
+      // Any other failure is this file's own (e.g. another program has it
+      // open), and writing the rest of the state wouldn't help.
+      LOG_ERROR(error);
+      failedScopes.insert(scope);
    }
 
+   *pChangedScopes = failedScopes;
    return true;
 }
    

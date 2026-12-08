@@ -105,8 +105,9 @@ private:
    void restoreProjectState(const core::FilePath& stateFile);
 
    // Write the scopes that changed since the last commit. Returns false when
-   // that isn't enough to bring the directories up to date, or didn't work,
-   // and a complete commit is needed instead.
+   // that isn't enough to bring the directories up to date (they aren't the
+   // ones the last commit left complete, or one of them is gone), and a
+   // complete commit is needed instead.
    bool commitChanges(const core::FilePath& stateDir,
                       const core::FilePath& projectStateDir);
 
