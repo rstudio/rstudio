@@ -140,7 +140,7 @@ Error writePropertiesFile(const FilePath& propertiesFilePath, const std::string&
    // these files are ours alone and written often, so each write goes
    // without the check for a link in the file's place
    AtomicWriteOptions options;
-   options.followSymlinks = false;
+   options.targetMayBeSymlink = false;
 
    return writeStringToFileAtomic(
       propertiesFilePath,
@@ -719,7 +719,7 @@ Error SourceDocument::writeToFile(const FilePath& filePath, bool writeContents, 
 
    // they are ours alone and written on every change to the document, so
    // each write goes without the check for a link in the file's place
-   options.followSymlinks = false;
+   options.targetMayBeSymlink = false;
 
    // write contents to file
    if (writeContents)

@@ -1134,7 +1134,7 @@ Error writeStringToFileAtomic(const FilePath& filePath,
    string_utils::convertLineEndings(&contents, lineEnding);
 
    FilePath targetPath = filePath;
-   if (options.followSymlinks)
+   if (options.targetMayBeSymlink)
    {
       Error error = resolveSymlinks(filePath, &targetPath);
       if (error)

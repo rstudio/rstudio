@@ -100,7 +100,7 @@ Error writeStateFile(const FilePath& stateFile, const json::Value& state)
    // these files are ours alone and written often, so each write goes
    // without the check for a link in the file's place
    AtomicWriteOptions options;
-   options.followSymlinks = false;
+   options.targetMayBeSymlink = false;
 
    return writeStringToFileAtomic(
       stateFile,
@@ -186,8 +186,9 @@ void restoreState(const core::FilePath& stateFilePath,
 }
 
 // Remove the state files in stateDir that the latest commit didn't write,
-// e.g. temporary state after a commit of only the persistent state.
-void removeUncommittedStateFiles(const FilePath& stateDir,
+// e.g. temporary state after a commit of only the persistent state. Returns
+// false if some of them may still be there.
+bool removeUncommittedStateFiles(const FilePath& stateDir,
                                  const std::set<FilePath>& committedFiles)
 {
    std::vector<FilePath> children;
@@ -195,9 +196,10 @@ void removeUncommittedStateFiles(const FilePath& stateDir,
    if (error)
    {
       LOG_ERROR(error);
-      return;
+      return false;
    }
 
+   bool removed = true;
    for (const FilePath& child : children)
    {
       // a temporary file may belong to a write another session is making;
@@ -207,8 +209,13 @@ void removeUncommittedStateFiles(const FilePath& stateDir,
 
       error = child.remove();
       if (error)
+      {
          LOG_ERROR(error);
+         removed = false;
+      }
    }
+
+   return removed;
 }
 
 Error restoreStateFiles(const FilePath& sourceDir,
@@ -418,13 +425,14 @@ Error ClientState::commit(ClientStateCommitType commitType,
    else
       temporaryState_.clear();
 
-   removeUncommittedStateFiles(stateDir, committedFiles);
-   removeUncommittedStateFiles(projectStateDir, committedFiles);
+   bool removed = removeUncommittedStateFiles(stateDir, committedFiles);
+   removed = removeUncommittedStateFiles(projectStateDir, committedFiles) && removed;
 
-   // The files of the temporary state have to be removed by the next commit
-   // without it, and only a complete commit removes files, so the directories
-   // count as holding the persistent state only when that is all they got.
-   if (commitType == ClientStateCommitPersistentOnly)
+   // Only a complete commit removes files. So the directories count as
+   // holding the persistent state only when nothing else is left in them:
+   // not the temporary state this commit wrote, which the next commit without
+   // it has to remove, nor a file that couldn't be removed this time.
+   if (commitType == ClientStateCommitPersistentOnly && removed)
    {
       committedStateDir_ = stateDir;
       committedProjectStateDir_ = projectStateDir;

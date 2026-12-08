@@ -17,6 +17,11 @@
 
 #include <ctime>
 
+#ifndef _WIN32
+# include <sys/stat.h>
+# include <unistd.h>
+#endif
+
 #include <gtest/gtest.h>
 
 #include <shared_core/Error.hpp>
@@ -235,6 +240,32 @@ TEST_F(ClientStateChangesTest, RemovesTemporaryStateWrittenByCommitAll)
    EXPECT_FALSE(stateDir_.completePath("editor.temporary").exists());
    EXPECT_TRUE(layoutFile_.exists());
 }
+
+#ifndef _WIN32
+
+// A file that a complete commit couldn't remove (here from a directory that
+// can't be written to; on Windows, one that another program has open) is
+// still to be removed, so the next commit is a complete one as well.
+TEST_F(ClientStateChangesTest, RetriesRemovalThatFailed)
+{
+   if (::geteuid() == 0)
+      GTEST_SKIP() << "root ignores directory permissions";
+
+   FilePath temporary = stateDir_.completePath("editor.temporary");
+   ASSERT_FALSE(writeStringToFile(temporary, "{ \"cursor\": 1 }"));
+
+   ClientState& state = clientState();
+   ASSERT_EQ(0, ::chmod(stateDir_.getAbsolutePath().c_str(), 0500));
+   Error error = state.commit(ClientStateCommitPersistentOnly, stateDir_, projectStateDir_);
+   ASSERT_EQ(0, ::chmod(stateDir_.getAbsolutePath().c_str(), 0700));
+   ASSERT_FALSE(error);
+   ASSERT_TRUE(temporary.exists());
+
+   ASSERT_FALSE(commitChanges());
+   EXPECT_FALSE(temporary.exists());
+}
+
+#endif
 
 // Nothing is known about the directories of a state that was just restored,
 // e.g. whether a suspended session left temporary state there.

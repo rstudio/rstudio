@@ -765,9 +765,10 @@ TEST(FileSerializerTest, WriteStringAtomicRejectsSymlinkLoop)
    dir.remove();
 }
 
-// A writer that turns followSymlinks off saves the query for a link on every
-// write; a link found in its file's place is then replaced like any file.
-TEST(FileSerializerTest, WriteStringAtomicWithoutFollowingSymlinksReplacesLink)
+// A writer that turns targetMayBeSymlink off saves the query for a link on
+// every write; a link that is in its file's place anyway is replaced like
+// any file.
+TEST(FileSerializerTest, WriteStringAtomicNotCheckingForSymlinkReplacesLink)
 {
    FilePath dir = scratchDir();
    FilePath target = dir.completePath("target.json");
@@ -776,7 +777,7 @@ TEST(FileSerializerTest, WriteStringAtomicWithoutFollowingSymlinksReplacesLink)
    ASSERT_EQ(0, ::symlink(target.getAbsolutePath().c_str(), link.getAbsolutePath().c_str()));
 
    AtomicWriteOptions options;
-   options.followSymlinks = false;
+   options.targetMayBeSymlink = false;
    ASSERT_FALSE(writeStringToFileAtomic(link, "replaced\n", string_utils::LineEndingPassthrough, options));
 
    EXPECT_FALSE(link.isSymlink());
