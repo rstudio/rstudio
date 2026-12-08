@@ -16,10 +16,12 @@
 package org.rstudio.studio.client.common.debugging.ui;
 
 import com.google.gwt.dom.client.Element;
+import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.dom.client.Style.Unit;
 
 import org.rstudio.core.client.VirtualConsole;
 import org.rstudio.core.client.a11y.A11y;
+import org.rstudio.core.client.js.JsObject;
 import org.rstudio.studio.client.RStudioGinjector;
 import org.rstudio.studio.client.common.StudioClientCommonConstants;
 import org.rstudio.studio.client.common.debugging.model.ErrorFrame;
@@ -61,6 +63,13 @@ public class ConsoleError extends Composite
        *    the error didn't come from a chunk, or its document was never saved.
        */
       String getErrorDocumentPath();
+
+      /**
+       * @param event A contextmenu event on the error's box.
+       * @param explainContext What Explain with Posit Assistant would be
+       *    asked about the error; see AssistantExplainer.errorContext.
+       */
+      void onErrorContextMenu(NativeEvent event, JsObject explainContext);
    }
 
    public ConsoleError(UnhandledError error,
@@ -111,7 +120,11 @@ public class ConsoleError extends Composite
       // so the links' own GWT click handlers would not fire; listen on the root instead.
       EventListener onConsoleErrorClick = event ->
       {
-         if (DOM.eventGetType(event) == Event.ONCLICK)
+         if (DOM.eventGetType(event) == Event.ONCONTEXTMENU)
+         {
+            observer_.onErrorContextMenu(event, explainContext());
+         }
+         else if (DOM.eventGetType(event) == Event.ONCLICK)
          {
             Element target = Element.as(event.getEventTarget());
             if (target == null)
@@ -129,10 +142,7 @@ public class ConsoleError extends Composite
             }
             else if (target.hasClassName("explain_text") || target.hasClassName("explain_image"))
             {
-               explainer_.explain(AssistantExplainer.errorContext(
-                     error_,
-                     command_,
-                     observer_.getErrorDocumentPath()));
+               explainer_.explain(explainContext());
             }
          }
       };
@@ -149,7 +159,7 @@ public class ConsoleError extends Composite
       explainText.setVisible(explainer_.isAvailable());
       explainImage.setVisible(explainer_.isAvailable());
 
-      DOM.sinkEvents(this.getElement(), Event.ONCLICK);
+      DOM.sinkEvents(this.getElement(), Event.ONCLICK | Event.ONCONTEXTMENU);
       DOM.setEventListener(this.getElement(), onConsoleErrorClick);
 
       JsArray<ErrorFrame> frames = error.getErrorFrames();
@@ -160,6 +170,14 @@ public class ConsoleError extends Composite
       }
    }
    
+   private JsObject explainContext()
+   {
+      return AssistantExplainer.errorContext(
+            error_,
+            command_,
+            observer_.getErrorDocumentPath());
+   }
+
    @Inject
    private void initialize(UserPrefs prefs, AssistantExplainer explainer)
    {

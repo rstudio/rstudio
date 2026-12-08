@@ -577,6 +577,69 @@ test_that("chat.explainPrompt asks about session-only objects for an error in a 
    expect_match(prompt, "that the document never creates", fixed = TRUE)
 })
 
+test_that("chat.explainPrompt asks for a description of an object from the Environment pane", {
+   prompt <- .rs.chat.explainPrompt(list(
+      kind = "object",
+      text = "flights",
+      language = "R",
+      environment = ".GlobalEnv",
+      type = "tbl_df",
+      description = "336776 obs. of\n  19 variables"
+   ))
+
+   expected <- paste(
+      "Describe the object `flights` in my R session.",
+      "",
+      "The Environment pane shows it as: tbl_df, 336776 obs. of 19 variables",
+      "",
+      paste0(
+         "Look at the object itself rather than going by its name: say what ",
+         "it holds and how it is structured, and point out anything I should ",
+         "know before using it, such as missing values or unexpected types. ",
+         "Don't change my objects or files without asking first."
+      ),
+      sep = "\n"
+   )
+
+   expect_identical(prompt, expected)
+})
+
+test_that("chat.explainPrompt names the environment and language an object is in", {
+   local <- .rs.chat.explainPrompt(list(
+      kind = "object",
+      text = "x",
+      language = "R",
+      environment = "summarise_scores()"
+   ))
+
+   expect_match(
+      local,
+      "Describe the object `x` in the environment `summarise_scores()` of my R session.",
+      fixed = TRUE
+   )
+   expect_false(grepl("The Environment pane shows", local, fixed = TRUE))
+
+   python <- .rs.chat.explainPrompt(list(
+      kind = "object",
+      text = "df",
+      language = "Python",
+      environment = "__main__"
+   ))
+
+   expect_match(python, "Describe the object `df` in my Python session.", fixed = TRUE)
+})
+
+test_that("chat.explainPrompt keeps a long object summary to a line", {
+   prompt <- .rs.chat.explainPrompt(list(
+      kind = "object",
+      text = "x",
+      language = "R",
+      description = strrep("a", 500L)
+   ))
+
+   expect_match(prompt, paste0("shows it as: ", strrep("a", 200L), "...\n"), fixed = TRUE)
+})
+
 test_that("chat.explainPrompt rejects a context it cannot describe", {
    expect_error(
       .rs.chat.explainPrompt(list(kind = "plot", text = "x")),

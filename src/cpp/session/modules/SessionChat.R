@@ -1737,6 +1737,49 @@ delayedAssign(
    paste(parts[nzchar(parts)], collapse = "\n\n")
 })
 
+#' Build the request to describe an object listed in the Environment pane.
+#'
+#' @param context The explain context; see chat.explainPrompt.
+.rs.addFunction("chat.explainObjectPrompt", function(context)
+{
+   name <- .rs.chat.contextString(context, "text")
+   language <- tolower(.rs.chat.contextString(context, "language"))
+   session <- switch(language, python = "Python session", "R session")
+
+   # the pane follows the debugger into function calls, where an object of
+   # this name need not be the one in the global environment
+   environment <- .rs.chat.contextString(context, "environment")
+   global <- environment %in% c("", "R_GlobalEnv", ".GlobalEnv", "__main__")
+   where <- if (global)
+      sprintf("my %s", session)
+   else
+      sprintf("the environment `%s` of my %s", environment, session)
+
+   # the pane's own summary of the object, kept to a line
+   shown <- c(
+      .rs.chat.contextString(context, "type"),
+      .rs.chat.contextString(context, "description")
+   )
+   shown <- trimws(gsub("[[:space:]]+", " ", shown))
+   shown <- paste(shown[nzchar(shown)], collapse = ", ")
+   if (nchar(shown) > 200L)
+      shown <- paste0(substr(shown, 1L, 200L), "...")
+
+   parts <- c(
+      sprintf("Describe the object `%s` in %s.", name, where),
+      if (nzchar(shown))
+         sprintf("The Environment pane shows it as: %s", shown),
+      paste0(
+         "Look at the object itself rather than going by its name: say what ",
+         "it holds and how it is structured, and point out anything I should ",
+         "know before using it, such as missing values or unexpected types. ",
+         "Don't change my objects or files without asking first."
+      )
+   )
+
+   paste(parts[nzchar(parts)], collapse = "\n\n")
+})
+
 #' Build the request that asks Posit Assistant to explain something.
 #'
 #' The client sends what the user pointed at, and the wording is chosen here
@@ -1749,6 +1792,9 @@ delayedAssign(
 #'   - "error": `text` is an R error message; `command` is the code that
 #'     raised it and `traceback` its calls, innermost first, when known.
 #'     `path` is set when the error came from a chunk of that document.
+#'   - "object": `text` is the name of an object listed in the Environment
+#'     pane, which is showing `environment` of the `language` session;
+#'     `type` and `description` are what the pane says about the object.
 #' @return The request, as Markdown.
 .rs.addFunction("chat.explainPrompt", function(context)
 {
@@ -1761,6 +1807,7 @@ delayedAssign(
       editor  = .rs.chat.explainEditorPrompt(context),
       console = .rs.chat.explainConsolePrompt(context),
       error   = .rs.chat.explainErrorPrompt(context),
+      object  = .rs.chat.explainObjectPrompt(context),
       stop("unknown explain context kind: ", sQuote(kind, FALSE))
    )
 })

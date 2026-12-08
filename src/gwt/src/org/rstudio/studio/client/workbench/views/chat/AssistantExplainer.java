@@ -30,6 +30,7 @@ import org.rstudio.studio.client.server.ServerRequestCallback;
 import org.rstudio.studio.client.workbench.commands.Commands;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 import org.rstudio.studio.client.workbench.views.chat.server.ChatServerOperations;
+import org.rstudio.studio.client.workbench.views.console.ConsoleResources;
 import org.rstudio.studio.client.workbench.views.console.shell.ConsoleLanguageTracker;
 import org.rstudio.studio.client.workbench.views.console.shell.editor.InputEditorDisplay;
 import org.rstudio.studio.client.workbench.views.source.editors.EditingTargetCodeExecution;
@@ -43,6 +44,8 @@ import com.google.gwt.core.client.JsArray;
 import com.google.gwt.core.client.JsArrayString;
 import com.google.gwt.dom.client.Document;
 import com.google.gwt.dom.client.Element;
+import com.google.gwt.dom.client.NativeEvent;
+import com.google.gwt.dom.client.Node;
 import com.google.inject.Inject;
 import com.google.inject.Provider;
 import com.google.inject.Singleton;
@@ -229,6 +232,182 @@ public class AssistantExplainer
       return consoleContext(text, pLanguageTracker_.get().getLanguage());
    }
 
+   /**
+    * Describes what a right-click in the console's output is on: the text
+    * the user had selected there, or else the command under the pointer
+    * together with its output.
+    *
+    * @param event The contextmenu event.
+    * @return The context, or null when there is nothing there to explain.
+    */
+   public JsObject consoleContextAt(NativeEvent event)
+   {
+      Element output = consoleOutput();
+      if (output == null)
+         return null;
+
+      // some browsers select the word under the pointer as the menu opens,
+      // and that selection is not one the user made
+      String selected = selectedTextWithin(output);
+      boolean selectedByClick =
+            menuClickNoted_ &&
+            !StringUtil.equals(selected, selectionBeforeMenuClick_);
+      menuClickNoted_ = false;
+
+      String text = selectedByClick ? null : selected;
+      if (StringUtil.isNullOrEmpty(text))
+      {
+         String promptClass = ConsoleResources.INSTANCE.consoleStyles().prompt();
+         text = consoleBlockAt(output, nodeAt(event), promptClass);
+      }
+
+      if (StringUtil.isNullOrEmpty(text) || text.trim().isEmpty())
+         return null;
+
+      return consoleContext(text, pLanguageTracker_.get().getLanguage());
+   }
+
+   private void noteConsoleMenuClick()
+   {
+      Element output = consoleOutput();
+      selectionBeforeMenuClick_ = output == null ? null : selectedTextWithin(output);
+      menuClickNoted_ = true;
+   }
+
+   /**
+    * @return The node at the event's position: the text there if the browser
+    *    can say, since a click beside a line of text lands on the element
+    *    around all the lines. Otherwise the event's target.
+    */
+   private static native Node nodeAt(NativeEvent event) /*-{
+      var node = null;
+      var offset = 0;
+
+      if ($doc.caretPositionFromPoint) {
+         var position = $doc.caretPositionFromPoint(event.clientX, event.clientY);
+         if (position) {
+            node = position.offsetNode;
+            offset = position.offset;
+         }
+      } else if ($doc.caretRangeFromPoint) {
+         var range = $doc.caretRangeFromPoint(event.clientX, event.clientY);
+         if (range) {
+            node = range.startContainer;
+            offset = range.startOffset;
+         }
+      }
+
+      if (!node)
+         return event.target;
+
+      // a position between an element's children: take the child before it
+      if (node.nodeType === 1 && node.childNodes.length > 0)
+         node = node.childNodes[Math.max(0, Math.min(offset, node.childNodes.length) - 1)];
+
+      return node;
+   }-*/;
+
+   /**
+    * Finds the command that a place in the console's output belongs to.
+    *
+    * @param output The element holding the console's output.
+    * @param node A node within it.
+    * @param promptClass The class of the elements that hold prompts.
+    * @return The text of the command and of the output up to the next
+    *    command, as shown; null if the node is not in the output. Text before
+    *    the first command counts as a command's output.
+    */
+   public static native String consoleBlockAt(Element output, Node node, String promptClass) /*-{
+      if (!node || !output.contains(node))
+         return null;
+
+      // A command begins at a prompt, other than the prompt for another line
+      // of the same command ("+ " in R, "... " in Python).
+      var start = null;
+      var end = null;
+      var prompts = output.getElementsByClassName(promptClass);
+      for (var i = 0; i < prompts.length; i++) {
+         var prompt = prompts[i];
+         if (/^\s*(\+|\.\.\.)\s*$/.test(prompt.textContent))
+            continue;
+
+         // 2: the node comes before the prompt
+         if (prompt.compareDocumentPosition(node) & 2) {
+            end = prompt;
+            break;
+         }
+
+         start = prompt;
+      }
+
+      // Read the text as it is shown. Output is a run of inline text, but
+      // an error's box is laid out: it holds buttons, a traceback that stays
+      // hidden until asked for, and spaces that only separate its parts.
+      var walker = $doc.createTreeWalker(output, 5, {
+         acceptNode: function(candidate) {
+            if (candidate.nodeType === 3)
+               return 1;
+
+            var hidden = $wnd.getComputedStyle(candidate).display === "none";
+            return hidden || candidate.tagName === "BUTTON" ? 2 : 3;
+         }
+      });
+
+      // Where a piece of text is laid out: the element that puts it on a
+      // line of its own (a row of a table if it is in one, or else the
+      // nearest block), and its cell within a row.
+      var placeOf = function(textNode) {
+         var block = null;
+         var cell = null;
+         for (var el = textNode.parentNode; el !== output; el = el.parentNode) {
+            var display = $wnd.getComputedStyle(el).display;
+            if (display === "table-row")
+               return { line: el, cell: cell };
+
+            if (display === "table-cell")
+               cell = el;
+            else if (block === null && !/^(inline|contents)/.test(display))
+               block = el;
+         }
+
+         return { line: block === null ? output : block, cell: null };
+      };
+
+      if (start !== null)
+         walker.currentNode = start;
+
+      var text = "";
+      var line = null;
+      var cell = null;
+      for (var next = walker.nextNode(); next !== null; next = walker.nextNode()) {
+         // 4: the text comes after the start of the next command; 16: in it
+         if (end !== null && (end.compareDocumentPosition(next) & (4 | 16)))
+            break;
+
+         var value = next.nodeValue;
+         var preserved = /^(pre|pre-wrap|break-spaces)$/.test(
+            $wnd.getComputedStyle(next.parentNode).whiteSpace);
+         if (!preserved && /^[ \t]*$/.test(value))
+            continue;
+
+         // text that starts a new line, or a new cell of a row, would run on
+         // from what came before it
+         var place = placeOf(next);
+         if (text !== "" && !/\s$/.test(text)) {
+            if (place.line !== line)
+               text += "\n";
+            else if (place.cell !== cell)
+               text += " ";
+         }
+
+         text += value;
+         line = place.line;
+         cell = place.cell;
+      }
+
+      return text.replace(/\s+$/, "");
+   }-*/;
+
    private void rememberConsoleSelection()
    {
       Element output = consoleOutput();
@@ -274,6 +453,11 @@ public class AssistantExplainer
       $doc.addEventListener("mousedown", $entry(function(event) {
          var output = $doc.getElementById(outputId);
          var inOutput = output !== null && output.contains(event.target);
+
+         // a right-click, or on a Mac a Ctrl+click, is about to open a menu
+         if (inOutput && (event.button === 2 || event.ctrlKey))
+            self.@org.rstudio.studio.client.workbench.views.chat.AssistantExplainer::noteConsoleMenuClick()();
+
          if (inOutput || inEditor(event.target))
             self.@org.rstudio.studio.client.workbench.views.chat.AssistantExplainer::forgetConsoleSelection()();
       }), true);
@@ -323,6 +507,29 @@ public class AssistantExplainer
       context.setString("command", StringUtil.notNull(command));
       context.setJSO("traceback", traceback);
       context.setString("path", StringUtil.notNull(path));
+      return context;
+   }
+
+   /**
+    * @param name The name of an object listed in the Environment pane.
+    * @param language The language of the session the pane is showing, e.g. "R".
+    * @param environment The name of the environment the pane is showing.
+    * @param type The object's type, as the pane shows it.
+    * @param description The pane's one-line summary of the object.
+    */
+   public static JsObject objectContext(String name,
+                                        String language,
+                                        String environment,
+                                        String type,
+                                        String description)
+   {
+      JsObject context = JsObject.createJsObject();
+      context.setString("kind", "object");
+      context.setString("text", name);
+      context.setString("language", StringUtil.notNull(language).toLowerCase());
+      context.setString("environment", StringUtil.notNull(environment));
+      context.setString("type", StringUtil.notNull(type));
+      context.setString("description", StringUtil.notNull(description));
       return context;
    }
 
@@ -405,6 +612,10 @@ public class AssistantExplainer
    private final Provider<ConsoleLanguageTracker> pLanguageTracker_;
 
    private String lostConsoleSelection_ = null;
+
+   // the console output's selection as a click that opens a menu found it
+   private String selectionBeforeMenuClick_ = null;
+   private boolean menuClickNoted_ = false;
 
    private static final ChatConstants constants_ = GWT.create(ChatConstants.class);
 }

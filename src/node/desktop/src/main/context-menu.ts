@@ -37,34 +37,22 @@ const kTerminalSelectAllScript = `(() => {
   return true;
 })()`;
 
-const kExplainCommand = 'explainWithAssistant';
-
-// The command acts on the selection in a code editor or in the console's output (see
-// Source.onExplainWithAssistant). Ace moves its text input under the pointer when it handles
-// a right-click, so that input having focus means the menu is over an editor.
-const kCanExplainScript = `(() => {
-  const hooks = window.desktopHooks;
-  if (!hooks?.isCommandVisible('${kExplainCommand}') || !hooks.isCommandEnabled('${kExplainCommand}')) {
-    return false;
-  }
-  if (document.activeElement?.classList.contains('ace_text-input') === true) {
-    return true;
-  }
-  const selection = window.getSelection();
-  const output = document.getElementById('rstudio_console_output');
-  return selection !== null && !selection.isCollapsed && output !== null && output.contains(selection.anchorNode);
-})()`;
+// The page knows what was right-clicked: code in an editor, console output, an object in the
+// Environment pane. It takes note as it handles the click, before Electron raises
+// 'context-menu', and answers for that click here (ExplainContextMenu in the GWT sources).
+const kCanExplainScript = 'window.desktopHooks?.canExplainAtContextMenu?.() === true';
+const kExplainScript = 'window.desktopHooks.explainAtContextMenu()';
 
 /**
- * Whether Explain with Posit Assistant applies where the menu was opened: the command is
- * available in this window, and the menu is over a code editor or selected console output.
+ * Whether Explain with Posit Assistant applies where the menu was opened: Posit Assistant is
+ * available in this window, and the menu is over something the page can ask it to explain.
  */
 export const _canExplain = async (params: Electron.ContextMenuParams): Promise<boolean> => {
   if (params.hasImageContents) {
     return false;
   }
 
-  // The command's handler reads the top-level frame's editors and console.
+  // Only the top-level frame is the IDE's own page.
   if (params.frame === null || params.frame.parent !== null) {
     return false;
   }
@@ -82,7 +70,7 @@ export const _explain = async (frame: Electron.WebFrameMain | null): Promise<voi
     if (frame === null) {
       throw new Error('the frame is gone');
     }
-    await frame.executeJavaScript(`window.desktopHooks.invokeCommand('${kExplainCommand}')`);
+    await frame.executeJavaScript(kExplainScript);
   } catch (error: unknown) {
     logger().logErrorMessage(`Failed to ask Posit Assistant for an explanation: ${error}`);
   }

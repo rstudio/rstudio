@@ -334,7 +334,7 @@ describe('ContextMenu', () => {
       assert.strictEqual(template[kExplainIndex + 1].type, 'separator');
     });
 
-    it('invokes the command in the frame the menu was opened in', async () => {
+    it('asks the frame the menu was opened in for the explanation', async () => {
       const executeJavaScript = sinon.stub().resolves();
       const params = textParams(executeJavaScript);
       const template: any[] = _createContextMenuTemplate({} as any, params, false, 'linux', true);
@@ -343,7 +343,7 @@ describe('ContextMenu', () => {
       await Promise.resolve();
 
       assert.isTrue(executeJavaScript.calledOnce);
-      assert.include(executeJavaScript.firstCall.args[0], "invokeCommand('explainWithAssistant')");
+      assert.include(executeJavaScript.firstCall.args[0], 'desktopHooks.explainAtContextMenu()');
     });
 
     it('_canExplain asks the frame whether the command applies', async () => {
@@ -352,9 +352,7 @@ describe('ContextMenu', () => {
       assert.isTrue(await _canExplain(params));
 
       const script = params.frame.executeJavaScript.firstCall.args[0];
-      assert.include(script, "isCommandVisible('explainWithAssistant')");
-      assert.include(script, 'ace_text-input');
-      assert.include(script, 'rstudio_console_output');
+      assert.include(script, 'canExplainAtContextMenu');
     });
 
     it('_canExplain is false when the command does not apply', async () => {

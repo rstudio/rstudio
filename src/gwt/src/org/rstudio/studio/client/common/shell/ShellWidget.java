@@ -26,6 +26,7 @@ import org.rstudio.core.client.VirtualConsole;
 import org.rstudio.core.client.dom.DOMRect;
 import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.dom.WindowEx;
+import org.rstudio.core.client.js.JsObject;
 import org.rstudio.core.client.jsonrpc.RpcObjectList;
 import org.rstudio.core.client.widget.BottomScrollPanel;
 import org.rstudio.core.client.widget.FontSizer;
@@ -569,6 +570,11 @@ public class ShellWidget extends Composite implements ShellDisplay,
       return null;
    }
 
+   @Override
+   public void onErrorContextMenu(NativeEvent event, JsObject explainContext)
+   {
+   }
+
    /**
     * Records that the newest error was written without an error box (e.g. while
     * the debugger is active), so older boxes no longer hold the latest error.
@@ -597,6 +603,11 @@ public class ShellWidget extends Composite implements ShellDisplay,
    }
 
    // A button in the output, such as an error box's, as opposed to output text
+   protected Element getOutputElement()
+   {
+      return output_.getElement();
+   }
+
    private boolean isOutputButton(EventTarget target)
    {
       if (!Element.is(target))
