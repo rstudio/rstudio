@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <!--
+    Regression tests for keyboard access to the editor gutter while screen
+    reader support is on (https://github.com/rstudio/rstudio/issues/13787).
+
+    The editor is configured the way AceEditorWidget and the screen reader
+    preference configure it: no gutter line highlight, and Ace's keyboard
+    accessibility mode on.
+  -->
+  <title>Gutter keyboard access</title>
+  <script src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/ace-uncompressed.js"></script>
+  <script src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/acesupport.js"></script>
+  <style>
+    #editor { position: relative; width: 500px; height: 280px; }
+  </style>
+</head>
+<body>
+<h2>Gutter keyboard access (#13787)</h2>
+<p>Passed: <span id="passed"></span>, Failed: <span id="failed"></span></p>
+<div id="editor"></div>
+<ol id="results"></ol>
+<script>
+(async function() {
+   var passed = 0, failed = 0;
+   function check(name, actual, expected) {
+      var ok = JSON.stringify(actual) === JSON.stringify(expected);
+      var item = document.createElement("li");
+      item.textContent = (ok ? "[PASS] " : "[FAIL] ") + name +
+         (ok ? "" : ": " + JSON.stringify(actual) + " != " + JSON.stringify(expected));
+      document.getElementById("results").appendChild(item);
+      if (ok) passed++; else failed++;
+   }
+
+   // The gutter handler acts on a 10ms timer after each key.
+   function settled() {
+      return new Promise(resolve => setTimeout(resolve, 50));
+   }
+   function press(key) {
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {
+         keyCode: key.keyCode,
+         code: key.code,
+         bubbles: true,
+         cancelable: true
+      }));
+      return settled();
+   }
+
+   // What holds focus, as "fold <row>" or "annotation <row>" for a gutter
+   // control, and a description of the element otherwise.
+   function focused(editor) {
+      var active = document.activeElement;
+      var kind = !active ? null
+         : active.classList.contains("ace_fold-widget") ? "fold"
+         : active.classList.contains("ace_gutter_annotation") ? "annotation"
+         : null;
+      if (!kind)
+         return "focus on " + (active ? active.className || active.tagName : "nothing");
+
+      var cells = editor.renderer.$gutterLayer.$lines.cells;
+      for (var i = 0; i < cells.length; i++) {
+         if (cells[i].element.contains(active))
+            return kind + " " + cells[i].row;
+      }
+      return "focus outside the gutter cells";
+   }
+
+   function visibleTooltip() {
+      var tooltips = document.querySelectorAll(".ace_gutter-tooltip");
+      for (var i = 0; i < tooltips.length; i++) {
+         if (getComputedStyle(tooltips[i]).display !== "none")
+            return tooltips[i].textContent.trim();
+      }
+      return null;
+   }
+
+   // (the gutter handler reads keyCode, the gutter tooltip reads code)
+   var ENTER = { keyCode: 13, code: "Enter" };
+   var ESCAPE = { keyCode: 27, code: "Escape" };
+   var SPACE = { keyCode: 32, code: "Space" };
+   var UP = { keyCode: 38, code: "ArrowUp" };
+   var DOWN = { keyCode: 40, code: "ArrowDown" };
+
+   var errors = [];
+   window.addEventListener("error", e => errors.push(e.message));
+
+   try {
+      var RMode = require("mode/r").Mode;
+      var editor = require("rstudio/loader").loadEditor(document.getElementById("editor"));
+      var session = editor.getSession();
+      session.setMode(new RMode(false, session));
+      editor.setValue([
+         "first <- function() {",
+         "  1",
+         "}",
+         "",
+         "second <- function() {",
+         "  2",
+         "}",
+         "",
+         "last <- 3"
+      ].join("\n"), -1);
+
+      editor.setHighlightGutterLine(false);
+      editor.setOption("enableKeyboardAccessibility", true);
+
+      // (the gutter tooltip reads the theme's colors)
+      editor.setTheme({ cssClass: "ace-test-theme", cssText: "", isDark: false });
+
+      var gutter = editor.renderer.$gutter;
+
+      editor.moveCursorTo(5, 0);
+      editor.renderer.updateFull(true);
+      gutter.focus();
+      check("the gutter takes focus", document.activeElement === gutter, true);
+
+      await press(ENTER);
+      check("Enter raises no error", errors, []);
+      check("Enter focuses the fold widget nearest the cursor", focused(editor), "fold 4");
+
+      await press(UP);
+      check("Up moves to the previous fold widget", focused(editor), "fold 0");
+
+      await press(DOWN);
+      check("Down moves to the next fold widget", focused(editor), "fold 4");
+
+      await press(ENTER);
+      check("Enter on a fold widget folds its region", session.isRowFolded(5), true);
+
+      await press(ESCAPE);
+      check("Escape returns focus to the gutter", document.activeElement === gutter, true);
+
+      // The last row of a fold shares a gutter row with its first.
+      editor.moveCursorTo(6, 1);
+      await press(ENTER);
+      check("Enter with the cursor at the end of a fold focuses the fold's widget", focused(editor), "fold 4");
+
+      await press(SPACE);
+      check("Space on a folded widget unfolds its region", session.isRowFolded(5), false);
+      await press(ESCAPE);
+
+      // RStudio's default fold style also puts a widget on the row that
+      // closes a region.
+      session.setFoldStyle("markbeginend");
+      editor.moveCursorTo(6, 0);
+      editor.renderer.updateFull(true);
+      await press(ENTER);
+      check("Enter focuses a closing fold widget", focused(editor), "fold 6");
+
+      await press(ENTER);
+      check("Enter on a closing fold widget folds its region", session.isRowFolded(5), true);
+      check("folding from a closing widget moves focus to the opening one", focused(editor), "fold 4");
+
+      await press(ENTER);
+      check("the opening widget unfolds the region again", session.isRowFolded(5), false);
+      await press(ESCAPE);
+      session.setFoldStyle("markbegin");
+
+      // Diagnostics sit in a lane of their own; the control nearest the
+      // cursor wins whichever lane it is in.
+      session.setAnnotations([{ row: 8, column: 0, text: "a problem", type: "error" }]);
+      editor.moveCursorTo(8, 0);
+      editor.renderer.updateFull(true);
+      await press(ENTER);
+      check("Enter focuses a diagnostic nearer than any fold widget", focused(editor), "annotation 8");
+
+      await press(SPACE);
+      check("Space on a diagnostic shows its message", visibleTooltip(), "a problem");
+
+      await press(ESCAPE);
+      check("Escape hides the message", visibleTooltip(), null);
+      check("and leaves focus on the diagnostic", focused(editor), "annotation 8");
+
+      await press(ESCAPE);
+      check("a second Escape returns focus to the gutter", document.activeElement === gutter, true);
+      session.clearAnnotations();
+
+      // "} else {" closes one region and opens the next. Once the first is
+      // folded that row is hidden, and with it the widget that would unfold
+      // the second, so the gutter takes focus back.
+      session.setFoldStyle("markbeginend");
+      editor.setValue(["if (x) {", "  1", "} else {", "  2", "}"].join("\n"), -1);
+      editor.moveCursorTo(0, 0);
+      editor.renderer.updateFull(true);
+      await press(ENTER);
+      await press(ENTER);
+      check("the first branch folds from its opening widget", session.getAllFolds().length, 1);
+      await press(ESCAPE);
+
+      editor.moveCursorTo(4, 0);
+      await press(ENTER);
+      check("Enter focuses the second branch's closing widget", focused(editor), "fold 4");
+
+      await press(ENTER);
+      check("the second branch folds from its closing widget", session.getAllFolds().length, 2);
+      check("the gutter takes focus when the opening widget is hidden", document.activeElement === gutter, true);
+      session.setFoldStyle("markbegin");
+
+      // With the cursor's row scrolled out of view, Enter scrolls it back
+      // before looking for the nearest widget.
+      var lines = [];
+      for (var i = 0; i < 100; i++)
+         lines.push("f" + i + " <- function() {", "  " + i, "}", "");
+      editor.setValue(lines.join("\n"), -1);
+      editor.moveCursorTo(200, 0);
+      editor.renderer.scrollToRow(0);
+      editor.renderer.updateFull(true);
+
+      gutter.focus();
+      await press(ENTER);
+      check("Enter with the cursor off screen focuses its fold widget", focused(editor), "fold 200");
+
+      // The gutter handler remembers the row that last held focus, and blurs
+      // it again when the editor scrolls.
+      await press(ESCAPE);
+      editor.setValue("short", -1);
+      editor.renderer.updateFull(true);
+      editor._signal("mousewheel", {});
+
+      // Folding from a closing widget scrolls to an opening widget that is
+      // out of view. The lines after the region keep the folded document
+      // taller than the editor; without them the fold alone would bring the
+      // opening row back into view.
+      lines = ["long <- function() {"];
+      for (var i = 0; i < 100; i++)
+         lines.push("  " + i);
+      lines.push("}");
+      for (var i = 0; i < 100; i++)
+         lines.push("after" + i);
+      session.setFoldStyle("markbeginend");
+      editor.setValue(lines.join("\n"), -1);
+      editor.moveCursorTo(101, 0);
+      editor.renderer.scrollCursorIntoView();
+      editor.renderer.updateFull(true);
+
+      gutter.focus();
+      await press(ENTER);
+      check("Enter focuses the closing widget of a long region", focused(editor), "fold 101");
+
+      await press(ENTER);
+      check("folding it scrolls to and focuses the opening widget", focused(editor), "fold 0");
+      check("no step raised an error", errors, []);
+   } catch (e) {
+      check("no exception: " + (e && e.stack || e), false, true);
+   }
+   document.getElementById("passed").textContent = passed;
+   document.getElementById("failed").textContent = failed;
+})();
+</script>
+</body>
+</html>

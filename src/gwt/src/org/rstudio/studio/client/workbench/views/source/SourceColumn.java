@@ -940,7 +940,8 @@ public class SourceColumn implements BeforeShowEvent.Handler,
                     (getNextActiveEditor().getExtendedFileType().startsWith(SourceDocument.XT_SHINY_PREFIX) ||
                      getNextActiveEditor().getExtendedFileType().startsWith(SourceDocument.XT_RMARKDOWN_PREFIX) ||
                      getNextActiveEditor().getExtendedFileType().equals(SourceDocument.XT_QUARTO_DOCUMENT) ||
-                     getNextActiveEditor().getExtendedFileType() == SourceDocument.XT_PLUMBER_API));
+                     getNextActiveEditor().getExtendedFileType() == SourceDocument.XT_PLUMBER_API ||
+                     getNextActiveEditor().getExtendedFileType() == SourceDocument.XT_PLUMBER2_API));
       boolean cmdEnabled = rsCommandsAvailable && active;
 
       getSourceCommand(commands_.rsconnectConfigure()).setVisible(false);
@@ -957,7 +958,8 @@ public class SourceColumn implements BeforeShowEvent.Handler,
                if (activeEditor_.getExtendedFileType().startsWith(SourceDocument.XT_SHINY_PREFIX))
                {
                   deployLabel = constants_.publishApplication();
-               } else if (activeEditor_.getExtendedFileType() == SourceDocument.XT_PLUMBER_API)
+               } else if (activeEditor_.getExtendedFileType() == SourceDocument.XT_PLUMBER_API ||
+                          activeEditor_.getExtendedFileType() == SourceDocument.XT_PLUMBER2_API)
                {
                   deployLabel = constants_.publishPlumberApi();
                }

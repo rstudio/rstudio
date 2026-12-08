@@ -25,6 +25,16 @@ define("mode/r_matching_brace_outdent", ["require", "exports", "module"], functi
       this.codeModel = codeModel;
    };
 
+   // The whitespace of the line a brace matches, written the way the session
+   // writes indentation. In a string it is text, and is kept as it is.
+   function braceIndent(session, indent, row)
+   {
+      if (!session.getUseMixedIndent() || session.$continuesString(row))
+         return indent;
+
+      return session.normalizeIndent(indent);
+   }
+
    (function() {
 
       this.checkOutdent = function(state, line, input) {
@@ -69,7 +79,7 @@ define("mode/r_matching_brace_outdent", ["require", "exports", "module"], functi
             if (!openBracePos || openBracePos.row == row) return 0;
 
             var indent = this.codeModel.getIndentForOpenBrace(openBracePos);
-            session.replace(new Range(row, 0, row, column - 1), indent);
+            session.replace(new Range(row, 0, row, column - 1), braceIndent(session, indent, row));
          }
 
          match = line.match(/^(\s*\{)/);
@@ -77,7 +87,7 @@ define("mode/r_matching_brace_outdent", ["require", "exports", "module"], functi
          {
             var column = match[1].length;
             var indent = this.codeModel.getBraceIndent(row - 1);
-            session.replace(new Range(row, 0, row, column - 1), indent);
+            session.replace(new Range(row, 0, row, column - 1), braceIndent(session, indent, row));
          }
 
       };

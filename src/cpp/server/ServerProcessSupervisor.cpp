@@ -91,7 +91,11 @@ core::Error runProgram(
             executable, args, options, cb);
    }
    END_LOCK_MUTEX
-   return Success();
+
+   // no callback will ever run, so the caller must hear about it here
+   return systemError(boost::system::errc::resource_unavailable_try_again,
+                      "Thread resource error occurred while running program " + executable,
+                      ERROR_LOCATION);
 }
 
 

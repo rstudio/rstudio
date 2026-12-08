@@ -44,6 +44,7 @@ set(SERVER_SOURCE_FILES
    ServerPAMAuthOverlay.cpp
    ServerProcessSupervisor.cpp
    ServerREnvironment.cpp
+   ServerRequestBodyLimit.cpp
    ServerSetupDb.cpp
    ServerXdgVars.cpp
    auth/ServerAuthHandler.cpp
@@ -294,6 +295,7 @@ if (RSTUDIO_UNIT_TESTS_ENABLED)
      ServerEnvVarsTests.cpp
      ServerFormatUtilsTests.cpp
      ServerPathsTests.cpp
+     ServerRequestBodyLimitTests.cpp
      ServerSessionManagerTests.cpp
      session/ServerSessionProxyTests.cpp
      ServerSetupDbTests.cpp)

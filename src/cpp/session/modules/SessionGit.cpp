@@ -3500,17 +3500,92 @@ Error addFilesToGitIgnore(const FilePath& gitIgnoreFile,
    return Success();
 }
 
+// An entry for .gitignore, along with a path that it covers: whether that
+// path is ignored already says whether the entry is still needed.
+struct IgnoreEntry
+{
+   std::string path;
+   std::string pattern;
+};
+
+// Whether the ignore rules of a repository cover a path in it: the rules in
+// its .gitignore, and those from elsewhere, like the global excludes file.
+//
+// libgit2 answers in-process, but doesn't open every repository that git
+// does: not a partial clone, nor one that keeps its refs in reftables, nor
+// (unless built to) one whose objects are named by SHA-256. git is asked
+// about those. If it can't say either (it doesn't look through a symlink, for
+// one), the result is an error, and nothing is known about the path.
+Error isIgnored(const libgit2::Git& git,
+                const FilePath& repoRoot,
+                const std::string& path,
+                bool* pIgnored)
+{
+   if (git.isOpen())
+   {
+      *pIgnored = git.isIgnored(path);
+      return Success();
+   }
+
+   // --no-index asks about the rules alone, as libgit2 does; without it, a
+   // path that is tracked is never reported as ignored.
+   //
+   // git is pointed at the repository instead of being run in it: given a
+   // working directory, gitExec() first waits for the index lock of the
+   // repository there to go away, and this doesn't read the index
+   core::system::ProcessResult result;
+   Error error = gitExec(
+      gitArgs() << "-C" << repoRoot << "check-ignore" << "--quiet" << "--no-index" << "--" << path,
+      &result);
+   if (error)
+      return error;
+
+   // 0 when the path is ignored and 1 when it isn't; anything else is a failure
+   if (result.exitStatus != 0 && result.exitStatus != 1)
+   {
+      error = systemError(boost::system::errc::io_error,
+                          "git check-ignore failed: " + boost::algorithm::trim_copy(result.stdErr),
+                          ERROR_LOCATION);
+      error.addProperty("path", path);
+      error.addProperty("repository", repoRoot.getAbsolutePath());
+      return error;
+   }
+
+   *pIgnored = result.exitStatus == 0;
+   return Success();
+}
+
+// The entries that the ignore rules of a repository don't cover yet.
+//
+// An entry that can't be checked is left out too, and the failure is logged.
+// .gitignore is augmented more than once in a session, which only works if
+// nothing is added once the entries are in place; adding an entry whenever it
+// can't be checked would add it again each time (rstudio/rstudio#19956).
+std::vector<IgnoreEntry> notIgnored(const FilePath& repoRoot,
+                                    const std::vector<IgnoreEntry>& entries)
+{
+   libgit2::Git git(repoRoot);
+
+   std::vector<IgnoreEntry> needed;
+   for (const IgnoreEntry& entry : entries)
+   {
+      bool ignored = false;
+      Error error = isIgnored(git, repoRoot, entry.path, &ignored);
+      if (error)
+         LOG_ERROR(error);
+      else if (!ignored)
+         needed.push_back(entry);
+   }
+
+   return needed;
+}
+
+} // anonymous namespace
 
 Error augmentGitIgnore(const FilePath& gitIgnoreFile)
 {
-   // Use libgit2 to check if paths are already covered by existing
-   // gitignore rules (including global gitignore, parent directories,
-   // wildcard rules, etc.)
    // NOTE: assumes gitIgnoreFile is at the repo root.
-   // If the repo fails to open, isIgnored() returns false for all paths,
-   // so all entries get appended as a safe fallback.
    FilePath repoRoot = gitIgnoreFile.getParent();
-   libgit2::Git git(repoRoot);
 
    // only add a Posit Assistant state directory (current ".posit/assistant" or
    // the legacy ".positai") when it exists at the repo root AND isn't already
@@ -3518,11 +3593,11 @@ Error augmentGitIgnore(const FilePath& gitIgnoreFile)
    // from the assistant preference: these directories belong to a separate
    // tool that may write them independent of RStudio's own AI integration
    // state.
-   std::vector<std::string> aiDirsToIgnore;
+   std::vector<IgnoreEntry> aiDirsToIgnore;
    for (const std::string& dir : aiAssistantStateDirs())
    {
-      if (repoRoot.completeChildPath(dir).exists() && !git.isIgnored(dir))
-         aiDirsToIgnore.push_back(dir);
+      if (repoRoot.completeChildPath(dir).exists())
+         aiDirsToIgnore.push_back({dir, dir});
    }
 
    // Add stuff to .gitignore
@@ -3537,8 +3612,8 @@ Error augmentGitIgnore(const FilePath& gitIgnoreFile)
       filesToIgnore.push_back(".RData");
       filesToIgnore.push_back(".Ruserdata");
 
-      for (const std::string& dir : aiDirsToIgnore)
-         filesToIgnore.push_back(dir);
+      for (const IgnoreEntry& entry : notIgnored(repoRoot, aiDirsToIgnore))
+         filesToIgnore.push_back(entry.pattern);
 
       // if this is a package dir with a src directory then
       // also ignore native code build artifacts
@@ -3569,11 +3644,11 @@ Error augmentGitIgnore(const FilePath& gitIgnoreFile)
    }
    else
    {
-      if (!git.isIgnored(".Rproj.user"))
-         filesToIgnore.push_back(".Rproj.user");
-
-      for (const std::string& dir : aiDirsToIgnore)
-         filesToIgnore.push_back(dir);
+      // Add the entries that the existing ignore rules (including global
+      // gitignore, parent directories, wildcard rules, etc.) don't cover yet
+      std::vector<IgnoreEntry> entries;
+      entries.push_back({".Rproj.user", ".Rproj.user"});
+      entries.insert(entries.end(), aiDirsToIgnore.begin(), aiDirsToIgnore.end());
 
       if (session::options().packageOutputInPackageFolder())
       {
@@ -3582,14 +3657,14 @@ Error augmentGitIgnore(const FilePath& gitIgnoreFile)
          {
             // test representative paths — gitignore glob * matches zero-or-more
             // characters, so e.g. "mypackage.tar.gz" matches "mypackage*.tar.gz"
-            if (!git.isIgnored(packageName + ".Rcheck"))
-               filesToIgnore.push_back(packageName + ".Rcheck/");
-            if (!git.isIgnored(packageName + ".tar.gz"))
-               filesToIgnore.push_back(packageName + "*.tar.gz");
-            if (!git.isIgnored(packageName + ".tgz"))
-               filesToIgnore.push_back(packageName + "*.tgz");
+            entries.push_back({packageName + ".Rcheck", packageName + ".Rcheck/"});
+            entries.push_back({packageName + ".tar.gz", packageName + "*.tar.gz"});
+            entries.push_back({packageName + ".tgz", packageName + "*.tgz"});
          }
       }
+
+      for (const IgnoreEntry& entry : notIgnored(repoRoot, entries))
+         filesToIgnore.push_back(entry.pattern);
 
       if (filesToIgnore.empty())
          return Success();
@@ -3608,6 +3683,8 @@ Error augmentGitIgnore(const FilePath& gitIgnoreFile)
                                  addExtraNewline);
    }
 }
+
+namespace {
 
 FilePath whichGitExe()
 {

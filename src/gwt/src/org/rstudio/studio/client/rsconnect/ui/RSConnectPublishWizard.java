@@ -76,5 +76,40 @@ public class RSConnectPublishWizard
       styles.add(RSConnectDeploy.RESOURCES.style().wizardDeployPage());
       return styles;
    }
+
+   @Override
+   protected void onPageActivated(
+         WizardPage<RSConnectPublishInput, RSConnectPublishResult> page,
+         boolean okButtonVisible)
+   {
+      filesPage_ = null;
+      if (page instanceof PublishFilesPage)
+      {
+         filesPage_ = (PublishFilesPage) page;
+         filesPage_.setOnAccountChanged(() -> updatePublishEnabled());
+      }
+
+      updatePublishEnabled();
+   }
+
+   @Override
+   protected void onEnableControls(boolean enabled)
+   {
+      // a progress operation enables every button when it finishes (e.g. once
+      // a page's file list has loaded), whether or not there's an account yet
+      controlsEnabled_ = enabled;
+      updatePublishEnabled();
+   }
+
+   private void updatePublishEnabled()
+   {
+      boolean hasAccount = filesPage_ == null || filesPage_.hasAccount();
+      enableOkButton(controlsEnabled_ && hasAccount);
+   }
+
+   // the page that publishes, when it's the active one
+   private PublishFilesPage filesPage_ = null;
+   private boolean controlsEnabled_ = true;
+
    private static final RsconnectConstants constants_ = GWT.create(RsconnectConstants.class);
 }

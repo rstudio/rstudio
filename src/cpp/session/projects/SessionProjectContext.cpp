@@ -1416,7 +1416,7 @@ FilePath ProjectContext::resolvePackageDirectoryInProject() const
 
    // Root-level exclusions can filter package contents without filtering the
    // registered root itself. Both metadata files and R sources need coverage.
-   for (const std::string& name : {"DESCRIPTION", "NAMESPACE", "R"})
+   for (const std::string name : {"DESCRIPTION", "NAMESPACE", "R"})
    {
       FilePath path = indexedDir.completeChildPath(name);
       FileInfo info(path.getAbsolutePath(), name == "R");
@@ -1568,6 +1568,7 @@ json::Object ProjectContext::uiPrefs() const
    json::Object uiPrefs;
    uiPrefs[kUseSpacesForTab] = config_.useSpacesForTab;
    uiPrefs[kNumSpacesForTab] = config_.numSpacesForTab;
+   uiPrefs[kTabCharacterWidth] = config_.tabCharacterWidth;
    
    // only set project value if explicitly set to Yes or No
    if (config_.useNativePipeOperator != DefaultValue)
@@ -1653,6 +1654,7 @@ r_util::RProjectConfig ProjectContext::defaultConfig()
    defaultConfig.rVersion = r_util::RVersionInfo(kRVersionDefault);
    defaultConfig.useSpacesForTab = prefs::userPrefs().useSpacesForTab();
    defaultConfig.numSpacesForTab = prefs::userPrefs().numSpacesForTab();
+   defaultConfig.tabCharacterWidth = prefs::userPrefs().tabCharacterWidth();
    defaultConfig.useNativePipeOperator = r_util::DefaultValue;
    defaultConfig.autoAppendNewline = prefs::userPrefs().autoAppendNewline();
    defaultConfig.stripTrailingWhitespace =
@@ -1736,6 +1738,8 @@ Error ProjectContext::readBuildOptions(RProjectBuildOptions* pOptions)
       return error;
 
    pOptions->makefileArgs = optionsFile.get("makefile_args");
+   pOptions->configureBuildDir = optionsFile.get("configure_build_dir");
+   pOptions->configureArgs = optionsFile.get("configure_args");
    pOptions->previewWebsite = optionsFile.getBool("preview_website", true);
    pOptions->livePreviewWebsite = optionsFile.getBool("live_preview_website", false);
    pOptions->websiteOutputFormat = optionsFile.get("website_output_format", "all");
@@ -1758,6 +1762,8 @@ Error ProjectContext::writeBuildOptions(const RProjectBuildOptions& options)
 
    optionsFile.beginUpdate();
    optionsFile.set("makefile_args", options.makefileArgs);
+   optionsFile.set("configure_build_dir", options.configureBuildDir);
+   optionsFile.set("configure_args", options.configureArgs);
    optionsFile.set("preview_website", options.previewWebsite);
    optionsFile.set("live_preview_website", options.livePreviewWebsite);
    optionsFile.set("website_output_format", options.websiteOutputFormat);

@@ -69,6 +69,7 @@ public class UserPrefsAccessor extends Prefs
    public static final String ALLOW_SOURCE_COLUMNS = "allow_source_columns";
    public static final String USE_SPACES_FOR_TAB = "use_spaces_for_tab";
    public static final String NUM_SPACES_FOR_TAB = "num_spaces_for_tab";
+   public static final String TAB_CHARACTER_WIDTH = "tab_character_width";
    public static final String AUTO_DETECT_INDENTATION = "auto_detect_indentation";
    public static final String SHOW_GIT_DIFF_GUTTER = "show_git_diff_gutter";
    public static final String SHOW_MARGIN = "show_margin";
@@ -793,6 +794,18 @@ public class UserPrefsAccessor extends Prefs
          _constants.numSpacesForTabTitle(), 
          _constants.numSpacesForTabDescription(), 
          2);
+   }
+
+   /**
+    * The number of columns a tab character occupies in R and C/C++ files. When 0, a tab character is as wide as one level of indentation. When this differs from the number of spaces for Tab and spaces are not inserted for Tab, indentation in those files is written as tab characters followed by spaces.
+    */
+   public PrefValue<Integer> tabCharacterWidth()
+   {
+      return integer(
+         "tab_character_width",
+         _constants.tabCharacterWidthTitle(), 
+         _constants.tabCharacterWidthDescription(), 
+         0);
    }
 
    /**
@@ -4838,6 +4851,8 @@ public class UserPrefsAccessor extends Prefs
          useSpacesForTab().setValue(layer, source.getBool("use_spaces_for_tab"));
       if (source.hasKey("num_spaces_for_tab"))
          numSpacesForTab().setValue(layer, source.getInteger("num_spaces_for_tab"));
+      if (source.hasKey("tab_character_width"))
+         tabCharacterWidth().setValue(layer, source.getInteger("tab_character_width"));
       if (source.hasKey("auto_detect_indentation"))
          autoDetectIndentation().setValue(layer, source.getBool("auto_detect_indentation"));
       if (source.hasKey("show_git_diff_gutter"))
@@ -5443,6 +5458,7 @@ public class UserPrefsAccessor extends Prefs
       prefs.add(allowSourceColumns());
       prefs.add(useSpacesForTab());
       prefs.add(numSpacesForTab());
+      prefs.add(tabCharacterWidth());
       prefs.add(autoDetectIndentation());
       prefs.add(showGitDiffGutter());
       prefs.add(showMargin());

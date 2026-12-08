@@ -405,13 +405,6 @@ public class History extends BasePresenter implements SelectionCommitEvent.Handl
       private final Command right_;
    }
 
-   @Override
-   public void onSelected()
-   {
-      super.onSelected();
-      view_.setFocus();
-   }
-
    private String getSelectedCommands()
    {
       ArrayList<String> commands = view_.getSelectedCommands();

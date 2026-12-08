@@ -685,6 +685,7 @@ namespace Message {
    const char * const MethodNotAllowed = "Method Not Allowed";
    const char * const ContentTooLarge = "Content Too Large";
    const char * const RangeNotSatisfiable = "Range Not Satisfyable";
+   const char * const RequestHeaderFieldsTooLarge = "Request Header Fields Too Large";
    const char * const InternalServerError = "Internal Server Error";
    const char * const NotImplemented = "Not Implemented";
    const char * const BadGateway = "Bad Gateway";
@@ -766,6 +767,10 @@ void Response::ensureStatusMessage() const
             statusMessage_ = status::Message::RangeNotSatisfiable;
             break;
 
+         case RequestHeaderFieldsTooLarge:
+            statusMessage_ = status::Message::RequestHeaderFieldsTooLarge;
+            break;
+
          case InternalServerError:
             statusMessage_ = status::Message::InternalServerError;
             break;
@@ -806,14 +811,16 @@ std::ostream& operator << (std::ostream& stream, const Response& r)
 
 void Response::setStreamFile(const FilePath& filePath,
                              const Request& request,
-                             std::streamsize buffSize)
+                             std::streamsize buffSize,
+                             bool allowCompression)
 {
    std::string contentType = filePath.getMimeContentType("application/octet-stream");
    setContentType(contentType);
 
    // if content type indicates compression, do not compress it again
    // Firefox is unable to handle this case, so we specifically guard against it
-   bool compress = (contentType != "application/x-gzip" &&
+   bool compress = (allowCompression &&
+                    contentType != "application/x-gzip" &&
                     contentType != "application/zip" &&
                     contentType != "application/x-bzip" &&
                     contentType != "application/x-bzip2" &&

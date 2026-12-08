@@ -131,14 +131,9 @@ public:
       return signingKey_;
    }
 
-   std::string sessionRsaPublicKey() const
+   const std::string& sessionPostbackSecret() const
    {
-      return sessionRsaPublicKey_;
-   }
-
-   std::string sessionRsaPrivateKey() const
-   {
-      return sessionRsaPrivateKey_;
+      return sessionPostbackSecret_;
    }
 
    bool switchProjectsWithUrl() const
@@ -307,9 +302,8 @@ private:
    unsigned int authMinimumUserId_ = 0;
    int64_t limitRpcClientUid_;
 
-   // in-session generated RSA keys
-   std::string sessionRsaPublicKey_;
-   std::string sessionRsaPrivateKey_;
+   // signs the session's requests to itself; empty unless verifying signatures
+   std::string sessionPostbackSecret_;
 
    // overlay options
    std::map<std::string,std::string> overlayOptions_;

@@ -585,8 +585,8 @@ public:
    // Returns a value of 0 if there's no limit
    virtual Error getProcessMemoryLimit(long *pTotalKb, MemoryProvider *pProvider)
    {
-      long linuxLimitKb;
-      MemoryProvider linuxMemProvider;
+      long linuxLimitKb = 0;
+      MemoryProvider linuxMemProvider = MemoryProviderUnknown;
       bool hasLinuxLimit = false;
 
       // Do we have a ulimit based limit?

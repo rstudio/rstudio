@@ -347,18 +347,17 @@ Error createTerminalExecuteConsoleProc(
    options.workingDir = cwd;
 
    boost::shared_ptr<ConsoleProcessInfo> ptrProcInfo =
-         boost::shared_ptr<ConsoleProcessInfo>(
-            new ConsoleProcessInfo(
-               caption,
-               title,
-               std::string() /*handle*/,
-               termSequence,
-               TerminalShell::ShellType::NoShell,
-               false /*altBuffer*/,
-               cwd,
-               core::system::kDefaultCols, core::system::kDefaultRows,
-               false /*zombie*/,
-               false /*trackEnv*/));
+         boost::make_shared<ConsoleProcessInfo>(
+            caption,
+            title,
+            std::string() /*handle*/,
+            termSequence,
+            TerminalShell::ShellType::NoShell,
+            false /*altBuffer*/,
+            cwd,
+            core::system::kDefaultCols, core::system::kDefaultRows,
+            false /*zombie*/,
+            false /*trackEnv*/);
 
    ptrProcInfo->setInteractionMode(InteractionNever);
    ptrProcInfo->setAutoClose(NeverAutoClose);

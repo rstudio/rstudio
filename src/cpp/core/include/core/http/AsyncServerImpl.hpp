@@ -228,7 +228,7 @@ public:
 
    virtual long getServerInfoSnapshot(std::vector<ConnectionInfo>& connInfoList, ServerInfo& serverInfo, bool reset)
    {
-      long requestSequence;
+      long requestSequence = 0;
       boost::posix_time::ptime now = boost::posix_time::microsec_clock::universal_time();
       RECURSIVE_LOCK_MUTEX(mutex_)
       {
@@ -493,7 +493,7 @@ public:
    
    virtual int getActiveConnectionCount()
    {
-      int res;
+      int res = 0;
       RECURSIVE_LOCK_MUTEX(mutex_)
       {
          res = connections_.size();
@@ -662,7 +662,14 @@ private:
 
          // response filter
          boost::bind(&AsyncServerImpl<ProtocolType>::connectionResponseFilter,
-                     this, _1, _2)
+                     this, _1, _2),
+
+         // admission before request filters and body parsing
+         [this](boost::shared_ptr<AsyncConnectionImpl<typename ProtocolType::socket>> connection,
+                http::Request* request)
+         {
+            return validateRequest(&connection->socket(), *request);
+         }
       ));
 
       // wait for next connection
@@ -1028,7 +1035,22 @@ private:
       CATCH_UNEXPECTED_EXCEPTION
    }
 
-protected: 
+protected:
+   // Opt-in admission once headers are available, before routing filters or
+   // body parsing. Returns the response to refuse the request with, or null
+   // to admit it.
+   //
+   // This runs before onRequest(), so remoteUid() is still -1: an override
+   // that needs the peer's identity must read it from the socket. It is called
+   // on whichever io thread parsed the headers, with no server lock held, so
+   // an override must be thread-safe and should not block.
+   virtual boost::shared_ptr<http::Response> validateRequest(
+      typename ProtocolType::socket* /*socket*/,
+      const http::Request& /*request*/)
+   {
+      return boost::shared_ptr<http::Response>();
+   }
+
    SocketAcceptorService<ProtocolType>& acceptorService()
    {
       return acceptorService_;

@@ -42,6 +42,8 @@ using core::Error;
 using core::FilePath;
 using core::Success;
 using modules::files::handleFileUploadRequestForTesting;
+using modules::files::setUploadJsonRpcResponse;
+using modules::files::validateUploadedFileSize;
 using modules::files::UploadFormParser;
 
 namespace {
@@ -202,6 +204,10 @@ UploadResult upload(const core::http::Request& request,
    {
       ++result.responses;
       responseBody = pResponse->body();
+
+      // FileUploadDialog reads every response, result or error, from an
+      // iframe, and can only parse it when it is text/html
+      EXPECT_EQ("text/html", pResponse->contentType());
    };
 
    std::size_t start = 0;
@@ -686,6 +692,58 @@ TEST(SessionFilesUploadTest, HandlerIgnoresAnUploadAbandonedBeforeItsFirstChunk)
    EXPECT_FALSE(handleFileUploadRequestForTesting(request, std::string(), true, cont));
    EXPECT_EQ(0, responses);
    EXPECT_EQ(filesBefore, uploadedFileCount());
+}
+
+TEST(SessionFilesUploadTest, ResponsesEscapeMarkupForTheBrowser)
+{
+   // the browser parses the response as HTML before FileUploadDialog reads it
+   // back, so markup in an error message must not survive literally; the
+   // markup goes in the error's own message, which is what reaches the body
+   // (a description is an error property, and is not part of the summary)
+   const std::string message = "unzip: <b>a.txt</b> & b.txt";
+   Error error(boost::system::errc::make_error_code(boost::system::errc::io_error),
+               message,
+               ERROR_LOCATION);
+   core::json::JsonRpcResponse jsonRpcResponse;
+   jsonRpcResponse.setError(error);
+
+   core::http::Response response;
+   EXPECT_FALSE(setUploadJsonRpcResponse(jsonRpcResponse, &response));
+   EXPECT_EQ("text/html", response.contentType());
+
+   const std::string& body = response.body();
+   EXPECT_EQ(std::string::npos, body.find_first_of("<>&"));
+
+   core::json::Value value;
+   ASSERT_FALSE(value.parse(body));
+   ASSERT_TRUE(value.isObject());
+   core::json::Object errorJson, executionErrorJson;
+   ASSERT_FALSE(core::json::readObject(value.getObject(), "error", errorJson));
+   ASSERT_FALSE(core::json::readObject(errorJson, "error", executionErrorJson));
+   std::string parsedMessage;
+   ASSERT_FALSE(core::json::readObject(executionErrorJson, "message", parsedMessage));
+   EXPECT_NE(std::string::npos, parsedMessage.find(message));
+}
+
+TEST(SessionFilesUploadTest, RejectsAFileOverTheSizeLimit)
+{
+   core::http::Response withinLimit;
+   EXPECT_TRUE(validateUploadedFileSize(1024, 1024, &withinLimit));
+   EXPECT_TRUE(withinLimit.body().empty());
+
+   core::http::Response noLimit;
+   EXPECT_TRUE(validateUploadedFileSize(1024 * 1024, 0, &noLimit));
+   EXPECT_TRUE(noLimit.body().empty());
+
+   core::http::Response overLimit;
+   EXPECT_FALSE(validateUploadedFileSize(1025, 1024, &overLimit));
+   EXPECT_EQ("text/html", overLimit.contentType());
+
+   core::json::Value value;
+   ASSERT_FALSE(value.parse(overLimit.body()));
+   ASSERT_TRUE(value.isObject());
+   core::json::Object errorJson;
+   EXPECT_FALSE(core::json::readObject(value.getObject(), "error", errorJson));
 }
 
 } // namespace tests

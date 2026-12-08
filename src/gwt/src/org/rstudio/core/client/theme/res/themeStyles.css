@@ -3248,6 +3248,19 @@ body.windows .clearSearch .gwt-Image {
    top: 6px;
 }
 
+/* The lift brings the input's center within 12px of the toolbar row above, short of a
+   24px target's spacing (WCAG 2.5.8). Padding reaches 2px lower, over the box's bottom
+   gap and border, so the center is back where it was while the text stays lifted. */
+body.windows .search .searchBox {
+   padding-bottom: 2px;
+}
+/* Suggestions open below the input's bottom edge, which the padding moved 2px lower:
+   take 2px off the 3px offset .gwt-SuggestBoxPopup has (ThemedPopupPanel.css). A list
+   that flips above the box, where the input's top edge didn't move, sits 2px higher. */
+body.windows .searchSuggestPopup {
+   margin-top: 1px;
+}
+
 .gwt-MenuBar .search {
    margin-top: 1px;
 }

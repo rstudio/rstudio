@@ -15,7 +15,7 @@
 
 import { spawn } from 'child_process';
 import { app, autoUpdater, dialog, net } from 'electron';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { rm } from 'fs/promises';
 import i18next from 'i18next';
 import path from 'path';
@@ -35,6 +35,8 @@ import {
   isProVersion,
   isUpdateAvailable,
   kDefaultUpdateApiBaseUrl,
+  LinuxInstall,
+  linuxPackageFormat,
   parseBuildIndex,
   parseDevelopmentBranch,
   parseReleaseIndex,
@@ -103,9 +105,12 @@ const kLaunchEnvironment: NodeJS.ProcessEnv = { ...process.env };
  * only by a restart from here.
  *
  * Any failure to read the API answers `unsupported` or `error`, and GWT
- * falls back to the session's check and today's "Quit and Download" dialog.
- * Linux always answers `unsupported` (#4186 tracks package repos), as does
- * any build with RSTUDIO_DISABLE_IN_APP_UPDATES set.
+ * falls back to the session's check and today's "Quit and Download" dialog,
+ * as does any build with RSTUDIO_DISABLE_IN_APP_UPDATES set. Linux reads the
+ * API too, since rstudio.org knows nothing of daily and preview builds, but
+ * only to announce an update: it is never `can-install`, and "Quit and
+ * Download" links the .deb or .rpm, or the tarball for a copy unpacked from
+ * one (#4186 tracks package repositories).
  *
  * For release builds the answer is marked `confirm-with-session`: the
  * builds site says what is published, but rstudio.org's check_for_update
@@ -166,6 +171,8 @@ export type UpdateHook = 'onUpdateDownloaded' | 'onUpdateDownloadFailed' | 'onUp
 export interface UpdaterHost {
   readonly platform: NodeJS.Platform;
   readonly arch: string;
+  /** on Linux, how this copy was installed; null elsewhere, or when the distribution's format is unknown */
+  readonly linuxInstall: LinuxInstall | null;
   /** the running executable; its directory identifies this installation */
   readonly execPath: string;
   fetchText(url: string): Promise<string>;
@@ -262,7 +269,7 @@ export class Updater {
     const disabled = getenv('RSTUDIO_DISABLE_IN_APP_UPDATES').length > 0;
     const indexed = updateIndexUrl(this.baseUrl, this.channel, this.branch) !== null;
     const supported = !disabled && indexed && !isProVersion(this.currentVersion);
-    this.keys = supported ? platformKeys(host.platform, host.arch) : null;
+    this.keys = supported ? platformKeys(host.platform, host.arch, host.linuxInstall) : null;
 
     if (this.keys && host.platform === 'win32') {
       void pruneStagedInstallers(host.stagingDir(), this.currentVersion, Date.now(), (file, error) =>
@@ -307,7 +314,12 @@ export class Updater {
       status: 'available',
       'update-version': update.download.version,
       'update-url': update.download.url,
-      'update-message': `RStudio ${update.download.version} is now available (you're using ${this.currentVersion})`,
+      // GWT shows it as text, so the versions are not HTML-escaped
+      'update-message': i18next.t('updaterTs.updateAvailable', {
+        version: update.download.version,
+        current: this.currentVersion,
+        interpolation: { escapeValue: false },
+      }),
       'update-urgent': '0',
       'can-install': canInstall,
       'confirm-with-session': confirm,
@@ -655,7 +667,10 @@ export class Updater {
     // the site is rebuilt a few minutes after each artifact lands, so a
     // branch index can briefly mix two builds; only install from an artifact
     // of the same build as the one being offered
-    let install = keys.install === keys.download ? download : parseBuildIndex(buildIndex, keys.install);
+    let install: BuildArtifact | null = null;
+    if (keys.install !== null) {
+      install = keys.install === keys.download ? download : parseBuildIndex(buildIndex, keys.install);
+    }
     if (install && install.version !== download.version) {
       logger().logDebug(
         `${keys.install} is at ${install.version} while ${keys.download} is at ${download.version}; not installable yet`,
@@ -804,6 +819,31 @@ export function installerEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv 
   return clean;
 }
 
+/** Where the .deb and .rpm install RStudio Desktop (package/linux/make-package). */
+const kLinuxPackageDir = '/usr/lib/rstudio';
+
+/**
+ * How the Linux copy of RStudio at `execPath` was installed: the
+ * distribution's package format from os-release(5), where /etc/os-release
+ * takes precedence over /usr/lib/os-release, and whether it lives where the
+ * packages put it. Null when neither file can be read or names a format.
+ */
+export function readLinuxInstall(execPath: string, readFile: (file: string) => string): LinuxInstall | null {
+  for (const file of ['/etc/os-release', '/usr/lib/os-release']) {
+    let osRelease: string;
+    try {
+      osRelease = readFile(file);
+    } catch (error: unknown) {
+      logger().logDebug(`could not read ${file}: ${safeError(error).message}`);
+      continue;
+    }
+
+    const format = linuxPackageFormat(osRelease);
+    return format ? { format, packaged: path.dirname(execPath) === kLinuxPackageDir } : null;
+  }
+  return null;
+}
+
 /** The updater's surroundings in the running application. */
 export function electronUpdaterHost(mainWindow: MainWindow): UpdaterHost {
   /** the version quitAndInstall() was asked to install, until it has */
@@ -857,6 +897,8 @@ export function electronUpdaterHost(mainWindow: MainWindow): UpdaterHost {
   return {
     platform: process.platform,
     arch: process.arch,
+    linuxInstall:
+      process.platform === 'linux' ? readLinuxInstall(process.execPath, (file) => readFileSync(file, 'utf8')) : null,
     execPath: process.execPath,
 
     async fetchText(url: string): Promise<string> {
