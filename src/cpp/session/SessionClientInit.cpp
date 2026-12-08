@@ -473,6 +473,9 @@ void handleClientInit(const boost::function<void()>& initFunction,
       }
       sessionInfo["build_tools_type"] = type;
 
+      sessionInfo["build_tools_configure"] =
+            (type == r_util::kBuildTypeMakefile) &&
+            r_util::isConfigureDirectory(projects::projectContext().buildTargetPath());
 
       sessionInfo["build_tools_bookdown_website"] =
                               module_context::isBookdownWebsite();
@@ -499,6 +502,7 @@ void handleClientInit(const boost::function<void()>& initFunction,
    else
    {
       sessionInfo["build_tools_type"] = r_util::kBuildTypeNone;
+      sessionInfo["build_tools_configure"] = false;
       sessionInfo["build_tools_bookdown_website"] = false;
       sessionInfo["build_target_dir"] = json::Value();
       sessionInfo["has_pkg_src"] = false;

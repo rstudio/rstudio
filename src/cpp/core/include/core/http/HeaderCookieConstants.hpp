@@ -44,6 +44,7 @@ constexpr const char* kRStudioRpcRefreshAuthCreds = "X-RStudio-Refresh-Auth-Cred
 constexpr const char* kRStudioSessionRequiredHeader = "X-RStudio-Session-Required";
 constexpr const char* kServerRpcSecretHeader = "X-RS-Session-Server-RPC-Secret";
 constexpr const char* kSessionOriginalUri = "X-RStudio-Session-Original-Uri";
+constexpr const char* kSessionPostbackHeader = "X-RStudio-Session-Postback";
 constexpr const char* kVirtualPathHeader = "X-RStudio-Virtual-Path";
 
 #endif // SERVER_CORE_HTTP_HEADER_CONSTANTS_HPP

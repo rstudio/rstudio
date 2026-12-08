@@ -436,7 +436,9 @@ TEST(DateTimeTest, RejectBadZoneStrings)
       const bool parsed = parseUtcTimeFromZoneString(testCase.input, &result);
       EXPECT_EQ(parsed, std::string(testCase.expected).size() > 0);
       if (parsed)
+      {
          EXPECT_EQ(boost::posix_time::to_iso_extended_string(result), testCase.expected);
+      }
    }
 }
 

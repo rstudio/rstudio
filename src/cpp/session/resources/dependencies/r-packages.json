@@ -256,7 +256,7 @@
             "source": false
         },
         "rsconnect": {
-            "version": "1.3.1",
+            "version": "1.4.2",
             "location": "cran",
             "source": true
         },

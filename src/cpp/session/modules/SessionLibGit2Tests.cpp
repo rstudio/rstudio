@@ -46,7 +46,17 @@ protected:
       repoDir_.ensureDirectory();
 
       git_repository* repo = nullptr;
-      git_repository_init(&repo, repoDir_.getAbsolutePath().c_str(), 0);
+      ASSERT_EQ(git_repository_init(&repo, repoDir_.getAbsolutePath().c_str(), 0), 0);
+
+      // the global ignore rules of whoever runs the tests would otherwise
+      // decide what is ignored here
+      FilePath excludes = repoDir_.completeChildPath(".git/info/no-excludes");
+      ASSERT_FALSE(writeStringToFile(excludes, ""));
+      git_config* config = nullptr;
+      ASSERT_EQ(git_repository_config(&config, repo), 0);
+      EXPECT_EQ(git_config_set_string(config, "core.excludesfile", excludes.getAbsolutePath().c_str()), 0);
+      git_config_free(config);
+
       git_repository_free(repo);
 
       FilePath gitignore = repoDir_.completeChildPath(".gitignore");
@@ -108,6 +118,32 @@ TEST_F(LibGit2Test, NonRepoNotOpen)
    EXPECT_FALSE(git.isIgnored("anything"));
 
    noRepoDir.removeIfExists();
+}
+
+TEST_F(LibGit2Test, Sha256RepositoryIsOpened)
+{
+   // the libgit2 that RStudio bundles has to read these; a system one before
+   // 2.0 only does when it was built to
+#if !defined(RSTUDIO_LIBGIT2_BUNDLED) && !defined(GIT_EXPERIMENTAL_SHA256)
+   GTEST_SKIP() << "this libgit2 was built without SHA-256 support";
+#endif
+
+   // what 'git init --object-format=sha256' writes: the object format is an
+   // extension, and extensions need repository format version 1.
+   // https://github.com/rstudio/rstudio/issues/19956
+   git_repository* repo = nullptr;
+   ASSERT_EQ(git_repository_open(&repo, repoDir_.getAbsolutePath().c_str()), 0);
+   git_config* config = nullptr;
+   ASSERT_EQ(git_repository_config(&config, repo), 0);
+   EXPECT_EQ(git_config_set_int32(config, "core.repositoryformatversion", 1), 0);
+   EXPECT_EQ(git_config_set_string(config, "extensions.objectformat", "sha256"), 0);
+   git_config_free(config);
+   git_repository_free(repo);
+
+   Git git(repoDir_);
+   ASSERT_TRUE(git.isOpen());
+   EXPECT_TRUE(git.isIgnored("build/"));
+   EXPECT_FALSE(git.isIgnored("src/"));
 }
 
 } // namespace tests

@@ -32,10 +32,10 @@ public class RSConnectActionEvent extends GwtEvent<RSConnectActionEvent.Handler>
 
    public static final GwtEvent.Type<RSConnectActionEvent.Handler> TYPE = new GwtEvent.Type<>();
    
-   public static RSConnectActionEvent ConfigureAppEvent(String path)
+   public static RSConnectActionEvent ConfigureAppEvent(String path, int contentType)
    {
-      return new RSConnectActionEvent(ACTION_TYPE_CONFIGURE, 
-            RSConnect.CONTENT_TYPE_APP, path, null, null, null, null);
+      return new RSConnectActionEvent(ACTION_TYPE_CONFIGURE,
+            contentType, path, null, null, null, null);
    }
 
    public static RSConnectActionEvent DeployAppEvent(String path, 
@@ -74,18 +74,47 @@ public class RSConnectActionEvent extends GwtEvent<RSConnectActionEvent.Handler>
             selfContainedDesc, null, fromPrevious);
    }
 
+   /**
+    * @param fromPrevious The deployment picked to republish to; null to
+    *   republish to the API's most recent deployment, if it has one.
+    * @param deploymentsPath The directory whose deployments fromPrevious
+    *   was picked from.
+    */
    public static RSConnectActionEvent DeployAPIEvent(String path, 
-         int contentType, RSConnectDeploymentRecord fromPrevious)
+         int contentType, RSConnectDeploymentRecord fromPrevious,
+         String deploymentsPath)
    {
       return new RSConnectActionEvent(ACTION_TYPE_DEPLOY, 
-            contentType, path, null, null, null, fromPrevious);
+            contentType, path, null, null, null, fromPrevious, deploymentsPath);
    }
  
+   /**
+    * Publishes the API as new content, whatever deployments it already has.
+    */
+   public static RSConnectActionEvent DeployAPIToNewDestinationEvent(
+         String path, int contentType)
+   {
+      RSConnectActionEvent event = DeployAPIEvent(path, contentType, null, null);
+      event.newDestination_ = true;
+      return event;
+   }
+
    private RSConnectActionEvent(int action, int contentType, String path, 
                                String htmlFile, String selfContainedDesc, 
                                RenderedDocPreview fromPreview,
                                RSConnectDeploymentRecord fromPrevious)
    {
+      this(action, contentType, path, htmlFile, selfContainedDesc,
+            fromPreview, fromPrevious, null);
+   }
+
+   private RSConnectActionEvent(int action, int contentType, String path, 
+                               String htmlFile, String selfContainedDesc, 
+                               RenderedDocPreview fromPreview,
+                               RSConnectDeploymentRecord fromPrevious,
+                               String deploymentsPath)
+   {
+      deploymentsPath_ = deploymentsPath;
       action_ = action;
       contentType_ = contentType;
       path_ = path;
@@ -122,6 +151,16 @@ public class RSConnectActionEvent extends GwtEvent<RSConnectActionEvent.Handler>
       return fromPrevious_;
    }
    
+   public String getDeploymentsPath()
+   {
+      return deploymentsPath_;
+   }
+
+   public boolean isNewDestination()
+   {
+      return newDestination_;
+   }
+   
    public int getContentType()
    {
       return contentType_;
@@ -156,6 +195,8 @@ public class RSConnectActionEvent extends GwtEvent<RSConnectActionEvent.Handler>
    private final RenderedDocPreview docPreview_;
    private final int action_;
    private final RSConnectDeploymentRecord fromPrevious_;
+   private final String deploymentsPath_;
+   private boolean newDestination_ = false;
    private final int contentType_;
    private final String htmlFile_;
    private final String description_;

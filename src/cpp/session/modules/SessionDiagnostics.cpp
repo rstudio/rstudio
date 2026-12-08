@@ -852,7 +852,7 @@ Error lintRSourceDocument(const json::JsonRpcRequest& request,
    SEXP envirsSEXP = R_NilValue;
    Error detachError = r::exec::RFunction(".rs.detachConflicts")
          .call(&envirsSEXP, &protect);
-   if (error)
+   if (detachError)
       LOG_ERROR(detachError);
 
    // if this succeeded, then re-attach it after

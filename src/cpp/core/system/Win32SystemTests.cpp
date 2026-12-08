@@ -437,6 +437,28 @@ TEST(Win32SystemTest, LongPathNamePassesThroughMissingPaths)
    ASSERT_EQ(missing, file_utils::longPathName(missing));
 }
 
+// A UNC path is classified from its text alone, so the server need not exist.
+// FilePath normally holds the forward-slash form, which is what a project's
+// directory arrives as.
+TEST(Win32SystemTest, IsRemotePathRecognizesUncPathsWithEitherSeparator)
+{
+   EXPECT_TRUE(isRemotePath(FilePath("\\\\server\\share\\project")));
+   EXPECT_TRUE(isRemotePath(FilePath("//server/share/project")));
+   EXPECT_TRUE(isRemotePath(FilePath("//server/share$/project/sub dir")));
+   EXPECT_TRUE(isRemotePath(FilePath(L"//server/share/project")));
+}
+
+TEST(Win32SystemTest, IsRemotePathIsFalseForLocalPaths)
+{
+   std::string windir;
+   ASSERT_FALSE(expandEnvironmentVariables("%windir%", &windir));
+
+   FilePath windirPath(windir);
+   EXPECT_FALSE(isRemotePath(windirPath));
+   EXPECT_FALSE(isRemotePath(FilePath(windirPath.getAbsolutePath())));
+   EXPECT_FALSE(isRemotePath(FilePath()));
+}
+
 TEST(Win32SystemTest, WindowsArchitectureBitnessAssumptions)
 {
    std::string windir;

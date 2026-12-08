@@ -943,7 +943,7 @@ void ensureDatabaseUser(const std::string& username)
 boost::shared_ptr<UserSession> UserSession::createUserSession(const std::string& username)
 {
    boost::shared_ptr<UserSession> pUserSession;
-   int activeSessions;
+   int activeSessions = 0;
    RECURSIVE_LOCK_MUTEX(s_mutex)
    {
       pUserSession = UserSession::lookupUserSession(username);
@@ -1052,7 +1052,7 @@ boost::shared_ptr<UserSession> UserSession::getOrCreateUserSession(const std::st
 
 void UserSession::removeUserSession(const std::string& username)
 {
-   int activeSessions;
+   int activeSessions = 0;
    RECURSIVE_LOCK_MUTEX(s_mutex)
    {
       s_userSessions.erase(username);

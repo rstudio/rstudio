@@ -20,11 +20,13 @@ import path from 'path';
 
 import {
   ElectronFlagsConfig,
+  FileDialogInputs,
   kOzonePlatformFromConfigSwitch,
   loadElectronFlags,
   OzonePlatformInputs,
   parseElectronFlags,
   planOzoneRelaunch,
+  xdgPortalRequiredVersion,
 } from '../../../src/main/electron-flags';
 
 const kFromConfig = `--${kOzonePlatformFromConfigSwitch}`;
@@ -49,6 +51,15 @@ function plan(inputs: Partial<OzonePlatformInputs>) {
     chromiumArguments: '',
     config: undefined,
     isPackaged: true,
+    ...inputs,
+  });
+}
+
+function portalVersion(inputs: Partial<FileDialogInputs>) {
+  return xdgPortalRequiredVersion({
+    platform: 'linux',
+    currentDesktop: '',
+    hasRequiredVersionSwitch: false,
     ...inputs,
   });
 }
@@ -227,6 +238,30 @@ describe('Electron flags', () => {
 
       assert.isUndefined(result.relaunchArgs);
       assert.include(result.message, 'development build');
+    });
+  });
+
+  describe('File dialogs', () => {
+    // https://github.com/rstudio/rstudio/issues/19908
+    it('requires a portal version no portal has when there is no desktop session', () => {
+      // the largest value Electron can read: a 32-bit unsigned integer
+      assert.strictEqual(portalVersion({ currentDesktop: '' }), '4294967295');
+    });
+
+    it('leaves the portal in use within a desktop session', () => {
+      for (const currentDesktop of ['GNOME', 'ubuntu:GNOME', 'KDE', 'sway']) {
+        assert.isUndefined(portalVersion({ currentDesktop }), currentDesktop);
+      }
+    });
+
+    it('leaves a required version set by the user alone', () => {
+      assert.isUndefined(portalVersion({ hasRequiredVersionSwitch: true }));
+    });
+
+    it('applies only on Linux', () => {
+      for (const platform of ['darwin', 'win32'] as const) {
+        assert.isUndefined(portalVersion({ platform }), platform);
+      }
     });
   });
 });

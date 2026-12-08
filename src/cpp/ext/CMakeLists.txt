@@ -330,9 +330,9 @@ dependency(LIBGIT2
    DEPNAME    "libgit2"
    COMMENT    "libgit2 is a portable, pure C implementation of the Git core methods."
    LICENSE    "GPL-2.0 WITH linking-exception"
-   VERSION    "1.9.2"
+   VERSION    "1.9.7"
    REPOSITORY "https://github.com/libgit2/libgit2"
-   REVISION   "ca225744b992bf2bf24e9a2eb357ddef78179667" # pragma: allowlist secret
+   REVISION   "49e408b3208bc3093757a1c2db938d3590f3f412" # pragma: allowlist secret
 )
 
 # Snapshot global settings before libgit2 overrides, so restore_global_settings()
@@ -349,6 +349,19 @@ set(USE_ICONV OFF CACHE BOOL "" FORCE)
 set(USE_NTLMCLIENT OFF CACHE BOOL "" FORCE)
 set(USE_BUNDLED_ZLIB OFF CACHE BOOL "" FORCE)
 
+# Read repositories whose objects are named by SHA-256, as created by
+# 'git init --object-format=sha256'. libgit2 1.x only does so as an
+# "experimental" feature; without it such a repository fails to open, and is
+# then treated as if it had no ignore rules (rstudio/rstudio#19956). libgit2
+# 2.0 reads them unconditionally, and has no such option.
+#
+# Besides the code that reads these repositories, the option changes libgit2's
+# API (git_oid grows, and some functions take an object format), and the names
+# of what it builds (libgit2-experimental, git2-experimental.h). So whatever
+# includes its headers has to be compiled with GIT_EXPERIMENTAL_SHA256 as
+# well; see libgit2package below.
+set(EXPERIMENTAL_SHA256 ON CACHE BOOL "" FORCE)
+
 # libgit2 defaults to the static CRT with MSVC, and writes its CRT flag into
 # its own compiler flags; use the DLL runtime that the rest of the build uses
 # (CMAKE_MSVC_RUNTIME_LIBRARY, see cmake/compiler.cmake), so the two agree
@@ -363,9 +376,9 @@ if(NOT MSVC)
    set(LIBGIT2_CFLAGS "-D_GNU_SOURCE")
 endif()
 
-# Choose libgit2's regex backend. On Windows we use the bundled PCRE ("builtin"),
+# Choose libgit2's regex backend. On Windows we use the bundled PCRE2 ("builtin"),
 # matching libgit2's own auto-detected default there. On Unix we use the libc
-# POSIX backend ("regcomp"), which avoids statically linking a private PCRE into
+# POSIX backend ("regcomp"), which avoids statically linking a private PCRE2 into
 # rsession.
 #
 # We deliberately avoid "regcomp_l": although libgit2's docs call it the default
@@ -378,14 +391,15 @@ endif()
 # present in glibc (it is also libgit2's own fallback on iOS) and needs no header
 # that modern glibc has dropped.
 #
-# The "builtin" backend compiles a private, UTF-less copy of PCRE1 into rsession.
-# On ELF platforms that copy's symbols (pcre_compile, pcre_exec, ...) would land
+# The "builtin" backend compiles a private copy of PCRE2 into rsession. On ELF
+# platforms that copy's symbols (pcre2_compile_8, pcre2_match_8, ...) would land
 # in rsession's dynamic symbol table (rsession is linked with --export-dynamic so
-# libR.so can resolve callbacks against it) and interpose the system PCRE that an
-# R built --with-pcre1 uses, breaking any perl = TRUE regex that requests UTF mode.
-# See rstudio/rstudio#17841. Selecting regcomp on Unix sidesteps this entirely;
-# the visibility guard further below keeps "builtin" safe should it ever be used
-# on an ELF platform.
+# libR.so can resolve callbacks against it) and interpose the system PCRE2 that
+# R runs perl = TRUE regexes with. See rstudio/rstudio#17841, where the copy was
+# the UTF-less PCRE1 that libgit2 bundled before 1.9.5, and broke those regexes
+# in UTF mode for an R built --with-pcre1. Selecting regcomp on Unix sidesteps
+# this entirely; the visibility guard further below keeps "builtin" safe should
+# it ever be used on an ELF platform.
 if(WIN32)
    set(REGEX_BACKEND "builtin" CACHE STRING "" FORCE)
 else()
@@ -563,20 +577,6 @@ if(WIN32)
 endif()
 
 
-if(LIBGIT2_BINARY_DIR)
-   # libgit2's src/libgit2/CMakeLists.txt uses FILE(WRITE) to produce git2.h in
-   # the build tree.  Unlike configure_file(), FILE(WRITE) unconditionally updates
-   # the timestamp even when the content is unchanged, which forces a full rebuild
-   # of every libgit2 source file on every configure.  Work around this by saving
-   # the old file (with its original timestamp) before the fetch and restoring it
-   # afterward when the content hasn't changed.
-   set(_LIBGIT2_GIT2_H "${LIBGIT2_BINARY_DIR}/include/git2.h")
-   if(EXISTS "${_LIBGIT2_GIT2_H}")
-      file(MD5 "${_LIBGIT2_GIT2_H}" _LIBGIT2_GIT2_H_MD5)
-      file(RENAME "${_LIBGIT2_GIT2_H}" "${_LIBGIT2_GIT2_H}.prev")
-   endif()
-endif()
-
 if(FETCHCONTENT_SOURCE_DIR_UTFCPP AND NOT FETCHCONTENT_SOURCE_DIR_UTF8CPP)
    # The fetch name was changed to the package name recently so catch prior uses
    message(FATAL_ERROR "To set the fetch location of UTF8CPP use -DFETCHCONTENT_SOURCE_DIR_UTF8CPP")
@@ -595,22 +595,32 @@ fetch(
    yaml-cpp              YAML_CPP)
 
 if(LIBGIT2_FETCHED)
-   if(EXISTS "${_LIBGIT2_GIT2_H}.prev")
-      if(EXISTS "${_LIBGIT2_GIT2_H}")
-         file(MD5 "${_LIBGIT2_GIT2_H}" _LIBGIT2_GIT2_H_MD5_NEW)
-         if(_LIBGIT2_GIT2_H_MD5 STREQUAL _LIBGIT2_GIT2_H_MD5_NEW)
-            file(REMOVE "${_LIBGIT2_GIT2_H}")
-            file(RENAME "${_LIBGIT2_GIT2_H}.prev" "${_LIBGIT2_GIT2_H}")
-         else()
-            file(REMOVE "${_LIBGIT2_GIT2_H}.prev")
-         endif()
-      else()
-         file(RENAME "${_LIBGIT2_GIT2_H}.prev" "${_LIBGIT2_GIT2_H}")
-      endif()
-   endif()
    target_include_directories(libgit2package INTERFACE
       "$<BUILD_INTERFACE:${LIBGIT2_SOURCE_DIR}/include>")
+
+   # The headers in libgit2's source tree are the ones for a build without
+   # experimental features (the header that says otherwise is generated for
+   # an installed libgit2), so tell the code that includes them which API the
+   # library was built with; see EXPERIMENTAL_SHA256 above
+   target_compile_definitions(libgit2package INTERFACE GIT_EXPERIMENTAL_SHA256=1)
+
+   # lets the tests tell this libgit2, which has to read SHA-256 repositories,
+   # from a system one, which may not have been built to
+   target_compile_definitions(libgit2package INTERFACE RSTUDIO_LIBGIT2_BUNDLED=1)
    add_library(libgit2::libgit2package ALIAS libgit2package)
+
+   # libgit2 inherits the diagnostics we enable for src/cpp as a whole, and
+   # reports dozens of warnings under them (and one under its own -Wall) that
+   # we cannot act on. Set on the target, so that these land after the options
+   # they turn off. Named one by one instead of a blanket -w, which would also
+   # hide an implicit function declaration: only a warning in the C90 that
+   # libgit2 builds as, and -w wins over -Werror=<warning> too
+   if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+      target_compile_options(libgit2 PRIVATE
+         -Wno-logical-op
+         -Wno-maybe-uninitialized
+         -Wno-null-dereference)
+   endif()
 endif()
 
 if(RSTUDIO_UNIT_TESTS_ENABLED)
@@ -625,18 +635,20 @@ restore_global_settings()
 
 
 # Regression guard for rstudio/rstudio#17841. When libgit2 uses its "builtin"
-# REGEX_BACKEND it creates a 'pcre' OBJECT target from a private, UTF-less copy
-# of PCRE1 that gets archived into rsession. On ELF platforms those symbols
-# would otherwise be exported from rsession (which is linked --export-dynamic)
-# and interpose the system PCRE that libR.so uses. We select regcomp on Unix
-# above so this target normally does not exist there, but if "builtin" is ever
-# used on an ELF platform, compiling it with hidden visibility keeps its symbols
-# out of the dynamic symbol table while still resolving libgit2's own (static)
-# calls at link time. PCRE_EXP_DECL is a bare 'extern' with no visibility
-# attribute, so -fvisibility=hidden suffices. (No-op on Windows: MSVC ignores
-# -fvisibility, and PE/COFF does not export static-lib symbols or interpose.)
-if(TARGET pcre)
-   set_target_properties(pcre PROPERTIES C_VISIBILITY_PRESET hidden)
+# REGEX_BACKEND it creates a 'pcre2' OBJECT target from a private copy of PCRE2
+# that gets archived into rsession. On ELF platforms those symbols would
+# otherwise be exported from rsession (which is linked --export-dynamic) and
+# interpose the system PCRE2 that libR.so uses. We select regcomp on Unix above
+# so this target normally does not exist there, but if "builtin" is ever used on
+# an ELF platform, compiling it with hidden visibility keeps its symbols out of
+# the dynamic symbol table while still resolving libgit2's own (static) calls at
+# link time. libgit2 defines PCRE2_EXP_DECL as empty for that copy, so there is
+# no visibility attribute and -fvisibility=hidden suffices. libgit2 passes that
+# flag to everything it compiles as well; this keeps us from depending on that.
+# (No-op on Windows: MSVC ignores -fvisibility, and PE/COFF does not export
+# static-lib symbols or interpose.)
+if(TARGET pcre2)
+   set_target_properties(pcre2 PROPERTIES C_VISIBILITY_PRESET hidden)
 endif()
 
 
@@ -658,7 +670,11 @@ if(WIN32)
    target_compile_options(rstudio-hunspell PRIVATE /wd4244 /wd4267)
    target_compile_options(rstudio-hunspell INTERFACE /wd4996)
 else()
-   target_compile_options(rstudio-hunspell PRIVATE -Wno-deprecated-declarations -Wno-sign-compare -Wno-unused-but-set-variable)
+   target_compile_options(rstudio-hunspell PRIVATE
+      -Wno-deprecated-declarations
+      -Wno-null-dereference
+      -Wno-sign-compare
+      -Wno-unused-but-set-variable)
 endif()
 
 

@@ -78,6 +78,8 @@ export namespace Ace {
 
   export interface Mode {
     codeModel?: CodeModel;
+    /** The mode's name, such as "mode/r". */
+    $id?: string;
   }
 
   // Methods on the EditSession (editor.session). Ace exposes many more --
@@ -98,6 +100,7 @@ export namespace Ace {
     // (e.g. an open raw string) save the tokenizer stack instead
     getState(row: number): string | string[];
     getTabString(): string;
+    getTabSize(): number;
     getTokens(row: number): unknown[];
     getTokenAt(row: number, column: number): unknown | null;
     getMarkers(inFront?: boolean): Record<string, unknown>;
@@ -143,10 +146,16 @@ export namespace Ace {
     isRowFullyVisible(row: number): boolean;
     find(needle: string): void;
     insert(text: string): void;
+    onPaste(text: string): void;
     navigateLineEnd(): void;
     navigateFileEnd(): void;
     selectAll(): void;
     execCommand(name: string): void;
+    /**
+     * 'gutterkeydown' fires once the gutter has finished acting on a key
+     * pressed while one of its controls held focus.
+     */
+    once(event: 'gutterkeydown', fn: () => void): void;
     exitMultiSelectMode(): void;
     inMultiSelectMode?: boolean;
     inVirtualSelectionMode?: boolean;

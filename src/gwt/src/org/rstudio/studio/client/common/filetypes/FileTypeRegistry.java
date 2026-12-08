@@ -206,6 +206,14 @@ public class FileTypeRegistry
                WordWrap.DEFAULT, false, false, false, false,
                false, false, false, false, false, false, false, false);
 
+   // CMake scripts, which can be run, and the listfiles of projects, which
+   // can't
+   public static final TextFileType CMAKE =
+         new CMakeFileType("cmake", "CMake", ".cmake", new ImageResource2x(ICONS.iconCmake2x()), true);
+
+   public static final TextFileType CMAKE_LISTS =
+         new CMakeFileType("cmake_lists", "CMake", ".txt", new ImageResource2x(ICONS.iconCmake2x()), false);
+
    public static final TextFileType COFFEE =
          new TextFileType("coffee", "Coffee", EditorLanguage.LANG_COFFEE, ".coffee", new ImageResource2x(ICONS.iconCoffee2x()),
                WordWrap.DEFAULT, false, false, false, false,
@@ -348,6 +356,7 @@ public class FileTypeRegistry
       register("CHANGELOG", TEXT, new ImageResource2x(icons.iconText2x()));
       register("CHANGES", TEXT, new ImageResource2x(icons.iconText2x()));
       register("CITATION", TEXT, new ImageResource2x(icons.iconText2x()));
+      register("CMakeLists.txt", CMAKE_LISTS, new ImageResource2x(icons.iconCmake2x()));
       register("COPYING", TEXT, new ImageResource2x(icons.iconText2x()));
       register("COPYING.LIB", TEXT, new ImageResource2x(icons.iconText2x()));
       register("Containerfile", DOCKERFILE, new ImageResource2x(icons.iconDockerfile2x()));
@@ -396,6 +405,7 @@ public class FileTypeRegistry
       register("*.cloj", CLOJURE, new ImageResource2x(icons.iconClojure2x()));
       register("*.clojure", CLOJURE, new ImageResource2x(icons.iconClojure2x()));
       register("*.cls", TEX, new ImageResource2x(icons.iconTex2x()));
+      register("*.cmake", CMAKE, new ImageResource2x(icons.iconCmake2x()));
       register("*.coffee", COFFEE, new ImageResource2x(icons.iconCoffee2x()));
       register("*.cpp", CPP, new ImageResource2x(icons.iconCpp2x()));
       register("*.cs", CSHARP, new ImageResource2x(icons.iconCsharp2x()));

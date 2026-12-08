@@ -90,6 +90,7 @@ namespace prefs {
 #define kAllowSourceColumns "allow_source_columns"
 #define kUseSpacesForTab "use_spaces_for_tab"
 #define kNumSpacesForTab "num_spaces_for_tab"
+#define kTabCharacterWidth "tab_character_width"
 #define kAutoDetectIndentation "auto_detect_indentation"
 #define kShowGitDiffGutter "show_git_diff_gutter"
 #define kShowMargin "show_margin"
@@ -675,6 +676,12 @@ public:
     */
    int numSpacesForTab();
    core::Error setNumSpacesForTab(int val);
+
+   /**
+    * The number of columns a tab character occupies in R and C/C++ files. When 0, a tab character is as wide as one level of indentation. When this differs from the number of spaces for Tab and spaces are not inserted for Tab, indentation in those files is written as tab characters followed by spaces.
+    */
+   int tabCharacterWidth();
+   core::Error setTabCharacterWidth(int val);
 
    /**
     * Whether to automatically detect indentation settings from file contents.

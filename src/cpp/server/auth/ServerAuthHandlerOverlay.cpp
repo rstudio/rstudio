@@ -41,6 +41,11 @@ bool isUserListCookieValid(const std::string& cookieValue)
    return true;
 }
 
+bool isRequestAuthenticated(const core::http::Request& request)
+{
+   return !getUserIdentifier(request, false).empty();
+}
+
 bool shouldShowUserLicenseWarning()
 {
    return false;

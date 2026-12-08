@@ -34,6 +34,10 @@ void formatRpcRequest(SEXP name,
                       SEXP args,
                       core::json::JsonRpcRequest* pRequest);
 
+// describes the error a response carries; empty if it carries none
+std::string jsonRpcResponseErrorMessage(core::json::JsonRpcResponse& response);
+
+// raises an R error for the error a response carries, if it carries one
 void raiseJsonRpcResponseError(core::json::JsonRpcResponse& response);
 
 void handleRpcRequest(const core::json::JsonRpcRequest& request,

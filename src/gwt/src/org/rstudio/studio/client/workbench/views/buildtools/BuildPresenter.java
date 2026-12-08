@@ -48,10 +48,13 @@ import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 import org.rstudio.studio.client.workbench.views.BasePresenter;
 import org.rstudio.studio.client.workbench.views.buildtools.events.BuildCompletedEvent;
 import org.rstudio.studio.client.workbench.views.buildtools.events.BuildErrorsEvent;
+import org.rstudio.studio.client.workbench.views.buildtools.events.BuildMakeTargetEvent;
 import org.rstudio.studio.client.workbench.views.buildtools.events.BuildOutputEvent;
 import org.rstudio.studio.client.workbench.views.buildtools.events.BuildRenderSubTypeEvent;
 import org.rstudio.studio.client.workbench.views.buildtools.events.BuildServeSubTypeEvent;
 import org.rstudio.studio.client.workbench.views.buildtools.events.BuildStartedEvent;
+import org.rstudio.studio.client.workbench.views.buildtools.model.BuildConfigureContext;
+import org.rstudio.studio.client.workbench.views.buildtools.model.BuildMakeTargets;
 import org.rstudio.studio.client.workbench.views.buildtools.model.BuildServerOperations;
 import org.rstudio.studio.client.workbench.views.buildtools.model.BuildState;
 import org.rstudio.studio.client.workbench.views.console.events.SendToConsoleEvent;
@@ -94,6 +97,7 @@ public class BuildPresenter extends BasePresenter
         
       HandlerRegistration addBuildRenderSubTypeHandler(BuildRenderSubTypeEvent.Handler handler);
       HandlerRegistration addBuildServeSubTypeHandler(BuildServeSubTypeEvent.Handler handler);
+      HandlerRegistration addBuildMakeTargetHandler(BuildMakeTargetEvent.Handler handler);
       
 
       HasClickHandlers stopButton();
@@ -264,6 +268,10 @@ public class BuildPresenter extends BasePresenter
       view_.addBuildRenderSubTypeHandler(event -> {
          startBuild("build-all", event.getSubType());
       });
+
+      view_.addBuildMakeTargetHandler(event -> {
+         startBuild("make-target", event.getTarget());
+      });
   
    
 
@@ -311,7 +319,122 @@ public class BuildPresenter extends BasePresenter
 
    void onBuildAll()
    {
-      startBuild("build-all");
+      if (!session_.getSessionInfo().getBuildToolsConfigure())
+      {
+         startBuild("build-all");
+         return;
+      }
+
+      // the makefile of a configure-based project doesn't exist until
+      // configure has run, so offer to run it rather than failing the build
+      server_.getBuildConfigureContext("", new SimpleRequestCallback<BuildConfigureContext>()
+      {
+         @Override
+         public void onResponseReceived(BuildConfigureContext context)
+         {
+            if (context.isConfigured())
+            {
+               startBuild("build-all");
+               return;
+            }
+
+            globalDisplay_.showYesNoMessage(
+                  GlobalDisplay.MSG_QUESTION,
+                  constants_.configureProjectCaption(),
+                  constants_.projectNotConfiguredMessage(context.getBuildDir()),
+                  () -> showConfigureDialog(context),
+                  true);
+         }
+      });
+   }
+
+   void onConfigureBuild()
+   {
+      server_.getBuildConfigureContext("", new SimpleRequestCallback<BuildConfigureContext>()
+      {
+         @Override
+         public void onResponseReceived(BuildConfigureContext context)
+         {
+            showConfigureDialog(context);
+         }
+      });
+   }
+
+   void onMakeInstall()
+   {
+      startBuild("make-install");
+   }
+
+   void onMakeTarget()
+   {
+      server_.getBuildMakeTargets(new SimpleRequestCallback<BuildMakeTargets>()
+      {
+         @Override
+         public void onResponseReceived(BuildMakeTargets targets)
+         {
+            new MakeTargetDialog(
+                  targets.getRecent(),
+                  targets.getTargets(),
+                  target -> startBuild("make-target", target)).showModal();
+         }
+      });
+   }
+
+   private void showConfigureDialog(BuildConfigureContext context)
+   {
+      new ConfigureBuildDialog(
+            context.getBuildDir(),
+            context.getArgs(),
+            input -> confirmConfigure(input)).showModal();
+   }
+
+   // Running configure again in a directory which is already configured
+   // replaces its configuration (and typically forces a full rebuild), so
+   // let the user adopt such a directory as it is instead.
+   private void confirmConfigure(ConfigureBuildDialog.Input input)
+   {
+      server_.getBuildConfigureContext(
+            input.getBuildDir(),
+            new SimpleRequestCallback<BuildConfigureContext>()
+      {
+         @Override
+         public void onResponseReceived(BuildConfigureContext context)
+         {
+            if (!context.isConfigured())
+            {
+               saveConfigureOptions(input, true);
+               return;
+            }
+
+            globalDisplay_.showYesNoMessage(
+                  GlobalDisplay.MSG_QUESTION,
+                  constants_.configureProjectCaption(),
+                  constants_.alreadyConfiguredMessage(context.getBuildDir()),
+                  true,
+                  () -> saveConfigureOptions(input, true),
+                  () -> saveConfigureOptions(input, false),
+                  null,
+                  constants_.configureAgainLabel(),
+                  constants_.useExistingConfigurationLabel(),
+                  false);
+         }
+      });
+   }
+
+   private void saveConfigureOptions(ConfigureBuildDialog.Input input, boolean runConfigure)
+   {
+      server_.setBuildConfigureOptions(
+            input.getBuildDir(),
+            input.getArgs(),
+            new SimpleRequestCallback<Void>()
+      {
+         @Override
+         public void onResponseReceived(Void response)
+         {
+            if (runConfigure)
+               startBuild("configure");
+         }
+      });
    }
 
    void onBuildIncremental()

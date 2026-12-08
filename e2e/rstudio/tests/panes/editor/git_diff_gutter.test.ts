@@ -3065,20 +3065,12 @@ test.describe.serial('Git diff markers in the editor gutter (#2846)', () => {
       );
     // (the gutter cell of the given row, once its widget shows the fold closed:
     // the cells are re-rendered after a fold changes)
-    const expandInBase = async (row: number) => {
-      const widget = base
+    const expandInBase = (row: number) =>
+      base
         .locator('.ace_gutter-cell')
         .filter({ hasText: new RegExp(`^\\s*${row + 1}\\s*$`) })
-        .locator('.ace_fold-widget.ace_closed');
-      const foldedAt = async () => (await folds(base)).some((fold) => fold.row === row);
-      // (Ace re-renders the gutter cells after a fold changes; a click that
-      // lands on a cell being replaced is lost, so it is made again)
-      for (let attempt = 0; attempt < 2 && (await foldedAt()); attempt++) {
-        await expect(widget).toBeVisible();
-        await widget.click();
-        await expect.poll(foldedAt, { timeout: 2000 }).toBe(false).catch(() => undefined);
-      }
-    };
+        .locator('.ace_fold-widget.ace_closed')
+        .click();
 
     try {
       await expect.poll(() => viewLines(base), { timeout: 30000 }).toEqual([...seed, '']);

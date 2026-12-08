@@ -28,6 +28,7 @@
 #include <openssl/buffer.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
+#include <openssl/rand.h>
 #include <openssl/rsa.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
@@ -182,6 +183,98 @@ TEST(CryptoTest, RsaSigningVerificationRoundtrip)
    ASSERT_EQ(0u, pub.rfind("-----BEGIN PUBLIC KEY-----", 0));
    ASSERT_EQ(0u, priv.rfind("-----BEGIN PRIVATE KEY-----", 0));  // pragma: allowlist secret
    EXPECT_EQ(kRsaKeySizeBits / 8, sig.size());
+}
+
+// RFC 4231, test case 2
+TEST(CryptoTest, HmacSha2MatchesKnownAnswer)
+{
+   std::string key = "Jefe";
+   std::string data = "what do ya want for nothing?";
+   std::vector<unsigned char> expected = {
+      0x5b, 0xdc, 0xc1, 0x46, 0xbf, 0x60, 0x75, 0x4e, 0x6a, 0x04, 0x24, 0x26,
+      0x08, 0x95, 0x75, 0xc7, 0x5a, 0x00, 0x3f, 0x08, 0x9d, 0x27, 0x39, 0x83,
+      0x9d, 0xec, 0x58, 0xb9, 0x64, 0xec, 0x38, 0x43
+   };
+
+   std::vector<unsigned char> hmac;
+   ASSERT_FALSE(core::system::crypto::HMAC_SHA2(data, key, &hmac));
+   EXPECT_EQ(expected, hmac);
+
+   std::vector<unsigned char> keyBytes(key.begin(), key.end());
+   ASSERT_FALSE(core::system::crypto::HMAC_SHA2(data, keyBytes, &hmac));
+   EXPECT_EQ(expected, hmac);
+
+   // the whole of the data is hashed, past a NUL byte
+   std::vector<unsigned char> withNul, withoutNul;
+   ASSERT_FALSE(core::system::crypto::HMAC_SHA2(std::string("a\0b", 3), key, &withNul));
+   ASSERT_FALSE(core::system::crypto::HMAC_SHA2(std::string("a"), key, &withoutNul));
+   EXPECT_NE(withNul, withoutNul);
+}
+
+// RAND_set_rand_method is how to make the generator fail, and OpenSSL built
+// without its deprecated API has no such function.
+#ifndef OPENSSL_NO_DEPRECATED_3_0
+
+namespace {
+
+int failingRandBytes(unsigned char*, int)
+{
+   return -1;
+}
+
+int failingRandStatus()
+{
+   return 0;
+}
+
+} // anonymous namespace
+
+TEST(CryptoTest, RandomReportsGeneratorFailure)
+{
+#if defined(__GNUC__) || defined(__clang__)
+# pragma GCC diagnostic push
+# pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+
+   RAND_METHOD failing = {};
+   failing.bytes = failingRandBytes;
+   failing.pseudorand = failingRandBytes;
+   failing.status = failingRandStatus;
+
+   const RAND_METHOD* pPrevious = RAND_get_rand_method();
+   ASSERT_EQ(1, RAND_set_rand_method(&failing));
+
+   std::vector<unsigned char> data;
+   Error error = core::system::crypto::random(32, data);
+
+   RAND_set_rand_method(pPrevious);
+
+#if defined(__GNUC__) || defined(__clang__)
+# pragma GCC diagnostic pop
+#endif
+
+   // nothing that could be taken for random bytes comes back
+   EXPECT_TRUE(error);
+   EXPECT_TRUE(data.empty());
+
+   ASSERT_FALSE(core::system::crypto::random(32, data));
+   EXPECT_EQ(32u, data.size());
+}
+
+#endif // OPENSSL_NO_DEPRECATED_3_0
+
+TEST(CryptoTest, ConstantTimeEqualsComparesBytes)
+{
+   using core::system::crypto::constantTimeEquals;
+
+   EXPECT_TRUE(constantTimeEquals("", ""));
+   EXPECT_TRUE(constantTimeEquals("signature", "signature"));
+   EXPECT_TRUE(constantTimeEquals(std::string("a\0b", 3), std::string("a\0b", 3)));
+
+   EXPECT_FALSE(constantTimeEquals("signature", "signaturf"));
+   EXPECT_FALSE(constantTimeEquals("signature", "signatur"));
+   EXPECT_FALSE(constantTimeEquals("", "signature"));
+   EXPECT_FALSE(constantTimeEquals(std::string("a\0b", 3), std::string("a\0c", 3)));
 }
 
 TEST(CryptoTest, Sha256Hashing)

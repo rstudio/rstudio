@@ -190,6 +190,11 @@ oop.inherits(Mode, TextMode);
          return this.$cpp_outdent.autoOutdent(state, doc, row);
    };
 
+   // opts in to the indent size, as mode/r does
+   this.allowsMixedIndent = function() {
+      return true;
+   };
+
    this.$transformAction = this.transformAction;
    this.transformAction = function(state, action, editor, session, param) {
       state = Utils.primaryState(state);

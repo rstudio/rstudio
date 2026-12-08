@@ -48,7 +48,7 @@ var $alignCase                 = true; // case 'a':
       if (typeof predicate !== "function" || predicate(oldIndent, newIndent)) {
          doc.replace(
             new Range(rowTo, 0, rowTo, oldIndent.length),
-            newIndent + extraIndent
+            session.normalizeIndent(newIndent + extraIndent)
          );
       }
       
@@ -102,11 +102,13 @@ var $alignCase                 = true; // case 'a':
 
             var doc = session.getDocument();
             var oldIndent = this.$getIndent(line);
-            var newIndent = new Array(index + 1).join(" ");
+            // the token's column on the screen, which a tab in front of
+            // it makes more than its index
+            var newIndent = this.codeModel.$alignTo(prevLine, index);
 
             doc.replace(
                new Range(row, 0, row, oldIndent.length),
-               newIndent
+               session.normalizeIndent(newIndent)
             );
 
             return true;
