@@ -473,7 +473,9 @@ TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirIsCreatedWritableByAllWithStic
    ASSERT_FALSE(initializeSharedStreamDir(streamPath_, { ::geteuid() }));
 
    EXPECT_TRUE(streamPath_.isDirectory());
-   EXPECT_EQ(permissionsOf(streamPath_), kWritableByAll | S_ISVTX);
+
+   // setgid aside: on some systems a new directory inherits it from its parent
+   EXPECT_EQ(permissionsOf(streamPath_) & ~S_ISGID, kWritableByAll | S_ISVTX);
 }
 
 TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirLeftWithoutStickyBitGetsOne)
@@ -483,6 +485,18 @@ TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirLeftWithoutStickyBitGetsOne)
    ASSERT_FALSE(initializeSharedStreamDir(streamPath_, { ::geteuid() }));
 
    EXPECT_EQ(permissionsOf(streamPath_), kWritableByAll | S_ISVTX);
+}
+
+TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirKeepsSetgidWhenItGetsStickyBit)
+{
+   makeDirWritableByAll(streamPath_);
+   ASSERT_EQ(::chmod(streamPath_.getAbsolutePath().c_str(), kWritableByAll | S_ISGID), 0);
+   if (permissionsOf(streamPath_) != (kWritableByAll | S_ISGID))
+      GTEST_SKIP() << "this user cannot set setgid on a directory here";
+
+   ASSERT_FALSE(initializeSharedStreamDir(streamPath_, { ::geteuid() }));
+
+   EXPECT_EQ(permissionsOf(streamPath_), kWritableByAll | S_ISGID | S_ISVTX);
 }
 
 TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirOfUntrustedOwnerIsRefused)

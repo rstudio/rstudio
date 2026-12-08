@@ -151,23 +151,9 @@ inline Error initializeSharedStreamDir(
    }
 
    // An owner the directory has just been taken from could, until then, still
-   // change its mode, or move it and put another directory at the path. So
-   // read the mode only now, and then confirm where the path leads.
-   if (::fstat(fd, &info) == -1)
-   {
-      Error error = systemError(errno, ERROR_LOCATION);
-      error.addProperty("path", streamDir);
-      return error;
-   }
-
-   const mode_t sharedMode = S_ISVTX | S_IRWXU | S_IRWXG | S_IRWXO;
-   if ((info.st_mode & sharedMode) != sharedMode && ::fchmod(fd, sharedMode) == -1)
-   {
-      Error error = systemError(errno, ERROR_LOCATION);
-      error.addProperty("path", streamDir);
-      return error;
-   }
-
+   // move it and put another directory at the path, or change its mode. So
+   // confirm where the path leads before opening the directory to all users,
+   // and read its mode only now.
    struct stat pathInfo;
    if (::lstat(path.c_str(), &pathInfo) == -1)
    {
@@ -183,6 +169,24 @@ inline Error initializeSharedStreamDir(
       error.addProperty("description",
                         "The stream directory was replaced while it was being "
                         "checked; start again");
+      return error;
+   }
+
+   if (::fstat(fd, &info) == -1)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      return error;
+   }
+
+   // keeps setgid, which an administrator may rely on for the group of what
+   // is created here
+   const mode_t sharedMode = S_ISVTX | S_IRWXU | S_IRWXG | S_IRWXO;
+   if ((info.st_mode & sharedMode) != sharedMode &&
+       ::fchmod(fd, (info.st_mode & S_ISGID) | sharedMode) == -1)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
       return error;
    }
 
