@@ -76,6 +76,7 @@ enum Code {
    Conflict = 409,
    ContentTooLarge = 413,
    RangeNotSatisfiable = 416,
+   RequestHeaderFieldsTooLarge = 431,
    InternalServerError = 500 ,
    NotImplemented = 501, 
    BadGateway = 502,
@@ -271,7 +272,8 @@ public:
 
    void setStreamFile(const FilePath& filePath,
                       const Request& request,
-                      std::streamsize buffSize = 65536);
+                      std::streamsize buffSize = 65536,
+                      bool allowCompression = true);
 
    Error setBody(const FilePath& filePath, std::streamsize buffSize = 512)
    {

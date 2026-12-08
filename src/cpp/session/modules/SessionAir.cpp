@@ -23,6 +23,7 @@
 #include <core/Exec.hpp>
 #include <core/FileInfo.hpp>
 #include <core/FileSerializer.hpp>
+#include <core/FileUtils.hpp>
 #include <core/system/FileChangeEvent.hpp>
 
 #include <r/RExec.hpp>
@@ -167,7 +168,9 @@ FilePath findAirTomlPath(const core::FilePath& documentPath)
       if (count <= 2)
          return FilePath();
 
-      parentPath = parentPath.getParent();
+      parentPath = file_utils::parentForUpwardSearch(parentPath);
+      if (parentPath.isEmpty())
+         return FilePath();
    }
 }
 

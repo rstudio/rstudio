@@ -167,6 +167,8 @@ public class ProjectPreferencesDialog extends PreferencesDialogBase<RProjectOpti
                                            config.getUseSpacesForTab());
                 uiPrefs.numSpacesForTab().setProjectValue(
                                            config.getNumSpacesForTab());
+                uiPrefs.tabCharacterWidth().setProjectValue(
+                                           config.getTabCharacterWidth());
                 uiPrefs.autoAppendNewline().setProjectValue(
                                            config.getAutoAppendNewline());
                 uiPrefs.stripTrailingWhitespace().setProjectValue(

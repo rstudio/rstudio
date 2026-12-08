@@ -517,6 +517,8 @@ public interface PrefsConstants extends com.google.gwt.i18n.client.Messages {
     String editingProgressMessage();
     String editingCancelShortcuts();
     String editingTabWidthLabel();
+    String editingTabCharacterWidthLabel();
+    String editingTabCharacterWidthDesc();
     String editorScrollMultiplier();
     String editorScrollMultiplierDesc();
     String editingAutoDetectIndentationLabel();

@@ -123,6 +123,11 @@ public:
          boost::shared_ptr<AsyncConnectionImpl<SocketType> >,
          http::Request*)> HeadersParsedHandler;
 
+   // Returns the response to refuse the request with, or null to admit it.
+   typedef boost::function<boost::shared_ptr<http::Response>(
+         boost::shared_ptr<AsyncConnectionImpl<SocketType> >,
+         http::Request*)> AdmissionHandler;
+
 public:
    AsyncConnectionImpl(boost::asio::io_context& ioContext,
                        boost::shared_ptr<boost::asio::ssl::context> sslContext,
@@ -131,13 +136,15 @@ public:
                        const Handler& onRequestParsed,
                        const ClosedHandler& onClosed,
                        const RequestFilter& requestFilter = RequestFilter(),
-                       const ResponseFilter& responseFilter = ResponseFilter())
+                       const ResponseFilter& responseFilter = ResponseFilter(),
+                       const AdmissionHandler& admissionHandler = AdmissionHandler())
       : ioContext_(ioContext),
         onHeadersParsed_(onHeadersParsed),
         onRequestParsed_(onRequestParsed),
         onClosed_(onClosed),
         requestFilter_(requestFilter),
         responseFilter_(responseFilter),
+        admissionHandler_(admissionHandler),
         closed_(false),
         requestSequence_(requestSequence),
         bytesTransferred_(0),
@@ -684,12 +691,19 @@ private:
             }
             END_LOCK_MUTEX
 
-            // error - return content too large, or bad request
+            // error - return content too large, headers too large, or bad
+            // request
             if (status == RequestParser::error)
             {
                if (requestParser_.bodyTooLarge())
                {
                   response_.setStatusCode(http::status::ContentTooLarge);
+                  writeResponseAndLinger();
+               }
+               else if (requestParser_.headersTooLarge())
+               {
+                  // the client is still sending its headers
+                  response_.setStatusCode(http::status::RequestHeaderFieldsTooLarge);
                   writeResponseAndLinger();
                }
                else
@@ -708,8 +722,23 @@ private:
             // headers parsed - body parsing has not yet begun
             else if (status == RequestParser::headers_parsed)
             {
-               // record the original request
+               // Preserve the headers for response filters, including a rejected request.
                originalRequest_.assign(request_);
+
+               // Admission precedes filters, which may route the request elsewhere,
+               // as well as both buffered and streaming body handlers.
+               if (admissionHandler_)
+               {
+                  boost::shared_ptr<http::Response> refusal = admissionHandler_(
+                     AsyncConnectionImpl<SocketType>::shared_from_this(),
+                     &request_);
+
+                  if (refusal)
+                  {
+                     answerBeforeBody(*refusal);
+                     return;
+                  }
+               }
 
                // call the request filter if we have one
                if (requestFilter_)
@@ -798,8 +827,7 @@ private:
    {
       if (response)
       {
-         response_.assign(*response);
-         writeResponse();
+         answerBeforeBody(*response);
       }
       else
       {
@@ -814,6 +842,18 @@ private:
          // from where we left off
          handleRead(e, bytesTransferred);
       }
+   }
+
+   // Answers a request none of whose body has been parsed. The client may
+   // still be sending that body: see writeResponseAndLinger().
+   void answerBeforeBody(const http::Response& response)
+   {
+      response_.assign(response);
+
+      if (request_.contentLength() > 0)
+         writeResponseAndLinger();
+      else
+         writeResponse();
    }
 
    bool callHeadersParsedHandler()
@@ -1012,6 +1052,7 @@ private:
    FormHandler formHandler_;
    RequestFilter requestFilter_;
    ResponseFilter responseFilter_;
+   AdmissionHandler admissionHandler_;
    boost::array<char, 8192> buffer_;
    RequestParser requestParser_;
    Request originalRequest_;

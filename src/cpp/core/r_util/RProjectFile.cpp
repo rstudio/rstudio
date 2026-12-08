@@ -27,6 +27,7 @@
 #include <shared_core/SafeConvert.hpp>
 
 #include <core/FileSerializer.hpp>
+#include <core/FileUtils.hpp>
 #include <core/RegexUtils.hpp>
 #include <core/StringUtils.hpp>
 #include <core/YamlUtil.hpp>
@@ -306,7 +307,7 @@ std::string detectBuildType(const FilePath& projectFilePath,
    {
       setBuildPackageDefaults("pkg", buildDefaults, pConfig);
    }
-   else if (projectDir.completeChildPath("Makefile").exists())
+   else if (!findMakefile(projectDir).isEmpty() || isConfigureDirectory(projectDir))
    {
       pConfig->buildType = kBuildTypeMakefile;
       pConfig->makefilePath = "";
@@ -329,6 +330,24 @@ std::string detectBuildType(const FilePath& projectFilePath,
 {
    RProjectConfig config;
    return detectBuildType(projectFilePath, buildDefaults, &config);
+}
+
+// A build type which is inferred afresh each time the project is opened,
+// rather than being recorded in the project file.
+bool isInferredBuildType(const FilePath& projectFilePath,
+                         const RProjectBuildDefaults& buildDefaults,
+                         const RProjectConfig& config)
+{
+   if (config.buildType == kBuildTypeNone)
+      return detectBuildType(projectFilePath, buildDefaults) == kBuildTypeNone;
+
+   if (config.buildType == kBuildTypeMakefile)
+   {
+      return config.makefilePath.empty() &&
+             detectBuildType(projectFilePath, buildDefaults) == kBuildTypeMakefile;
+   }
+
+   return false;
 }
 
 std::string rVersionAsString(const RVersionInfo& rVersion)
@@ -928,11 +947,9 @@ Error readProjectFile(const FilePath& projectFilePath,
                                            buildDefaults,
                                            pConfig);
 
-      // set *pProvidedDefaults only if we successfully auto-detected
-      // (this will prevent us from writing None into the project file,
-      // thus allowing auto-detection to work in the future if the user
-      // adds a DESCRIPTION or Makefile
-      if (pConfig->buildType != kBuildTypeNone)
+      // set *pProvidedDefaults only for a detected build type which
+      // is recorded in the project file (see isInferredBuildType)
+      if (!isInferredBuildType(projectFilePath, buildDefaults, *pConfig))
          *pProvidedDefaults = true;
    }
 
@@ -1092,6 +1109,20 @@ Error readProjectFile(const FilePath& projectFilePath,
    else
       pConfig->editorTheme = defaultConfig.editorTheme;
 
+   // tab character width (sorted field; preserved by older RStudio versions).
+   // A project owns its tab settings, so a project without the field has
+   // tabs as wide as its indent, whatever the user's own preference is.
+   pConfig->tabCharacterWidth = 0;
+   it = dcfFields.find("TabCharacterWidth");
+   if (it != dcfFields.end())
+   {
+      if (!interpretIntValue(it->second, &(pConfig->tabCharacterWidth)) ||
+          pConfig->tabCharacterWidth < 0)
+      {
+         return requiredFieldError("TabCharacterWidth", pUserErrMsg);
+      }
+   }
+
    return Success();
 }
 
@@ -1204,12 +1235,11 @@ Error writeProjectFile(const FilePath& projectFilePath,
    // add build-specific settings if necessary
    if (!config.buildType.empty())
    {
-      // if the build type is None and the detected build type is None
-      // then don't write any build type into the file (so that auto-detection
-      // has a chance to work in the future if the user turns this project
-      // into a package or adds a Makefile)
-      if (config.buildType != kBuildTypeNone ||
-          detectBuildType(projectFilePath, buildDefaults) != kBuildTypeNone)
+      // don't write a build type which matches what auto-detection reports
+      // for None and Makefile projects (so that auto-detection has a chance
+      // to work in the future if the user turns this project into a package,
+      // or adds or removes a Makefile)
+      if (!isInferredBuildType(projectFilePath, buildDefaults, config))
       {
          // build type
          boost::format buildFmt("\nBuildType: %1%\n");
@@ -1417,6 +1447,11 @@ Error writeProjectFile(const FilePath& projectFilePath,
    else
       sortedFields.erase("EditorTheme");
 
+   if (config.tabCharacterWidth > 0)
+      sortedFields["TabCharacterWidth"] = safe_convert::numberToString(config.tabCharacterWidth);
+   else
+      sortedFields.erase("TabCharacterWidth");
+
    // add the sorted fields
    if (!sortedFields.empty())
    {
@@ -1543,6 +1578,34 @@ bool isWebsiteDirectory(const FilePath& projectDir)
    }
 }
 
+FilePath findMakefile(const FilePath& dir)
+{
+   // the order in which GNU make looks for a makefile
+   for (const char* name : { "GNUmakefile", "makefile", "Makefile" })
+   {
+      FilePath makefilePath = dir.completeChildPath(name);
+      if (makefilePath.exists() && !makefilePath.isDirectory())
+         return makefilePath;
+   }
+
+   return FilePath();
+}
+
+bool isConfigureDirectory(const FilePath& dir)
+{
+#ifdef _WIN32
+   // configure scripts need a POSIX shell, and projects which use them
+   // (R itself included) are typically built some other way on Windows
+   return false;
+#else
+   FilePath configurePath = dir.completeChildPath("configure");
+   FilePath makefileInPath = dir.completeChildPath("Makefile.in");
+
+   return configurePath.exists() && !configurePath.isDirectory() &&
+          makefileInPath.exists() && !makefileInPath.isDirectory();
+#endif
+}
+
 // find the website root (if any) for the given filepath
 FilePath websiteRootDirectory(const FilePath& filePath)
 {
@@ -1552,7 +1615,7 @@ FilePath websiteRootDirectory(const FilePath& filePath)
       if (r_util::isWebsiteDirectory(dir))
          return dir;
 
-      dir = dir.getParent();
+      dir = file_utils::parentForUpwardSearch(dir);
    }
 
    return FilePath();

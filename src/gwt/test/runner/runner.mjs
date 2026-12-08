@@ -19,8 +19,11 @@ const GWT_ROOT = resolve(__dirname, "..", "..");
 
 const PAGES = [
    "test/git_diff_test.html",
+   "test/gutter_keyboard_test.html",
    "test/autoindent_test_cpp.html",
+   "test/autoindent_test_mixed.html",
    "test/autoindent_test_r.html",
+   "test/cmake_mode_test.html",
    "test/context_test_rmd.html",
    "test/git_diff_split_test.html",
    "test/highlight_test_cpp.html",

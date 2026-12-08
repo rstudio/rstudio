@@ -17,8 +17,11 @@
 #include <core/http/RequestParser.hpp>
 
 #include <atomic>
+#include <string>
+#include <vector>
 
-#include <boost/lexical_cast.hpp>
+#include <shared_core/SafeConvert.hpp>
+#include <shared_core/Utility.hpp>
 
 namespace rstudio {
 namespace core {
@@ -43,10 +46,11 @@ uintmax_t RequestParser::maxBufferedBodySize()
 RequestParser::RequestParser()
    :state_(method_start),
      contentLength_(0),
-     parsingContentLength_(false),
      parsingBody_(false),
      checkContentLength_(false),
      bodyTooLarge_(false),
+     headerBytesRead_(0),
+     headersTooLarge_(false),
      isForm_(false),
      paused_(false),
      bufferPos_(boost::none),
@@ -60,10 +64,11 @@ void RequestParser::reset()
 {
   state_ = method_start;
   contentLength_ = 0;
-  parsingContentLength_ = false;
   parsingBody_ = false;
   checkContentLength_ = false;
   bodyTooLarge_ = false;
+  headerBytesRead_ = 0;
+  headersTooLarge_ = false;
   isForm_ = paused_ = false;
   bufferPos_ = boost::none;
   bufferLen_ = 0;
@@ -286,11 +291,6 @@ RequestParser::status RequestParser::consume(Request& req, char input)
     if (input == ':')
     {
       state_ = space_before_header_value;
-      
-      // look for special content-length state
-      if ( boost::iequals(req.headers_.back().name, "Content-Length") )
-         parsingContentLength_ = true;
-
       return incomplete;
     }
     else if (!is_char(input) || is_ctl(input) || is_tspecial(input))
@@ -316,14 +316,6 @@ RequestParser::status RequestParser::consume(Request& req, char input)
     if (input == '\r')
     {
       state_ = expecting_newline_2;
-
-      // if this header was Content-Length then save it
-      if (parsingContentLength_)
-      {
-         contentLength_ = boost::lexical_cast<uintmax_t>(req.headers_.back().value);
-         parsingContentLength_ = false;
-      }
-
       return incomplete;
     }
     else if (is_ctl(input))
@@ -386,6 +378,38 @@ bool RequestParser::is_tspecial(int c)
 bool RequestParser::is_digit(int c)
 {
   return c >= '0' && c <= '9';
+}
+
+bool RequestParser::readContentLength(const Request& req)
+{
+  contentLength_ = 0;
+
+  std::vector<std::string> values = headerValues(req.headers_, "Content-Length");
+  if (values.empty())
+    return true;
+
+  // The length is read from the finished headers, not as each header line
+  // ends, because a folded line adds to a value after that point. It has to
+  // equal Message::contentLength(), which reads the first such header: code
+  // that judges a request by its headers, before the body is parsed, relies
+  // on the two agreeing. So every such header must say the same thing (RFC
+  // 9112, 6.3), in digits alone, which lexical_cast would not insist on.
+  const std::string& value = values.front();
+  for (const std::string& other : values)
+  {
+    if (other != value)
+      return false;
+  }
+
+  if (!isNumeric(value))
+    return false;
+
+  boost::optional<uintmax_t> contentLength = safe_convert::stringTo<uintmax_t>(value);
+  if (!contentLength)
+    return false;
+
+  contentLength_ = *contentLength;
+  return true;
 }
 
 void RequestParser::cleanup()

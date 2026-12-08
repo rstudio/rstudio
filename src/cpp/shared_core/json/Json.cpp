@@ -60,6 +60,15 @@ typedef std::size_t SizeType;
 
 #endif
 
+// GCC reports -Wnull-dereference inside rapidjson's own headers, which we
+// cannot act on. Including them as system headers would silence it, but lets a
+// rapidjson installed under /usr/local shadow ours on macOS (see the note on
+// the bundled {fmt} headers in src/cpp/CMakeLists.txt), so silence it here.
+#if defined(__GNUC__) && !defined(__clang__)
+# pragma GCC diagnostic push
+# pragma GCC diagnostic ignored "-Wnull-dereference"
+#endif
+
 #include <rapidjson/document.h>
 #include <rapidjson/encodedstream.h>
 #include <rapidjson/memorystream.h>
@@ -68,6 +77,10 @@ typedef std::size_t SizeType;
 #include <rapidjson/writer.h>
 #include <rapidjson/error/en.h>
 #include <rapidjson/schema.h>
+
+#if defined(__GNUC__) && !defined(__clang__)
+# pragma GCC diagnostic pop
+#endif
 
 // JSON Boost Error ====================================================================================================
 // Declare rapidjson errors as boost errors.

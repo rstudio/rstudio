@@ -224,6 +224,14 @@ public interface UserPrefsAccessorConstants extends Constants {
    String numSpacesForTabDescription();
 
    /**
+    * The number of columns a tab character occupies in R and C/C++ files. When 0, a tab character is as wide as one level of indentation. When this differs from the number of spaces for Tab and spaces are not inserted for Tab, indentation in those files is written as tab characters followed by spaces.
+    */
+   @DefaultStringValue("Width of a tab character")
+   String tabCharacterWidthTitle();
+   @DefaultStringValue("The number of columns a tab character occupies in R and C/C++ files. When 0, a tab character is as wide as one level of indentation. When this differs from the number of spaces for Tab and spaces are not inserted for Tab, indentation in those files is written as tab characters followed by spaces.")
+   String tabCharacterWidthDescription();
+
+   /**
     * Whether to automatically detect indentation settings from file contents.
     */
    @DefaultStringValue("Auto-detect indentation in files")
