@@ -508,10 +508,13 @@ TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirThatIsASymlinkIsRefused)
    ASSERT_EQ(::mkdir(pinPath_.getAbsolutePath().c_str(), S_IRWXU), 0);
    ASSERT_EQ(::symlink(pinPath_.getAbsolutePath().c_str(), streamPath_.getAbsolutePath().c_str()), 0);
 
+   // not always S_IRWXU: a new directory can inherit its parent's setgid bit
+   mode_t permissionsBefore = permissionsOf(pinPath_);
+
    Error error = initializeSharedStreamDir(streamPath_, { ::geteuid() });
 
    ASSERT_TRUE(error);
-   EXPECT_EQ(permissionsOf(pinPath_), S_IRWXU);
+   EXPECT_EQ(permissionsOf(pinPath_), permissionsBefore);
    EXPECT_EQ(error.getProperty("path"), streamPath_.getAbsolutePath());
    EXPECT_FALSE(error.getProperty("description").empty());
 }

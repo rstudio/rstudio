@@ -82,11 +82,17 @@ inline Error initializeSharedStreamDir(const FilePath& streamDir,
    int fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
    if (fd == -1)
    {
+      // which of the two a symlink gets depends on the system
+      bool notADirectory = errno == ELOOP || errno == ENOTDIR;
+
       Error error = systemError(errno, ERROR_LOCATION);
       error.addProperty("path", streamDir);
-      error.addProperty("description",
-                        "The stream directory must be a directory, and not a "
-                        "symlink to one; remove it and start again");
+      if (notADirectory)
+      {
+         error.addProperty("description",
+                           "The stream directory must be a directory, and not a "
+                           "symlink to one; remove it and start again");
+      }
       return error;
    }
 
