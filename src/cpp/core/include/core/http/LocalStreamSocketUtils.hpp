@@ -145,8 +145,18 @@ inline Error initializeSharedStreamDir(
       error.addProperty("owner-user-id", info.st_uid);
       error.addProperty("description",
                         "The stream directory belongs to a user who is not "
-                        "trusted with other users' streams; remove it and "
-                        "start again");
+                        "trusted with other users' streams. Find out who "
+                        "created it, then change its owner or remove it");
+      return error;
+   }
+
+   // An owner the directory has just been taken from could, until then, still
+   // change its mode, or move it and put another directory at the path. So
+   // read the mode only now, and then confirm where the path leads.
+   if (::fstat(fd, &info) == -1)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
       return error;
    }
 
@@ -155,6 +165,24 @@ inline Error initializeSharedStreamDir(
    {
       Error error = systemError(errno, ERROR_LOCATION);
       error.addProperty("path", streamDir);
+      return error;
+   }
+
+   struct stat pathInfo;
+   if (::lstat(path.c_str(), &pathInfo) == -1)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      return error;
+   }
+
+   if (pathInfo.st_dev != info.st_dev || pathInfo.st_ino != info.st_ino)
+   {
+      Error error = systemError(ESTALE, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      error.addProperty("description",
+                        "The stream directory was replaced while it was being "
+                        "checked; start again");
       return error;
    }
 
