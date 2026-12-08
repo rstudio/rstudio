@@ -864,6 +864,7 @@ Error readLockMetadataFromOwnerFile(const FilePath& lockFilePath,
    if (metadata.device != named.device || metadata.inode != named.inode)
       return fileNotFoundError(named.ownerFilePath, ERROR_LOCATION);
 
+   metadata.ownerFilePath = named.ownerFilePath;
    *pMetadata = metadata;
    *pLastWriteTime = lastWriteTime;
    return Success();
@@ -1035,9 +1036,11 @@ Error inspectLockFile(const FilePath& lockFilePath,
 
    determineStaleness(lastWriteTime, pInspection);
 
-   return pInspection->stale
-      ? findOwnerFile(lockFilePath, &pInspection->metadata)
-      : Success();
+   // reading through the owner file has already found it
+   if (!pInspection->stale || !pInspection->metadata.ownerFilePath.isEmpty())
+      return Success();
+
+   return findOwnerFile(lockFilePath, &pInspection->metadata);
 }
 
 #ifndef _WIN32
