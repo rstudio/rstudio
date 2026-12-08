@@ -7,5 +7,5 @@
 -
 
 ### Dependencies
--
+- Copilot Language Server 1.577.0
 
