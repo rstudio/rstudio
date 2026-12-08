@@ -1033,6 +1033,13 @@ int main(int argc, char * const argv[])
          }
       }
 
+      // Must come before serverDataDir is made writable by all users, below.
+      // It comes after the ownership pass so that the pass does not walk a
+      // new stream directory that all users can already write to.
+      error = initializeStreamDirs(serverDataDir, serverUser);
+      if (error)
+         return core::system::exitFailure(error, ERROR_LOCATION);
+
       // ensure permissions - the folder needs to be readable and writeable
       // by all users of the system, and the sticky bit must be set to ensure
       // that users do not delete each others' sockets
