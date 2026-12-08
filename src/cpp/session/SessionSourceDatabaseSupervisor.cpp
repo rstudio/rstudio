@@ -373,18 +373,19 @@ Error isSessionDirLocked(const FilePath& sessionDir, const FileLock& advisoryLoc
 
 #ifndef _WIN32
       error = LinkBasedFileLock().isLocked(lockFile, pLocked);
+      bool published = lockFile.isSymlink() || lockFile.getSize() != 0;
 
       // Any other failed advisory probe leaves the answer unknown, unless a
-      // link lock is held: that answers the question by itself. The probe
-      // fails this way (EINVAL from open()) for every held link lock on a
-      // CIFS mount that uses server inode numbers and leases.
-      if (advisoryError && (error || !*pLocked))
+      // published link lock is held: that answers the question by itself.
+      // The probe fails this way (EINVAL from open()) for every held link
+      // lock on a CIFS mount that uses server inode numbers and leases.
+      if (advisoryError && (error || !*pLocked || !published))
       {
          *pLocked = true;
          return advisoryError;
       }
 
-      if (error || !*pLocked || lockFile.isSymlink() || lockFile.getSize() != 0 ||
+      if (error || !*pLocked || published ||
           std::chrono::steady_clock::now() >= deadline)
       {
          return error;

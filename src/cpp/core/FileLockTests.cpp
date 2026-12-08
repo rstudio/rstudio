@@ -635,13 +635,15 @@ TEST_F(FileLockingTest, LinkLockWithUnopenablePublicNameKeepsItsLiveOwnerGrace)
       GTEST_SKIP() << "process start time unavailable on this platform";
 
    FileLock::setTimeoutInterval(boost::posix_time::seconds(1));
-   FileLock::setLiveOwnerGraceMultiplierForTesting(3);
+   FileLock::setLiveOwnerGraceMultiplierForTesting(4);
 
    LinkBasedFileLock first;
    LinkBasedFileLock second;
    ASSERT_FALSE(first.acquire(lockFilePath_));
    LinkBasedFileLock::setForcePublicNameOpenFailureForTesting(EINVAL);
 
+   // past the timeout, and two seconds short of the four-second grace
+   // period, so that a clock tick between these calls changes nothing
    lockFilePath_.setLastWriteTime(::time(nullptr) - 2);
    EXPECT_TRUE(first.isLocked(lockFilePath_));
    EXPECT_TRUE(FileLock::isNoLockAvailable(second.acquire(lockFilePath_)));

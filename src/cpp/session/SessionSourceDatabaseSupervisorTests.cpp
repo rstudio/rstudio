@@ -494,6 +494,14 @@ TEST_F(SourceDatabaseSupervisorTest, ReportsHeldLinkLockWhenTheAdvisoryProbeFail
    locked = false;
    EXPECT_EQ(error, supervisor::detail::isSessionDirLocked(originalDir_, probe, &locked));
    EXPECT_TRUE(locked);
+
+   // The same goes for a new, empty file, which is held only by its age.
+   FilePath lockFile = originalDir_.completePath("lock_file");
+   ASSERT_FALSE(lockFile.remove());
+   ASSERT_FALSE(lockFile.ensureFile());
+   locked = false;
+   EXPECT_EQ(error, supervisor::detail::isSessionDirLocked(originalDir_, probe, &locked));
+   EXPECT_TRUE(locked);
    expectDocuments(originalDir_);
 }
 
