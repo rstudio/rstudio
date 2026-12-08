@@ -29,10 +29,13 @@
 
 #include <boost/asio/local/stream_protocol.hpp>
 #include <boost/function.hpp>
+#include <boost/optional.hpp>
 #include <boost/scope_exit.hpp>
 
 #include <shared_core/Error.hpp>
 #include <shared_core/FilePath.hpp>
+#include <shared_core/system/User.hpp>
+#include <core/Log.hpp>
 #include <core/system/System.hpp>
 
 #include <core/http/SocketAcceptorService.hpp>
@@ -62,11 +65,19 @@ inline Error initializeStreamDir(const FilePath& streamDir)
 //
 // Whoever owns the directory can remove or replace every stream in it, and
 // where the parent is writable by all users, any of them may have created it.
-// So a directory that is already there is accepted only if it belongs to one
-// of trustedOwners, and a symlink is refused wherever it leads. On success
-// the directory is writable by all users and has the sticky bit set.
-inline Error initializeSharedStreamDir(const FilePath& streamDir,
-                                       const std::vector<uid_t>& trustedOwners)
+// So a symlink is refused wherever it leads, and a directory does not stay
+// with an owner who is not trusted:
+//
+// - With newOwner, which needs root, the directory is given to that user.
+// - Without it, the directory is refused unless it belongs to one of
+//   trustedOwners.
+//
+// On success the directory is writable by all users and has the sticky bit
+// set.
+inline Error initializeSharedStreamDir(
+   const FilePath& streamDir,
+   const std::vector<uid_t>& trustedOwners,
+   const boost::optional<system::User>& newOwner = boost::none)
 {
    const std::string path = streamDir.getAbsolutePath();
 
@@ -110,7 +121,24 @@ inline Error initializeSharedStreamDir(const FilePath& streamDir,
       return error;
    }
 
-   if (std::find(trustedOwners.begin(), trustedOwners.end(), info.st_uid) == trustedOwners.end())
+   if (newOwner)
+   {
+      if (info.st_uid != newOwner->getUserId() &&
+          ::fchown(fd, newOwner->getUserId(), newOwner->getGroupId()) == -1)
+      {
+         // Not an error, as it is not one in rserver's ownership pass: where
+         // root is squashed (as on some network filesystems), root cannot
+         // change the owner of anything, this directory when new included.
+         Error error = systemError(errno, ERROR_LOCATION);
+         error.addProperty("path", streamDir);
+         error.addProperty("owner-user-id", info.st_uid);
+         error.addProperty("description",
+                           "Could not change the owner of the stream directory. "
+                           "Is root squash enabled?");
+         LOG_ERROR(error);
+      }
+   }
+   else if (std::find(trustedOwners.begin(), trustedOwners.end(), info.st_uid) == trustedOwners.end())
    {
       Error error = systemError(EACCES, ERROR_LOCATION);
       error.addProperty("path", streamDir);

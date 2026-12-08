@@ -17,6 +17,7 @@
 #define SERVER_PATHS_HPP
 
 #include <cerrno>
+#include <string>
 #include <vector>
 
 #include <sys/stat.h>
@@ -74,30 +75,50 @@ inline bool shouldChownServerDataFile(int depth, const FilePath& file)
 // bind their streams, or checks the ones an earlier start left there. Call
 // this before serverDataDir is made writable by all users: from then on, any
 // of them can create these directories first, and own them.
+//
+// serverUser is the user to give the directories to, when running as root.
 inline Error initializeStreamDirs(const FilePath& serverDataDir,
                                   const boost::optional<system::User>& serverUser)
 {
+   const std::string path = serverDataDir.getAbsolutePath();
+
    struct stat info;
-   if (::stat(serverDataDir.getAbsolutePath().c_str(), &info) == -1)
+   if (::stat(path.c_str(), &info) == -1)
    {
       Error error = systemError(errno, ERROR_LOCATION);
       error.addProperty("path", serverDataDir);
       return error;
    }
 
-   // serverDataDir's owner is trusted along with root and the server user,
-   // because where root is squashed (as on some network filesystems), what
-   // rserver creates belongs to neither, and the ownership pass cannot change
-   // that. Only an administrator decides who owns serverDataDir.
+   // Where serverDataDir is already writable by other users, it needs its
+   // sticky bit before the directories in it are checked: without it, any of
+   // those users can replace a directory that has passed the check.
+   bool writableByOthers = (info.st_mode & (S_IWGRP | S_IWOTH)) != 0;
+   bool sticky = (info.st_mode & S_ISVTX) != 0;
+   if (writableByOthers && !sticky)
+   {
+      const mode_t permissionBits = S_ISUID | S_ISGID | S_IRWXU | S_IRWXG | S_IRWXO;
+      if (::chmod(path.c_str(), (info.st_mode & permissionBits) | S_ISVTX) == -1)
+      {
+         Error error = systemError(errno, ERROR_LOCATION);
+         error.addProperty("path", serverDataDir);
+         return error;
+      }
+   }
+
+   // Without root, there is no giving the directories to the server user. The
+   // owner of serverDataDir is trusted then because rserver can be run by
+   // another user while the server's own directories are in place (as with
+   // --verify-installation), and those belong to the server user, as
+   // serverDataDir does.
    std::vector<uid_t> trustedOwners = { 0, ::geteuid(), info.st_uid };
-   if (serverUser)
-      trustedOwners.push_back(serverUser->getUserId());
 
    for (const char* streamDir : { kServerTmpDir, kSessionTmpDir })
    {
       Error error = core::http::initializeSharedStreamDir(
          serverDataDir.completeChildPath(streamDir),
-         trustedOwners);
+         trustedOwners,
+         serverUser);
       if (error)
          return error;
    }

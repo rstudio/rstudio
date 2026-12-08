@@ -503,6 +503,22 @@ TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirOfUntrustedOwnerIsRefused)
    EXPECT_FALSE(error.getProperty("description").empty());
 }
 
+TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirWithNewOwnerIsNotHeldToTrustedOwners)
+{
+   makeDirWritableByAll(streamPath_);
+
+   // Giving a directory to another user needs root, so the new owner here is
+   // the owner it has. What this shows is that an owner outside trustedOwners
+   // is not refused when the directory is to be given away.
+   system::User currentUser;
+   ASSERT_FALSE(system::User::getCurrentUser(currentUser));
+   uid_t anotherUser = ::geteuid() + 1;
+
+   ASSERT_FALSE(initializeSharedStreamDir(streamPath_, { anotherUser }, currentUser));
+
+   EXPECT_EQ(permissionsOf(streamPath_), kWritableByAll | S_ISVTX);
+}
+
 TEST_F(LocalStreamSocketUtilsTest, SharedStreamDirThatIsASymlinkIsRefused)
 {
    ASSERT_EQ(::mkdir(pinPath_.getAbsolutePath().c_str(), S_IRWXU), 0);

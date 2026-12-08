@@ -90,6 +90,12 @@ TEST(ServerPathsTest, StreamDirsAreCreatedWritableByAllWithStickyBit)
    }
    BOOST_SCOPE_EXIT_END
 
+   // as rserver's umask leaves a new data directory: not for others to write
+   mode_t readableByAll = S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH;
+   ASSERT_EQ(::chmod(serverData.getAbsolutePath().c_str(), readableByAll), 0);
+   struct stat before;
+   ASSERT_EQ(::stat(serverData.getAbsolutePath().c_str(), &before), 0);
+
    ASSERT_FALSE(initializeStreamDirs(serverData, boost::none));
 
    for (const char* streamDir : { kServerTmpDir, kSessionTmpDir })
@@ -102,6 +108,32 @@ TEST(ServerPathsTest, StreamDirsAreCreatedWritableByAllWithStickyBit)
       mode_t writableByAll = S_IRWXU | S_IRWXG | S_IRWXO;
       EXPECT_EQ(info.st_mode & (writableByAll | S_ISVTX), writableByAll | S_ISVTX) << path;
    }
+
+   // opening serverDataDir to other users is left to the caller, afterwards
+   struct stat after;
+   ASSERT_EQ(::stat(serverData.getAbsolutePath().c_str(), &after), 0);
+   EXPECT_EQ(after.st_mode, before.st_mode);
+}
+
+TEST(ServerPathsTest, DataDirWritableByAllGetsStickyBit)
+{
+   FilePath serverData;
+   ASSERT_FALSE(FilePath::tempFilePath(serverData));
+   ASSERT_FALSE(serverData.ensureDirectory());
+   BOOST_SCOPE_EXIT(&serverData)
+   {
+      serverData.removeIfExists();
+   }
+   BOOST_SCOPE_EXIT_END
+
+   mode_t writableByAll = S_IRWXU | S_IRWXG | S_IRWXO;
+   ASSERT_EQ(::chmod(serverData.getAbsolutePath().c_str(), writableByAll), 0);
+
+   ASSERT_FALSE(initializeStreamDirs(serverData, boost::none));
+
+   struct stat info;
+   ASSERT_EQ(::stat(serverData.getAbsolutePath().c_str(), &info), 0);
+   EXPECT_EQ(info.st_mode & (writableByAll | S_ISVTX), writableByAll | S_ISVTX);
 }
 
 TEST(ServerPathsTest, StreamDirThatIsASymlinkIsRefused)
