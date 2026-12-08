@@ -7,5 +7,5 @@
 -
 
 ### Dependencies
--
+- Node.js 24.23.0 (GitHub Copilot, Posit Assistant)
 
