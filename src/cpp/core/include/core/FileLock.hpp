@@ -212,6 +212,10 @@ public:
    // report a public lock path and its owner file as different inodes, as a
    // CIFS mount without server inode numbers does for a hard link's two names
    static void setForceLinkIdentityMismatchForTesting(bool forceMismatch);
+   // 0 restores the real open() of a lock's public name; any other value
+   // fails it with that errno while the owner file still opens, as a CIFS
+   // mount with server inode numbers and leases does for a held lock
+   static void setForcePublicNameOpenFailureForTesting(int errorNumber);
 #endif
 
    Error acquire(const FilePath& lockFilePath);

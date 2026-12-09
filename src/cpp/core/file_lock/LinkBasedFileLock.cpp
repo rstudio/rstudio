@@ -113,6 +113,7 @@ int s_forceClaimDirectoryAclError = 0;
 bool s_forceClaimDirectoryForeignOwner = false;
 int s_forceClaimDirectoryChmodError = 0;
 bool s_forceLinkIdentityMismatch = false;
+int s_forcePublicNameOpenError = 0;
 #endif
 
 // Shared by the owner and registry snapshots. This mutex is never held by
@@ -448,9 +449,20 @@ Error readLockMetadata(const FilePath& lockFilePath,
                        std::time_t* pLastWriteTime)
 {
 #ifndef _WIN32
-   int descriptor = ::open(
-      lockFilePath.getAbsolutePathNative().c_str(),
-      O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+   int descriptor;
+#ifdef RSTUDIO_UNIT_TESTS_ENABLED
+   if (s_forcePublicNameOpenError != 0 && !isOwnerFile(lockFilePath))
+   {
+      descriptor = -1;
+      errno = s_forcePublicNameOpenError;
+   }
+   else
+#endif
+   {
+      descriptor = ::open(
+         lockFilePath.getAbsolutePathNative().c_str(),
+         O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+   }
    if (descriptor == -1)
    {
       Error error = systemError(errno, ERROR_LOCATION);
@@ -818,6 +830,46 @@ Error findOwnerFile(const FilePath& lockFilePath, LockMetadata* pMetadata)
 
 #ifndef _WIN32
 
+// A published lock's owner file is a second name for its inode, so a lock
+// that cannot be opened by its public name may still open by that one. A
+// CIFS mount that uses server inode numbers and leases needs this for every
+// lock a live owner holds: it refuses (EINVAL) to open one name of a
+// hard-linked file while a handle on another name is open, and the owner
+// keeps a descriptor on its owner file. 'lockInfo' is the public name's
+// stat().
+Error readLockMetadataFromOwnerFile(const FilePath& lockFilePath,
+                                    const struct stat& lockInfo,
+                                    LockMetadata* pMetadata,
+                                    std::time_t* pLastWriteTime)
+{
+   LockMetadata named;
+   named.device = lockInfo.st_dev;
+   named.inode = lockInfo.st_ino;
+   named.hasIdentity = true;
+
+   Error error = findOwnerFile(lockFilePath, &named);
+   if (error)
+      return error;
+   if (named.ownerFilePath.isEmpty())
+      return fileNotFoundError(lockFilePath, ERROR_LOCATION);
+
+   LockMetadata metadata;
+   std::time_t lastWriteTime = 0;
+   error = readLockMetadata(named.ownerFilePath, &metadata, &lastWriteTime);
+   if (error)
+      return error;
+
+   // The owner file was matched by name; only the inode that was stat()ed
+   // through the public name describes this lock.
+   if (metadata.device != named.device || metadata.inode != named.inode)
+      return fileNotFoundError(named.ownerFilePath, ERROR_LOCATION);
+
+   metadata.ownerFilePath = named.ownerFilePath;
+   *pMetadata = metadata;
+   *pLastWriteTime = lastWriteTime;
+   return Success();
+}
+
 bool isProcessGone(PidType processId)
 {
    return !system::isProcessRunning(processId) ||
@@ -941,6 +993,22 @@ Error inspectLockFile(const FilePath& lockFilePath,
       lockFilePath,
       &pInspection->metadata,
       &lastWriteTime);
+
+#ifndef _WIN32
+   if (error &&
+       !isFileNotFoundError(error) &&
+       !isPermissionError(error.getCode()))
+   {
+      Error ownerFileError = readLockMetadataFromOwnerFile(
+         lockFilePath,
+         info,
+         &pInspection->metadata,
+         &lastWriteTime);
+      if (!ownerFileError)
+         error = Success();
+   }
+#endif
+
    if (error)
    {
       if (isFileNotFoundError(error))
@@ -968,9 +1036,11 @@ Error inspectLockFile(const FilePath& lockFilePath,
 
    determineStaleness(lastWriteTime, pInspection);
 
-   return pInspection->stale
-      ? findOwnerFile(lockFilePath, &pInspection->metadata)
-      : Success();
+   // reading through the owner file has already found it
+   if (!pInspection->stale || !pInspection->metadata.ownerFilePath.isEmpty())
+      return Success();
+
+   return findOwnerFile(lockFilePath, &pInspection->metadata);
 }
 
 #ifndef _WIN32
@@ -3213,6 +3283,12 @@ void LinkBasedFileLock::setForceLinkIdentityMismatchForTesting(
    bool forceMismatch)
 {
    s_forceLinkIdentityMismatch = forceMismatch;
+}
+
+void LinkBasedFileLock::setForcePublicNameOpenFailureForTesting(
+   int errorNumber)
+{
+   s_forcePublicNameOpenError = errorNumber;
 }
 #endif
 
