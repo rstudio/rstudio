@@ -330,6 +330,11 @@ call "%WINDOWS_SCRIPTS_DIR%install-soci.cmd"
 cd /d "%WINDOWS_SCRIPTS_DIR%"
 %RUN% install-i18n-dependencies
 
+REM A Boost built with a newer compiler than the one installed fails to link; find out now.
+echo -- Checking that Boost links with this compiler
+cmd /d /c ""%WINDOWS_SCRIPTS_DIR%check-boost\check-boost.cmd" x64"
+if errorlevel 1 exit /b 1
+
 if not "%ARM64%" == "1" goto :eof
 
 :: ARM64 libraries for the ARM64 rsession (make-package.bat arm64), downloaded
@@ -376,3 +381,7 @@ if not exist %LIBCLANG_ARM64_FOLDER%\arm64\libclang.dll (
   echo ^^!^^! ERROR: ARM64 libclang install failed: %LIBCLANG_ARM64_FOLDER%\arm64\libclang.dll not found.
   exit /b 1
 )
+
+echo -- Checking that the ARM64 Boost links with this compiler
+cmd /d /c ""%WINDOWS_SCRIPTS_DIR%check-boost\check-boost.cmd" arm64"
+if errorlevel 1 exit /b 1
