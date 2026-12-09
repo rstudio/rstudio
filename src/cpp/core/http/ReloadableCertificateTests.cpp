@@ -714,11 +714,11 @@ TEST_F(SslAsyncServerReload, InitReportsMissingFiles)
    SslAsyncServer server("reload-test");
    Error error = server.init("127.0.0.1", "0", dir_.completeChildPath("missing.crt"), live_.key);
    ASSERT_TRUE(error);
-   EXPECT_NE(std::string::npos, error.getSummary().find("Certificate file does not exist"));
+   EXPECT_EQ("Certificate file does not exist", error.getProperty("description"));
 
    error = server.init("127.0.0.1", "0", live_.cert, dir_.completeChildPath("missing.key"));
    ASSERT_TRUE(error);
-   EXPECT_NE(std::string::npos, error.getSummary().find("Key file does not exist"));
+   EXPECT_EQ("Key file does not exist", error.getProperty("description"));
 }
 
 TEST_F(SslAsyncServerReload, ReloadAfterFailedInitFails)
