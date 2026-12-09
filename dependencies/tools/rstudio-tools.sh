@@ -97,7 +97,7 @@ export WORKBENCH_GO_VERSION="1.24.5"
 # When changing this you must first mirror the corresponding installers to aws
 # s3; use rstudio/dependencies/tools/upload-r.sh. Nothing outside CI reads it --
 # a local build uses whatever R is on your PATH.
-export RSTUDIO_R_VERSION="4.6.1"
+export RSTUDIO_R_VERSION="4.6.2"
 
 
 # Initialize ----
