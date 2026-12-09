@@ -1562,8 +1562,10 @@ TEST_F(FileLockingTest, AbandonedTempFilesAreSwept)
       ".rstudio-lock-tmp-41c29-99999999-abandoned");
    FilePath inFlight = root_.completePath(
       fmt::format(".rstudio-lock-tmp-41c29-{}-inflight", ::getpid()));
-   ASSERT_FALSE(writeStringToFile(abandoned, "12345\n"));
-   ASSERT_FALSE(writeStringToFile(inFlight, "12345\n"));
+   // The recorded owner must be dead for either file to be a candidate, so
+   // it is a PID above any kernel's limit rather than one that may be live.
+   ASSERT_FALSE(writeStringToFile(abandoned, "99999999\n"));
+   ASSERT_FALSE(writeStringToFile(inFlight, "99999999\n"));
 
    LinkBasedFileLock lock;
    ASSERT_FALSE(lock.acquire(lockFilePath_));
@@ -1578,12 +1580,13 @@ TEST_F(FileLockingTest, LiveContenderTempFileIsSweptOnceAged)
    // sharing the directory, or a reused PID) must not linger forever. Once it
    // is older than the timeout it is swept by age, like an owner file, rather
    // than pinned indefinitely by the live PID. The name uses our own live PID
-   // so the process check cannot classify it as abandoned.
+   // so the process check cannot classify it as abandoned; the recorded owner
+   // is a PID that cannot be live, so only the name's PID is in question.
    FileLock::setTimeoutInterval(boost::posix_time::seconds(1));
 
    FilePath liveContender = root_.completePath(
       fmt::format(".rstudio-lock-tmp-41c29-{}-aged", ::getpid()));
-   ASSERT_FALSE(writeStringToFile(liveContender, "12345\n"));
+   ASSERT_FALSE(writeStringToFile(liveContender, "99999999\n"));
 
    // Its ctime is now; let the wall clock pass the one-second timeout.
    boost::this_thread::sleep_for(boost::chrono::milliseconds(1200));
