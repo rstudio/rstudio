@@ -5,7 +5,7 @@
 - ([#19963](https://github.com/rstudio/rstudio/pull/19963)): The editor now supports CMake: `CMakeLists.txt` and `*.cmake` files open with syntax highlighting, automatic indentation, code folding and comment toggling, and the Source button of a `*.cmake` script (now Run Script) runs it with `cmake -P` in the Terminal.
 
 ### Fixed
--
+- ([#19791](https://github.com/rstudio/rstudio/issues/19791)): Fixed an issue where RStudio Desktop could show a blank window when software that filters local network traffic (such as an ad blocker, antivirus, or VPN) cut off the connection to the R session while the IDE was loading. RStudio now shows the "Cannot Connect to R" page instead, and that page's Retry link reloads the IDE.
 
 ### Dependencies
 -
