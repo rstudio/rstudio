@@ -66,4 +66,18 @@ public interface ChatServerOperations
                               ServerRequestCallback<VoidResponse> requestCallback);
 
    public void chatNotifyUILoaded(ServerRequestCallback<VoidResponse> requestCallback);
+
+   /**
+    * Asks Posit Assistant to explain what the context describes. The session
+    * writes the request and sees that it reaches the chat input.
+    *
+    * @param context What to explain; see .rs.chat.explainPrompt in
+    *    SessionChat.R for its fields.
+    * @param requestCallback Receives "status": "sent", "pending" (held until
+    *    the backend is ready) or "client" (the running Posit Assistant
+    *    doesn't take text from the session, so a ChatComposerTextEvent asks
+    *    the client to put it in the chat input).
+    */
+   public void chatExplain(JavaScriptObject context,
+                           ServerRequestCallback<JsObject> requestCallback);
 }

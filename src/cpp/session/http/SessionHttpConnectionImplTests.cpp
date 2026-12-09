@@ -16,7 +16,9 @@
 #include "SessionHttpConnectionImpl.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <string>
+#include <thread>
 
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/read.hpp>
@@ -179,6 +181,47 @@ TEST(SessionHttpConnectionTest, CompletedUploadFreesTheConnection)
    EXPECT_FALSE(outcome.dispatched);
    EXPECT_TRUE(outcome.connectionFreed);
    EXPECT_EQ(0u, outcome.received.find("HTTP/1.1 200"));
+}
+
+TEST(SessionHttpConnectionTest, ReceivedTimeIsWhenTheRequestArrived)
+{
+   boost::asio::io_context ioContext;
+   tcp::acceptor acceptor(ioContext, tcp::endpoint(boost::asio::ip::address_v4::loopback(), 0));
+
+   // the listener creates the connection for the next request as soon as it
+   // has accepted the previous one, so the object can be much older than the
+   // request it ends up carrying
+   bool dispatched = false;
+   std::chrono::steady_clock::time_point received;
+   auto pConnection = boost::make_shared<TcpConnection>(
+         ioContext,
+         boost::shared_ptr<boost::asio::ssl::context>(),
+         [](boost::shared_ptr<TcpConnection>) {},
+         [&](boost::shared_ptr<TcpConnection> pDispatched)
+         {
+            dispatched = true;
+            received = pDispatched->receivedTime();
+            core::http::Response response;
+            response.setStatusCode(core::http::status::Ok);
+            pDispatched->sendResponse(response);
+         });
+
+   std::this_thread::sleep_for(std::chrono::milliseconds(100));
+   std::chrono::steady_clock::time_point sent = std::chrono::steady_clock::now();
+
+   tcp::socket client(ioContext);
+   client.connect(acceptor.local_endpoint());
+   acceptor.accept(pConnection->socket());
+   pConnection->startReading();
+
+   std::string request = "GET /ping HTTP/1.1\r\nHost: localhost\r\n\r\n";
+   boost::asio::write(client, boost::asio::buffer(request));
+
+   pConnection.reset();
+   ioContext.run();
+
+   ASSERT_TRUE(dispatched);
+   EXPECT_GE(std::chrono::duration_cast<std::chrono::milliseconds>(received - sent).count(), 0);
 }
 
 } // namespace tests
