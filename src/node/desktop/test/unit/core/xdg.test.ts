@@ -214,6 +214,9 @@ describe('Xdg', () => {
         assert.strictEqual(result.getAbsolutePath(), firstDir);
       });
       it('systemConfigFile expands placeholders in each entry', () => {
+        // an earlier entry with an 'rstudio' directory but not the file, so
+        // that only a search for the file itself gets to the next entry
+        fs.mkdirSync(path.join(testRoot, 'missing', 'rstudio'), { recursive: true });
         fs.writeFileSync(path.join(firstDir, 'test.conf'), '');
         fs.writeFileSync(path.join(secondDir, 'test.conf'), '');
         const result = Xdg.systemConfigFile('test.conf');
