@@ -90,8 +90,9 @@ public:
       return Success();
    }
 
-   // Re-reads the certificate and key paths given to init(). New connections use the new pair;
-   // open connections keep the pair they negotiated. On failure the current pair stays in use.
+   // Re-reads the certificate and key paths given to init(). New connections use the new pair,
+   // except clients that resume an earlier session; open connections keep the pair they
+   // negotiated. On failure the current pair stays in use.
    Error reloadCertificate()
    {
       if (!certificate_)

@@ -95,10 +95,13 @@ X509* makeCert(const std::string& name,
    X509_gmtime_adj(X509_getm_notBefore(pCert), notBeforeOffset);
    X509_gmtime_adj(X509_getm_notAfter(pCert), notAfterOffset);
    X509_set_pubkey(pCert, pKey);
-   X509_NAME* pName = X509_get_subject_name(pCert);
+   // OpenSSL 4 returns a const subject name, so build the name and install it.
+   X509_NAME* pName = X509_NAME_new();
    X509_NAME_add_entry_by_txt(pName, "CN", MBSTRING_ASC,
                               reinterpret_cast<const unsigned char*>(name.c_str()), -1, -1, 0);
+   X509_set_subject_name(pCert, pName);
    X509_set_issuer_name(pCert, pIssuer != nullptr ? X509_get_subject_name(pIssuer) : pName);
+   X509_NAME_free(pName);
    if (isCa)
    {
       X509_EXTENSION* pExt = X509V3_EXT_conf_nid(nullptr, nullptr, NID_basic_constraints,
@@ -205,12 +208,25 @@ std::string inMemoryHandshake(SSL_CTX* pServerCtx)
 class ReloadableCertificateTest : public ::testing::Test
 {
 protected:
+   // RSA-4096 generation is slow, so cert-a and cert-b are generated once and written into each
+   // test's directory.
+   static void SetUpTestSuite()
+   {
+      generatePem("cert-a", &certA_);
+      generatePem("cert-b", &certB_);
+   }
+
+   static void generatePem(const std::string& name, std::pair<std::string, std::string>* pOut)
+   {
+      EXPECT_FALSE(core::system::crypto::generateRsaCertAndKeyPair(name, pOut->first, pOut->second));
+   }
+
    void SetUp() override
    {
       ASSERT_FALSE(FilePath::tempFilePath(dir_));
       ASSERT_FALSE(dir_.ensureDirectory());
-      a_ = write("cert-a");
-      b_ = write("cert-b");
+      a_ = write("cert-a", certA_);
+      b_ = write("cert-b", certB_);
    }
 
    void TearDown() override
@@ -218,13 +234,11 @@ protected:
       dir_.removeIfExists();
    }
 
-   PemPair write(const std::string& name)
+   PemPair write(const std::string& name, const std::pair<std::string, std::string>& pem)
    {
-      std::string cert, key;
-      EXPECT_FALSE(core::system::crypto::generateRsaCertAndKeyPair(name, cert, key));
       PemPair pair{dir_.completeChildPath(name + ".crt"), dir_.completeChildPath(name + ".key")};
-      EXPECT_FALSE(core::writeStringToFile(pair.cert, cert));
-      EXPECT_FALSE(core::writeStringToFile(pair.key, key));
+      EXPECT_FALSE(core::writeStringToFile(pair.cert, pem.first));
+      EXPECT_FALSE(core::writeStringToFile(pair.key, pem.second));
       return pair;
    }
 
@@ -271,10 +285,17 @@ protected:
       *pOut = pair;
    }
 
+   // Certificate and key PEM.
+   static std::pair<std::string, std::string> certA_;
+   static std::pair<std::string, std::string> certB_;
+
    FilePath dir_;
    PemPair a_;
    PemPair b_;
 };
+
+std::pair<std::string, std::string> ReloadableCertificateTest::certA_;
+std::pair<std::string, std::string> ReloadableCertificateTest::certB_;
 
 } // anonymous namespace
 
@@ -551,8 +572,8 @@ void handlePing(const http::Request&, http::Response* pResponse)
    pResponse->setBody("pong");
 }
 
-// TLS client that does not verify the server certificate. Every operation is bounded so a broken
-// server fails the test instead of hanging it.
+// TLS client that does not verify the server certificate (OpenSSL's default for a client
+// context). Every operation is bounded so a broken server fails the test instead of hanging it.
 class TlsClient
 {
 public:
@@ -561,7 +582,6 @@ public:
         context_(boost::asio::ssl::context::sslv23_client),
         stream_(ioContext_, context_)
    {
-      context_.set_verify_mode(boost::asio::ssl::verify_none);
    }
 
    boost::system::error_code connect()
@@ -656,12 +676,13 @@ protected:
 
    void TearDown() override
    {
-      if (server_)
+      // stop() requires a server that ran.
+      if (server_ && server_->isRunning())
       {
          server_->stop();
          server_->waitUntilStopped();
-         server_.reset();
       }
+      server_.reset();
       ReloadableCertificateTest::TearDown();
    }
 
@@ -826,11 +847,10 @@ TEST_F(SslAsyncServerReload, ReloadServesFullChain)
    EXPECT_EQ("test-intermediate", client.peerChainCn(1));
 }
 
+// The server starts with the chain, so the serving context holds the intermediate; a reload to a
+// leaf-only pair must not keep serving it.
 TEST_F(SslAsyncServerReload, ReloadChainToLeafDropsIntermediates)
 {
-   startServer();
-   ASSERT_FALSE(HasFatalFailure());
-
    EVP_PKEY* pCaKey = generateKey();
    EVP_PKEY* pIntermediateKey = generateKey();
    EVP_PKEY* pLeafKey = generateKey();
@@ -849,8 +869,8 @@ TEST_F(SslAsyncServerReload, ReloadChainToLeafDropsIntermediates)
    EVP_PKEY_free(pIntermediateKey);
    EVP_PKEY_free(pCaKey);
 
-   Error error = server_->reloadCertificate();
-   ASSERT_FALSE(error) << error.getSummary();
+   startServer();
+   ASSERT_FALSE(HasFatalFailure());
    {
       TlsClient client(port_);
       boost::system::error_code ec = client.connect();
@@ -859,7 +879,7 @@ TEST_F(SslAsyncServerReload, ReloadChainToLeafDropsIntermediates)
    }
 
    install(b_);
-   error = server_->reloadCertificate();
+   Error error = server_->reloadCertificate();
    ASSERT_FALSE(error) << error.getSummary();
 
    TlsClient client(port_);
