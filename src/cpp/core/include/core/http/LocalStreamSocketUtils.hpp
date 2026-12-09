@@ -16,7 +16,10 @@
 #ifndef CORE_HTTP_LOCAL_STREAM_SOCKET_UTILS_HPP
 #define CORE_HTTP_LOCAL_STREAM_SOCKET_UTILS_HPP
 
+#include <algorithm>
 #include <cerrno>
+#include <string>
+#include <vector>
 
 #include <fcntl.h>
 #include <sys/file.h>
@@ -26,10 +29,13 @@
 
 #include <boost/asio/local/stream_protocol.hpp>
 #include <boost/function.hpp>
+#include <boost/optional.hpp>
 #include <boost/scope_exit.hpp>
 
 #include <shared_core/Error.hpp>
 #include <shared_core/FilePath.hpp>
+#include <shared_core/system/User.hpp>
+#include <core/Log.hpp>
 #include <core/system/System.hpp>
 
 #include <core/http/SocketAcceptorService.hpp>
@@ -53,7 +59,142 @@ inline Error initializeStreamDir(const FilePath& streamDir)
       return Success();
    }
 }
-   
+
+// Creates a directory in which several users bind streams, or checks the one
+// that is already at streamDir. Its parent must exist.
+//
+// Whoever owns the directory can remove or replace every stream in it, and
+// where the parent is writable by all users, any of them may have created it.
+// So a symlink is refused wherever it leads, and a directory does not stay
+// with an owner who is not trusted:
+//
+// - With newOwner, which needs root, the directory is given to that user.
+//   Where the filesystem does not let root do that, the failure is logged
+//   and the directory is used as it is.
+// - Without it, the directory is refused unless it belongs to one of
+//   trustedOwners.
+//
+// On success the directory is writable by all users and has the sticky bit
+// set.
+inline Error initializeSharedStreamDir(
+   const FilePath& streamDir,
+   const std::vector<uid_t>& trustedOwners,
+   const boost::optional<system::User>& newOwner = boost::none)
+{
+   const std::string path = streamDir.getAbsolutePath();
+
+   if (::mkdir(path.c_str(), S_IRWXU) == -1 && errno != EEXIST)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      return error;
+   }
+
+   // Check and change the directory through a descriptor: the path could be
+   // made to lead somewhere else between a check of it and a change to it.
+   int fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+   if (fd == -1)
+   {
+      // which of the two a symlink gets depends on the system
+      bool notADirectory = errno == ELOOP || errno == ENOTDIR;
+
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      if (notADirectory)
+      {
+         error.addProperty("description",
+                           "The stream directory must be a directory, and not a "
+                           "symlink to one; remove it and start again");
+      }
+      return error;
+   }
+
+   BOOST_SCOPE_EXIT(fd)
+   {
+      ::close(fd);
+   }
+   BOOST_SCOPE_EXIT_END
+
+   struct stat info;
+   if (::fstat(fd, &info) == -1)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      return error;
+   }
+
+   if (newOwner)
+   {
+      if (info.st_uid != newOwner->getUserId() &&
+          ::fchown(fd, newOwner->getUserId(), newOwner->getGroupId()) == -1)
+      {
+         // Not an error, as it is not one in rserver's ownership pass: where
+         // root is squashed (as on some network filesystems), root cannot
+         // change the owner of anything, this directory when new included.
+         Error error = systemError(errno, ERROR_LOCATION);
+         error.addProperty("path", streamDir);
+         error.addProperty("owner-user-id", info.st_uid);
+         error.addProperty("description",
+                           "Could not change the owner of the stream directory. "
+                           "Is root squash enabled?");
+         LOG_ERROR(error);
+      }
+   }
+   else if (std::find(trustedOwners.begin(), trustedOwners.end(), info.st_uid) == trustedOwners.end())
+   {
+      Error error = systemError(EACCES, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      error.addProperty("owner-user-id", info.st_uid);
+      error.addProperty("description",
+                        "The stream directory belongs to a user who is not "
+                        "trusted with other users' streams. Find out who "
+                        "created it, then change its owner or remove it");
+      return error;
+   }
+
+   // An owner the directory has just been taken from could, until then, still
+   // move it and put another directory at the path, or change its mode. So
+   // confirm where the path leads before opening the directory to all users,
+   // and read its mode only now.
+   struct stat pathInfo;
+   if (::lstat(path.c_str(), &pathInfo) == -1)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      return error;
+   }
+
+   if (pathInfo.st_dev != info.st_dev || pathInfo.st_ino != info.st_ino)
+   {
+      Error error = systemError(ESTALE, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      error.addProperty("description",
+                        "The stream directory was replaced while it was being "
+                        "checked; start again");
+      return error;
+   }
+
+   if (::fstat(fd, &info) == -1)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      return error;
+   }
+
+   // keeps setgid, which an administrator may rely on for the group of what
+   // is created here
+   const mode_t sharedMode = S_ISVTX | S_IRWXU | S_IRWXG | S_IRWXO;
+   if ((info.st_mode & sharedMode) != sharedMode &&
+       ::fchmod(fd, (info.st_mode & S_ISGID) | sharedMode) == -1)
+   {
+      Error error = systemError(errno, ERROR_LOCATION);
+      error.addProperty("path", streamDir);
+      return error;
+   }
+
+   return Success();
+}
+
 inline Error initLocalStreamAcceptor(
    SocketAcceptorService<boost::asio::local::stream_protocol>& acceptorService,
    const core::FilePath& localStreamPath,
