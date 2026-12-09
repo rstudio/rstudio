@@ -370,6 +370,7 @@ protected:
       LinkBasedFileLock::setForceClaimDirectoryForeignOwnerForTesting(false);
       LinkBasedFileLock::setForceClaimDirectoryChmodFailureForTesting(0);
       LinkBasedFileLock::setForceLinkIdentityMismatchForTesting(false);
+      LinkBasedFileLock::setForcePublicNameOpenFailureForTesting(0);
       AdvisoryFileLock::setForceChmodFailureForTesting(0);
    }
 
@@ -458,6 +459,7 @@ protected:
       LinkBasedFileLock::setForceClaimDirectoryForeignOwnerForTesting(false);
       LinkBasedFileLock::setForceClaimDirectoryChmodFailureForTesting(0);
       LinkBasedFileLock::setForceLinkIdentityMismatchForTesting(false);
+      LinkBasedFileLock::setForcePublicNameOpenFailureForTesting(0);
       AdvisoryFileLock::setForceChmodFailureForTesting(0);
       FileLock::cleanUp();
       FileLock::setTimeoutInterval(oldTimeout_);
@@ -604,6 +606,66 @@ TEST_F(FileLockingTest, LinkLockIsAcquiredWhenLinkNamesReportDifferentInodes)
    ASSERT_FALSE(first.release());
    ASSERT_FALSE(second.acquire(lockFilePath_));
    EXPECT_FALSE(second.release());
+}
+
+TEST_F(FileLockingTest, HeldLinkLockIsInspectedWhenItsPublicNameCannotBeOpened)
+{
+   LinkBasedFileLock first;
+   LinkBasedFileLock second;
+   ASSERT_FALSE(first.acquire(lockFilePath_));
+
+   LinkBasedFileLock::setForcePublicNameOpenFailureForTesting(EINVAL);
+   bool isLocked = false;
+   EXPECT_FALSE(second.isLocked(lockFilePath_, &isLocked));
+   EXPECT_TRUE(isLocked);
+   EXPECT_TRUE(FileLock::isNoLockAvailable(second.acquire(lockFilePath_)));
+
+   LinkBasedFileLock::setForcePublicNameOpenFailureForTesting(0);
+   ASSERT_FALSE(first.release());
+   ASSERT_FALSE(second.acquire(lockFilePath_));
+   EXPECT_FALSE(second.release());
+}
+
+TEST_F(FileLockingTest, LinkLockWithUnopenablePublicNameKeepsItsLiveOwnerGrace)
+{
+   // The grace period depends on the owner's PID, so the lock's contents
+   // must still be read (compare StalledLiveOwnerLosesLockAfterGrace).
+   std::time_t startTime = 0;
+   if (!ownStartTime(&startTime))
+      GTEST_SKIP() << "process start time unavailable on this platform";
+
+   FileLock::setTimeoutInterval(boost::posix_time::seconds(1));
+   FileLock::setLiveOwnerGraceMultiplierForTesting(4);
+
+   LinkBasedFileLock first;
+   LinkBasedFileLock second;
+   ASSERT_FALSE(first.acquire(lockFilePath_));
+   LinkBasedFileLock::setForcePublicNameOpenFailureForTesting(EINVAL);
+
+   // past the timeout, and two seconds short of the four-second grace
+   // period, so that a clock tick between these calls changes nothing
+   lockFilePath_.setLastWriteTime(::time(nullptr) - 2);
+   EXPECT_TRUE(first.isLocked(lockFilePath_));
+   EXPECT_TRUE(FileLock::isNoLockAvailable(second.acquire(lockFilePath_)));
+
+   lockFilePath_.setLastWriteTime(::time(nullptr) - 4);
+   EXPECT_FALSE(first.isLocked(lockFilePath_));
+   EXPECT_FALSE(second.acquire(lockFilePath_));
+   EXPECT_FALSE(second.release());
+   EXPECT_FALSE(first.release());
+}
+
+TEST_F(FileLockingTest, UnopenableLinkLockWithoutOwnerFileFailsInspection)
+{
+   // Nothing else names this inode, so its owner stays unknown.
+   ASSERT_FALSE(writeStringToFile(lockFilePath_, fmt::format("{}\n", ::getpid())));
+   LinkBasedFileLock::setForcePublicNameOpenFailureForTesting(EINVAL);
+
+   LinkBasedFileLock lock;
+   bool isLocked = false;
+   EXPECT_EQ(EINVAL, lock.isLocked(lockFilePath_, &isLocked).getCode());
+   EXPECT_TRUE(isLocked);
+   EXPECT_EQ(EINVAL, lock.acquire(lockFilePath_).getCode());
 }
 
 TEST_F(FileLockingTest, OnlyOneThreadAcquiresLinkBasedFileLockAtATime)
