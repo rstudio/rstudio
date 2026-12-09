@@ -10,4 +10,5 @@
 
 ### Dependencies
 - Copilot Language Server 1.577.0
+- Node.js 24.23.0 (GitHub Copilot, Posit Assistant)
 
