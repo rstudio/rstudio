@@ -136,9 +136,18 @@ Error putProperties(const std::string& path, const json::Object& properties)
       updateIndex = true;
    }
 
+   // this file is ours alone, so the write goes without the check for a
+   // link in its place
+   AtomicWriteOptions options;
+   options.targetMayBeSymlink = false;
+
    // write the file
    FilePath propertiesFilePath = propertiesDB.path.completePath(propertiesFile);
-   error = writeStringToFileAtomic(propertiesFilePath, properties.writeFormatted());
+   error = writeStringToFileAtomic(
+      propertiesFilePath,
+      properties.writeFormatted(),
+      string_utils::LineEndingPassthrough,
+      options);
    if (error)
       return error;
 
@@ -469,6 +478,21 @@ Error SourceDocument::updateDirty()
    return Success();
 }
 
+std::string SourceDocument::durablePropertiesKey(const std::string& path) const
+{
+   return path + "\n" + properties_.writeFormatted();
+}
+
+bool SourceDocument::durablePropertiesWritten() const
+{
+   return writtenDurableProperties_ == durablePropertiesKey(path_);
+}
+
+void SourceDocument::setDurablePropertiesWritten()
+{
+   writtenDurableProperties_ = durablePropertiesKey(path_);
+}
+
 void SourceDocument::editProperties(json::Object& properties)
 {
    std::for_each(properties.begin(),
@@ -529,6 +553,10 @@ Error SourceDocument::readFromJson(json::Object* pDocJson)
       json::Value path = docJson["path"];
       path_ = !path.isNull() ? path.getString() : std::string();
 
+      // kept as a copy: looking up a member the record lacks adds it, which
+      // can move the members that 'path' refers to
+      const std::string recordPath = path_;
+
       // if we have a project_path field then it supercedes the path field
       // (since it would correctly survive a moved project folder)
       std::string projPath = pathFromProjectPath(docJson["project_path"]);
@@ -546,6 +574,12 @@ Error SourceDocument::readFromJson(json::Object* pDocJson)
       // read safely (migration)
       json::Value properties = docJson["properties"];
       properties_ = !properties.isNull() ? properties.getValue<json::Object>() : json::Object();
+
+      // The put() that wrote this record wrote its properties by path as
+      // well, for the path the record names. That isn't path_ if the project
+      // has moved since (see above), and then they are still to be written
+      // for the path the document has now.
+      writtenDurableProperties_ = durablePropertiesKey(recordPath);
 
       // it's possible that we could have failed to update the source database with the correct lastKnownWriteTime
       // but the actual file has been updated more recently - in that case, take the newer version that we have cached
@@ -638,6 +672,10 @@ Error SourceDocument::writeToFile(const FilePath& filePath, bool writeContents, 
    // atomically rather than risk a process crash leaving them truncated
    AtomicWriteOptions options;
    options.maxRetrySeconds = retryRewrite ? session::prefs::userPrefs().saveRetryTimeout() : 0;
+
+   // they are ours alone and written on every change to the document, so
+   // each write goes without the check for a link in the file's place
+   options.targetMayBeSymlink = false;
 
    // write contents to file
    if (writeContents)
@@ -954,12 +992,19 @@ Error put(boost::shared_ptr<SourceDocument> pDoc, bool writeContents, bool retry
    if (error)
       return error;
 
-   // write properties to durable storage (if there is a path)
-   if (!pDoc->path().empty())
+   // Write properties to durable storage (if there is a path), unless that
+   // was done when the document's record was last written and neither has
+   // changed since. That is the usual case (a document is read, has its
+   // contents changed and is put back), and it saves reading the index and
+   // rewriting the properties, which is several round trips to the server
+   // when the project is on a network filesystem.
+   if (!pDoc->path().empty() && !pDoc->durablePropertiesWritten())
    {
       error = putProperties(pDoc->path(), pDoc->properties());
       if (error)
          LOG_ERROR(error);
+      else
+         pDoc->setDurablePropertiesWritten();
    }
 
    return Success();
