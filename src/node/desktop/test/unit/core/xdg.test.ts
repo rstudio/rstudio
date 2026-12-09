@@ -125,6 +125,16 @@ describe('Xdg', () => {
       assert.isTrue(result.getAbsolutePath().startsWith(expected));
       assert.isTrue(hasExpectedEnding(result));
     });
+    it('userDataDir keeps a backslash in an expanded value', function () {
+      if (process.platform === 'win32') {
+        this.skip(); // a backslash is a separator there
+      }
+
+      // the session resolves the same directory (https://github.com/rstudio/rstudio/issues/19893)
+      process.env.XDG_DATA_HOME = '/data/$USER';
+      const result = Xdg.userDataDir('CORP\\user', new FilePath('/somewhere/nifty'));
+      assert.strictEqual(result.getAbsolutePath(), '/data/CORP\\user/rstudio');
+    });
 
     it('systemConfigDir returns default path', () => {
       const result = Xdg.systemConfigDir();
