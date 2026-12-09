@@ -45,6 +45,39 @@ public class FileTypeRegistryTests extends GWTTestCase
                    registry_.getIconForFile(file).getImageResource().getName());
    }
 
+   public void testCMakeScriptCanBeRun()
+   {
+      FileType type = registry_.getTypeForFile(FileSystemItem.createFile("~/project/helpers.cmake"));
+
+      assertSame(FileTypeRegistry.CMAKE, type);
+      assertTrue(FileTypeRegistry.CMAKE.isScript());
+      assertTrue(FileTypeRegistry.CMAKE.canSource());
+      assertEquals("cmake -P", FileTypeRegistry.CMAKE.getScriptInterpreter());
+      assertTrue(FileTypeRegistry.CMAKE.runsScriptInTerminal());
+
+      // unlike a shell script, which the R console runs
+      assertFalse(FileTypeRegistry.SH.runsScriptInTerminal());
+
+      // it is run as a whole: there is nowhere to send its lines
+      assertFalse(FileTypeRegistry.CMAKE.canExecuteCode());
+   }
+
+   public void testCMakeListfileIsCMakeButCannotBeRun()
+   {
+      // by its name, ahead of its extension
+      FileType type = registry_.getTypeForFile(FileSystemItem.createFile("~/project/CMakeLists.txt"));
+
+      assertSame(FileTypeRegistry.CMAKE_LISTS, type);
+      assertSame(FileTypeRegistry.CMAKE.getEditorLanguage(),
+                 FileTypeRegistry.CMAKE_LISTS.getEditorLanguage());
+      assertFalse(FileTypeRegistry.CMAKE_LISTS.isScript());
+      assertFalse(FileTypeRegistry.CMAKE_LISTS.canSource());
+      assertFalse(FileTypeRegistry.CMAKE_LISTS.runsScriptInTerminal());
+
+      assertSame(FileTypeRegistry.TEXT,
+                 registry_.getTypeForFile(FileSystemItem.createFile("~/project/notes.txt")));
+   }
+
    public void testKnownExtensionTakesPrecedenceOverReportedPlainText()
    {
       assertSame(FileTypeRegistry.R,

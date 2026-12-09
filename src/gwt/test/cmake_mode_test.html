@@ -1,0 +1,339 @@
+<html>
+<head>
+  <meta charset="utf-8">
+  <script type="text/javascript" src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/ace-uncompressed.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/rainbow_paren_highlight_rules.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/cmake_code.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/cmake_highlight_rules.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/cmake_folding.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/cmake.js"></script>
+  <style type="text/css">
+  .fail { color: #B00; }
+  </style>
+</head>
+<body>
+
+  <h2>CMake Mode Tester</h2>
+  <p>Passed: <span id="passed"></span>, Failed: <span id="failed"></span></p>
+  <pre id="failures"></pre>
+  <div id="editor" style="position: absolute; top: 400px; width: 600px; height: 300px; border: 1px solid #999"></div>
+
+  <script type="text/javascript">
+
+  var CMakeMode = require("mode/cmake").Mode;
+
+  var editor = ace.edit("editor");
+  var session = editor.getSession();
+  var mode = new CMakeMode(false, session);
+  session.setMode(mode);
+  session.setTabSize(2);
+  session.setUseSoftTabs(true);
+
+  var passed = 0;
+  var failed = 0;
+  var failures = [];
+
+  function check(ok, description)
+  {
+    if (ok)
+      passed++;
+    else
+    {
+      failed++;
+      // the headless runner reports the lines marked [FAIL]
+      failures.push("[FAIL] " + description);
+    }
+  }
+
+  // the tokens of 'lines', which are set as the session's text
+  function tokenize(lines)
+  {
+    session.setValue(lines.join("\n"));
+    var result = [];
+    for (var i = 0; i < lines.length; i++)
+      result.push(session.getTokens(i));
+    return result;
+  }
+
+  // ---- highlighting ----
+
+  // [line(s), [value, type], ...]: the first token with each value, on the
+  // last line, has the type (the '}' closing a reference in an unquoted
+  // argument is a token of its own)
+  var highlightCases = [
+    [["set(FOO \"bar ${BAZ}\" ON)"],
+      ["set", "support.function"], ["FOO", "identifier"], ["\"bar ", "string"],
+      ["${BAZ}", "variable"], ["ON", "constant.language"]],
+    // command names are case-insensitive
+    [["Message(STATUS hi)"],
+      ["Message", "support.function"], ["STATUS", "identifier"]],
+    [["IF(NOT DEFINED x OR y STREQUAL \"ON\")"],
+      ["IF", "keyword"], ["NOT", "keyword.operator"], ["DEFINED", "keyword.operator"],
+      ["x", "identifier"], ["OR", "keyword.operator"], ["STREQUAL", "keyword.operator"]],
+    // the operators of a condition are plain words elsewhere
+    [["list(APPEND xs NOT ON)"],
+      ["list", "support.function"], ["NOT", "identifier"], ["ON", "constant.language"]],
+    [["if((A AND B) OR", "   (C AND D))"],
+      ["AND", "keyword.operator"]],
+    [["if((A AND B) OR", "   (C AND D))", "set(x NOT)"],
+      ["set", "support.function"], ["NOT", "identifier"]],
+    [["if(lib MATCHES FOO-NOTFOUND)"],
+      ["MATCHES", "keyword.operator"], ["FOO-NOTFOUND", "constant.language"]],
+    [["function(my_helper arg)"],
+      ["function", "keyword"], ["my_helper", "entity.name.function"], ["arg", "identifier"]],
+    [["macro(${name}_impl)"],
+      ["macro", "keyword"], ["${name", "variable"], ["}", "variable"], ["_impl", "identifier"]],
+    [["my_helper(1 2.5 0x1F v1.2 -3 3.20...3.31)"],
+      ["my_helper", "identifier"], ["1", "constant.numeric"], ["2.5", "constant.numeric"],
+      ["0x1F", "constant.numeric"], ["v1.2", "identifier"], ["-3", "constant.numeric"],
+      ["3.20...3.31", "identifier"]],
+    [["message(STATUS \"a\\tb\\\"c\" [[raw ${x}]] done)"],
+      ["\\t", "constant.language.escape"], ["\\\"", "constant.language.escape"],
+      ["[[raw ${x}]]", "string"], ["done", "identifier"]],
+    // a bracket closes only with as many '=' as it opened with
+    [["set(x [==[ a ]] b", "]=] c ]==] ON)"],
+      ["]=] c ]==]", "string"], ["ON", "constant.language"]],
+    [["#[==[ a", "]] still a comment", "]==] set(x 1)"],
+      ["set", "support.function"], ["x", "identifier"]],
+    [["set(x 1) # if(foo) ON"],
+      ["set", "support.function"], ["# if(foo) ON", "comment"]],
+    [["# if(foo)"],
+      ["# if(foo)", "comment"]],
+    [["set(ENV{PATH} \"$ENV{PATH}:/opt\" $CACHE{x})"],
+      ["ENV{PATH", "variable"], ["$ENV{PATH}", "variable"], ["$CACHE{x", "variable"]],
+    // the rest of an argument after a reference isn't an argument itself
+    [["set(v ${${p}_FILES}ON OFF lib${n}64)"],
+      ["${${p}_FILES", "variable"], ["ON", "identifier"], ["OFF", "constant.language"],
+      ["lib", "identifier"], ["64", "identifier"]],
+    [["set(x @PREFIX@/lib \"@NAME@\" a\\;b)"],
+      ["@PREFIX@", "variable"], ["/lib", "identifier"], ["@NAME@", "variable"],
+      ["\\;", "constant.language.escape"], ["b", "identifier"]],
+    // a command name within arguments is an argument
+    [["set(SOURCES", "  if.cpp message(x) endif"],
+      ["if.cpp", "identifier"], ["message", "identifier"], ["endif", "identifier"]],
+    // a reference left open ends with its line's string
+    [["message(\"${oops\")", "set(y 2)"],
+      ["set", "support.function"], ["2", "constant.numeric"]],
+    [["target_compile_definitions(app PRIVATE $<$<CONFIG:Debug>:DEBUG=1>)", "set(y 2)"],
+      ["set", "support.function"]],
+    [["message(\"a \\", "  b\" ON)"],
+      ["ON", "constant.language"]],
+    [["endif()", "ENDFOREACH()", "return()"],
+      ["return", "keyword"]],
+    [["notacommand", "set(x 1)"],
+      ["set", "support.function"]]
+  ];
+
+  highlightCases.forEach(function(testCase)
+  {
+    var lines = testCase[0];
+    var tokens = tokenize(lines);
+    var last = tokens[lines.length - 1];
+    for (var i = 1; i < testCase.length; i++)
+    {
+      var value = testCase[i][0];
+      var type = testCase[i][1];
+      var token = last.find(function(t) { return t.value === value; });
+      check(
+        token && token.type === type,
+        "highlight " + JSON.stringify(lines[lines.length - 1]) + ": " + JSON.stringify(value) +
+        " is " + (token ? token.type : "missing") + ", expected " + type +
+        " (tokens: " + JSON.stringify(last.map(function(t) { return [t.value, t.type]; })) + ")");
+    }
+  });
+
+  // parentheses count toward the rainbow nesting
+  var RainbowParen = require("mode/rainbow_paren_highlight_rules");
+  RainbowParen.setRainbowParentheses(true);
+  var rainbowTypes = tokenize(["if((a) AND b)"])[0].map(function(t) { return t.type; });
+  RainbowParen.setRainbowParentheses(false);
+  var expectedRainbowTypes = [
+    "keyword", "paren.paren_color_0", "paren.paren_color_1", "identifier", "paren.paren_color_1",
+    "text", "keyword.operator", "text", "identifier", "paren.paren_color_0"
+  ];
+  check(
+    JSON.stringify(rainbowTypes) === JSON.stringify(expectedRainbowTypes),
+    "rainbow parens in \"if((a) AND b)\": " + JSON.stringify(rainbowTypes) +
+    ", expected " + JSON.stringify(expectedRainbowTypes));
+
+  // command names are offered as completions
+  var completions = mode.getCompletions("start", session, { row: 0, column: 0 }, "");
+  check(
+    completions.some(function(c) { return c.value === "cmake_minimum_required"; }),
+    "completions include 'cmake_minimum_required'");
+
+  // ---- indentation ----
+
+  // [lines, expected indent after the last line]
+  var indentCases = [
+    [["if(x)"], "  "],
+    [["IF (X)"], "  "],
+    [["  foreach(i RANGE 3)"], "    "],
+    [["while(x)"], "  "],
+    [["macro(m)"], "  "],
+    [["block()"], "  "],
+    [["set(x 1)"], ""],
+    [["  message(STATUS hi)"], "  "],
+    [["while(x)", "  break()"], "  "],
+    [["# if(x)"], ""],
+    [["message(\"if(x)\")"], ""],
+    [["if(x)", "  y()", "  else()"], "  "],
+    [["if(x)", "  y()", "  elseif(z)"], "  "],
+    [["if(x)", "  y()", "  endif()"], ""],
+    [["function(f)", "  if(x)", "    y()", "    endif()"], "  "],
+    // a block of another kind left open is passed over
+    [["if(x)", "  foreach(i a b)", "    y()", "    endif()"], ""],
+    // arguments carrying on are indented once
+    [["set(SOURCES"], "  "],
+    [["set(SOURCES", "  a.cpp"], "  "],
+    [["  set(SOURCES", "    a.cpp", "    b.cpp)"], "  "],
+    [["  set(SOURCES", "    a.cpp", "  )"], "  "],
+    [["if(A AND", "   B)"], "  "],
+    [["message(\"if(\""], "  "],
+    // a string or a bracket comment left open is left alone
+    [["message(\"abc"], ""],
+    [["#[[ a comment", "  if(x)"], "  "]
+  ];
+
+  indentCases.forEach(function(testCase)
+  {
+    var lines = testCase[0];
+    tokenize(lines);
+    var row = lines.length - 1;
+    var indent = mode.getNextLineIndent(session.getState(row), lines[row], "  ", row);
+    check(
+      indent === testCase[1],
+      "indent after " + JSON.stringify(lines) + ": " + JSON.stringify(indent) +
+      ", expected " + JSON.stringify(testCase[1]));
+  });
+
+  // typing, which Ace handles without passing the row: [lines, text typed at
+  // the end, expected last two lines]
+  var typingCases = [
+    [["function(f)", "  if(x)"], "\n", ["  if(x)", "    "]],
+    // the text before the cursor decides, not the whole line
+    [["if(x)", "  set(y"], "\n", ["  set(y", "    "]],
+    // 'endif' and the like are outdented as their arguments are opened
+    [["function(f)", "  if(x)", "    y()", "    endif"], "(", ["    y()", "  endif("]],
+    [["if(x)", "  y()", "  ELSE"], "(", ["  y()", "ELSE("]],
+    // the line after one not outdented (yet) goes where it would be
+    [["function(f)", "  if(x)", "    y()", "    else()"], "\n", ["    else()", "    "]],
+    [["function(f)", "  if(x)", "    y()", "    endif()"], "\n", ["    endif()", "  "]],
+    // a closing parenthesis typed first on a line
+    [["  set(SOURCES", "    a.cpp", "    "], ")", ["    a.cpp", "  )"]]
+  ];
+
+  typingCases.forEach(function(testCase)
+  {
+    var lines = testCase[0];
+    session.setValue(lines.join("\n"));
+    var row = lines.length - 1;
+    editor.moveCursorTo(row, lines[row].length);
+    editor.insert(testCase[1]);
+    var last = session.getLength() - 1;
+    var actual = [session.getLine(last - 1), session.getLine(last)];
+    check(
+      JSON.stringify(actual) === JSON.stringify(testCase[2]),
+      "typing " + JSON.stringify(testCase[1]) + " after " + JSON.stringify(lines) + ": " +
+      JSON.stringify(actual) + ", expected " + JSON.stringify(testCase[2]));
+  });
+
+  // ---- outdent ----
+
+  // [lines, expected last line after outdenting it]
+  var outdentCases = [
+    [["if(x)", "  y()", "  else()"], "else()"],
+    [["foreach(i a)", "  y()", "  endforeach()"], "endforeach()"],
+    [["function(f)", "  if(x)", "    y()", "    endif()"], "  endif()"],
+    [["if(x)", "  if(y)", "    z()", "  endif()", "  endif()"], "endif()"],
+    [["set(X", "    a", "    )"], ")"],
+    // not a command: within a string, and within arguments
+    [["message(\"", "  endif()"], "  endif()"],
+    [["set(x", "  endif()"], "  endif()"],
+    // nothing to go by
+    [["  endif()"], "  endif()"]
+  ];
+
+  outdentCases.forEach(function(testCase)
+  {
+    var lines = testCase[0];
+    tokenize(lines);
+    var row = lines.length - 1;
+    mode.autoOutdent(session.getState(row), session, row);
+    var line = session.getLine(row);
+    check(
+      line === testCase[1],
+      "outdent " + JSON.stringify(lines) + ": " + JSON.stringify(line) +
+      ", expected " + JSON.stringify(testCase[1]));
+  });
+
+  check(mode.checkOutdent("start", "  endif", "("), "checkOutdent: 'endif' then '('");
+  check(mode.checkOutdent("start", "  ELSE", "("), "checkOutdent: 'ELSE' then '('");
+  check(mode.checkOutdent("start", "  ", ")"), "checkOutdent: ')' first on a line");
+  check(!mode.checkOutdent("start", "  endif", "\n"), "checkOutdent: not for 'endif' then newline");
+  check(!mode.checkOutdent("start", "  endifx", "("), "checkOutdent: not for 'endifx'");
+  check(!mode.checkOutdent("start", "  x", ")"), "checkOutdent: not for ')' after text");
+
+  // ---- folding ----
+
+  var foldLines = [
+    "function(f x)",      // 0
+    "  if(x AND",         // 1
+    "     y)",            // 2
+    "    message(hi)",    // 3
+    "  endif()",          // 4
+    "endfunction()",      // 5
+    "#[[ a",              // 6
+    "b ]]",               // 7
+    "set(SOURCES",        // 8
+    "  a.cpp",            // 9
+    "  b.cpp)",           // 10
+    "set(z 1)",           // 11
+    "if(never_closed)"    // 12
+  ];
+  tokenize(foldLines);
+  var folding = mode.foldingRules;
+
+  // [row, expected widget, expected range (start row, start column, end
+  // row, end column)]
+  var foldCases = [
+    [0, "start", [0, 13, 5, 0]],
+    // from the end of the opening command's arguments
+    [1, "start", [2, 7, 4, 2]],
+    [2, "", null],
+    [3, "", null],
+    [6, "start", [6, 5, 7, 2]],
+    [7, "", null],
+    [8, "start", [8, 4, 10, 7]],
+    [11, "", null],
+    [12, "start", null]
+  ];
+
+  foldCases.forEach(function(testCase)
+  {
+    var row = testCase[0];
+    var widget = folding.getFoldWidget(session, "markbegin", row);
+    check(
+      widget === testCase[1],
+      "fold widget on row " + row + ": " + JSON.stringify(widget) + ", expected " + JSON.stringify(testCase[1]));
+
+    if (widget === "start")
+    {
+      var range = folding.getFoldWidgetRange(session, "markbegin", row);
+      var actual = range ? [range.start.row, range.start.column, range.end.row, range.end.column] : null;
+      check(
+        JSON.stringify(actual) === JSON.stringify(testCase[2]),
+        "fold range from row " + row + ": " + JSON.stringify(actual) +
+        ", expected " + JSON.stringify(testCase[2]));
+    }
+  });
+
+  document.getElementById("failures").innerText = failures.join("\n");
+  document.getElementById("passed").innerText = passed;
+  document.getElementById("failed").innerText = failed;
+
+  </script>
+
+</body>
+
+</html>

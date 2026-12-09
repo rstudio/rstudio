@@ -8286,6 +8286,16 @@ public class TextEditingTarget implements
          public void execute()
          {
             String interpreter = fileType_.getScriptInterpreter();
+
+            // where the Terminal isn't allowed, a script meant for it is
+            // run as any other
+            if (fileType_.runsScriptInTerminal() &&
+                session_.getSessionInfo().getAllowShell())
+            {
+               runScriptInTerminal(interpreter);
+               return;
+            }
+
             server_.getScriptRunCommand(
                interpreter,
                getPath(),
@@ -8298,6 +8308,27 @@ public class TextEditingTarget implements
                });
          }
       });
+   }
+
+   private void runScriptInTerminal(String interpreter)
+   {
+      String path;
+      if (BrowseCap.isWindowsDesktop())
+      {
+         // the shells of Windows don't all expand '~', and not to the folder
+         // RStudio means by it
+         path = '"' + server_.resolveAliasedPath(FileSystemItem.createFile(getPath())) + '"';
+      }
+      else
+      {
+         // a leading '~' is left for the shell to expand
+         path = StringUtil.escapeBashPath(getPath(), false);
+      }
+
+      // the Terminal is shown, and focused as the Console would be
+      events_.fireEvent(new SendToTerminalEvent(
+            interpreter + " " + path + "\n",
+            prefs_.focusConsoleAfterExec().getValue()));
    }
 
    private void previewFromR()
