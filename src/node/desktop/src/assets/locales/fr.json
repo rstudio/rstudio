@@ -27,6 +27,7 @@
     "copy": "Copier",
     "paste": "Coller",
     "selectAll": "Tout sélectionner",
+    "explainWithAssistant": "Expliquer avec Posit Assistant",
     "inspectElement": "Inspecter l'élément",
     "errorDownloadingImage": "Erreur de téléchargement de l'image",
     "downloadCancelledMessage": "Le téléchargement a été annulé",

@@ -1094,6 +1094,12 @@ public class AceEditorNative extends JavaScriptObject
    public final native void execCommand(String commandName) /*-{
       this.execCommand(commandName);
    }-*/;
+
+   // Pastes text as if it came from the clipboard, so that the editor's
+   // paste handling (indentation, multiple cursors) applies to it.
+   public final native void onPaste(String text) /*-{
+      this.onPaste(text);
+   }-*/;
    
    public final native void setCursorStyle(String style) /*-{
       this.setOption("cursorStyle", style);

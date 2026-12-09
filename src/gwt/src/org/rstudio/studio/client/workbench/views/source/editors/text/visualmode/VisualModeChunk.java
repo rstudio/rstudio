@@ -40,6 +40,8 @@ import org.rstudio.studio.client.workbench.views.output.lint.LintManager;
 import org.rstudio.studio.client.workbench.views.output.lint.model.LintItem;
 import org.rstudio.studio.client.workbench.views.source.ViewsSourceConstants;
 import org.rstudio.studio.client.workbench.views.source.editors.EditingTargetCodeExecution;
+import org.rstudio.studio.client.workbench.views.chat.AssistantExplainer;
+import org.rstudio.studio.client.workbench.views.chat.ExplainContextMenu;
 import org.rstudio.studio.client.workbench.views.source.editors.text.AceEditor;
 import org.rstudio.studio.client.workbench.views.source.editors.text.AceEditor.EditorBehavior;
 import org.rstudio.studio.client.workbench.views.source.editors.text.ChunkOutputWidget;
@@ -218,6 +220,10 @@ public class VisualModeChunk
          active_ = false;
          target_.getVisualMode().setActiveEditor(null);
       }));
+
+      // The editor's widget is never attached (ProseMirror places its
+      // element), so a GWT handler for the event would not be called.
+      addContextMenuListener(editor_.getWidget().getElement());
 
       // Track UI pref for tab behavior. Note that this can't be a lambda because Ace has trouble with lambda bindings.
       releaseOnDismiss_.add(RStudioGinjector.INSTANCE.getUserPrefs().tabKeyMoveFocus().bind(
@@ -1258,6 +1264,22 @@ public class VisualModeChunk
    private PanmirrorUIChunkCallbacks chunkCallbacks_;
    private Styles style_;
    private JsArray<LintItem> lint_;
+
+   private native void addContextMenuListener(Element element) /*-{
+      var self = this;
+      element.addEventListener("contextmenu", $entry(function(event) {
+         self.@org.rstudio.studio.client.workbench.views.source.editors.text.visualmode.VisualModeChunk::onContextMenu(*)(event);
+      }));
+   }-*/;
+
+   private void onContextMenu(NativeEvent event)
+   {
+      // this editor holds one chunk, so its rows aren't lines of the document
+      RStudioGinjector.INSTANCE.getExplainContextMenu().offer(
+            event,
+            AssistantExplainer.editorContext(editor_, target_.getPath(), false),
+            ExplainContextMenu.forEditor(editor_));
+   }
 
    private final Element element_;
    private final DivElement outputHost_;
