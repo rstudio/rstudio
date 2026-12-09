@@ -15,6 +15,8 @@
 package org.rstudio.studio.client.workbench.views.environment.view;
 
 import org.rstudio.core.client.widget.Operation;
+
+import com.google.gwt.dom.client.NativeEvent;
 import org.rstudio.studio.client.workbench.views.environment.model.RObject;
 
 public interface EnvironmentObjectsObserver
@@ -28,4 +30,11 @@ public interface EnvironmentObjectsObserver
    boolean getShowInternalFunctions();
    void setShowInternalFunctions(boolean show);
    void fillObjectContents(RObject object, Operation onCompleted);
+
+   /**
+    * @param event A contextmenu event on an object's row.
+    * @param object The object.
+    * @param displayValue The value or description the row shows for it.
+    */
+   void onObjectContextMenu(NativeEvent event, RObject object, String displayValue);
 }
