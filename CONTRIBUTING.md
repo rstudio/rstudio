@@ -10,6 +10,10 @@ If you're experiencing behavior that appears to be a bug in RStudio, you're welc
 
 When you're ready to file an issue, see our [guide to writing good bug reports](https://github.com/rstudio/rstudio/wiki/Writing-Good-Bug-Reports) for more on how to write a great bug report.
 
+## Security Vulnerabilities
+
+Please don't file a public issue for a security vulnerability. See [SECURITY.md](SECURITY.md) for how to report one privately.
+
 ## Enhancements
 
 You're also welcome to submit ideas for enhancements to RStudio. When doing so, please [search the issue list](https://github.com/rstudio/rstudio/issues) to see if the enhancement has already been filed. If it has, vote for it (add a reaction to it) and optionally add a comment with your perspective on the idea.
