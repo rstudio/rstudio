@@ -542,9 +542,12 @@ runs:
               install.packages(still, lib = lib, type = "source")
               still <- setdiff(still, rownames(installed.packages(lib.loc = lib)))
             }
-            # odbc 1.7.2 needs R 4.2, so R < 4.2 gets 1.7.1, the release before it.
-            if ("odbc" %in% still && getRversion() < "4.2.0") {
-              remotes::install_version("odbc", version = "1.7.1", lib = lib, upgrade = "never")
+            # Newer releases of these need R 4.2 (odbc 1.7.2, S7 1.0.0), so R < 4.2
+            # gets the last release before that.
+            if (getRversion() < "4.2.0") {
+              pins <- c(odbc = "1.7.1", S7 = "0.2.2")
+              for (pkg in intersect(still, names(pins)))
+                remotes::install_version(pkg, version = pins[[pkg]], lib = lib, upgrade = "never")
               still <- setdiff(still, rownames(installed.packages(lib.loc = lib)))
             }
             if (length(still))
