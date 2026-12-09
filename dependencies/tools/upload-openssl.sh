@@ -16,7 +16,7 @@ set -e
 
 if [ "$#" -eq 0 ]; then
     echo "Usage: $(basename "$0") <archive>..."
-    echo "e.g.   $(basename "$0") ../osx/openssl/openssl-3.5.9-macos-*.tar.gz"
+    echo "e.g.   $(basename "$0") ../osx/openssl/openssl-3.5.10-macos-*.tar.gz"
     exit 1
 fi
 

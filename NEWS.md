@@ -10,6 +10,7 @@
 - ([#19964](https://github.com/rstudio/rstudio/pull/19964)): Reloading the browser while R is busy no longer occasionally leaves RStudio on "R is taking longer to start than usual"
 
 ### Dependencies
+- OpenSSL 3.5.10 (macOS and Windows)
 - rig 0.11.1
 - Copilot Language Server 1.577.0
 - Node.js 24.23.0 (GitHub Copilot, Posit Assistant)
