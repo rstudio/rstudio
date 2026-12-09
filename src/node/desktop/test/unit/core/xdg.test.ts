@@ -160,6 +160,56 @@ describe('Xdg', () => {
       fs.rmSync(fullDir, { recursive: true });
       assert.isFalse(fs.existsSync(fullDir));
     });
+    describe('multi-path XDG_CONFIG_DIRS with placeholders', () => {
+      // a host name that a regex replacement would have mangled
+      const hostname = 'a$$b';
+      const savedVars: Record<string, string> = { HOSTNAME: '' };
+      let testRoot: string;
+      let firstDir: string;
+      let secondDir: string;
+
+      beforeEach(function () {
+        if (process.platform === 'win32') {
+          this.skip(); // search paths are not supported on Windows
+        }
+
+        saveAndClear(savedVars);
+        process.env.HOSTNAME = hostname;
+
+        // the session resolves the same search path (resolveXdgPath() in
+        // src/cpp/core/system/Xdg.cpp), and has to pick the same entry
+        testRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rstudio-xdg-test-'));
+        firstDir = path.join(testRoot, 'first', hostname, 'rstudio');
+        secondDir = path.join(testRoot, 'second', 'rstudio');
+        fs.mkdirSync(firstDir, { recursive: true });
+        fs.mkdirSync(secondDir, { recursive: true });
+        process.env.XDG_CONFIG_DIRS = [
+          path.join(testRoot, 'missing'),
+          path.join(testRoot, 'first', '$HOSTNAME'),
+          path.join(testRoot, 'second'),
+        ].join(':');
+      });
+
+      afterEach(() => {
+        if (process.platform === 'win32') {
+          return;
+        }
+
+        restore(savedVars);
+        fs.rmSync(testRoot, { recursive: true, force: true });
+      });
+
+      it('systemConfigDir expands placeholders in each entry', () => {
+        const result = Xdg.systemConfigDir();
+        assert.strictEqual(result.getAbsolutePath(), firstDir);
+      });
+      it('systemConfigFile expands placeholders in each entry', () => {
+        fs.writeFileSync(path.join(firstDir, 'test.conf'), '');
+        fs.writeFileSync(path.join(secondDir, 'test.conf'), '');
+        const result = Xdg.systemConfigFile('test.conf');
+        assert.strictEqual(result.getAbsolutePath(), path.join(firstDir, 'test.conf'));
+      });
+    });
     it('systemConfigFile returns default location if requested file not found', () => {
       const result = Xdg.systemConfigFile('fake-config-file.foo');
       assert.isFalse(result.isEmpty());

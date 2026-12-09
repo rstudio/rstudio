@@ -120,6 +120,30 @@ function getHostname(): string {
 }
 
 /**
+ * Resolves a configured XDG path: expands HOME, USER and HOSTNAME in it, then
+ * a leading '~'.
+ *
+ * Every path read from an XDG environment variable goes through this, each
+ * entry of a search path included; the session does the same (resolveXdgDir()
+ * in src/cpp/core/system/Xdg.cpp), and has to arrive at the same directories.
+ *
+ * `user` and `homeDir` are as for `resolveXdgDir()`.
+ */
+function expandXdgPath(xdgPath: string, user?: string, homeDir?: FilePath): FilePath {
+  const resolvedHome = homeDir ? homeDir : userHomePath();
+  const environment: Environment = {
+    HOME: resolvedHome.getAbsolutePath(),
+    USER: user ? user : username(),
+
+    // a hostname given in the environment wins over the system's
+    HOSTNAME: getenv('HOSTNAME') || getHostname(),
+  };
+
+  const expanded = expandEnvVars(environment, xdgPath);
+  return FilePath.resolveAliasedPathSync(expanded, resolvedHome);
+}
+
+/**
  * Resolves an XDG directory based on the user and environment.
  *
  * `rstudioEnvVer` The RStudio-specific environment variable specifying
@@ -179,24 +203,7 @@ function resolveXdgDir(
     xdgHome = new FilePath(env);
   }
 
-  // expand HOME, USER, and HOSTNAME if given
-  const environment: Environment = {
-    HOME: homeDir ? homeDir.getAbsolutePath() : userHomePath().getAbsolutePath(),
-    USER: user ? user : username(),
-  };
-
-  // check for manually specified hostname in environment variable
-  let hostname = getenv('HOSTNAME');
-
-  // when omitted, look up the hostname using a system call
-  if (!hostname) hostname = getHostname();
-
-  environment.HOSTNAME = hostname;
-
-  const expanded = expandEnvVars(environment, xdgHome.getAbsolutePath());
-
-  // resolve aliases in the path
-  xdgHome = FilePath.resolveAliasedPathSync(expanded, homeDir ? homeDir : userHomePath());
+  xdgHome = expandXdgPath(xdgHome.getAbsolutePath(), user, homeDir);
 
   // If this is the final path, we can return it as-is
   if (finalPath) return xdgHome;
@@ -278,7 +285,7 @@ export class Xdg {
         if (env.indexOf(':') >= 0) {
           const dirs = env.split(':');
           for (const dir of dirs) {
-            const resolved = new FilePath(dir).completePath('rstudio');
+            const resolved = expandXdgPath(dir).completePath('rstudio');
             if (resolved.existsSync()) {
               return resolved;
             }
@@ -313,7 +320,7 @@ export class Xdg {
         // This is a search path; check each element for the file.
         const dirs = env.split(':');
         for (const dir of dirs) {
-          const resolved = new FilePath(dir).completePath('rstudio').completeChildPath(filename);
+          const resolved = expandXdgPath(dir).completePath('rstudio').completeChildPath(filename);
           if (resolved.existsSync()) {
             return resolved;
           }
