@@ -356,8 +356,10 @@ describe('MainWindow', () => {
         bootstrapScript = 'reset';
         const visited = recordVisits();
 
-        // the abort only matters when it is reported after the connection
-        // error page's navigation has started
+        // The main frame's loads in order, with the window's verdict on each as
+        // it decides. The abort only matters when it is reported after the
+        // connection error page's navigation has started and before the
+        // window decides whether that page loaded.
         const mainFrameLoads: string[] = [];
         win?.window.webContents.on('did-start-navigation', (_event, url, _isInPlace, isMainFrame) => {
           if (isMainFrame) {
@@ -369,24 +371,24 @@ describe('MainWindow', () => {
             mainFrameLoads.push(`abort ${url}`);
           }
         });
-
-        // whether the window took the connection error page's load to have
-        // succeeded, recorded as it decides
-        const connectPageLoads: boolean[] = [];
         const onLoadFinished = MainWindow.prototype.onLoadFinished;
         sinon.stub(win as MainWindow, 'onLoadFinished').callsFake(function (this: MainWindow, ok: boolean) {
-          if (currentUrl() === connectUrl) {
-            connectPageLoads.push(ok);
-          }
+          mainFrameLoads.push(`finish ${currentUrl()} ${ok ? 'ok' : 'failed'}`);
           onLoadFinished.call(this, ok);
         });
         void win?.loadUrl(sessionUrl);
 
-        await waitFor('the connection error page to finish loading', () => connectPageLoads.length > 0);
+        await waitFor('the connection error page to finish loading', () =>
+          mainFrameLoads.some((load) => load.startsWith(`finish ${connectUrl} `)),
+        );
         await settle();
-        assert.deepEqual(connectPageLoads, [true]);
+        assert.deepEqual(mainFrameLoads, [
+          `start ${sessionUrl}/`,
+          `start ${connectUrl}`,
+          `abort ${sessionUrl}/`,
+          `finish ${connectUrl} ok`,
+        ]);
         assert.deepEqual(visited, [`${sessionUrl}/`, connectUrl]);
-        assert.deepEqual(mainFrameLoads, [`start ${sessionUrl}/`, `start ${connectUrl}`, `abort ${sessionUrl}/`]);
       });
 
       it('opens the workbench when a library the host page asks for is cut off', async function () {
