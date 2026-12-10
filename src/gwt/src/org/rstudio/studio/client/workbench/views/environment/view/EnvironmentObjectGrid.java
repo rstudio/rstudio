@@ -71,7 +71,7 @@ public class EnvironmentObjectGrid extends EnvironmentObjectDisplay
       selection_ = new MultiSelectionModel<>(RObjectEntry.KEY_PROVIDER);
 
       createColumns();
-      setTableBuilder(new EnvironmentObjectGridBuilder(this));
+      setRowBuilder(new EnvironmentObjectGridBuilder(this));
       setHeaderBuilder(new GridHeaderBuilder(this, false));
       setSkipRowHoverCheck(true);
       setKeyboardSelectionPolicy(KeyboardSelectionPolicy.DISABLED);

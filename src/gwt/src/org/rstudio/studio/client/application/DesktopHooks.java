@@ -49,6 +49,7 @@ import org.rstudio.studio.client.workbench.WorkbenchContext;
 import org.rstudio.studio.client.workbench.commands.Commands;
 import org.rstudio.studio.client.workbench.model.Session;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
+import org.rstudio.studio.client.workbench.views.chat.ExplainContextMenu;
 import org.rstudio.studio.client.workbench.views.console.events.SendToConsoleEvent;
 
 /**
@@ -71,8 +72,10 @@ public class DesktopHooks
                        Server server,
                        FileTypeRegistry fileTypeRegistry,
                        WorkbenchContext workbenchContext,
-                       ProductEditionInfo editionInfo)
+                       ProductEditionInfo editionInfo,
+                       Provider<ExplainContextMenu> pExplainMenu)
    {
+      pExplainMenu_ = pExplainMenu;
       commands_ = commands;
       events_ = events;
       session_ = session;
@@ -132,6 +135,23 @@ public class DesktopHooks
    void invokeCommand(String cmdId)
    {
       commands_.getCommandById(cmdId).execute();
+   }
+
+   // For the menu a right-click opens: whether Explain with Posit Assistant
+   // applies to what was clicked, and the command itself.
+   boolean canExplainAtContextMenu()
+   {
+      // nothing can have been clicked before there is a session, and the
+      // menu can't be created without one
+      if (session_.getSessionInfo() == null)
+         return false;
+
+      return pExplainMenu_.get().canExplainPending();
+   }
+
+   void explainAtContextMenu()
+   {
+      pExplainMenu_.get().explainPending();
    }
 
    boolean isCommandVisible(String commandId)
@@ -329,6 +349,9 @@ public class DesktopHooks
    private final SerializedCommandQueue commandQueue_ = 
                                          new SerializedCommandQueue();
    private final ProductEditionInfo editionInfo_;
+   // a provider because these hooks are installed before the session's
+   // information arrives, which the menu's explainer reads when created
+   private final Provider<ExplainContextMenu> pExplainMenu_;
    
    private SaveAction saveAction_ = SaveAction.saveAsk();
    private static final StudioClientApplicationConstants constants_ = GWT.create(StudioClientApplicationConstants.class);

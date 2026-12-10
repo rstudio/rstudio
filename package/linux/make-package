@@ -75,9 +75,19 @@ PACKAGE_VERSION_SET=0
 set-version () {
    if [ "$RSTUDIO_TARGET" = "Electron" ]; then
       pushd ${ELECTRON_SOURCE_DIR}
+
+      # 'npm ci' (below) begins by deleting node_modules. Delete it before npx
+      # runs, too: npx prefers a node-gyp it finds there, and a build that was
+      # interrupted during 'npm ci' leaves one that can't load its own
+      # dependencies. That failed here, before 'npm ci' could repair the tree,
+      # in every later build in the same workspace.
+      rm -rf node_modules
+
+      # --yes, as npx now always has to fetch node-gyp, and would otherwise ask
+      # first when run from a terminal
       echo "ensure node-gyp installed for node ${RSTUDIO_NODE_VERSION}"
-      ${NPX} node-gyp install ${RSTUDIO_NODE_VERSION}
-      
+      ${NPX} --yes node-gyp install ${RSTUDIO_NODE_VERSION}
+
       install-npm-packages
 
       # Set package.json info

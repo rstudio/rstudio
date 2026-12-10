@@ -169,6 +169,8 @@ import org.rstudio.studio.client.workbench.views.presentation.events.SourceFileS
 import org.rstudio.studio.client.workbench.views.presentation.model.PresentationState;
 import org.rstudio.studio.client.workbench.views.source.Source;
 import org.rstudio.studio.client.workbench.views.source.SourceColumn;
+import org.rstudio.studio.client.workbench.views.chat.AssistantExplainer;
+import org.rstudio.studio.client.workbench.views.chat.ExplainContextMenu;
 import org.rstudio.studio.client.workbench.views.source.SourceColumnManager;
 import org.rstudio.studio.client.workbench.views.source.SourceWindowManager;
 import org.rstudio.studio.client.workbench.views.source.editors.EditingTarget;
@@ -2407,6 +2409,16 @@ public class TextEditingTarget implements
       ));
 
       spelling_ = new TextEditingTargetSpelling(primaryDisplay_, docUpdateSentinel_, lintManager_, prefs_);
+
+      // added after the spelling menu's handler, which runs first and takes
+      // a right-click on a misspelled word
+      releaseOnDismiss_.add(primaryDisplay_.addContextMenuHandler(event ->
+      {
+         RStudioGinjector.INSTANCE.getExplainContextMenu().offer(
+               event.getNativeEvent(),
+               AssistantExplainer.editorContext(primaryDisplay_, getPath(), true),
+               ExplainContextMenu.forEditor(primaryDisplay_));
+      }));
 
       // find all of the debug breakpoints set in this document and replay them
       // onto the edit surface

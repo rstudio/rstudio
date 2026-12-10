@@ -88,6 +88,7 @@ public class ChatSatelliteWindow extends SatelliteWindow
       // Create themed iframe for chat content
       frame_ = new RStudioThemedFrame(constants_.chatSatelliteWindowTitle());
       frame_.setSize("100%", "100%");
+      ElementIds.assignElementId(frame_, ElementIds.CHAT_SATELLITE_FRAME);
 
       // Set URL if loading a chat URL (HTML content is deferred below)
       String contentHtml = chatParams.getContentHtml();

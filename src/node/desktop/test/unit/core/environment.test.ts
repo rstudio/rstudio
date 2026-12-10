@@ -106,5 +106,60 @@ describe('Environment', () => {
       const result = env.expandEnvVars(environment, input);
       assert.strictEqual(result, expanded);
     });
+    // The cases from here on are mirrored in src/cpp/core/system/EnvironmentTests.cpp:
+    // the session expands the same paths, and has to arrive at the same directories.
+    it('Should insert values verbatim', () => {
+      // each of these means something to a regex replacement, which is how
+      // values were once inserted
+      const values = ['CORP\\user', '/home/pa$1ul', '/home/a$$b', '/home/a$&b', '/home/a$`b', "/home/a$'b"];
+      for (const value of values) {
+        const environment = { VAR: value };
+        assert.strictEqual(env.expandEnvVars(environment, '$VAR/cfg'), value + '/cfg');
+        assert.strictEqual(env.expandEnvVars(environment, '${VAR}/cfg'), value + '/cfg');
+      }
+    });
+    it('Should not expand inserted values', () => {
+      const environment = { HOME: '/home/$USER', USER: '${HOME}' };
+      assert.strictEqual(env.expandEnvVars(environment, '$HOME/cfg'), '/home/$USER/cfg');
+      assert.strictEqual(env.expandEnvVars(environment, '/data/${USER}'), '/data/${HOME}');
+      assert.strictEqual(env.expandEnvVars(environment, '$HOME:$USER'), '/home/$USER:${HOME}');
+    });
+    it('Should handle adjacent and empty values', () => {
+      const environment = { VAR: 'foo', EMPTY: '' };
+      assert.strictEqual(env.expandEnvVars(environment, '$VAR$VAR'), 'foofoo');
+      assert.strictEqual(env.expandEnvVars(environment, '${VAR}${VAR}'), 'foofoo');
+      assert.strictEqual(env.expandEnvVars(environment, '$VAR.${VAR}'), 'foo.foo');
+      assert.strictEqual(env.expandEnvVars(environment, '/a/$EMPTY/b'), '/a//b');
+      assert.strictEqual(env.expandEnvVars(environment, '/a/${EMPTY}/b'), '/a//b');
+    });
+    it('Should leave other text as written', () => {
+      const environment = { VAR: 'foo' };
+      const inputs = [
+        '',
+        '$',
+        'a$',
+        '$$',
+        '${',
+        '${}',
+        '${VAR',
+        '${VAR }',
+        '$VAR_',
+        '$VAR1',
+        '${VARIABLE}',
+        '${OTHER}',
+        '$5 for $OTHER',
+        '$var',
+        // names every object inherits
+        '$constructor',
+        '${toString}',
+      ];
+      for (const input of inputs) {
+        assert.strictEqual(env.expandEnvVars(environment, input), input);
+      }
+
+      // what follows text that isn't a reference is still expanded
+      assert.strictEqual(env.expandEnvVars(environment, '$$VAR'), '$foo');
+      assert.strictEqual(env.expandEnvVars(environment, '${OTHER${VAR}}'), '${OTHERfoo}');
+    });
   });
 });

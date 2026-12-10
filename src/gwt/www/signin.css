@@ -42,6 +42,13 @@ input[type=text], input[type=password] {
   margin-top: 1px;
 }
 
+/* iOS zooms the page in when a text field with a font size below 16px gets focus. */
+@supports (-webkit-touch-callout: none) {
+  input[type=text], input[type=password] {
+    font-size: 16px;
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   input[type=text], input[type=password] {
     border: 1px solid #4d4e4f;

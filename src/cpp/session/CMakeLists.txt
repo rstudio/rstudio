@@ -211,6 +211,7 @@ set(SESSION_SOURCE_FILES
    modules/SessionBreakpoints.cpp
    modules/SessionChat.cpp
    modules/chat/ChatBackendStdout.cpp
+   modules/chat/ChatComposerText.cpp
    modules/chat/ChatExecutionDeadline.cpp
    modules/chat/ChatConstants.cpp
    modules/chat/ChatTypes.cpp
@@ -890,7 +891,7 @@ if(NOT RSTUDIO_SESSION_WIN32 AND NOT RSESSION_ALTERNATE_BUILD)
    # the copilot-language-server-js distribution bundles native binaries for
    # every platform and architecture it supports: per-platform bin/ and
    # compiled/ folders, plus one Copilot SDK package per platform/arch under
-   # node_modules/@github/copilot-sdk-<platform>-<arch> (the SDK loads only
+   # node_modules/@microsoft/copilot-sdk-<platform>-<arch> (the SDK loads only
    # the one matching process.platform/process.arch). the binaries that can
    # never run on the target platform account for the bulk of the
    # distribution's size, so exclude them. a pattern that stops matching after
@@ -909,7 +910,7 @@ if(NOT RSTUDIO_SESSION_WIN32 AND NOT RSESSION_ALTERNATE_BUILD)
 
       set(COPILOT_EXCLUDE_REGEXES
          "copilot-language-server-js/(bin|compiled)/(${COPILOT_EXCLUDED_PLATFORMS})$"
-         "@github/copilot-sdk-(${COPILOT_EXCLUDED_PLATFORMS})-[^/]+$")
+         "@microsoft/copilot-sdk-(${COPILOT_EXCLUDED_PLATFORMS})-[^/]+$")
 
       # the crypt32*.node modules at the package root are Windows-only
       if(NOT WIN32)
@@ -932,7 +933,7 @@ if(NOT RSTUDIO_SESSION_WIN32 AND NOT RSESSION_ALTERNATE_BUILD)
          if(DEFINED COPILOT_EXCLUDED_ARCH)
             list(APPEND COPILOT_EXCLUDE_REGEXES
                "copilot-language-server-js/(bin|compiled)/[^/]+/${COPILOT_EXCLUDED_ARCH}$"
-               "@github/copilot-sdk-[^/]+-${COPILOT_EXCLUDED_ARCH}$")
+               "@microsoft/copilot-sdk-[^/]+-${COPILOT_EXCLUDED_ARCH}$")
          endif()
       endif()
 
