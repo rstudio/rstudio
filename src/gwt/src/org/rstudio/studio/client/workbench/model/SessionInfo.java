@@ -335,25 +335,13 @@ public class SessionInfo extends JavaScriptObject
       return primary + " [" + getActiveProjectWorktreeDirectory() + "]";
    }
 
-   // The name the project goes by: its configured name, else the worktree
-   // label, else empty
+   // The name the project goes by, and is recorded under in the recent
+   // projects list: its configured name, else the worktree label, else empty
    public final String getActiveProjectDisplayName()
    {
       String name = getActiveProjectName();
       if (StringUtil.isNullOrEmpty(name))
          name = getActiveProjectWorktreeName();
-      return StringUtil.notNull(name);
-   }
-
-   // The name recorded alongside the project in the recent projects list,
-   // which shows it next to the project's directory ("<directory> (<name>)"):
-   // the configured name, else the primary checkout's name for a project in
-   // a linked worktree, else empty
-   public final String getActiveProjectMruName()
-   {
-      String name = getActiveProjectName();
-      if (StringUtil.isNullOrEmpty(name))
-         name = getActiveProjectWorktreePrimary();
       return StringUtil.notNull(name);
    }
 
