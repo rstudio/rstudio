@@ -520,9 +520,9 @@ jobs:
           # and each restores the other's wrong-arch binaries (pak/cli .so fail
           # to dyn.load). Scope by OS and arch to isolate the two.
           cache-scope: macos15-x86_64
-          # PostgreSQL server plus the PostgreSQL and SQLite ODBC drivers, for
-          # the Connections pane tests. Without this they all skip.
-          install-database-stack: 'true'
+          # Off, so the Connections pane tests skip: Homebrew 7 builds this stack from source
+          # on Intel (over an hour), and its OpenSSL 4 breaks the websocket R package build.
+          install-database-stack: 'false'
           # Pre-install the harness's REQUIRED_PACKAGES set into the cached
           # library (found via PW_RSTUDIO_R_LIBS_USER in the job env above),
           # so nothing installs from CRAN at test time; a CRAN outage
