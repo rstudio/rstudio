@@ -23,6 +23,8 @@ export async function installDepIfPrompted(page: Page, detectTimeout: number = 5
     await sleep(5000);
     // Wait for interrupt button to disappear (install complete)
     await expect(page.locator("[id^='rstudio_tb_interruptr']")).not.toBeVisible({ timeout: installTimeout });
+    // The IDE installs dependencies in a background job, which has its own stop button.
+    await expect(page.locator("[id^='rstudio_job_stop_']:visible")).toHaveCount(0, { timeout: installTimeout });
   } catch {
     // No dependency install dialog appeared
   }

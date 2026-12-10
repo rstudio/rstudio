@@ -12,6 +12,7 @@ import type { Locator, Page } from '@playwright/test';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { SourcePaneActions } from '@actions/source_pane.actions';
 import { executeInConsoleChecked } from '@pages/console_pane.page';
+import { installDepIfPrompted } from '@pages/modals.page';
 import { dismissAllModals } from '@utils/commands';
 import { ConnectMock } from '@utils/connect-mock';
 import { openFile, seedSandboxFile } from '@utils/files';
@@ -84,6 +85,7 @@ test.describe.serial('publishing an R Markdown document', () => {
    */
   async function openPublishPage(page: Page): Promise<Locator> {
     await sourceActions.sourcePane.publishBtn.click();
+    await installDepIfPrompted(page);
     const wizard = page.locator(PUBLISH_WIZARD);
     await wizard.locator(CONNECT_CHOICE).click({ timeout: 30000 });
     await wizard.locator(SOURCE_CHOICE).click();
@@ -97,6 +99,8 @@ test.describe.serial('publishing an R Markdown document', () => {
 
   test('the wizard does not publish without an account', async ({ rstudioPage: page }) => {
     skipUnlessPackagesAvailable();
+    // Covers the IDE updating an rsconnect older than it asks for, from source.
+    test.setTimeout(600_000);
 
     await openFile(page, rmdPath);
     const wizard = await openPublishPage(page);

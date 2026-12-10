@@ -144,8 +144,8 @@ test.describe('plumber2 publishing (#16529)', () => {
   test('publishing routes with no entrypoint says what is missing', async ({
     rstudioPage: page,
   }) => {
-    // 180s covers a cold transitive install on a fresh CI runner.
-    test.setTimeout(300_000);
+    // Covers a cold install, then the IDE updating rsconnect from source.
+    test.setTimeout(600_000);
     const rsconnectAvailable = await consoleActions.ensurePackage('rsconnect', 180_000);
     test.skip(!rsconnectAvailable, 'required R package not available: rsconnect');
     await consoleActions.clearConsole();
