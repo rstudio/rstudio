@@ -374,6 +374,12 @@ private:
             // got valid request -- handle it
             else
             {
+               // the request has arrived now. the listener creates this
+               // object when it starts waiting for a connection, which can
+               // be long before one is made, and the time since then is not
+               // time the request has spent waiting to be handled
+               receivedTime_ = std::chrono::steady_clock::now();
+
                // call handler
                handler_(HttpConnectionImpl<ProtocolType>::shared_from_this());
 

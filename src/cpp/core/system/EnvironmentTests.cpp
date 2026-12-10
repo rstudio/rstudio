@@ -79,6 +79,86 @@ TEST(EnvironmentTest, ExpandVariablesInBraces)
    EXPECT_EQ(std::string("Don't be foolish or foolhardy."), expanded);
 }
 
+// The cases from here to ExpandLeavesOtherTextAsWritten are mirrored in
+// src/node/desktop/test/unit/core/environment.test.ts: the desktop expands the
+// same paths, and has to arrive at the same directories.
+TEST(EnvironmentTest, ExpandInsertsValuesVerbatim)
+{
+   // each of these means something to a regex replacement, which is how
+   // values were once inserted
+   const std::vector<std::string> values = {
+      "CORP\\user",
+      "/home/pa$1ul",
+      "/home/a$$b",
+      "/home/a$&b",
+      "/home/a$`b",
+      "/home/a$'b",
+   };
+
+   for (const std::string& value : values)
+   {
+      Options env;
+      setenv(&env, "VAR", value);
+
+      EXPECT_EQ(value + "/cfg", expandEnvVars(env, "$VAR/cfg"));
+      EXPECT_EQ(value + "/cfg", expandEnvVars(env, "${VAR}/cfg"));
+   }
+}
+
+TEST(EnvironmentTest, ExpandDoesNotExpandInsertedValues)
+{
+   Options env;
+   setenv(&env, "HOME", "/home/$USER");
+   setenv(&env, "USER", "${HOME}");
+
+   EXPECT_EQ("/home/$USER/cfg", expandEnvVars(env, "$HOME/cfg"));
+   EXPECT_EQ("/data/${HOME}", expandEnvVars(env, "/data/${USER}"));
+   EXPECT_EQ("/home/$USER:${HOME}", expandEnvVars(env, "$HOME:$USER"));
+}
+
+TEST(EnvironmentTest, ExpandHandlesAdjacentAndEmptyValues)
+{
+   Options env;
+   setenv(&env, "VAR", "foo");
+   setenv(&env, "EMPTY", "");
+
+   EXPECT_EQ("foofoo", expandEnvVars(env, "$VAR$VAR"));
+   EXPECT_EQ("foofoo", expandEnvVars(env, "${VAR}${VAR}"));
+   EXPECT_EQ("foo.foo", expandEnvVars(env, "$VAR.${VAR}"));
+   EXPECT_EQ("/a//b", expandEnvVars(env, "/a/$EMPTY/b"));
+   EXPECT_EQ("/a//b", expandEnvVars(env, "/a/${EMPTY}/b"));
+}
+
+TEST(EnvironmentTest, ExpandLeavesOtherTextAsWritten)
+{
+   Options env;
+   setenv(&env, "VAR", "foo");
+
+   const std::vector<std::string> inputs = {
+      "",
+      "$",
+      "a$",
+      "$$",
+      "${",
+      "${}",
+      "${VAR",
+      "${VAR }",
+      "$VAR_",
+      "$VAR1",
+      "${VARIABLE}",
+      "${OTHER}",
+      "$5 for $OTHER",
+      "$var",
+   };
+
+   for (const std::string& input : inputs)
+      EXPECT_EQ(input, expandEnvVars(env, input));
+
+   // what follows text that isn't a reference is still expanded
+   EXPECT_EQ("$foo", expandEnvVars(env, "$$VAR"));
+   EXPECT_EQ("${OTHERfoo}", expandEnvVars(env, "${OTHER${VAR}}"));
+}
+
 TEST(EnvironmentTest, EnvironmentScopeRestoresPreviousValue)
 {
    setenv("RSTUDIO_ENV_SCOPE_TEST", "original");

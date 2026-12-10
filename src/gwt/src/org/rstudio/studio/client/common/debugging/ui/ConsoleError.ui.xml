@@ -26,6 +26,14 @@
       -webkit-user-select: none;
    }
    
+   /* A row: an icon and its button. As inline content the icon sat on the text
+      baseline, which put it above or below the label's middle depending on the
+      console's font size. */
+   .errorCommand {
+      display: flex;
+      align-items: center;
+   }
+
    .errorCommandText {
       /* Buttons, so the keyboard can reach and activate them; drawn as plain text */
       background: none;
@@ -63,6 +71,9 @@
       cursor: pointer;
       width: 9px !important;
       height: 9px !important;
+      flex-shrink: 0;
+      /* the width of the space that separated icon and label as inline content */
+      margin-right: 0.6em;
    }
    
    .errorMessage {
@@ -90,9 +101,13 @@
              width="9"
              height="9"
              field="rerun"></ui:image>
+   <ui:image src="explain_2x.png"
+             width="9"
+             height="9"
+             field="explain"></ui:image>
    <g:HTMLPanel styleName="{style.consoleErrorBox} ace_console_error">
      <g:HTMLPanel styleName="{style.consoleErrorCommands}">
-        <g:HTMLPanel>
+        <g:HTMLPanel styleName="{style.errorCommand}">
            <rw:DecorativeImage resource="{traceback}"
                   ui:field="showTracebackImage"
                   width="9"
@@ -101,13 +116,21 @@
            <g:Button styleName="{style.errorCommandText} show_traceback_text"
                      ui:field="showTracebackText"/>
         </g:HTMLPanel>
-        <g:HTMLPanel>
+        <g:HTMLPanel styleName="{style.errorCommand}">
            <rw:DecorativeImage resource="{rerun}"
                     ui:field="rerunImage"
                     width="9"
                     height="9"
                     styleName="{style.errorCommandImage} rerun_image"/>
            <g:Button styleName="{style.errorCommandText} rerun_text" ui:field="rerunText"/>
+        </g:HTMLPanel>
+        <g:HTMLPanel styleName="{style.errorCommand}">
+           <rw:DecorativeImage resource="{explain}"
+                    ui:field="explainImage"
+                    width="9"
+                    height="9"
+                    styleName="{style.errorCommandImage} explain_image"/>
+           <g:Button styleName="{style.errorCommandText} explain_text" ui:field="explainText"/>
         </g:HTMLPanel>
      </g:HTMLPanel>
      <g:HTML ui:field="errorMessage" styleName="{style.errorMessage}"></g:HTML>

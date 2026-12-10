@@ -567,6 +567,7 @@ public abstract class
 
    // Chat
    public abstract AppCommand activateChat();
+   public abstract AppCommand explainWithAssistant();
    public abstract AppCommand layoutZoomChat();
 
    // Viewer

@@ -13,11 +13,13 @@
 package org.rstudio.studio.client.workbench.views.chat;
 
 import org.rstudio.core.client.Debug;
+import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.Point;
 import org.rstudio.core.client.Size;
 import org.rstudio.core.client.StringUtil;
 import org.rstudio.core.client.command.CommandBinder;
 import org.rstudio.core.client.command.Handler;
+import org.rstudio.core.client.dom.Clipboard;
 import org.rstudio.core.client.dom.WindowCloseMonitor;
 import org.rstudio.core.client.dom.WindowEx;
 import org.rstudio.core.client.js.JsObject;
@@ -46,6 +48,7 @@ import org.rstudio.studio.client.workbench.views.BasePresenter;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatBackendExitEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatConsoleWaitEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatCheckForUpdatesEvent;
+import org.rstudio.studio.client.workbench.views.chat.events.ChatComposerTextEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatPaneActiveEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatReturnToMainEvent;
 import org.rstudio.studio.client.workbench.views.chat.events.ChatSatelliteActionEvent;
@@ -108,6 +111,11 @@ public class ChatPresenter extends BasePresenter
       void setStatus(Status status);
       void showError(String errorMessage);
       void loadUrl(String url);
+
+      /**
+       * @return The window of the frame showing the chat; null if it has none.
+       */
+      WindowEx getFrameWindow();
       void showNotInstalledWithInstall(String newVersion,
                                        boolean additionalProvidersAvailable);
       void showUpdateAvailableWithVersions(String currentVersion, String newVersion,
@@ -994,6 +1002,66 @@ public class ChatPresenter extends BasePresenter
          // quadrant, and hidden tab set cases).
          paneManager_.activateTab(PaneManager.Tab.Chat);
       }
+   }
+
+   // No handler registration here: ChatTab registers its shim, which passes
+   // the event on once the presenter has loaded.
+   public void onChatComposerText(ChatComposerTextEvent event)
+   {
+      String text = event.getText();
+
+      AssistantComposer.paste(text, this::chatFrameWindow, pasted ->
+      {
+         if (!pasted)
+            offerComposerTextCopy(text);
+      });
+   }
+
+   private WindowEx chatFrameWindow()
+   {
+      if (!poppedOut_)
+         return display_.getFrameWindow();
+
+      WindowEx satellite = satelliteManager_.getSatelliteWindowObject(ChatSatellite.NAME);
+      if (satellite == null)
+         return null;
+
+      return frameWindowIn(satellite, ElementIds.getElementId(ElementIds.CHAT_SATELLITE_FRAME));
+   }
+
+   private static native WindowEx frameWindowIn(WindowEx window, String frameId) /*-{
+      try {
+         var frame = window.document.getElementById(frameId);
+         return frame ? frame.contentWindow : null;
+      } catch (e) {
+         // the window is closing
+         return null;
+      }
+   }-*/;
+
+   // The chat input took no text: Posit Assistant is not set up yet, shows
+   // something other than a conversation, or marks up its chat input in a
+   // way AssistantComposer does not know. The copy waits for a click because
+   // browsers only let a page write to the clipboard right after one.
+   private void offerComposerTextCopy(String text)
+   {
+      globalDisplay_.showYesNoMessage(
+         GlobalDisplay.MSG_QUESTION,
+         constants_.chatTitle(),
+         constants_.composerTextCopyMessage(),
+         false,
+         () ->
+         {
+            if (Desktop.isDesktop())
+               Desktop.getFrame().setClipboardText(text);
+            else
+               Clipboard.setText(text);
+         },
+         null,
+         null,
+         constants_.composerTextCopyButton(),
+         constants_.chatCancelButton(),
+         true);
    }
 
    private static final Size DEFAULT_SATELLITE_SIZE = new Size(500, 700);
