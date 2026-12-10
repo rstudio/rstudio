@@ -2,7 +2,7 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 import type { Page } from 'playwright';
 import { TIMEOUTS } from '@utils/constants';
 import {
-  clearPref, executeCommand, getPref, resetLayoutZoom, setPref, waitForActiveDocument,
+  clearPref, executeCommand, resetLayoutZoom, setPref, waitForActiveDocument,
 } from '@utils/commands';
 import { closeAndDeleteSandboxFiles, seedSandboxFile } from '@utils/files';
 import { rPathLiteral } from '@utils/r';
@@ -485,18 +485,8 @@ test.describe('Console pane', () => {
     let missingPackages: string[] = [];
     let skipReason = '';
 
-    test.beforeAll(async ({ rstudioPage: page }) => {
-      // RStudio sees errors as they're raised through a global calling
-      // handler, which R provides from 4.0.0 on, and which RStudio installs
-      // only when the console highlights errors
-      const isR4 = await consoleActions.evalRLogical('getRversion() >= "4.0.0"');
-      if (isR4 === null)
-        throw new Error(`could not read the R version: ${await consoleActions.lastOutputText()}`);
-
-      if (!isR4)
-        skipReason = 'R before 4.0.0 has no global calling handlers';
-      else if ((await getPref(page, 'console_highlight_conditions')) === 'none')
-        skipReason = 'console_highlight_conditions is none';
+    test.beforeAll(async () => {
+      skipReason = await consoleActions.globalErrorHandlerSkipReason();
       if (skipReason)
         return;
 

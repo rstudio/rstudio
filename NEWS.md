@@ -13,6 +13,7 @@
 - ([#19964](https://github.com/rstudio/rstudio/pull/19964)): Reloading the browser while R is busy no longer occasionally leaves RStudio on "R is taking longer to start than usual"
 - ([#19988](https://github.com/rstudio/rstudio/pull/19988)): On iPhone and iPad, the RStudio Server sign-in page no longer zooms in when you tap the Username or Password field
 - ([#19995](https://github.com/rstudio/rstudio/issues/19995)): Errors raised with rlang or cli, such as those from dplyr, are now shown in the console with Show Traceback, Rerun with Debug and Explain with Posit Assistant, as other errors are. Previously they were shown as plain text. This needs R 4.0 or later, and the Console's "Use extended display for" option set to include errors (the default)
+- ([#20000](https://github.com/rstudio/rstudio/issues/20000)): An error raised with rlang or cli in an R Markdown chunk is now shown once, in its error box, both while the chunk runs and when the document is reopened. Previously its message was also shown as text above the box
 
 ### Dependencies
 - OpenSSL 3.5.10 (macOS and Windows)
