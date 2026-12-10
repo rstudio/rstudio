@@ -178,16 +178,20 @@ test.describe.serial('Git pane worktrees', () => {
       { timeout: 30000 },
     );
 
-    // Recent Projects shows the directory followed by the primary project's
-    // name. Server retries can retain another project with the same directory
-    // name, in which case the menu adds a parent-path qualifier.
+    // Recent Projects labels the worktree as the project label does. Server
+    // retries can retain the same worktree at another path; both entries then
+    // show their directory, a parent-path qualifier and the label in
+    // parentheses.
     //
     // The client learns of the new entry from a list_changed event, which on
     // Windows trails the session's write by a 3-second idle-only scan of the
     // lists directory (longer when the session is busy), and menu items only
     // refresh their labels when the menu is shown. Reopen the menu on each
     // attempt rather than polling a popup whose contents can't change.
-    const recentProjectLabel = new RegExp(`^${LINKED_WORKTREE}(?: — .+)? \\(${PROJECT_NAME}\\)$`);
+    const worktreeLabel = `${PROJECT_NAME} \\[${LINKED_WORKTREE}\\]`;
+    const recentProjectLabel = new RegExp(
+      `^(?:${worktreeLabel}|${LINKED_WORKTREE} — .+ \\(${worktreeLabel}\\))$`,
+    );
     await expect(async () => {
       await page.locator(PROJECT_MENU).click();
       try {
