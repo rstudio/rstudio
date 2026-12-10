@@ -483,8 +483,15 @@ test.describe('Console pane', () => {
   // nearly empty, so the box must be matched to what rlang printed (#19995).
   test.describe('errors that rlang prints', () => {
     let missingPackages: string[] = [];
+    let hasErrorHandler = false;
 
     test.beforeAll(async () => {
+      // RStudio sees errors as they're raised through a global calling
+      // handler, which R provides from 4.0.0 on
+      hasErrorHandler = (await consoleActions.evalRLogical('getRversion() >= "4.0.0"')) === true;
+      if (!hasErrorHandler)
+        return;
+
       missingPackages = await consoleActions.ensurePackages(['rlang']);
     });
 
@@ -503,6 +510,7 @@ test.describe('Console pane', () => {
 
     for (const { name, code, message } of cases) {
       test(`${name} gets an error box`, async ({ rstudioPage: page }) => {
+        test.skip(!hasErrorHandler, 'R before 4.0.0 has no global calling handlers');
         test.skip(missingPackages.length > 0, `Missing: ${missingPackages.join(', ')}`);
 
         await consoleActions.executeInConsole(code);
