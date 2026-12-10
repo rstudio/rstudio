@@ -43,6 +43,7 @@ import org.rstudio.studio.client.workbench.views.console.shell.ConsoleLanguageTr
 import org.rstudio.studio.client.workbench.views.environment.events.DebugModeChangedEvent;
 import org.rstudio.studio.client.workbench.views.jobs.events.JobProgressEvent;
 import org.rstudio.studio.client.workbench.views.jobs.model.LocalJobProgress;
+import org.rstudio.studio.client.workbench.views.source.SourceColumnManager;
 import org.rstudio.studio.client.workbench.views.source.editors.profiler.RprofEvent;
 
 import com.google.gwt.core.client.GWT;
@@ -84,11 +85,14 @@ public class Console
                   EventBus events,
                   Session session,
                   Commands commands,
-                  Provider<PaneManager> pPaneManager)
+                  Provider<PaneManager> pPaneManager,
+                  Provider<SourceColumnManager> pSourceColumnManager)
    {
       view_ = view;
       events_ = events;
+      commands_ = commands;
       pPaneManager_ = pPaneManager;
+      pSourceColumnManager_ = pSourceColumnManager;
       
       session.withSessionInfo(info ->
       {
@@ -242,6 +246,17 @@ public class Console
    @Handler
    void onActivateConsole()
    {
+      // A script's code runs in the terminal, so from its editor that is the
+      // console the shortcut means. Only the shortcut is redirected: the menu
+      // names the console, and code that executes this command wants it too.
+      if (commands_.activateConsole().getExecutedFromShortcut() &&
+          commands_.activateTerminal().isEnabled() &&
+          pSourceColumnManager_.get().isScriptEditorFocused())
+      {
+         commands_.activateTerminal().execute();
+         return;
+      }
+
       activateConsole(true);
    }
 
@@ -299,7 +314,7 @@ public class Console
    @Handler
    public void onLayoutZoomConsole()
    {
-      onActivateConsole();
+      activateConsole(true);
       events_.fireEvent(new ZoomPaneEvent(PaneManager.CONSOLE_PANE));
    }
 
@@ -312,5 +327,7 @@ public class Console
    private final DelayFadeInHelper profilerFadeInHelper_;
    private final EventBus events_;
    private final Display view_;
+   private final Commands commands_;
    private final Provider<PaneManager> pPaneManager_;
+   private final Provider<SourceColumnManager> pSourceColumnManager_;
 }

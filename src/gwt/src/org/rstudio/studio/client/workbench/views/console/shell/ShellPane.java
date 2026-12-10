@@ -15,6 +15,7 @@
 package org.rstudio.studio.client.workbench.views.console.shell;
 
 import org.rstudio.core.client.CommandWithArg;
+import org.rstudio.core.client.js.JsObject;
 import org.rstudio.studio.client.application.AriaLiveService;
 import org.rstudio.studio.client.application.events.EventBus;
 import org.rstudio.studio.client.application.events.ResetEditorCommandsEvent;
@@ -22,20 +23,45 @@ import org.rstudio.studio.client.application.events.SetEditorCommandBindingsEven
 import org.rstudio.studio.client.common.filetypes.FileTypeRegistry;
 import org.rstudio.studio.client.common.shell.ShellWidget;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
+import org.rstudio.studio.client.workbench.views.chat.AssistantExplainer;
+import org.rstudio.studio.client.workbench.views.chat.ExplainContextMenu;
 import org.rstudio.studio.client.workbench.views.console.ConsoleConstants;
 import org.rstudio.studio.client.workbench.views.source.editors.text.AceEditor;
 
 import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.Scheduler;
+import com.google.gwt.dom.client.Element;
+import com.google.gwt.dom.client.EventTarget;
+import com.google.gwt.dom.client.NativeEvent;
+import com.google.gwt.event.dom.client.ContextMenuEvent;
 import com.google.gwt.user.client.ui.Widget;
 import com.google.inject.Inject;
 
 public class ShellPane extends ShellWidget implements Shell.Display
 {
    @Inject
-   public ShellPane(final AceEditor editor, UserPrefs uiPrefs, EventBus events, AriaLiveService ariaLive)
+   public ShellPane(final AceEditor editor,
+                    UserPrefs uiPrefs,
+                    EventBus events,
+                    AriaLiveService ariaLive,
+                    final AssistantExplainer explainer,
+                    final ExplainContextMenu explainMenu)
    {
       super(editor, uiPrefs, events, ariaLive, constants_.consoleOutputLabel());
+
+      explainMenu_ = explainMenu;
+
+      addDomHandler(event ->
+      {
+         NativeEvent nativeEvent = event.getNativeEvent();
+         if (!isInOutput(nativeEvent))
+            return;
+
+         explainMenu.offer(
+               nativeEvent,
+               explainer.consoleContextAt(nativeEvent),
+               outputSurface());
+      }, ContextMenuEvent.getType());
 
       editor.setDisableOverwrite(true);
 
@@ -103,6 +129,41 @@ public class ShellPane extends ShellWidget implements Shell.Display
          input_.focus();
       });
    }
+
+   @Override
+   public void onErrorContextMenu(NativeEvent event, JsObject explainContext)
+   {
+      explainMenu_.offer(event, explainContext, outputSurface());
+   }
+
+   private boolean isInOutput(NativeEvent event)
+   {
+      EventTarget target = event.getEventTarget();
+      return Element.is(target) && getOutputElement().isOrHasChild(Element.as(target));
+   }
+
+   // The clipboard commands of the output, for the menu shown in a browser.
+   // The browser's own menu pastes there too; see ShellWidget.addPasteHook.
+   private ExplainContextMenu.Surface outputSurface()
+   {
+      return new ExplainContextMenu.TextSurface()
+      {
+         @Override
+         public boolean canPaste()
+         {
+            return true;
+         }
+
+         @Override
+         public void paste(String text)
+         {
+            input_.focus();
+            input_.insertCode(text);
+         }
+      };
+   }
+
+   private final ExplainContextMenu explainMenu_;
 
    private static final ConsoleConstants constants_ = GWT.create(ConsoleConstants.class);
 }

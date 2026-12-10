@@ -237,6 +237,7 @@ See `/src/gwt/tools/i18n-helpers/README.md`.
          <cmd refid="goToHelp"/>
          <cmd refid="goToDefinition"/>
          <cmd refid="findUsages"/>
+         <cmd refid="explainWithAssistant"/>
          <separator/>
          <cmd refid="extractFunction"/>
          <cmd refid="extractLocalVariable"/>
@@ -4534,6 +4535,14 @@ See `/src/gwt/tools/i18n-helpers/README.md`.
         rebindable="false"
         visible="false" />
   
+   <!-- Hidden until AssistantExplainer finds Posit Assistant available, which
+        happens only in windows that can handle the command. -->
+   <cmd id="explainWithAssistant"
+        label="Explain with Posit Assistant"
+        menuLabel="As_k Posit Assistant to Explain"
+        desc="Ask Posit Assistant to explain the selected code or console output"
+        visible="false"/>
+
    <cmd id="popOutChat"
         label="Show Posit Assistant in Separate Window"
         buttonLabel=""

@@ -23,9 +23,15 @@ import org.rstudio.core.client.theme.res.ThemeStyles;
 import org.rstudio.studio.client.workbench.views.environment.EnvironmentPane;
 
 import com.google.gwt.cell.client.FieldUpdater;
+import com.google.gwt.dom.client.Element;
+import com.google.gwt.dom.client.EventTarget;
+import com.google.gwt.dom.client.NativeEvent;
+import com.google.gwt.dom.client.TableRowElement;
+import com.google.gwt.event.dom.client.ContextMenuEvent;
 import com.google.gwt.safehtml.shared.SafeHtml;
 import com.google.gwt.safehtml.shared.SafeHtmlBuilder;
 import com.google.gwt.text.shared.AbstractSafeHtmlRenderer;
+import com.google.gwt.user.cellview.client.AbstractCellTableBuilder;
 import com.google.gwt.user.cellview.client.Column;
 
 public abstract class EnvironmentObjectDisplay 
@@ -69,6 +75,54 @@ public abstract class EnvironmentObjectDisplay
             return sb.toSafeHtml();
          }
       };
+
+      addDomHandler(event ->
+      {
+         NativeEvent nativeEvent = event.getNativeEvent();
+         RObjectEntry entry = entryAt(nativeEvent.getEventTarget());
+         if (entry != null)
+            observer_.onObjectContextMenu(nativeEvent, entry.rObject, entry.getDisplayValue());
+      }, ContextMenuEvent.getType());
+   }
+
+   // Installs the builder of the table's rows, which is also what can say
+   // which object a row belongs to.
+   protected void setRowBuilder(AbstractCellTableBuilder<RObjectEntry> builder)
+   {
+      rowBuilder_ = builder;
+      setTableBuilder(builder);
+   }
+
+   /**
+    * @return Whether a row shows an object, or part of one, and not a heading.
+    */
+   protected boolean isObjectRow(TableRowElement row)
+   {
+      return true;
+   }
+
+   private RObjectEntry entryAt(EventTarget target)
+   {
+      if (rowBuilder_ == null || !Element.is(target))
+         return null;
+
+      Element element = Element.as(target);
+      while (element != null && element != getElement() && !TableRowElement.is(element))
+         element = element.getParentElement();
+
+      if (element == null || !TableRowElement.is(element))
+         return null;
+
+      TableRowElement row = TableRowElement.as(element);
+      if (!isObjectRow(row))
+         return null;
+
+      // -1 for a row the builder didn't write, such as a header's
+      int index = rowBuilder_.getRowValueIndex(row) - getPageStart();
+      if (index < 0 || index >= getVisibleItemCount())
+         return null;
+
+      return getVisibleItem(index);
    }
    
    public abstract List<String> getSelectedObjects();
@@ -109,4 +163,6 @@ public abstract class EnvironmentObjectDisplay
    protected Host host_;
    protected EnvironmentStyle environmentStyle_;
    protected String environmentName_ = "";
+
+   private AbstractCellTableBuilder<RObjectEntry> rowBuilder_;
 }

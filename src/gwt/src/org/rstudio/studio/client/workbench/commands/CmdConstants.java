@@ -4218,6 +4218,14 @@ public interface CmdConstants extends Constants {
     @DefaultStringValue("Show Trust Dialog") // $NON-NLS-1$
     String showTrustRequestDialogLabel();
     
+    // explainWithAssistant
+    @DefaultStringValue("Explain with Posit Assistant") // $NON-NLS-1$
+    String explainWithAssistantLabel();
+    @DefaultStringValue("As_k Posit Assistant to Explain") // $NON-NLS-1$
+    String explainWithAssistantMenuLabel();
+    @DefaultStringValue("Ask Posit Assistant to explain the selected code or console output") // $NON-NLS-1$
+    String explainWithAssistantDesc();
+    
     // popOutChat
     @DefaultStringValue("Show Posit Assistant in Separate Window") // $NON-NLS-1$
     String popOutChatLabel();

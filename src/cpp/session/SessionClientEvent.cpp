@@ -231,6 +231,7 @@ const int kQuitAborted = 214;
 const int kAssistantNesMissingChanged = 215;
 const int kChatConsoleWait = 216;
 const int kJuliaEvent = 217;
+const int kChatComposerText = 218;
 
 }
 
@@ -649,6 +650,8 @@ std::string ClientEvent::typeName() const
          return "chat_console_wait";
       case client_events::kJuliaEvent:
          return "julia_event";
+      case client_events::kChatComposerText:
+         return "chat_composer_text";
       default:
          LOG_WARNING_MESSAGE("unexpected event type: " +
                              safe_convert::numberToString(type_));

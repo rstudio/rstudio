@@ -53,7 +53,7 @@ export MACOSX_DEPLOYMENT_TARGET="13.0"
 # builds it, install-openssl installs it, and src/cpp/CMakeLists.txt parses this
 # line, so keep its form. Windows pins its own in dependencies/windows/install-dependencies.cmd.
 #
-export RSTUDIO_OPENSSL_VERSION="3.5.9"
+export RSTUDIO_OPENSSL_VERSION="3.5.10"
 
 
 # version of node.js used for building
@@ -63,7 +63,7 @@ export RSTUDIO_OPENSSL_VERSION="3.5.9"
 #
 # In addition to updating the version here, search the entire repo for other instances of
 # RSTUDIO_NODE_VERSION and update to match.
-export RSTUDIO_NODE_VERSION="24.22.3"
+export RSTUDIO_NODE_VERSION="24.23.0"
 
 # version of node.js installed with the product
 #
@@ -75,7 +75,7 @@ export RSTUDIO_NODE_VERSION="24.22.3"
 #
 # In addition to updating the version here, search the entire repo for other instances of
 # RSTUDIO_INSTALLED_NODE_VERSION and update to match.
-export RSTUDIO_INSTALLED_NODE_VERSION="24.22.3"
+export RSTUDIO_INSTALLED_NODE_VERSION="24.23.0"
 
 # actual directory name of the node installation used
 # mainly relevant for cases like macOS, where we have an -arm64 variant installed
@@ -97,7 +97,7 @@ export WORKBENCH_GO_VERSION="1.24.5"
 # When changing this you must first mirror the corresponding installers to aws
 # s3; use rstudio/dependencies/tools/upload-r.sh. Nothing outside CI reads it --
 # a local build uses whatever R is on your PATH.
-export RSTUDIO_R_VERSION="4.6.1"
+export RSTUDIO_R_VERSION="4.6.2"
 
 
 # Initialize ----

@@ -952,12 +952,23 @@ boost::mutex& s_sweptDirectoriesMutex = make_leaked<boost::mutex>();
 // is logged once rather than on every write.
 void removeStaleAtomicWriteTempFilesOnce(const FilePath& dir)
 {
+   std::string dirPath = dir.getAbsolutePath();
+
+   // Asked before the filesystem is: this runs on every write, and checking
+   // the directory is a round trip to the server on a network filesystem.
+   LOCK_MUTEX(s_sweptDirectoriesMutex)
+   {
+      if (s_sweptDirectories.count(dirPath) != 0)
+         return;
+   }
+   END_LOCK_MUTEX
+
    if (!dir.isDirectory())
       return;
 
    LOCK_MUTEX(s_sweptDirectoriesMutex)
    {
-      if (!s_sweptDirectories.insert(dir.getAbsolutePath()).second)
+      if (!s_sweptDirectories.insert(dirPath).second)
          return;
    }
    END_LOCK_MUTEX
@@ -1122,10 +1133,13 @@ Error writeStringToFileAtomic(const FilePath& filePath,
    std::string contents = str;
    string_utils::convertLineEndings(&contents, lineEnding);
 
-   FilePath targetPath;
-   Error error = resolveSymlinks(filePath, &targetPath);
-   if (error)
-      return error;
+   FilePath targetPath = filePath;
+   if (options.targetMayBeSymlink)
+   {
+      Error error = resolveSymlinks(filePath, &targetPath);
+      if (error)
+         return error;
+   }
 
    removeStaleAtomicWriteTempFilesOnce(targetPath.getParent());
 
@@ -1137,7 +1151,7 @@ Error writeStringToFileAtomic(const FilePath& filePath,
    // exist either, writing in place can't create it any more than we could
    // the temporary file, so the original error is the one to report.
    TempFile temp;
-   error = createTempFile(targetPath, options, &temp);
+   Error error = createTempFile(targetPath, options, &temp);
    if (error)
    {
       if (options.allowInPlaceFallback && isPermissionError(error) && targetPath.exists())

@@ -136,6 +136,16 @@ public:
    // property should be removed.
    void editProperties(core::json::Object& properties);
 
+   // Whether the properties kept by path (see getDurableProperties()) are
+   // known to be this document's: they were written for the path and the
+   // properties it has now, either by the put() that wrote the record this
+   // document was read from (readFromJson()), or by a put() of this object. What happened to
+   // them since (another session writing properties for the same path, the
+   // directory being removed) isn't looked at; they are written again when
+   // the document's path or properties next change, or when it is reopened.
+   bool durablePropertiesWritten() const;
+   void setDurablePropertiesWritten();
+
    void setType(const std::string& type)
    {
       type_ = type;
@@ -174,6 +184,7 @@ public:
 
 private:
    void editProperty(const core::json::Object::Member& property);
+   std::string durablePropertiesKey(const std::string& path) const;
 
 private:
    std::string id_;
@@ -193,6 +204,9 @@ private:
    std::string sourceWindow_;
    core::json::Object properties_;
 
+   // durablePropertiesKey() of the path and properties last written by
+   // path; empty if none are known to have been
+   std::string writtenDurableProperties_;
 };
 
 bool sortByCreated(const boost::shared_ptr<SourceDocument>& pDoc1,
