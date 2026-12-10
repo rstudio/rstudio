@@ -49,21 +49,21 @@ bool s_simulateLatency;
 
 PendingOutputType s_pendingOutputType;
 
-// The console text of the error being raised, which is what the client looks
-// for to put the error box in its place. This can differ from R's error
-// message: rlang prints its message itself and then stops with an empty one.
+// The console text of the error being raised, kept when the error prints its
+// own message (see .rs.globalCallingHandlers.onErrorImpl): the client looks
+// for that text, not R's error message, to put the error box in its place.
+bool s_captureErrorOutput;
 std::string s_errorOutput;
 
 // An error's text is far shorter than this. More is other output written while
 // an error is pending (e.g. by a custom error handler), not worth a copy.
 const std::size_t kMaxErrorOutputSize = 1024 * 1024;
-bool s_errorOutputTooLong;
 
 void resetErrorOutput()
 {
    // swap rather than clear, to release what long output took
    std::string().swap(s_errorOutput);
-   s_errorOutputTooLong = false;
+   s_captureErrorOutput = false;
 }
 
 std::atomic<bool> s_isErrorAnnotationEnabled;
@@ -166,6 +166,12 @@ SEXP rs_errorOutputPending()
    return Rf_ScalarLogical(1);
 }
 
+SEXP rs_captureErrorOutput()
+{
+   s_captureErrorOutput = true;
+   return R_NilValue;
+}
+
 SEXP rs_takeErrorOutput()
 {
    std::string output;
@@ -200,14 +206,13 @@ void setPendingOutputType(PendingOutputType type)
 
 void recordErrorOutput(const std::string& output)
 {
-   if (s_errorOutputTooLong)
+   if (!s_captureErrorOutput)
       return;
 
    // give up on the copy, so the error is reported with R's message
    if (output.size() > kMaxErrorOutputSize - s_errorOutput.size())
    {
       resetErrorOutput();
-      s_errorOutputTooLong = true;
       return;
    }
 
@@ -325,6 +330,7 @@ Error initialize()
    events().onPreferencesSaved.connect(onPreferencesSaved);
 
    RS_REGISTER_CALL_METHOD(rs_errorOutputPending);
+   RS_REGISTER_CALL_METHOD(rs_captureErrorOutput);
    RS_REGISTER_CALL_METHOD(rs_takeErrorOutput);
 
    synchronize();
