@@ -88,6 +88,25 @@ describe('FilePath', () => {
         assert(native === originalPath);
       }
     });
+    it('a backslash is a separator on Windows only', function () {
+      if (process.platform === 'win32') {
+        this.skip();
+      }
+
+      // an ordinary character in a POSIX file name, e.g. a domain user's
+      // 'CORP\user'; the session keeps it, and resolves the same paths
+      const original = '/data/CORP\\user';
+      const filePath = new FilePath(original);
+      assert.strictEqual(filePath.getAbsolutePath(), original);
+      assert.strictEqual(filePath.getAbsolutePathNative(), original);
+      assert.strictEqual(filePath.getLexicallyNormalPath(), original);
+      assert.strictEqual(filePath.completePath('rstudio').getAbsolutePath(), original + '/rstudio');
+      assert.strictEqual(filePath.completeChildPath('rstudio').getAbsolutePath(), original + '/rstudio');
+      assert.isFalse(filePath.equals(new FilePath('/data/CORP/user')));
+
+      // repeated separators are still collapsed
+      assert.strictEqual(new FilePath('/data//CORP\\user///x').getAbsolutePath(), original + '/x');
+    });
   });
 
   describe('Comparisons', () => {
