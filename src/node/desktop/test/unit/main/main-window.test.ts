@@ -606,6 +606,19 @@ describe('MainWindow', () => {
   // The remaining suites invoke MainWindow methods against bare objects, so
   // they don't need a live window or the ipcMain handlers its constructor
   // registers.
+  describe('reload', () => {
+    it('loads nothing into a window that has been destroyed', () => {
+      const fake = {
+        isErrorDisplayed: false,
+        window: { isDestroyed: () => true },
+        options: { baseUrl: 'http://127.0.0.1:8787' },
+        loadUrl: sinon.stub().resolves(),
+      };
+      MainWindow.prototype.reload.call(fake as unknown as MainWindow);
+      assert.isTrue(fake.loadUrl.notCalled);
+    });
+  });
+
   describe('setSessionProcess', () => {
     function setSessionProcess(sessionProcess?: { pid?: number }): void {
       MainWindow.prototype.setSessionProcess.call({} as MainWindow, sessionProcess as ChildProcess | undefined);

@@ -501,7 +501,9 @@ export class MainWindow extends GwtWindow {
   }
 
   reload(): void {
-    if (this.isErrorDisplayed) {
+    // An automatic retry can still be pending when its window is destroyed,
+    // and the count of retries is shared with the windows that follow it.
+    if (this.isErrorDisplayed || this.window.isDestroyed()) {
       return;
     }
     reloadCount++;
