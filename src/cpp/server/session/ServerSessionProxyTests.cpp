@@ -64,7 +64,7 @@ class NullAsyncConnection : public http::AsyncConnection
 {
 public:
    NullAsyncConnection()
-      : strand_(ioc_)
+      : pStrand_(boost::make_shared<boost::asio::io_context::strand>(ioc_))
    {
    }
 
@@ -86,7 +86,8 @@ public:
    void setUsername(const std::string& username) override { username_ = username; }
    const std::string& handlerPrefix() const override { return handlerPrefix_; }
    void setHandlerPrefix(const std::string& prefix) override { handlerPrefix_ = prefix; }
-   boost::asio::io_context::strand& getStrand() override { return strand_; }
+   boost::asio::io_context::strand& getStrand() override { return *pStrand_; }
+   boost::shared_ptr<boost::asio::io_context::strand> sharedStrand() override { return pStrand_; }
 
    // Socket
    void asyncReadSome(boost::asio::mutable_buffer, Socket::Handler) override {}
@@ -95,7 +96,7 @@ public:
 
 private:
    boost::asio::io_context ioc_;
-   boost::asio::io_context::strand strand_;
+   boost::shared_ptr<boost::asio::io_context::strand> pStrand_;
    http::Request request_;
    http::Response response_;
    boost::any data_;
@@ -215,7 +216,8 @@ public:
    void setUsername(const std::string& username) override { username_ = username; }
    const std::string& handlerPrefix() const override { return handlerPrefix_; }
    void setHandlerPrefix(const std::string& prefix) override { handlerPrefix_ = prefix; }
-   boost::asio::io_context::strand& getStrand() override { return strand_; }
+   boost::asio::io_context::strand& getStrand() override { return *pStrand_; }
+   boost::shared_ptr<boost::asio::io_context::strand> sharedStrand() override { return pStrand_; }
 
    // Socket
    void asyncReadSome(boost::asio::mutable_buffer, http::Socket::Handler) override {}
@@ -229,7 +231,7 @@ public:
 
 private:
    boost::asio::io_context ioc_;
-   boost::asio::io_context::strand strand_{ioc_};
+   boost::shared_ptr<boost::asio::io_context::strand> pStrand_ = boost::make_shared<boost::asio::io_context::strand>(ioc_);
    boost::any data_;
    std::string username_;
    std::string handlerPrefix_;
@@ -324,7 +326,7 @@ class StreamingConnection : public http::AsyncConnection
 public:
    explicit StreamingConnection(boost::asio::io_context& ioc)
       : ioc_(ioc),
-        strand_(ioc)
+        pStrand_(boost::make_shared<boost::asio::io_context::strand>(ioc))
    {
    }
 
@@ -379,7 +381,8 @@ public:
    void setUsername(const std::string& username) override { username_ = username; }
    const std::string& handlerPrefix() const override { return handlerPrefix_; }
    void setHandlerPrefix(const std::string& prefix) override { handlerPrefix_ = prefix; }
-   boost::asio::io_context::strand& getStrand() override { return strand_; }
+   boost::asio::io_context::strand& getStrand() override { return *pStrand_; }
+   boost::shared_ptr<boost::asio::io_context::strand> sharedStrand() override { return pStrand_; }
 
    // Socket
    void asyncReadSome(boost::asio::mutable_buffer, http::Socket::Handler) override {}
@@ -401,7 +404,7 @@ public:
       http::Socket::Handler handler;
       handler.swap(pendingHeaderWrite_);
       if (handler)
-         boost::asio::post(strand_, boost::bind(handler, ec, std::size_t(0)));
+         boost::asio::post(*pStrand_, boost::bind(handler, ec, std::size_t(0)));
    }
 
    std::string serializedHeaders() const
@@ -432,7 +435,7 @@ private:
       if (handler)
       {
          boost::system::error_code ec = boost::asio::error::already_started;
-         boost::asio::post(strand_, boost::bind(handler, ec, std::size_t(0)));
+         boost::asio::post(*pStrand_, boost::bind(handler, ec, std::size_t(0)));
       }
       return false;
    }
@@ -448,11 +451,11 @@ private:
    void completeLater(const http::Socket::Handler& handler, std::size_t bytes)
    {
       if (handler)
-         boost::asio::post(strand_, boost::bind(handler, boost::system::error_code(), bytes));
+         boost::asio::post(*pStrand_, boost::bind(handler, boost::system::error_code(), bytes));
    }
 
    boost::asio::io_context& ioc_;
-   boost::asio::io_context::strand strand_;
+   boost::shared_ptr<boost::asio::io_context::strand> pStrand_;
    http::Socket::Handler pendingHeaderWrite_;
    bool responseClaimed_ = false;
    boost::any data_;
