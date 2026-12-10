@@ -12,6 +12,7 @@
 - ([#19791](https://github.com/rstudio/rstudio/issues/19791)): Fixed an issue where RStudio Desktop could show a blank window when software that filters local network traffic (such as an ad blocker, antivirus, or VPN) cut off the connection to the R session while the IDE was loading. RStudio now shows the "Cannot Connect to R" page instead, and that page's Retry link reloads the IDE.
 - ([#19964](https://github.com/rstudio/rstudio/pull/19964)): Reloading the browser while R is busy no longer occasionally leaves RStudio on "R is taking longer to start than usual"
 - ([#19988](https://github.com/rstudio/rstudio/pull/19988)): On iPhone and iPad, the RStudio Server sign-in page no longer zooms in when you tap the Username or Password field
+- ([#19995](https://github.com/rstudio/rstudio/issues/19995)): Errors raised with rlang or cli, such as those from dplyr, are now shown in the console with Show Traceback, Rerun with Debug and Explain with Posit Assistant, as other errors are. Previously they were shown as plain text
 
 ### Dependencies
 - OpenSSL 3.5.10 (macOS and Windows)

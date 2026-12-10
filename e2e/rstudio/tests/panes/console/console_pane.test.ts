@@ -479,6 +479,48 @@ test.describe('Console pane', () => {
     }
   });
 
+  // rlang prints an error's message itself and leaves R's error message
+  // nearly empty, so the box must be matched to what rlang printed (#19995).
+  test.describe('errors that rlang prints', () => {
+    let missingPackages: string[] = [];
+
+    test.beforeAll(async () => {
+      missingPackages = await consoleActions.ensurePackages(['rlang']);
+    });
+
+    const cases = [
+      {
+        name: 'a plain abort()',
+        code: 'h <- function() rlang::abort("rlang boom"); k <- function() h(); k()',
+        message: ['! rlang boom'],
+      },
+      {
+        name: 'an abort() with a parent error',
+        code: 'h <- function() rlang::abort("outer boom", parent = simpleError("inner boom")); k <- function() h(); k()',
+        message: ['! outer boom', 'Caused by error', '! inner boom'],
+      },
+    ];
+
+    for (const { name, code, message } of cases) {
+      test(`${name} gets an error box`, async () => {
+        test.skip(missingPackages.length > 0, `Missing: ${missingPackages.join(', ')}`);
+
+        await consoleActions.executeInConsole(code);
+        const pane = consoleActions.consolePane;
+        await expect(pane.tracebackBtn).toBeVisible({ timeout: 10000 });
+
+        const box = pane.consoleOutput.locator('.ace_console_error');
+        await expect(box).toHaveCount(1);
+        for (const line of message)
+          await expect(box).toContainText(line);
+
+        await pane.tracebackBtn.click();
+        await expect(pane.stackTrace).toContainText('k()');
+        await expect(pane.stackTrace).toContainText('h()');
+      });
+    }
+  });
+
   test.describe('Find in Console', () => {
     test.beforeEach(async () => {
       await consoleActions.executeInConsole(`a <- "Once more unto the breach, dear friends, once more;"`);

@@ -25,6 +25,7 @@
 
 #include <r/RExec.hpp>
 #include <r/RRoutines.hpp>
+#include <r/RSexp.hpp>
 
 #include <session/prefs/UserPrefs.hpp>
 #include <session/SessionConsoleOutput.hpp>
@@ -47,6 +48,11 @@ bool s_simulateLatency;
 #endif
 
 PendingOutputType s_pendingOutputType;
+
+// The console text of the error being raised, which is what the client looks
+// for to put the error box in its place. This can differ from R's error
+// message: rlang prints its message itself and then stops with an empty one.
+std::string s_errorOutput;
 
 std::atomic<bool> s_isErrorAnnotationEnabled;
 std::atomic<bool> s_isWarningAnnotationEnabled;
@@ -103,6 +109,7 @@ void synchronize()
 void onBusy(bool busy)
 {
    setPendingOutputType(PendingOutputTypeUnknown);
+   s_errorOutput.clear();
 }
 
 void onConsoleOutput(module_context::ConsoleOutputType type,
@@ -143,7 +150,17 @@ SEXP rs_errorOutputPending()
 {
    clientEventQueue().flush();
    setPendingOutputType(PendingOutputTypeError);
+   s_errorOutput.clear();
    return Rf_ScalarLogical(1);
+}
+
+SEXP rs_takeErrorOutput()
+{
+   std::string output;
+   output.swap(s_errorOutput);
+
+   r::sexp::Protect protect;
+   return r::sexp::create(output, &protect);
 }
 
 } // end anonymous namespace
@@ -166,6 +183,11 @@ PendingOutputType getPendingOutputType()
 void setPendingOutputType(PendingOutputType type)
 {
    s_pendingOutputType = type;
+}
+
+void recordErrorOutput(const std::string& output)
+{
+   s_errorOutput.append(output);
 }
 
 boost::regex reErrorPrefix()
@@ -279,6 +301,7 @@ Error initialize()
    events().onPreferencesSaved.connect(onPreferencesSaved);
 
    RS_REGISTER_CALL_METHOD(rs_errorOutputPending);
+   RS_REGISTER_CALL_METHOD(rs_takeErrorOutput);
 
    synchronize();
 
