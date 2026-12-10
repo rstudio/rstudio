@@ -3417,7 +3417,7 @@ THE SOFTWARE.
 
 Ajax.org Code Editor
 --------------------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/gwt/acesupport
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/gwt/acesupport
 
 Copyright (C) 2010 Ajax.org B.V.
 Distributed under the GNU Affero General Public License version 3.0
@@ -6523,7 +6523,7 @@ SOFTWARE.
 
 gwt-websockets
 --------------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/gwt/src/com/sksamuel/gwt
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/gwt/src/com/sksamuel/gwt
 
 Copyright 2013 Stephen Samuel
 Distributed under the Apache License version 2.0
@@ -14563,7 +14563,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 Prometheus Client Library for Modern C++
 ----------------------------------------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/cpp/ext/prometheus-cpp
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/cpp/ext/prometheus-cpp
 
 Copyright 2016-2021 Jupp Mueller
 Copyright 2017-2022 Gregor Jasny
@@ -14930,7 +14930,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 RapidXML
 --------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/cpp/core/include/core/rapidxml
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/cpp/core/include/core/rapidxml
 
 Copyright (C) 2006, 2009 Marcin Kalicinski
 
@@ -15883,7 +15883,7 @@ THE SOFTWARE.
 
 Stan Highlight Rules
 --------------------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/gwt/acesupport/acemode/stan_highlight_rules.js
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/gwt/acesupport/acemode/stan_highlight_rules.js
 
 Copyright (C) 2014 Jeffrey Arnold
 Distributed under the GNU Lesser General Public License version 2.1 or later
@@ -17124,7 +17124,7 @@ Distributed under the GNU General Public License version 3.0
 
 Sundown
 -------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/cpp/core/markdown/sundown
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/cpp/core/markdown/sundown
 
 Copyright 2011, Vicent Marti
 Distributed under the ISC License
@@ -17430,7 +17430,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 tree.hh
 -------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/cpp/core/include/core/collection/Tree.hpp
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/cpp/core/include/core/collection/Tree.hpp
 
 Derived from tree.hh, copyright (C) 2001-2024 Kasper Peeters
 Distributed under the GNU General Public License version 3.0
