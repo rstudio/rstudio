@@ -29,6 +29,7 @@ import { appState, clearApplicationSingleton, setApplication } from '../../../sr
 import { GwtCallback } from '../../../src/main/gwt-callback';
 import { MainWindow } from '../../../src/main/main-window';
 import { clearOptionsSingleton, ElectronDesktopOptions } from '../../../src/main/preferences/electron-desktop-options';
+import * as UrlUtils from '../../../src/main/url-utils';
 import desktop from '../../../src/native/desktop.node';
 import { isWindowsDocker, tempDirectory } from '../unit-utils';
 
@@ -347,6 +348,50 @@ describe('MainWindow', () => {
         assert.deepEqual(visited, [`${sessionUrl}/`, connectUrl]);
       });
 
+      it('shows the connection error page when the bootstrap script is cut off while the page is still loading', async function () {
+        this.timeout(15000);
+
+        // the library is never sent, so the page is still loading when the
+        // connection error page replaces it, which aborts the page's load
+        libraryScript = 'hold';
+        bootstrapScript = 'reset';
+        const visited = recordVisits();
+
+        // The main frame's loads in order, with the window's verdict on each as
+        // it decides. The abort only matters when it is reported after the
+        // connection error page's navigation has started and before the
+        // window decides whether that page loaded.
+        const mainFrameLoads: string[] = [];
+        win?.window.webContents.on('did-start-navigation', (_event, url, _isInPlace, isMainFrame) => {
+          if (isMainFrame) {
+            mainFrameLoads.push(`start ${url}`);
+          }
+        });
+        win?.window.webContents.on('did-fail-load', (_event, errorCode, _description, url, isMainFrame) => {
+          if (isMainFrame && errorCode === -3) {
+            mainFrameLoads.push(`abort ${url}`);
+          }
+        });
+        const onLoadFinished = MainWindow.prototype.onLoadFinished;
+        sinon.stub(win as MainWindow, 'onLoadFinished').callsFake(function (this: MainWindow, ok: boolean) {
+          mainFrameLoads.push(`finish ${currentUrl()} ${ok ? 'ok' : 'failed'}`);
+          onLoadFinished.call(this, ok);
+        });
+        void win?.loadUrl(sessionUrl);
+
+        await waitFor('the connection error page to finish loading', () =>
+          mainFrameLoads.some((load) => load.startsWith(`finish ${connectUrl} `)),
+        );
+        await settle();
+        assert.deepEqual(mainFrameLoads, [
+          `start ${sessionUrl}/`,
+          `start ${connectUrl}`,
+          `abort ${sessionUrl}/`,
+          `finish ${connectUrl} ok`,
+        ]);
+        assert.deepEqual(visited, [`${sessionUrl}/`, connectUrl]);
+      });
+
       it('opens the workbench when a library the host page asks for is cut off', async function () {
         this.timeout(15000);
         libraryScript = 'reset';
@@ -562,6 +607,53 @@ describe('MainWindow', () => {
   // The remaining suites invoke MainWindow methods against bare objects, so
   // they don't need a live window or the ipcMain handlers its constructor
   // registers.
+  describe('reload', () => {
+    const globals = globalThis as Record<string, unknown>;
+    const kLoadingUrl = 'http://127.0.0.1:9/loading';
+
+    // a main window, with the methods the retry hands off to stubbed
+    function windowFake(state: Partial<Record<string, unknown>> = {}) {
+      return {
+        isErrorDisplayed: false,
+        window: { isDestroyed: () => false },
+        options: { baseUrl: 'http://127.0.0.1:8787' },
+        loadUrl: sinon.stub().resolves(),
+        onLoadFailed: sinon.stub(),
+        reload: sinon.stub(),
+        ...state,
+      };
+    }
+
+    beforeEach(() => {
+      setLogger(new NullLogger());
+      setApplication(new Application());
+      globals.LOADING_WINDOW_WEBPACK_ENTRY = kLoadingUrl;
+      globals.CONNECT_WINDOW_WEBPACK_ENTRY = 'http://127.0.0.1:9/connect';
+      sinon.stub(UrlUtils, 'waitForUrlWithTimeout').resolves(null);
+    });
+
+    afterEach(() => {
+      delete globals.LOADING_WINDOW_WEBPACK_ENTRY;
+      delete globals.CONNECT_WINDOW_WEBPACK_ENTRY;
+      sinon.restore();
+      clearApplicationSingleton();
+    });
+
+    it("leaves the next window its automatic retry when a destroyed window's retry comes due", () => {
+      // showing the connection error page leaves the next load an unused retry
+      MainWindow.prototype.onLoadFailed.call(windowFake() as unknown as MainWindow);
+
+      const destroyed = windowFake({ window: { isDestroyed: () => true } });
+      MainWindow.prototype.reload.call(destroyed as unknown as MainWindow);
+      assert.isTrue(destroyed.loadUrl.notCalled);
+
+      const next = windowFake();
+      MainWindow.prototype.onLoadFinished.call(next as unknown as MainWindow, false);
+      assert.isTrue(next.onLoadFailed.notCalled);
+      assert.isTrue(next.loadUrl.calledOnceWithExactly(kLoadingUrl, false));
+    });
+  });
+
   describe('setSessionProcess', () => {
     function setSessionProcess(sessionProcess?: { pid?: number }): void {
       MainWindow.prototype.setSessionProcess.call({} as MainWindow, sessionProcess as ChildProcess | undefined);
