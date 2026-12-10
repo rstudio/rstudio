@@ -196,7 +196,8 @@ test.describe.serial('Git pane worktrees', () => {
     // An entry left by an earlier attempt can carry a matching label, so the
     // current project's entry is picked out by path: an item's title is its
     // list entry, the project file followed (after a tab) by its name.
-    const projectFile = await page.evaluate(() => window.rstudio.project.path());
+    const projectFile = await page.evaluate(() => window.rstudio?.project?.path?.() ?? null);
+    expect(projectFile).not.toBeNull();
     await expect(async () => {
       await page.locator(PROJECT_MENU).click();
       try {
