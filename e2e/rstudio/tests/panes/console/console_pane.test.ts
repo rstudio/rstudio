@@ -17,7 +17,7 @@ import {
 } from '@utils/console';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { DebuggerActions } from '@actions/debugger.actions';
-import { waitForConsoleFocus } from '@pages/console_pane.page';
+import { CONSOLE_SCROLLBACK, waitForConsoleFocus } from '@pages/console_pane.page';
 
 // Focus Last Console Error
 const FOCUS_LAST_ERROR = process.platform === 'darwin' ? 'Control+Alt+7' : 'Alt+Shift+7';
@@ -502,7 +502,7 @@ test.describe('Console pane', () => {
     ];
 
     for (const { name, code, message } of cases) {
-      test(`${name} gets an error box`, async () => {
+      test(`${name} gets an error box`, async ({ rstudioPage: page }) => {
         test.skip(missingPackages.length > 0, `Missing: ${missingPackages.join(', ')}`);
 
         await consoleActions.executeInConsole(code);
@@ -515,7 +515,7 @@ test.describe('Console pane', () => {
           await expect(box).toContainText(line);
 
         // the box replaces the text rlang printed, rather than following it
-        const output = await pane.consoleOutput.innerText();
+        const output = await page.locator(CONSOLE_SCROLLBACK).innerText();
         for (const line of message)
           expect(output.split(line).length - 1, `copies of "${line}"`).toBe(1);
 
