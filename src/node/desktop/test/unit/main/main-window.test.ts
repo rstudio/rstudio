@@ -29,6 +29,7 @@ import { appState, clearApplicationSingleton, setApplication } from '../../../sr
 import { GwtCallback } from '../../../src/main/gwt-callback';
 import { MainWindow } from '../../../src/main/main-window';
 import { clearOptionsSingleton, ElectronDesktopOptions } from '../../../src/main/preferences/electron-desktop-options';
+import * as UrlUtils from '../../../src/main/url-utils';
 import desktop from '../../../src/native/desktop.node';
 import { isWindowsDocker, tempDirectory } from '../unit-utils';
 
@@ -607,15 +608,49 @@ describe('MainWindow', () => {
   // they don't need a live window or the ipcMain handlers its constructor
   // registers.
   describe('reload', () => {
-    it('loads nothing into a window that has been destroyed', () => {
-      const fake = {
+    const globals = globalThis as Record<string, unknown>;
+    const kLoadingUrl = 'http://127.0.0.1:9/loading';
+
+    // a main window, with the methods the retry hands off to stubbed
+    function windowFake(state: Partial<Record<string, unknown>> = {}) {
+      return {
         isErrorDisplayed: false,
-        window: { isDestroyed: () => true },
+        window: { isDestroyed: () => false },
         options: { baseUrl: 'http://127.0.0.1:8787' },
         loadUrl: sinon.stub().resolves(),
+        onLoadFailed: sinon.stub(),
+        reload: sinon.stub(),
+        ...state,
       };
-      MainWindow.prototype.reload.call(fake as unknown as MainWindow);
-      assert.isTrue(fake.loadUrl.notCalled);
+    }
+
+    beforeEach(() => {
+      setLogger(new NullLogger());
+      setApplication(new Application());
+      globals.LOADING_WINDOW_WEBPACK_ENTRY = kLoadingUrl;
+      globals.CONNECT_WINDOW_WEBPACK_ENTRY = 'http://127.0.0.1:9/connect';
+      sinon.stub(UrlUtils, 'waitForUrlWithTimeout').resolves(null);
+    });
+
+    afterEach(() => {
+      delete globals.LOADING_WINDOW_WEBPACK_ENTRY;
+      delete globals.CONNECT_WINDOW_WEBPACK_ENTRY;
+      sinon.restore();
+      clearApplicationSingleton();
+    });
+
+    it("leaves the next window its automatic retry when a destroyed window's retry comes due", () => {
+      // showing the connection error page leaves the next load an unused retry
+      MainWindow.prototype.onLoadFailed.call(windowFake() as unknown as MainWindow);
+
+      const destroyed = windowFake({ window: { isDestroyed: () => true } });
+      MainWindow.prototype.reload.call(destroyed as unknown as MainWindow);
+      assert.isTrue(destroyed.loadUrl.notCalled);
+
+      const next = windowFake();
+      MainWindow.prototype.onLoadFinished.call(next as unknown as MainWindow, false);
+      assert.isTrue(next.onLoadFailed.notCalled);
+      assert.isTrue(next.loadUrl.calledOnceWithExactly(kLoadingUrl, false));
     });
   });
 
