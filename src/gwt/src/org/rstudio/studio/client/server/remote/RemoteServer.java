@@ -7330,6 +7330,15 @@ public class RemoteServer implements Server
    }
 
    @Override
+   public void chatExplain(JavaScriptObject context,
+                           ServerRequestCallback<JsObject> requestCallback)
+   {
+      JSONArray params = new JSONArray();
+      params.set(0, new JSONObject(context));
+      sendRequest(RPC_SCOPE, "chat_explain", params, requestCallback);
+   }
+
+   @Override
    public void chatGetVersion(ServerRequestCallback<String> requestCallback)
    {
       sendRequest(RPC_SCOPE, "chat_get_version", requestCallback);

@@ -85,6 +85,7 @@ import org.rstudio.studio.client.panmirror.ui.PanmirrorUIPrefs;
 import org.rstudio.studio.client.plumber.PlumberAPI;
 import org.rstudio.studio.client.plumber.PlumberAPISatellite;
 import org.rstudio.studio.client.workbench.views.chat.ChatSatellite;
+import org.rstudio.studio.client.workbench.views.chat.ExplainContextMenu;
 import org.rstudio.studio.client.plumber.ui.PlumberViewerTypePopupMenu;
 import org.rstudio.studio.client.projects.Projects;
 import org.rstudio.studio.client.projects.model.ProjectTemplateRegistryProvider;
@@ -399,6 +400,7 @@ public interface RStudioGinjector extends Ginjector
    HelpStrategy getHelpStrategy();
    ShortcutViewer getShortcutViewer();
    SourceColumnManager getSourceColumnManager();
+   ExplainContextMenu getExplainContextMenu();
    Satellite getSatellite();
    SatelliteManager getSatelliteManager();
    SourceWindowManager getSourceWindowManager();

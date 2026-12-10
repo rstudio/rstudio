@@ -23,7 +23,7 @@ import { userHomePath } from './user';
 import { err, Expected, ok } from './expected';
 import os from 'os';
 import { randomString } from '../main/utils';
-import { createAliasedPath, normalizeSeparators, normalizeSeparatorsNative } from '../ui/utils';
+import { createAliasedPath, normalizeSeparators } from '../ui/utils';
 
 /** An Error containing 'path' that triggered the error */
 export class FilePathError extends Error {
@@ -35,6 +35,25 @@ export class FilePathError extends Error {
 }
 
 const homePathLeafAlias = '~';
+
+/**
+ * Normalizes the separators in a path, to '/' unless `separator` says
+ * otherwise.
+ *
+ * A backslash is a separator on Windows only. Elsewhere it is an ordinary
+ * character in a file name ('/data/CORP\user'), as it is for the session
+ * (FilePath in src/cpp/shared_core/FilePath.cpp), which has to arrive at the
+ * same paths.
+ */
+function normalizePathSeparators(filePath: string, separator = '/'): string {
+  if (process.platform === 'win32') {
+    return normalizeSeparators(filePath, separator);
+  }
+
+  // as normalizeSeparators() does, leave a leading '//' alone
+  const prefix = filePath.startsWith('//') ? '//' : '';
+  return prefix + filePath.substring(prefix.length).replace(/\/+/g, '/');
+}
 
 /**
  * Creates a random file name located in the tmp directory
@@ -80,7 +99,7 @@ export class FilePath {
    * not considered identical.
    */
   equals(filePath: FilePath): boolean {
-    return normalizeSeparators(this.path) === normalizeSeparators(filePath.path);
+    return normalizePathSeparators(this.path) === normalizePathSeparators(filePath.path);
   }
 
   /**
@@ -332,7 +351,7 @@ export class FilePath {
    */
   completePath(stem: string): FilePath {
     try {
-      return new FilePath(normalizeSeparators(path.resolve(this.path, stem)));
+      return new FilePath(normalizePathSeparators(path.resolve(this.path, stem)));
     } catch (err: unknown) {
       logger().logError(err);
       return this;
@@ -467,14 +486,14 @@ export class FilePath {
    * Gets the full absolute representation of this file path.
    */
   getAbsolutePath(): string {
-    return normalizeSeparators(this.path);
+    return normalizePathSeparators(this.path);
   }
 
   /**
    * Gets the full absolute representation of this file path in native format.
    */
   getAbsolutePathNative(): string {
-    return normalizeSeparatorsNative(this.path);
+    return normalizePathSeparators(this.path, path.sep);
   }
 
   /**
@@ -487,7 +506,7 @@ export class FilePath {
     }
 
     try {
-      return normalizeSeparators(fs.realpathSync(this.path));
+      return normalizePathSeparators(fs.realpathSync(this.path));
     } catch (err: unknown) {
       logger().logError(err);
     }
@@ -607,7 +626,7 @@ export class FilePath {
    * components resolved and/or removed.
    */
   getLexicallyNormalPath(): string {
-    return normalizeSeparators(path.normalize(this.path));
+    return normalizePathSeparators(path.normalize(this.path));
   }
 
   /**

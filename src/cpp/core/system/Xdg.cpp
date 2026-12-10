@@ -98,22 +98,25 @@ std::string expandXdgVars(const std::string& path,
    return core::system::expandEnvVars(environment, path);
 }
 
-FilePath resolveXdgDirImpl(FilePath rstudioXdgPath,
+// Resolves a path as it was configured. A path is resolved once: what comes
+// back holds the user's name and home directory as they are, and resolving it
+// again would expand a '$USER' that one of them happened to contain.
+FilePath resolveXdgDirImpl(const FilePath& configuredPath,
                            const boost::optional<std::string>& user,
-                           const boost::optional<FilePath>& homeDir,
-                           const std::string& suffix = "")
+                           const boost::optional<FilePath>& homeDir)
 {
-   // resolve aliases in the path
-   rstudioXdgPath = resolveXdgDir(
-         rstudioXdgPath.getAbsolutePath(),
-         user,
-         [&]() { return homeDir ? *homeDir : defaultHomeDir(); });
+   return resolveXdgDir(
+      configuredPath.getAbsolutePath(),
+      user,
+      [&]() { return homeDir ? *homeDir : defaultHomeDir(); });
+}
 
-   // if a suffix was provided, use it
-   if (!suffix.empty())
-      rstudioXdgPath = rstudioXdgPath.completePath(suffix);
+FilePath withSuffix(const FilePath& resolvedPath, const std::string& suffix)
+{
+   if (suffix.empty())
+      return resolvedPath;
 
-   return rstudioXdgPath;
+   return resolvedPath.completePath(suffix);
 }
 
 FilePath xdgDefaultDir(
@@ -223,7 +226,7 @@ FilePath resolveXdgPath(
          resolvedXdgPath = rstudioXdgPath.completePath(file.get());
       
       //DLOGF("Using RStudio XDG path: {} => {}", rstudioEnvVar, resolvedXdgPath.getAbsolutePath());
-      return resolveXdgDirImpl(resolvedXdgPath, user, homeDir, suffix);
+      return withSuffix(resolveXdgDirImpl(resolvedXdgPath, user, homeDir), suffix);
    }
    
    // Compute the file we're searching for in the XDG directory
@@ -268,13 +271,13 @@ FilePath resolveXdgPath(
       {
          // This is the common case so not logging here
          // DLOGF("Using pre-existing XDG path: {} => {}", xdgEnvVar, resolvedXdgPath.getAbsolutePath());
-         return resolveXdgDirImpl(resolvedXdgPath, user, homeDir, suffix);
+         return withSuffix(resolvedXdgPath, suffix);
       }
       else if (createDirectory)
       {
          Error error = resolvedXdgPath.ensureDirectory();
          if (!error)
-            return resolveXdgDirImpl(resolvedXdgPath, user, homeDir, suffix);
+            return withSuffix(resolvedXdgPath, suffix);
          else
             DLOGF("Skipping XDG {} env var that points to non-existent path => {}", xdgEnvVar, resolvedXdgPath.getAbsolutePath());
       }
@@ -292,7 +295,7 @@ FilePath resolveXdgPath(
          {
             FilePath resolvedXdgPath = FilePath(xdgPath).completePath(targetFile);
             //DLOGF("Using new XDG path: {} => {}", xdgEnvVar, resolvedXdgPath.getAbsolutePath());
-            return resolveXdgDirImpl(resolvedXdgPath, user, homeDir, suffix);
+            return withSuffix(resolvedXdgPath, suffix);
          }
       }
    }
@@ -300,7 +303,7 @@ FilePath resolveXdgPath(
    // If none of the provided directories exist (very unexpected!) use the default.
    FilePath resolvedXdgPath = xdgDefaultHome.completePath(targetFile);
    //DLOGF("Using fallback XDG path: {}", xdgDefaultHome.getAbsolutePath());
-   return resolveXdgDirImpl(resolvedXdgPath, user, homeDir, suffix);
+   return withSuffix(resolvedXdgPath, suffix);
 }
 
 std::string logEnvInfo()

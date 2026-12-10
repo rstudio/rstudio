@@ -196,6 +196,43 @@ TEST(XdgTest, SystemConfigFileSearch)
    boost::filesystem::remove_all(testDir);
 }
 
+TEST(XdgTest, ResolvedDirIsNotExpandedAgain)
+{
+   ScopedEnvUnset scopedEnvUnset({"RSTUDIO_CONFIG_HOME", "XDG_CONFIG_HOME", "RSTUDIO_DATA_HOME",
+                                  "XDG_DATA_HOME", "RSTUDIO_CACHE_HOME", "XDG_CACHE_HOME"});
+
+   // a home directory whose own name reads as a variable reference; once it
+   // has been substituted for $HOME, it must be left alone
+   char templateString[] = "/tmp/rstudio-XXXXXX";
+   char* testDir = ::mkdtemp(templateString);
+   boost::optional<std::string> user("alice");
+   boost::optional<FilePath> home(FilePath(testDir).completePath("home-$USER"));
+   ASSERT_EQ(Success(), home->ensureDirectory());
+
+   // the default directory, which doesn't exist
+   EXPECT_EQ(home->completePath(".cache/rstudio"), userCacheDir(user, home));
+
+   {
+      // a directory that userDataDir() creates, and then finds
+      EnvironmentScope scope("XDG_DATA_HOME", "$HOME/data");
+      FilePath dataDir = home->completePath("data/rstudio");
+      EXPECT_FALSE(dataDir.exists());
+      EXPECT_EQ(dataDir, userDataDir(user, home));
+      EXPECT_TRUE(dataDir.exists());
+      EXPECT_EQ(dataDir, userDataDir(user, home));
+   }
+
+   {
+      // a root that exists, without an 'rstudio' directory in it
+      EnvironmentScope scope("XDG_CONFIG_HOME", "${HOME}/config");
+      ASSERT_EQ(Success(), home->completePath("config").ensureDirectory());
+      EXPECT_EQ(home->completePath("config/rstudio"), userConfigDir(user, home));
+   }
+
+   // clean up
+   boost::filesystem::remove_all(testDir);
+}
+
 namespace {
 
 // A unique directory for a single test, removed when the test finishes.
