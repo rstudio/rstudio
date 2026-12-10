@@ -16,7 +16,6 @@
 #include <core/system/Environment.hpp>
 
 #include <algorithm>
-#include <boost/regex.hpp>
 
 #include <core/Algorithm.hpp>
 
@@ -169,19 +168,74 @@ bool parseEnvVar(const std::string envVar, Option* pEnvVar)
    }
 }
 
+namespace {
+
+bool isExpandableNameChar(char ch)
+{
+   return (ch >= 'a' && ch <= 'z') ||
+          (ch >= 'A' && ch <= 'Z') ||
+          (ch >= '0' && ch <= '9') ||
+          ch == '_';
+}
+
+} // anonymous namespace
+
+// One pass over the input, copying each value in as it is. A regex replacement
+// per variable, as this once was, reads '$' and '\' in a value as replacement
+// syntax, and expands a '$NAME' inside a value that an earlier pass inserted.
+//
+// expandEnvVars() in src/node/desktop/src/core/environment.ts has to accept the
+// same references: the desktop expands the same paths.
 std::string expandEnvVars(const Options& environment, const std::string& str)
 {
-   std::string result(str);
-   for (const auto& pair: environment)
+   std::string result;
+   std::size_t pos = 0;
+   while (pos < str.size())
    {
-      // replace bare forms (/home/$USER)
-      boost::regex reVar("\\$" + pair.first + "\\>");
-      result = boost::regex_replace(result, reVar, pair.second);
+      // copy the text up to the next possible reference
+      std::size_t dollar = str.find('$', pos);
+      if (dollar == std::string::npos)
+      {
+         result.append(str, pos, std::string::npos);
+         break;
+      }
+      result.append(str, pos, dollar - pos);
 
-      // replace curly brace forms (/home/${USER})
-      boost::regex reBraceVar("\\${" + pair.first + "}");
-      result = boost::regex_replace(result, reBraceVar, pair.second);
+      // a reference is $NAME (/home/$USER) or ${NAME} (/home/${USER}), with
+      // the longest NAME there is, so that $USERNAME is not $USER
+      bool braced = str.compare(dollar, 2, "${") == 0;
+      std::size_t nameBegin = dollar + (braced ? 2 : 1);
+      std::size_t nameEnd = nameBegin;
+      while (nameEnd < str.size() && isExpandableNameChar(str[nameEnd]))
+         nameEnd++;
+
+      bool closed = !braced || (nameEnd < str.size() && str[nameEnd] == '}');
+      std::size_t referenceEnd = braced ? nameEnd + 1 : nameEnd;
+
+      // names match exactly, on Windows too, as they do for the desktop
+      Options::const_iterator it = environment.end();
+      if (closed && nameEnd > nameBegin)
+      {
+         std::string name = str.substr(nameBegin, nameEnd - nameBegin);
+         it = std::find_if(
+            environment.begin(),
+            environment.end(),
+            [&](const Option& option) { return option.first == name; });
+      }
+
+      // anything that isn't a reference to a known variable stays as written
+      if (it == environment.end())
+      {
+         result.push_back('$');
+         pos = dollar + 1;
+      }
+      else
+      {
+         result.append(it->second);
+         pos = referenceEnd;
+      }
    }
+
    return result;
 }
 

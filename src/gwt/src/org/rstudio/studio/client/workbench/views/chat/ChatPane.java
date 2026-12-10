@@ -15,6 +15,7 @@ package org.rstudio.studio.client.workbench.views.chat;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.rstudio.core.client.dom.WindowEx;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.ThemeColorExtractor;
 import org.rstudio.core.client.theme.ThemeFonts;
@@ -1182,6 +1183,12 @@ public class ChatPane
    private com.google.gwt.dom.client.Element getFrameElement()
    {
       return (frame_ != null) ? frame_.getElement() : null;
+   }
+
+   @Override
+   public WindowEx getFrameWindow()
+   {
+      return (frame_ != null) ? frame_.getWindow() : null;
    }
 
    private void handleRestartRequest()

@@ -28,6 +28,7 @@ import org.rstudio.core.client.VirtualConsole;
 import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.dom.MutationObserver;
 import org.rstudio.core.client.js.JsArrayEx;
+import org.rstudio.core.client.js.JsObject;
 import org.rstudio.core.client.widget.FixedRatioWidget;
 import org.rstudio.core.client.widget.PreWidget;
 import org.rstudio.studio.client.RStudioGinjector;
@@ -38,12 +39,15 @@ import org.rstudio.studio.client.rmarkdown.model.NotebookFrameMetadata;
 import org.rstudio.studio.client.rmarkdown.model.NotebookHtmlMetadata;
 import org.rstudio.studio.client.rmarkdown.model.NotebookPlotMetadata;
 import org.rstudio.studio.client.rmarkdown.model.RmdChunkOutputUnit;
+import org.rstudio.studio.client.workbench.views.chat.ExplainContextMenu;
+import org.rstudio.studio.client.workbench.views.source.SourceColumnManager;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 import org.rstudio.studio.client.workbench.views.source.editors.text.rmd.ChunkOutputUi;
 
 import com.google.gwt.core.client.JavaScriptObject;
 import com.google.gwt.core.client.JsArray;
 import com.google.gwt.dom.client.Element;
+import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.dom.client.Node;
 import com.google.gwt.dom.client.Style;
 import com.google.gwt.dom.client.Style.Overflow;
@@ -383,6 +387,27 @@ public class ChunkOutputStream extends FlowPanel
    public void runCommandWithDebug(String command)
    {
       // not implemented (this is is only useful in the console)
+   }
+
+   @Override
+   public String getErrorDocumentPath()
+   {
+      // asked for when a button in the error box is used, and a chunk's
+      // output can only be reached while its document is the active one
+      SourceColumnManager manager = RStudioGinjector.INSTANCE.getSourceColumnManager();
+      if (!manager.hasActiveEditor())
+         return null;
+
+      return manager.getActive().getActiveEditor().getPath();
+   }
+
+   @Override
+   public void onErrorContextMenu(NativeEvent event, JsObject explainContext)
+   {
+      RStudioGinjector.INSTANCE.getExplainContextMenu().offer(
+            event,
+            explainContext,
+            new ExplainContextMenu.TextSurface());
    }
 
    @Override
