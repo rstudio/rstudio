@@ -62,6 +62,8 @@ import org.rstudio.studio.client.workbench.views.environment.model.EnvironmentCo
 import org.rstudio.studio.client.workbench.views.environment.model.EnvironmentFrame;
 import org.rstudio.studio.client.workbench.views.environment.model.EnvironmentServerOperations;
 import org.rstudio.studio.client.workbench.views.environment.model.ObjectContents;
+import org.rstudio.studio.client.workbench.views.chat.AssistantExplainer;
+import org.rstudio.studio.client.workbench.views.chat.ExplainContextMenu;
 import org.rstudio.studio.client.workbench.views.environment.model.RObject;
 import org.rstudio.studio.client.workbench.views.environment.view.EnvironmentObjects;
 import org.rstudio.studio.client.workbench.views.environment.view.EnvironmentObjectsObserver;
@@ -72,6 +74,7 @@ import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JsArray;
 import com.google.gwt.core.client.JsArrayString;
 import com.google.gwt.core.client.Scheduler;
+import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.event.logical.shared.ResizeEvent;
 import com.google.gwt.event.logical.shared.ResizeHandler;
 import com.google.gwt.event.logical.shared.ValueChangeEvent;
@@ -98,9 +101,12 @@ public class EnvironmentPane extends WorkbenchPane
                           EnvironmentServerOperations serverOperations,
                           Session session,
                           UserPrefs prefs,
-                          DependencyManager dependencyManager)
+                          DependencyManager dependencyManager,
+                          ExplainContextMenu explainMenu)
    {
       super(constants_.environmentCapitalized(), PaneManager.ENVIRONMENT_PANE, events);
+
+      explainMenu_ = explainMenu;
 
       commands_ = commands;
       server_ = serverOperations;
@@ -526,6 +532,20 @@ public class EnvironmentPane extends WorkbenchPane
             onCompleted.execute();
          }
       });
+   }
+
+   @Override
+   public void onObjectContextMenu(NativeEvent event, RObject object, String displayValue)
+   {
+      explainMenu_.offer(
+            event,
+            AssistantExplainer.objectContext(
+                  object.getName(),
+                  activeLanguage_,
+                  environmentName_,
+                  object.getType(),
+                  displayValue),
+            new ExplainContextMenu.TextSurface());
    }
 
    // Private methods ---------------------------------------------------------
@@ -954,5 +974,6 @@ public class EnvironmentPane extends WorkbenchPane
    private String environmentName_;
    private boolean environmentIsLocal_;
    private String activeLanguage_ = "R";
+   private final ExplainContextMenu explainMenu_;
    private static final ViewEnvironmentConstants constants_ = GWT.create(ViewEnvironmentConstants.class);
 }

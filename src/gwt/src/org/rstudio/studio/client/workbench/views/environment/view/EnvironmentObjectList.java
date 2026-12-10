@@ -30,6 +30,7 @@ import com.google.gwt.core.client.JsArrayString;
 import com.google.gwt.core.shared.GWT;
 import com.google.gwt.dom.builder.shared.TableCellBuilder;
 import com.google.gwt.dom.builder.shared.TableRowBuilder;
+import com.google.gwt.dom.client.TableRowElement;
 import com.google.gwt.resources.client.ClientBundle;
 import com.google.gwt.resources.client.CssResource;
 import com.google.gwt.resources.client.ImageResource;
@@ -74,7 +75,7 @@ public class EnvironmentObjectList extends EnvironmentObjectDisplay
                                 String environmentName)
    {
       super(host, observer, environmentName);
-      setTableBuilder(new EnvironmentObjectTableBuilder(this));
+      setRowBuilder(new EnvironmentObjectTableBuilder(this));
 
       // disable persistent and transient row selection (currently necessary
       // because we emit more than one row per object and the DataGrid selection
@@ -333,6 +334,13 @@ public class EnvironmentObjectList extends EnvironmentObjectDisplay
    }
 
    // builds individual rows of the object table
+   @Override
+   protected boolean isObjectRow(TableRowElement row)
+   {
+      return !row.hasClassName(style_.categoryHeaderRow()) &&
+             !row.hasClassName(style_.widthSettingRow());
+   }
+
    private class EnvironmentObjectTableBuilder
            extends AbstractCellTableBuilder<RObjectEntry>
    {

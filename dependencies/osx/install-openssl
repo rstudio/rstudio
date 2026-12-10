@@ -30,8 +30,8 @@ OPENSSL_URL="${RSTUDIO_BUILDTOOLS}/${OPENSSL_ARCHIVE}"
 # SHA-256 of the archives build-openssl built and upload-openssl.sh published;
 # pinned so a replaced archive in the bucket can't reach the signed app
 case "${ARCH}" in
-arm64)  OPENSSL_SHA256="75e699a94db71aa1b2a2f18f2ccac0c7c71153ba6f10c9f43f99bf8ffcc53b6c" ;;
-x86_64) OPENSSL_SHA256="134dba69ada51e60e9b938c8c5a0385fb4fd06f32e181371ce5dd2907aefdcd3" ;;
+arm64)  OPENSSL_SHA256="b1b97d3449d07effff3aa0610fb1a3b0c8573cb2e3e1da31b77202ad2132b816" ;;
+x86_64) OPENSSL_SHA256="b1ddd314ff4add614123665c6a0a16342efd0d0e92ad768862b9d8d91257831a" ;;
 *)      error "unknown architecture '${ARCH}'; expected x86_64 or arm64" ;;
 esac
 

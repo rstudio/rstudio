@@ -188,9 +188,10 @@ Error setClientState(const json::JsonRpcRequest& request,
    clientState.putPersistent(persistentState);
    clientState.putProjectPersistent(projPersistentState);
 
-   // commit state
+   // commit state; requests are frequent and usually handled on the main
+   // thread, so write only what this one changed
    clientState.commit(
-         r::session::ClientStateCommitPersistentOnly,
+         r::session::ClientStateCommitPersistentChanges,
          r::session::utils::clientStatePath(),
          r::session::utils::projectClientStatePath());
 

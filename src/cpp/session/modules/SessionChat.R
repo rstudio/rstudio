@@ -1515,3 +1515,299 @@ delayedAssign(
 {
    .rs.chat.failureReason(unzip(zipfile, exdir = exdir), warningsFail = TRUE)
 })
+
+#' Read a string field of an explain context.
+#'
+#' @param context The context sent by the client with chat_explain.
+#' @param name The field to read.
+#' @return The field's value, or "" when it is absent or not a single string.
+.rs.addFunction("chat.contextString", function(context, name)
+{
+   value <- context[[name]]
+   if (is.character(value) && length(value) == 1L && !is.na(value))
+      value
+   else
+      ""
+})
+
+#' Shorten text that is too long to put in a chat request.
+#'
+#' @param text The text to shorten.
+#' @param maxLines The most lines to keep.
+#' @param maxChars The most characters to keep.
+#' @return A list with the kept `text`, and `truncated`, whether any was cut.
+.rs.addFunction("chat.truncateForPrompt", function(text, maxLines = 200L, maxChars = 8000L)
+{
+   # drop the newlines a selection of whole lines ends with
+   text <- sub("[\r\n]+$", "", text)
+
+   lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
+   truncated <- length(lines) > maxLines
+   if (truncated)
+      text <- paste(head(lines, maxLines), collapse = "\n")
+
+   if (nchar(text) > maxChars)
+   {
+      text <- substr(text, 1L, maxChars)
+      truncated <- TRUE
+   }
+
+   list(text = text, truncated = truncated)
+})
+
+#' Format text as a Markdown code block.
+#'
+#' The fence is made longer than any run of backticks in the text, so text
+#' that itself contains a code block (an R Markdown chunk, say) stays inside.
+#'
+#' @param text The text of the block.
+#' @param language The language to label the block with, or "" for none.
+.rs.addFunction("chat.codeBlock", function(text, language = "")
+{
+   runs <- regmatches(text, gregexpr("`+", text))[[1L]]
+   fence <- strrep("`", max(3L, nchar(runs) + 1L))
+   paste(c(paste0(fence, language), text, fence), collapse = "\n")
+})
+
+#' Describe how an explanation should be investigated.
+#'
+#' The explanation is only worth more than reading the code when it is checked
+#' against the user's data, so ask for that wherever there is a session to
+#' check it in.
+#'
+#' @param language The language of the code, lower case; "" when unknown.
+.rs.addFunction("chat.explainGuidance", function(language)
+{
+   session <- switch(language, r = "R session", python = "Python session", "")
+   if (!nzchar(session))
+      return("")
+
+   paste0(
+      "Check this in my ", session, " rather than reasoning from the code ",
+      "alone, and show what you find with a few concrete examples from my ",
+      "data. Don't change my objects or files without asking first."
+   )
+})
+
+#' Build the request to explain code from an editor.
+#'
+#' @param context The explain context; see chat.explainPrompt.
+.rs.addFunction("chat.explainEditorPrompt", function(context)
+{
+   language <- tolower(.rs.chat.contextString(context, "language"))
+   code <- .rs.chat.truncateForPrompt(.rs.chat.contextString(context, "text"))
+
+   path <- .rs.chat.contextString(context, "path")
+   origin <- if (nzchar(path))
+      sprintf("`%s`", path.expand(path))
+   else
+      "an unsaved document"
+
+   startLine <- context[["start_line"]]
+   endLine <- context[["end_line"]]
+   if (is.numeric(startLine) && is.numeric(endLine))
+   {
+      lines <- if (startLine == endLine)
+         sprintf("line %d", as.integer(startLine))
+      else
+         sprintf("lines %d-%d", as.integer(startLine), as.integer(endLine))
+
+      origin <- sprintf("%s (%s)", origin, lines)
+   }
+
+   parts <- c(
+      sprintf(
+         "Explain what this code from %s does, and why it gives the result it does:",
+         origin
+      ),
+      .rs.chat.codeBlock(code$text, language)
+   )
+
+   if (code$truncated)
+      parts <- c(parts, "The code is cut short here; read the file for the rest.")
+
+   parts <- c(parts, .rs.chat.explainGuidance(language))
+   paste(parts[nzchar(parts)], collapse = "\n\n")
+})
+
+#' Build the request to explain text selected in the console.
+#'
+#' @param context The explain context; see chat.explainPrompt.
+.rs.addFunction("chat.explainConsolePrompt", function(context)
+{
+   language <- tolower(.rs.chat.contextString(context, "language"))
+   output <- .rs.chat.truncateForPrompt(.rs.chat.contextString(context, "text"))
+
+   console <- switch(language, r = "R console", python = "Python console", "console")
+
+   parts <- c(
+      sprintf("Explain why I got this in the %s:", console),
+      .rs.chat.codeBlock(output$text)
+   )
+
+   if (output$truncated)
+      parts <- c(parts, "The text is cut short here.")
+
+   parts <- c(
+      parts,
+      "Read the recent console contents to find the code that produced it.",
+      .rs.chat.explainGuidance(language)
+   )
+
+   paste(parts[nzchar(parts)], collapse = "\n\n")
+})
+
+#' Remove terminal escape sequences from console text.
+#'
+#' Covers ANSI control and hyperlink sequences, and the markers RStudio wraps
+#' around conditions to highlight them (see GlobalCallingHandlers.R).
+#'
+#' @param text A string.
+#' @return The text as it reads on screen.
+.rs.addFunction("chat.stripEscapes", function(text)
+{
+   pattern <- paste0(
+      "\033(?:",
+      "\\[[0-9;?]*[ -/]*[@-~]", "|",
+      "\\][^\a\033]*(?:\a|\033\\\\)", "|",
+      "[GH][0-9];", "|",
+      "[gh]",
+      ")"
+   )
+
+   gsub(pattern, "", text, perl = TRUE)
+})
+
+#' Build the request to explain an error.
+#'
+#' @param context The explain context; see chat.explainPrompt.
+.rs.addFunction("chat.explainErrorPrompt", function(context)
+{
+   message <- .rs.chat.stripEscapes(.rs.chat.contextString(context, "text"))
+   message <- .rs.chat.truncateForPrompt(trimws(message, "right"))
+
+   parts <- c(
+      "Explain why this error occurred, and how to fix it:",
+      .rs.chat.codeBlock(message$text)
+   )
+
+   command <- .rs.chat.contextString(context, "command")
+   if (nzchar(command))
+   {
+      command <- .rs.chat.truncateForPrompt(command)
+      parts <- c(parts, "It came from running:", .rs.chat.codeBlock(command$text, "r"))
+   }
+
+   traceback <- as.character(unlist(context[["traceback"]]))
+   if (length(traceback))
+   {
+      # the calls nearest the error say the most, so those are kept
+      traceback <- head(traceback, 30L)
+      calls <- sprintf("%d. %s", seq_along(traceback), traceback)
+      parts <- c(
+         parts,
+         "Traceback, innermost call first:",
+         .rs.chat.codeBlock(paste(calls, collapse = "\n"))
+      )
+   }
+
+   path <- .rs.chat.contextString(context, "path")
+   if (nzchar(path))
+   {
+      parts <- c(parts, sprintf(
+         paste0(
+            "The code is in a chunk of `%s`. Check whether it depends on ",
+            "objects that exist in my R session but that the document never ",
+            "creates."
+         ),
+         path.expand(path)
+      ))
+   }
+
+   # an error is about its cause more than about the data, and what ran before
+   # it is often part of that cause
+   guidance <- paste0(
+      "Find the cause in my R session rather than from the code alone: check ",
+      "the objects involved, and the recent console output for what led up ",
+      "to it. Start with the cause, then show what you checked. Don't change ",
+      "my objects or files without asking first."
+   )
+
+   parts <- c(parts, guidance)
+   paste(parts[nzchar(parts)], collapse = "\n\n")
+})
+
+#' Build the request to describe an object listed in the Environment pane.
+#'
+#' @param context The explain context; see chat.explainPrompt.
+.rs.addFunction("chat.explainObjectPrompt", function(context)
+{
+   name <- .rs.chat.contextString(context, "text")
+   language <- tolower(.rs.chat.contextString(context, "language"))
+   session <- switch(language, python = "Python session", "R session")
+
+   # the pane follows the debugger into function calls, where an object of
+   # this name need not be the one in the global environment
+   environment <- .rs.chat.contextString(context, "environment")
+   global <- environment %in% c("", "R_GlobalEnv", ".GlobalEnv", "__main__")
+   where <- if (global)
+      sprintf("my %s", session)
+   else
+      sprintf("the environment `%s` of my %s", environment, session)
+
+   # the pane's own summary of the object, kept to a line
+   shown <- c(
+      .rs.chat.contextString(context, "type"),
+      .rs.chat.contextString(context, "description")
+   )
+   shown <- trimws(gsub("[[:space:]]+", " ", shown))
+   shown <- paste(shown[nzchar(shown)], collapse = ", ")
+   if (nchar(shown) > 200L)
+      shown <- paste0(substr(shown, 1L, 200L), "...")
+
+   parts <- c(
+      sprintf("Describe the object `%s` in %s.", name, where),
+      if (nzchar(shown))
+         sprintf("The Environment pane shows it as: %s", shown),
+      paste0(
+         "Look at the object itself rather than going by its name: say what ",
+         "it holds and how it is structured, and point out anything I should ",
+         "know before using it, such as missing values or unexpected types. ",
+         "Don't change my objects or files without asking first."
+      )
+   )
+
+   paste(parts[nzchar(parts)], collapse = "\n\n")
+})
+
+#' Build the request that asks Posit Assistant to explain something.
+#'
+#' The client sends what the user pointed at, and the wording is chosen here
+#' so that it can be tested and changed without touching the client.
+#'
+#' @param context A list describing what to explain. `kind` is one of:
+#'   - "editor": `text` is code from a document; `path`, `start_line` and
+#'     `end_line` (1-based, inclusive) say where, and `language` what it is.
+#'   - "console": `text` was selected in the console running `language`.
+#'   - "error": `text` is an R error message; `command` is the code that
+#'     raised it and `traceback` its calls, innermost first, when known.
+#'     `path` is set when the error came from a chunk of that document.
+#'   - "object": `text` is the name of an object listed in the Environment
+#'     pane, which is showing `environment` of the `language` session;
+#'     `type` and `description` are what the pane says about the object.
+#' @return The request, as Markdown.
+.rs.addFunction("chat.explainPrompt", function(context)
+{
+   kind <- .rs.chat.contextString(context, "kind")
+   if (!nzchar(trimws(.rs.chat.contextString(context, "text"))))
+      stop("nothing to explain: the context has no text")
+
+   switch(
+      kind,
+      editor  = .rs.chat.explainEditorPrompt(context),
+      console = .rs.chat.explainConsolePrompt(context),
+      error   = .rs.chat.explainErrorPrompt(context),
+      object  = .rs.chat.explainObjectPrompt(context),
+      stop("unknown explain context kind: ", sQuote(kind, FALSE))
+   )
+})

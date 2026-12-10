@@ -56,17 +56,16 @@ export function unsetenv(name: string): void {
  * /bob/foo when USER=bob
  */
 export function expandEnvVars(environment: Environment, str: string): string {
-  let result = str;
-  for (const name in environment) {
-    // replace bare forms (/home/$USER)
-    const reVar = new RegExp('\\$\\b' + name + '\\b', 'g');
-    result = result.replace(reVar, environment[name]);
-
-    // replace curly brace forms (/home/${USER})
-    const reBraceVar = new RegExp('\\${' + name + '}', 'g');
-    result = result.replace(reBraceVar, environment[name]);
-  }
-  return result;
+  // One pass over the input, with a replacer function, so that a value goes in
+  // as it is: a replacement string would have its '$' patterns ($$, $&)
+  // expanded, and a pass per variable would expand a '$NAME' inside a value
+  // inserted earlier. expandEnvVars() in src/cpp/core/system/Environment.cpp
+  // has to accept the same references.
+  const reReference = /\$(?:\{(\w+)\}|(\w+))/g;
+  return str.replace(reReference, (reference: string, braced?: string, bare?: string) => {
+    const name = braced ?? bare ?? '';
+    return Object.prototype.hasOwnProperty.call(environment, name) ? environment[name] : reference;
+  });
 }
 
 /**
