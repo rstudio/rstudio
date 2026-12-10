@@ -1,7 +1,7 @@
 // A project's display name (Project Options > General) replaces its folder
-// name on the project toolbar button and in Recent Projects. Clearing the name
-// puts the default label back at once, whether the name was given during this
-// session or was already set when the project was opened.
+// name on the project toolbar button. Clearing the name puts the folder name
+// back at once, whether the name was given during this session or was already
+// set when the project was opened.
 import { test, expect } from '@fixtures/rstudio.fixture';
 import type { Page } from '@playwright/test';
 import { executeCommand, openProject } from '@utils/commands';
@@ -23,7 +23,12 @@ const DISPLAY_NAME_INPUT = '#rstudio_proj_display_name';
 // preferences dialog was shown before, so match by prefix within the dialog.
 const PROJECT_OPTIONS_OK = '[id^="rstudio_preferences_confirm"]';
 
-const PROJECT_NAME = 'DisplayNameDemo';
+// Close Project, an item the project menu always has
+const CLOSE_PROJECT_ITEM = '#rstudio_label_close_project_command';
+
+// Unique to the run: a project with the same folder name left in Recent
+// Projects by another run would add a parent-folder qualifier to the label.
+const PROJECT_NAME = `DisplayName_${Date.now().toString(36)}`;
 const DISPLAY_NAME = 'Renamed Demo';
 
 /** Set (or, with an empty string, clear) the display name in Project Options. */
@@ -50,6 +55,9 @@ async function waitForRecentProjectName(page: Page, name: string): Promise<void>
   await expect(async () => {
     await page.locator(PROJECT_MENU).click();
     try {
+      // with project sharing, the menu only opens once an RPC has returned
+      await expect(page.locator(CLOSE_PROJECT_ITEM)).toBeVisible();
+
       // an item's title is its list entry: the project file, a tab, the name
       const titles = await page
         .getByRole('menu')
@@ -66,25 +74,18 @@ test.describe.serial('Project display name', () => {
   const sandbox = useSuiteSandbox();
   let rprojPath = '';
 
-  // The label of the project while it has no display name. Usually its folder
-  // name; a retried run can leave another project with that folder name in
-  // Recent Projects, and the label then carries a parent-folder qualifier.
-  let defaultLabel = '';
-
   test.beforeAll(async ({ rstudioPage: page }) => {
     const projectDir = await createAndOpenProject(page, sandbox.dir, PROJECT_NAME);
     rprojPath = `${projectDir}/${PROJECT_NAME}.Rproj`;
 
-    const button = page.locator(PROJECT_MENU);
-    await expect(button).toContainText(PROJECT_NAME, { timeout: 30000 });
-    defaultLabel = (await button.innerText()).trim();
+    await expect(page.locator(PROJECT_MENU)).toHaveText(PROJECT_NAME, { timeout: 30000 });
   });
 
   test.afterAll(async ({ rstudioPage: page }) => {
     await closeProjectIfOpen(page);
   });
 
-  test('clearing a name given this session restores the default label', async ({ rstudioPage: page }) => {
+  test('clearing a name given this session restores the folder name', async ({ rstudioPage: page }) => {
     const button = page.locator(PROJECT_MENU);
 
     await setDisplayName(page, DISPLAY_NAME);
@@ -95,10 +96,10 @@ test.describe.serial('Project display name', () => {
     await waitForRecentProjectName(page, DISPLAY_NAME);
 
     await setDisplayName(page, '');
-    await expect(button).toHaveText(defaultLabel);
+    await expect(button).toHaveText(PROJECT_NAME);
   });
 
-  test('clearing a name set when the project was opened restores the default label', async ({ rstudioPage: page }) => {
+  test('clearing a name set when the project was opened restores the folder name', async ({ rstudioPage: page }) => {
     test.setTimeout(120_000);
     const button = page.locator(PROJECT_MENU);
 
@@ -110,6 +111,6 @@ test.describe.serial('Project display name', () => {
     await expect(button).toHaveText(DISPLAY_NAME, { timeout: 30000 });
 
     await setDisplayName(page, '');
-    await expect(button).toHaveText(defaultLabel);
+    await expect(button).toHaveText(PROJECT_NAME);
   });
 });
