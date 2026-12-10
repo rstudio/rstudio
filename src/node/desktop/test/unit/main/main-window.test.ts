@@ -355,18 +355,38 @@ describe('MainWindow', () => {
         libraryScript = 'hold';
         bootstrapScript = 'reset';
         const visited = recordVisits();
-        const abortedLoads: string[] = [];
+
+        // the abort only matters when it is reported after the connection
+        // error page's navigation has started
+        const mainFrameLoads: string[] = [];
+        win?.window.webContents.on('did-start-navigation', (_event, url, _isInPlace, isMainFrame) => {
+          if (isMainFrame) {
+            mainFrameLoads.push(`start ${url}`);
+          }
+        });
         win?.window.webContents.on('did-fail-load', (_event, errorCode, _description, url, isMainFrame) => {
           if (isMainFrame && errorCode === -3) {
-            abortedLoads.push(url);
+            mainFrameLoads.push(`abort ${url}`);
           }
+        });
+
+        // whether the window took the connection error page's load to have
+        // succeeded, recorded as it decides
+        const connectPageLoads: boolean[] = [];
+        const onLoadFinished = MainWindow.prototype.onLoadFinished;
+        sinon.stub(win as MainWindow, 'onLoadFinished').callsFake(function (this: MainWindow, ok: boolean) {
+          if (currentUrl() === connectUrl) {
+            connectPageLoads.push(ok);
+          }
+          onLoadFinished.call(this, ok);
         });
         void win?.loadUrl(sessionUrl);
 
-        await waitFor('the connection error page', () => currentUrl() === connectUrl);
+        await waitFor('the connection error page to finish loading', () => connectPageLoads.length > 0);
         await settle();
-        assert.deepEqual(abortedLoads, [`${sessionUrl}/`]);
+        assert.deepEqual(connectPageLoads, [true]);
         assert.deepEqual(visited, [`${sessionUrl}/`, connectUrl]);
+        assert.deepEqual(mainFrameLoads, [`start ${sessionUrl}/`, `start ${connectUrl}`, `abort ${sessionUrl}/`]);
       });
 
       it('opens the workbench when a library the host page asks for is cut off', async function () {
