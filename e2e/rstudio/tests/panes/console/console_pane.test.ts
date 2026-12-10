@@ -514,6 +514,11 @@ test.describe('Console pane', () => {
         for (const line of message)
           await expect(box).toContainText(line);
 
+        // the box replaces the text rlang printed, rather than following it
+        const output = await pane.consoleOutput.innerText();
+        for (const line of message)
+          expect(output.split(line).length - 1, `copies of "${line}"`).toBe(1);
+
         await pane.tracebackBtn.click();
         await expect(pane.stackTrace).toContainText('k()');
         await expect(pane.stackTrace).toContainText('h()');

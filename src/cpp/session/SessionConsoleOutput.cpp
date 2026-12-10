@@ -54,6 +54,18 @@ PendingOutputType s_pendingOutputType;
 // message: rlang prints its message itself and then stops with an empty one.
 std::string s_errorOutput;
 
+// An error's text is far shorter than this. More is other output written while
+// an error is pending (e.g. by a custom error handler), not worth a copy.
+const std::size_t kMaxErrorOutputSize = 1024 * 1024;
+bool s_errorOutputTooLong;
+
+void resetErrorOutput()
+{
+   // swap rather than clear, to release what long output took
+   std::string().swap(s_errorOutput);
+   s_errorOutputTooLong = false;
+}
+
 std::atomic<bool> s_isErrorAnnotationEnabled;
 std::atomic<bool> s_isWarningAnnotationEnabled;
 std::atomic<bool> s_isMessageAnnotationEnabled;
@@ -109,7 +121,7 @@ void synchronize()
 void onBusy(bool busy)
 {
    setPendingOutputType(PendingOutputTypeUnknown);
-   s_errorOutput.clear();
+   resetErrorOutput();
 }
 
 void onConsoleOutput(module_context::ConsoleOutputType type,
@@ -150,7 +162,7 @@ SEXP rs_errorOutputPending()
 {
    clientEventQueue().flush();
    setPendingOutputType(PendingOutputTypeError);
-   s_errorOutput.clear();
+   resetErrorOutput();
    return Rf_ScalarLogical(1);
 }
 
@@ -158,6 +170,7 @@ SEXP rs_takeErrorOutput()
 {
    std::string output;
    output.swap(s_errorOutput);
+   resetErrorOutput();
 
    r::sexp::Protect protect;
    return r::sexp::create(output, &protect);
@@ -187,6 +200,17 @@ void setPendingOutputType(PendingOutputType type)
 
 void recordErrorOutput(const std::string& output)
 {
+   if (s_errorOutputTooLong)
+      return;
+
+   // give up on the copy, so the error is reported with R's message
+   if (output.size() > kMaxErrorOutputSize - s_errorOutput.size())
+   {
+      resetErrorOutput();
+      s_errorOutputTooLong = true;
+      return;
+   }
+
    s_errorOutput.append(output);
 }
 
