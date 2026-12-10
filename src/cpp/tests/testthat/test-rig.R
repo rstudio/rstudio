@@ -136,7 +136,12 @@ fakeRig <- function(home, dirs)
    lines <- if (is.null(dirs))
       c("#!/bin/sh", "exit 1")
    else
-      c("#!/bin/sh", sprintf('echo "{\\"r_root\\": \\"${RIG_R_INSTALL_DIR:-%s}\\", \\"binary_dir\\": \\"%s\\"}"', dirs$r_root, dirs$binary_dir))
+      c(
+         "#!/bin/sh",
+         # as rig prints it: a backslash in the folder is doubled in the JSON
+         sprintf('root=$(printf \'%%s\' "${RIG_R_INSTALL_DIR:-%s}" | sed \'s/\\\\/\\\\\\\\/g\')', dirs$r_root),
+         sprintf('printf \'{"r_root": "%%s", "binary_dir": "%%s"}\\n\' "$root" "%s"', dirs$binary_dir)
+      )
 
    writeLines(lines, rig)
    Sys.chmod(rig, "0755")
