@@ -13,6 +13,7 @@
 - ([#19964](https://github.com/rstudio/rstudio/pull/19964)): Reloading the browser while R is busy no longer occasionally leaves RStudio on "R is taking longer to start than usual"
 - ([#19988](https://github.com/rstudio/rstudio/pull/19988)): On iPhone and iPad, the RStudio Server sign-in page no longer zooms in when you tap the Username or Password field
 - ([#19996](https://github.com/rstudio/rstudio/issues/19996)): The recent projects list in the Project menu now shows a project in a git worktree that has no display name set in Project Options as `<project> [<worktree>]`, as the project toolbar button does, rather than `<worktree> (<project>)`. Entries recorded by an earlier version change once the project is opened again.
+- ([#19997](https://github.com/rstudio/rstudio/pull/19997)): Clearing a project's display name in Project Options now shows the project's default name (its folder name, or `<project> [<worktree>]` in a git worktree) on the project toolbar button and browser tab right away. Previously they kept the cleared name, or showed the folder name with its parent folder appended, until the project was reopened.
 
 ### Dependencies
 - OpenSSL 3.5.10 (macOS and Windows)

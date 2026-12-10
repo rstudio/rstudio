@@ -33,6 +33,42 @@ public class ProjectMRUListTests extends GWTTestCase
             new ArrayList<>(Arrays.asList(entries)));
    }
 
+   private static String unnamedLabel(String projectFile, String... entries)
+   {
+      return ProjectMRUList.generateUnnamedLabel(
+            Arrays.asList(entries),
+            projectFile);
+   }
+
+   public void testUnnamedLabelOfUnlistedProject()
+   {
+      assertEquals(
+            "analysis",
+            unnamedLabel(
+                  "~/work/analysis/analysis.Rproj",
+                  "~/work/reports/reports.Rproj"));
+   }
+
+   public void testUnnamedLabelIgnoresOwnNamedEntry()
+   {
+      // the list still holds the project under a name that was just cleared
+      assertEquals(
+            "analysis",
+            unnamedLabel(
+                  "~/work/analysis/analysis.Rproj",
+                  "~/work/analysis/analysis.Rproj\tForecast"));
+   }
+
+   public void testUnnamedLabelQualifiedAgainstAnotherProject()
+   {
+      assertEquals(
+            "analysis \u2014 work",
+            unnamedLabel(
+                  "~/work/analysis/analysis.Rproj",
+                  "~/work/analysis/analysis.Rproj\tForecast",
+                  "~/other/analysis/analysis.Rproj"));
+   }
+
    public void testUnnamedProjectShowsDirectory()
    {
       assertEquals(

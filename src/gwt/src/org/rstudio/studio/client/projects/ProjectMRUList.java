@@ -15,6 +15,7 @@
 package org.rstudio.studio.client.projects;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import com.google.gwt.core.client.GWT;
 
@@ -115,12 +116,40 @@ public class ProjectMRUList extends MRUList
    @Override
    protected String transformMruEntryPath(String entryPath)
    {
+      return toDirectoryEntry(entryPath);
+   }
+
+   private static String toDirectoryEntry(String entryPath)
+   {
       // split out the path component and tweak it
       ProjectMRUEntry mruEntry = new ProjectMRUEntry(entryPath);
       String newPath = FileSystemItem.createFile(mruEntry.getProjectFilePath()).getParentPathString();
 
       // then reappend the custom name (if any)
       return new ProjectMRUEntry(newPath, mruEntry.getProjectName()).getMRUValue();
+   }
+
+   @Override
+   public String getQualifiedLabel(String projectFile)
+   {
+      return generateUnnamedLabel(getMruEntries(), projectFile);
+   }
+
+   // The label the project at projectFile has in the list when it has no
+   // name. The list may not hold the project yet (at startup), or may still
+   // hold it under a name that was just cleared, so its own entry is set
+   // aside: matching the whole entry would qualify the project against itself
+   static String generateUnnamedLabel(List<String> mruEntries, String projectFile)
+   {
+      ArrayList<String> entries = new ArrayList<String>();
+      entries.add(toDirectoryEntry(projectFile));
+      for (String entry : mruEntries)
+      {
+         if (!new ProjectMRUEntry(entry).getProjectFilePath().equals(projectFile))
+            entries.add(toDirectoryEntry(entry));
+      }
+
+      return generateProjectLabels(entries).get(0);
    }
    
    @Override

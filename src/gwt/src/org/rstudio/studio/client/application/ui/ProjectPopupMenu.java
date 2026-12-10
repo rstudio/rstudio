@@ -125,12 +125,7 @@ public class ProjectPopupMenu extends ToolbarPopupMenu
                if (title != null)
                   events_.fireEventToAllSatellites(new UpdateWindowTitleEvent(title));
 
-               // a cleared name falls back to the worktree label, as the
-               // name recorded at startup does (Projects' SessionInitEvent)
-               String name = valueChangeEvent.getValue();
-               if (StringUtil.isNullOrEmpty(name))
-                  name = sessionInfo_.getActiveProjectWorktreeName();
-               ProjectMRUEntry entry = new ProjectMRUEntry(activeProjectFile_, name);
+               ProjectMRUEntry entry = new ProjectMRUEntry(activeProjectFile_, getProjectName());
                pWorkbenchLists_.get().getProjectNameMruList().updateExtraData(entry.getMRUValue());
 
                if (toolbarButton_ != null)
@@ -167,16 +162,24 @@ public class ProjectPopupMenu extends ToolbarPopupMenu
    {
       if (activeProjectFile_ != null)
       {
-         // the configured name is read live, so that a rename shows at once
-         String name = pUserPrefs_.get().projectName().getValue();
-         if (StringUtil.isNullOrEmpty(name))
-            name = sessionInfo_.getActiveProjectDisplayName();
+         String name = getProjectName();
          if (StringUtil.isNullOrEmpty(name))
             name = mruList_.getQualifiedLabel(activeProjectFile_);
          return name;
       } else {
          return constants_.toolBarButtonText();
       }
+   }
+
+   // SessionInfo.getActiveProjectDisplayName(), but with the configured name
+   // read live rather than as it was at startup, so that a rename, or
+   // clearing the name, shows at once
+   private String getProjectName()
+   {
+      String name = pUserPrefs_.get().projectName().getValue();
+      if (StringUtil.isNullOrEmpty(name))
+         name = sessionInfo_.getActiveProjectWorktreeName();
+      return StringUtil.notNull(name);
    }
 
    @Override

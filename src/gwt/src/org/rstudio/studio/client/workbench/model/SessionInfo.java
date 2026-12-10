@@ -335,8 +335,9 @@ public class SessionInfo extends JavaScriptObject
       return primary + " [" + getActiveProjectWorktreeDirectory() + "]";
    }
 
-   // The name the project goes by, and is recorded under in the recent
-   // projects list: its configured name, else the worktree label, else empty
+   // The name the project went by at startup: its configured name, else the
+   // worktree label, else empty. The configured name is a snapshot, so past
+   // startup read the projectName pref instead (as ProjectPopupMenu does)
    public final String getActiveProjectDisplayName()
    {
       String name = getActiveProjectName();

@@ -192,13 +192,25 @@ test.describe.serial('Git pane worktrees', () => {
     const recentProjectLabel = new RegExp(
       `^(?:${worktreeLabel}|${LINKED_WORKTREE} — .+ \\(${worktreeLabel}\\))$`,
     );
+
+    // An entry left by an earlier attempt can carry a matching label, so the
+    // current project's entry is picked out by path: an item's title is its
+    // list entry, the project file followed (after a tab) by its name.
+    const projectFile = await page.evaluate(() => window.rstudio.project.path());
     await expect(async () => {
       await page.locator(PROJECT_MENU).click();
       try {
-        const texts = (await menuItems(page).allInnerTexts()).map((text) =>
-          text.replace(/\s+/g, ' ').trim(),
+        const entries = await menuItems(page).evaluateAll((items) =>
+          items.map((item) => ({
+            title: item.getAttribute('title') ?? '',
+            text: (item as HTMLElement).innerText.replace(/\s+/g, ' ').trim(),
+          })),
         );
-        expect(texts).toContainEqual(expect.stringMatching(recentProjectLabel));
+        const entry = entries.find(({ title }) => title.split('\t')[0] === projectFile);
+        expect(
+          entry?.text,
+          `Recent Projects entry for ${projectFile} in ${JSON.stringify(entries)}`,
+        ).toMatch(recentProjectLabel);
       } finally {
         await page.keyboard.press('Escape');
       }
