@@ -347,6 +347,28 @@ describe('MainWindow', () => {
         assert.deepEqual(visited, [`${sessionUrl}/`, connectUrl]);
       });
 
+      it('shows the connection error page when the bootstrap script is cut off while the page is still loading', async function () {
+        this.timeout(15000);
+
+        // the library is never sent, so the page is still loading when the
+        // connection error page replaces it, which aborts the page's load
+        libraryScript = 'hold';
+        bootstrapScript = 'reset';
+        const visited = recordVisits();
+        const abortedLoads: string[] = [];
+        win?.window.webContents.on('did-fail-load', (_event, errorCode, _description, url, isMainFrame) => {
+          if (isMainFrame && errorCode === -3) {
+            abortedLoads.push(url);
+          }
+        });
+        void win?.loadUrl(sessionUrl);
+
+        await waitFor('the connection error page', () => currentUrl() === connectUrl);
+        await settle();
+        assert.deepEqual(abortedLoads, [`${sessionUrl}/`]);
+        assert.deepEqual(visited, [`${sessionUrl}/`, connectUrl]);
+      });
+
       it('opens the workbench when a library the host page asks for is cut off', async function () {
         this.timeout(15000);
         libraryScript = 'reset';
