@@ -120,10 +120,11 @@
    # requesting all stack frames
    frames <- if (n >= 2 || !userOnly) stack else list()
    
-   # the client finds the error's output by its message, so report what the
-   # console showed; an error can print its own message instead of R's
+   # the client finds the error's output by its message. R printed its own
+   # unless asked not to; an error that asks (as rlang's do) printed one of its
+   # own instead, so report what the console showed for it
    message <- .Call("rs_takeErrorOutput", PACKAGE = "(embedding)")
-   if (!nzchar(message))
+   if (!nzchar(message) || !identical(getOption("show.error.messages"), FALSE))
       message <- geterrmessage()
 
    # construct and report error object

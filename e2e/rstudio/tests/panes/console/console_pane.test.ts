@@ -488,7 +488,11 @@ test.describe('Console pane', () => {
     test.beforeAll(async () => {
       // RStudio sees errors as they're raised through a global calling
       // handler, which R provides from 4.0.0 on
-      hasErrorHandler = (await consoleActions.evalRLogical('getRversion() >= "4.0.0"')) === true;
+      const isR4 = await consoleActions.evalRLogical('getRversion() >= "4.0.0"');
+      if (isR4 === null)
+        throw new Error(`could not read the R version: ${await consoleActions.lastOutputText()}`);
+
+      hasErrorHandler = isR4;
       if (!hasErrorHandler)
         return;
 
