@@ -32,6 +32,7 @@
       "js-yaml": "^5.2.3"
     },
     "launch-editor": "^2.14.1",
+    "msgpackr": "^2.1.4",
     "serialize-javascript": "^7.0.5",
     "tar": "^7.5.16",
     "tmp": "^0.2.7",
