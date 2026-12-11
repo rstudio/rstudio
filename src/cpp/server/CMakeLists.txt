@@ -133,6 +133,11 @@ if(APPLE)
    list(APPEND CORE_INCLUDE_DIRS ${OPENSSL_INCLUDE_DIR})
 endif()
 
+# pro build additional source files
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlaySources.txt")
+   include(CMakeOverlaySources.txt)
+endif()
+
 # set include directories
 include_directories(
    include
@@ -276,11 +281,6 @@ elseif(APPLE)
 
 endif()
 
-# add overlay if it exists
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlay.txt")
-   include(CMakeOverlay.txt)
-endif()
-
 # test files
 if (RSTUDIO_UNIT_TESTS_ENABLED)
   file(GLOB_RECURSE SERVER_DB_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} "${CMAKE_CURRENT_SOURCE_DIR}/db/*")
@@ -289,7 +289,7 @@ if (RSTUDIO_UNIT_TESTS_ENABLED)
                    ${CMAKE_CURRENT_BINARY_DIR}/${SERVER_DB_FILE} COPYONLY)
   endforeach()
 
-  set(SERVER_TEST_FILES
+  list(APPEND SERVER_TEST_FILES
      DBActiveSessionStorageTests.cpp
      ServerCheckConfigTests.cpp
      ServerEnvVarsTests.cpp
@@ -317,9 +317,14 @@ if (RSTUDIO_UNIT_TESTS_ENABLED)
      pthread
      ${SERVER_SYSTEM_LIBRARIES}
   )
-  
+
   enable_testing()
   include(GoogleTest)
   gtest_discover_tests(rserver-tests)
 
+endif()
+
+# pro build settings overlay
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlay.txt")
+   include(CMakeOverlay.txt)
 endif()

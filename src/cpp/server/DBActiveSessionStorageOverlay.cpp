@@ -11,6 +11,9 @@
  * MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE. Please refer to the
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
+ * OVERLAY: rstudio ships a stub and Posit Workbench ships the implementation.
+ * Signatures must match <server/DBActiveSessionStorageOverlay.hpp>.
+ *
  */
 
 #include <server/DBActiveSessionStorageOverlay.hpp>

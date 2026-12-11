@@ -55,6 +55,13 @@ We ask that external contributors keep at most two open pull requests at a time.
 
 Once a contributor has established a track record of thoughtful, high-quality contributions, we're happy to lift this limit on a case-by-case basis.
 
+### Overlay Files
+
+Files in this repository with `Overlay` in their name, such as `ServerMainOverlay.cpp`, are overlay stubs.
+These stubs define a contract that Posit Workbench implements differently.
+If you change a declaration in an overlay, be sure to mention the change in your pull request, because Posit engineers must update the Workbench code to match.
+Do not change the names of symbols declared in overlay files.
+
 ### AI-Assisted Contributions
 
 Using AI tools to help write code or PR descriptions is not prohibited, but the responsibility for the contribution is yours. Before submitting, please:

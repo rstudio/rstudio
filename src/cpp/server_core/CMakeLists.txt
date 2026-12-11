@@ -41,6 +41,11 @@ if (RSTUDIO_USE_PAM)
    list(APPEND SERVER_CORE_SOURCE_FILES system/Pam.cpp)
 endif()
 
+# pro build additional source files
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlaySources.txt")
+   include(CMakeOverlaySources.txt)
+endif()
+
 # define server core include dir
 set(SERVER_CORE_INCLUDE_DIRS ${SERVER_CORE_INCLUDE_DIRS} include)
 
@@ -62,7 +67,7 @@ target_link_libraries(
    rstudio-server-core
    rstudio-core
    ${SERVER_CORE_SYSTEM_LIBRARIES}
-)	
+)
 
 # define executable (for running unit tests)
 if (RSTUDIO_UNIT_TESTS_ENABLED)
@@ -77,8 +82,13 @@ if (RSTUDIO_UNIT_TESTS_ENABLED)
       GTest::gtest
       pthread
    )
-   
+
    enable_testing()
    include(GoogleTest)
    gtest_discover_tests(rstudio-server-core-tests)
+endif()
+
+# pro build settings overlay
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlay.txt")
+   include(CMakeOverlay.txt)
 endif()

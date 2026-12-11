@@ -341,6 +341,11 @@ endif()
 set(SHARED_CORE_INCLUDE_DIRS
    ${SHARED_CORE_SOURCE_DIR}/include)
 
+# pro build additional source files
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlaySources.txt")
+   include(CMakeOverlaySources.txt)
+endif()
+
 include_directories(
    ${CORE_INCLUDE_DIRS}
    ${SHARED_CORE_INCLUDE_DIRS}
@@ -442,4 +447,9 @@ if (RSTUDIO_UNIT_TESTS_ENABLED)
    include(GoogleTest)
    gtest_discover_tests(rstudio-core-tests)
 
+endif()
+
+# pro build settings overlay
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlay.txt")
+   include(CMakeOverlay.txt)
 endif()

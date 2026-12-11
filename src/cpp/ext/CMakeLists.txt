@@ -631,6 +631,11 @@ if(RSTUDIO_USE_CMARK_GFM)
    fetch(cmark-gfm CMARK_GFM)
 endif()
 
+# pro build settings overlay
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlay.txt")
+   include(CMakeOverlay.txt)
+endif()
+
 restore_global_settings()
 
 

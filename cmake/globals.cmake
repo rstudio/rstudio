@@ -23,6 +23,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL Linux)
    set(LINUX TRUE CACHE INTERNAL "")
 endif()
 
+include("${CMAKE_CURRENT_LIST_DIR}/globals-overlay.cmake" OPTIONAL)
+
+if(NOT DEFINED RSTUDIO_DEFAULT_VERSION_SUFFIX)
+   set(RSTUDIO_DEFAULT_VERSION_SUFFIX "-dev+999")
+endif()
+
 # read /etc/os-release
 if(LINUX)
    include(OsRelease)
@@ -46,7 +52,7 @@ else()
   set(CPACK_PACKAGE_VERSION_PATCH $ENV{RSTUDIO_VERSION_PATCH})
 endif()
 if ("$ENV{RSTUDIO_VERSION_SUFFIX}" STREQUAL "")
-  set(CPACK_PACKAGE_VERSION_SUFFIX "-dev+999")
+  set(CPACK_PACKAGE_VERSION_SUFFIX "${RSTUDIO_DEFAULT_VERSION_SUFFIX}")
 else()
   set(CPACK_PACKAGE_VERSION_SUFFIX $ENV{RSTUDIO_VERSION_SUFFIX})
 endif()
@@ -308,7 +314,7 @@ endif()
 # record these from Jenkins if available
 if("$ENV{GIT_COMMIT}" STREQUAL "")
   string(LENGTH "${RSTUDIO_GIT_REVISION_HASH}" HASH_LENGTH)
-  if(HASH_LENGTH EQUAL 40) 
+  if(HASH_LENGTH EQUAL 40)
     # use the cached revision hash if we have one
     set(RSTUDIO_GIT_COMMIT "${RSTUDIO_GIT_REVISION_HASH}")
   else()
@@ -644,18 +650,18 @@ macro(add_stripped_executable _target)
                             COMMAND objcopy --add-gnu-debuglink=${_target}.debug ${_target}
                             COMMENT "Stripping ${_target}")
       elseif(APPLE)
-         
+
          if(${ARGV1} STREQUAL "MACOSX_BUNDLE")
             set(STRIP_TARGET "${_target}.app/Contents/MacOS/${_target}")
          else()
             set(STRIP_TARGET "${_target}")
          endif()
-         
+
          add_custom_command(TARGET ${_target} POST_BUILD
                             COMMAND dsymutil -o ./${_target}.dSYM ${STRIP_TARGET}
                             COMMAND strip -x -S ${STRIP_TARGET}
                             COMMENT "Stripping ${STRIP_TARGET}")
-         
+
       endif()
    endif()
    define_source_file_names("${_target}")
@@ -671,7 +677,7 @@ if(APPLE)
       else()
          set(HOMEBREW_PREFIX_FALLBACK /usr/local)
       endif()
-      
+
       find_path(HOMEBREW_PREFIX
          NAMES bin/brew
          HINTS

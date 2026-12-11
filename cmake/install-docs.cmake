@@ -13,10 +13,16 @@
 #
 #
 
-install(FILES README.md
-              INSTALL
-              COPYING
-              NOTICE
-              ${CMAKE_CURRENT_BINARY_DIR}/SOURCE
+# globals-overlay.cmake may set its own list
+if(NOT DEFINED RSTUDIO_INSTALL_DOC_FILES)
+   set(RSTUDIO_INSTALL_DOC_FILES
+      README.md
+      INSTALL
+      COPYING
+      NOTICE
+      ${CMAKE_CURRENT_BINARY_DIR}/SOURCE)
+endif()
+
+install(FILES ${RSTUDIO_INSTALL_DOC_FILES}
               ${CMAKE_CURRENT_BINARY_DIR}/VERSION
         DESTINATION ${RSTUDIO_INSTALL_SUPPORTING})

@@ -11,6 +11,9 @@
  * MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE. Please refer to the
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
+ * OVERLAY HEADER: rstudio and Posit Workbench ship different versions of this
+ * file. Keep the names that shared code uses in sync.
+ *
  */
 
 #ifndef CORE_HTTP_ASYNC_SERVER_POOL_PROBE_OVERLAY_HPP

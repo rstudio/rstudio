@@ -433,6 +433,11 @@ if(RSTUDIO_USE_POSTGRESQL)
    add_definitions(-DRSTUDIO_HAS_SOCI_POSTGRESQL)
 endif()
 
+# pro build additional source files
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlaySources.txt")
+   include(CMakeOverlaySources.txt)
+endif()
+
 if(UNIX)
 
    if(APPLE)
@@ -615,7 +620,7 @@ else()
    # monitor library
    add_subdirectory(monitor)
 
-   # add overlay if it exists
+   # pro build settings overlay
    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlay.txt")
       include(CMakeOverlay.txt)
    endif()

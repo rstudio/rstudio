@@ -27,7 +27,6 @@ set (MONITOR_SOURCE_FILES
    MonitorClientOverlay.cpp
 )
 
-
 # include directories
 include_directories(
    include
@@ -37,6 +36,11 @@ include_directories(
    ${SERVER_CORE_SOURCE_DIR}/include
    ${SHARED_CORE_SOURCE_DIR}/include
 )
+
+# pro build additional source files
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlaySources.txt")
+   include(CMakeOverlaySources.txt)
+endif()
 
 # define library
 add_library(rstudio-monitor STATIC ${MONITOR_SOURCE_FILES}
@@ -48,3 +52,7 @@ target_link_libraries(rstudio-monitor
    rstudio-core
 )
 
+# pro build settings overlay
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlay.txt")
+   include(CMakeOverlay.txt)
+endif()

@@ -45,7 +45,7 @@ else()
    else()
       set(RSTUDIO_DEPENDENCIES_DICTIONARIES_DIR "${RSTUDIO_DEPENDENCIES_DIR}/dictionaries")
    endif()
-   
+
    if(EXISTS "${RSTUDIO_TOOLS_ROOT}/mathjax-27")
       set(RSTUDIO_DEPENDENCIES_MATHJAX_DIR "${RSTUDIO_TOOLS_ROOT}/mathjax-27")
    else()
@@ -99,7 +99,7 @@ foreach(VAR RSTUDIO_DEPENDENCIES_DICTIONARIES_DIR
             RSTUDIO_DEPENDENCIES_COPILOT_DIR
             RSTUDIO_DEPENDENCIES_RIG_DIR)
 
- 
+
    # skip quarto if not enabled
    if("${VAR}" STREQUAL "RSTUDIO_DEPENDENCIES_QUARTO_DIR" AND NOT QUARTO_ENABLED)
       continue()
@@ -122,7 +122,7 @@ foreach(VAR RSTUDIO_DEPENDENCIES_DICTIONARIES_DIR
 
    # cache variables so they can be seen by configure_file
    set("${VAR}" "${${VAR}}" CACHE INTERNAL "")
-   
+
 endforeach()
 
 # Fail at configure time if rig was only partially installed.
@@ -455,6 +455,11 @@ file(GLOB_RECURSE SESSION_R_FILES CONFIGURE_DEPENDS "modules/*.R")
 if (RSTUDIO_UNIT_TESTS_ENABLED)
   file(GLOB_RECURSE SESSION_TEST_FILES "*Tests.cpp")
   list(APPEND SESSION_SOURCE_FILES ${SESSION_TEST_FILES})
+endif()
+
+# pro build additional source files
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlaySources.txt")
+   include(CMakeOverlaySources.txt)
 endif()
 
 # define core include dirs
@@ -857,7 +862,7 @@ if(NOT RSTUDIO_SESSION_WIN32 AND NOT RSESSION_ALTERNATE_BUILD)
    if(QUARTO_ENABLED)
       # install some quarto folders into Resources, as needed
       if(APPLE)
-         install(DIRECTORY "${RSTUDIO_DEPENDENCIES_QUARTO_DIR}" 
+         install(DIRECTORY "${RSTUDIO_DEPENDENCIES_QUARTO_DIR}"
                DESTINATION "${RSTUDIO_INSTALL_RESOURCES}/app"
                USE_SOURCE_PERMISSIONS
                PATTERN ".gitignore"
@@ -1047,7 +1052,7 @@ if(NOT RSTUDIO_SESSION_WIN32 AND NOT RSESSION_ALTERNATE_BUILD)
 
 endif()
 
-# add overlay if it exists
+# pro build settings overlay
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlay.txt")
    include(CMakeOverlay.txt)
 endif()
