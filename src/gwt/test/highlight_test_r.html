@@ -7,6 +7,7 @@
   <script type="text/javascript" src="../acesupport/acemode/rainbow_paren_highlight_rules.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/doc_comment_highlight_rules.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/tex_highlight_rules.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/comment_highlight.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/r_highlight_rules.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/c_cpp_highlight_rules.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/python_highlight_rules.js"></script>
@@ -23,6 +24,7 @@
   <h2>R Highlight Tester</h2>
   <p>Passed: <span id="passed"></span>, Failed: <span id="failed"></span></p>
   <pre id="log"></pre>
+  <div id="editor" style="width: 600px; height: 100px;"></div>
 
   <script type="text/javascript">
 
@@ -206,6 +208,388 @@
   checkArrayState("rmd: state while unterminated heredoc open", rmd3.states[1]);
   checkState("rmd: chunk end clears heredoc state", rmd3.states[3], "start");
   checkState("rmd: row after escaped heredoc", rmd3.states[5], "start");
+
+  // --- Markdown in comments: tokens ---
+
+  var CommentHighlight = require("mode/comment_highlight");
+
+  function describe(tokens) {
+    return tokens.map(function(token) {
+      return token.type + ":" + token.value;
+    }).join(" | ");
+  }
+
+  function checkTokens(label, HighlightRules, lines, row, expected) {
+    var actual = describe(tokenize(HighlightRules, lines).tokens[row]);
+    check(label, actual === expected, "got " + JSON.stringify(actual));
+  }
+
+  checkTokens(
+    "comment: plain text is one token",
+    RHighlightRules,
+    ['# plain comment'],
+    0,
+    "comment:# plain comment"
+  );
+
+  checkTokens(
+    "comment: bold",
+    RHighlightRules,
+    ['# some **bold** text'],
+    0,
+    "comment:# some  | comment.md_marker:** | comment.md_bold:bold | comment.md_marker:** | comment: text"
+  );
+
+  checkTokens(
+    "comment: italic",
+    RHighlightRules,
+    ['x # an *italic* word'],
+    0,
+    "identifier:x | text:  | " +
+    "comment:# an  | comment.md_marker:* | comment.md_italic:italic | comment.md_marker:* | comment: word"
+  );
+
+  checkTokens(
+    "comment: underscores",
+    RHighlightRules,
+    ['# __bold__ and _italic_'],
+    0,
+    "comment:#  | comment.md_marker:__ | comment.md_bold:bold | comment.md_marker:__ | comment: and  | " +
+    "comment.md_marker:_ | comment.md_italic:italic | comment.md_marker:_"
+  );
+
+  checkTokens(
+    "comment: bold and italic together",
+    RHighlightRules,
+    ['# ***both***'],
+    0,
+    "comment:#  | comment.md_marker:*** | comment.md_bold.md_italic:both | comment.md_marker:***"
+  );
+
+  checkTokens(
+    "comment: italic nested in bold",
+    RHighlightRules,
+    ['# **a *b* c**'],
+    0,
+    "comment:#  | comment.md_marker:** | comment.md_bold:a  | comment.md_marker:* | " +
+    "comment.md_bold.md_italic:b | comment.md_marker:* | comment.md_bold: c | comment.md_marker:**"
+  );
+
+  checkTokens(
+    "comment: a run of three closes two spans",
+    RHighlightRules,
+    ['# **a *b***'],
+    0,
+    "comment:#  | comment.md_marker:** | comment.md_bold:a  | comment.md_marker:* | " +
+    "comment.md_bold.md_italic:b | comment.md_marker:***"
+  );
+
+  checkTokens(
+    "comment: punctuation around and inside a span",
+    RHighlightRules,
+    ['# (**Note:**) see *"this"*.'],
+    0,
+    "comment:# ( | comment.md_marker:** | comment.md_bold:Note: | comment.md_marker:** | comment:) see  | " +
+    "comment.md_marker:* | comment.md_italic:\"this\" | comment.md_marker:* | comment:."
+  );
+
+  checkTokens(
+    "comment: nothing is styled in a code span",
+    RHighlightRules,
+    ['# `a *b* c` but *d*'],
+    0,
+    "comment:# `a *b* c` but  | comment.md_marker:* | comment.md_italic:d | comment.md_marker:*"
+  );
+
+  checkTokens(
+    "comment: todo keeps its keyword",
+    RHighlightRules,
+    ['# TODO: fix *this* soon'],
+    0,
+    "comment:#  | comment.keyword.operator:TODO | comment:: fix  | comment.md_marker:* | " +
+    "comment.md_italic:this | comment.md_marker:* | comment: soon"
+  );
+
+  checkTokens(
+    "comment: todo with nothing after it",
+    RHighlightRules,
+    ['# TODO'],
+    0,
+    "comment:#  | comment.keyword.operator:TODO"
+  );
+
+  // text that only looks like Markdown: arithmetic, identifiers, globs,
+  // significance stars, code
+  var notMarkdown = [
+    '# a*b*c and 2 * 3 * 4',
+    '# snake_case_name and x_1 * x_2 * x_3',
+    '# *.R and *.Rmd and **/*.R',
+    '# *** p < 0.001, ** p < 0.01, * p < 0.05',
+    '# paste0("*", x, "*") and a[*, 1] and b[*, 2] and (*)',
+    '# use *apply or map_* functions',
+    '# .__NAMESPACE__. and f(*args, **kwargs)',
+    '# unclosed **bold and *italic',
+    '# **** and ** ** and * and _',
+    '# ** spaced ** and * spaced *'
+  ];
+
+  for (var i = 0; i < notMarkdown.length; i++) {
+    checkTokens(
+      "comment: left alone: " + notMarkdown[i],
+      RHighlightRules,
+      [notMarkdown[i]],
+      0,
+      "comment:" + notMarkdown[i]
+    );
+  }
+
+  checkTokens(
+    "comment: a span doesn't continue on the next line",
+    RHighlightRules,
+    ['# **bold', '# still** plain'],
+    1,
+    "comment:# still** plain"
+  );
+
+  checkTokens(
+    "comment: section headers are one token",
+    RHighlightRules,
+    ['# **Section** ----'],
+    0,
+    "comment.sectionhead:# **Section** ----"
+  );
+
+  var roxygen = tokenize(RHighlightRules, ["#' some **bold** text", "x <- 1 # *done*"]);
+  check(
+    "comment: roxygen keeps its own rules",
+    !/md_/.test(describe(roxygen.tokens[0])),
+    "got " + JSON.stringify(describe(roxygen.tokens[0]))
+  );
+  checkState("comment: state after a roxygen comment", roxygen.states[0], "rdoc-start");
+  checkState("comment: state after a styled comment", roxygen.states[1], "start");
+
+  var rmd4 = tokenize(RMarkdownHighlightRules, [
+    '```{r}',
+    '# some **bold** text',
+    '```'
+  ]);
+
+  check(
+    "rmd: comments in R chunks are styled",
+    describe(rmd4.tokens[1]) ===
+      "comment:# some  | comment.md_marker:** | comment.md_bold:bold | comment.md_marker:** | comment: text",
+    "got " + JSON.stringify(describe(rmd4.tokens[1]))
+  );
+  checkState("rmd: state after a styled comment", rmd4.states[1], "r-start");
+
+  // --- Markdown in comments: toggling a style ---
+
+  // 'comment' marks the selection with [ and ]; 'expected' likewise, or is
+  // null when the selection isn't one of comment text
+  function checkToggle(name, comment, expected) {
+    var start = comment.indexOf("[");
+    var end = comment.indexOf("]") - 1;
+    var text = comment.replace("[", "").replace("]", "");
+
+    var result = CommentHighlight.toggle(text, start, end, name);
+    var actual = null;
+    if (result != null) {
+      actual =
+        result.text.substring(0, result.start) + "[" +
+        result.text.substring(result.start, result.end) + "]" +
+        result.text.substring(result.end);
+    }
+
+    check(
+      "toggle " + name + ": " + comment,
+      actual === expected,
+      "expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual)
+    );
+  }
+
+  checkToggle("bold", "# foo [bar] baz", "# foo **[bar]** baz");
+  checkToggle("bold", "# foo **[bar]** baz", "# foo [bar] baz");
+  checkToggle("italic", "# foo [bar] baz", "# foo *[bar]* baz");
+  checkToggle("italic", "# foo *[bar]* baz", "# foo [bar] baz");
+  checkToggle("italic", "x # [foo]", "x # *[foo]*");
+
+  // the selection can take in delimiters and whitespace
+  checkToggle("bold", "# foo [**bar**] baz", "# foo [bar] baz");
+  checkToggle("bold", "# foo[ bar ]baz", "# foo **[bar]** baz");
+  checkToggle("bold", "# foo [bar baz]", "# foo **[bar baz]**");
+
+  // part of a word takes the whole word, as a delimiter can't sit inside one
+  checkToggle("bold", "# fo[oba]r baz", "# **[foobar]** baz");
+  checkToggle("italic", "# x.foo([ba]r)", "# x.foo(*[bar]*)");
+
+  // removing a style from part of a span splits it
+  checkToggle("bold", "# **foo [bar] baz**", "# **foo** [bar] **baz**");
+  checkToggle("bold", "# **[foo] bar baz**", "# [foo] **bar baz**");
+  checkToggle("bold", "# **foo bar [baz]**", "# **foo bar** [baz]");
+  checkToggle("bold", "# **[foo bar baz]**", "# [foo bar baz]");
+  checkToggle("bold", "# __foo [bar] baz__", "# __foo__ [bar] __baz__");
+  checkToggle("bold", "# **foo *[bar]* baz**", "# **foo** *[bar]* **baz**");
+
+  // adding a style next to, or across, spans that have it makes one span
+  checkToggle("bold", "# **foo** [bar] **baz**", "# **foo [bar] baz**");
+  checkToggle("bold", "# **foo** [bar baz]", "# **foo [bar baz]**");
+  checkToggle("bold", "# [foo bar] **baz**", "# **[foo bar] baz**");
+  checkToggle("bold", "# [foo **bar** baz]", "# **[foo bar baz]**");
+  checkToggle("bold", "# __foo__ [bar]", "# __foo [bar]__");
+
+  // the two styles combine, and come apart again
+  checkToggle("italic", "# foo **[bar]** baz", "# foo ***[bar]*** baz");
+  checkToggle("italic", "# foo ***[bar]*** baz", "# foo **[bar]** baz");
+  checkToggle("bold", "# foo ***[bar]*** baz", "# foo *[bar]* baz");
+  checkToggle("bold", "# [foo *bar* baz]", "# **[foo *bar* baz]**");
+  checkToggle("bold", "# **foo** *[bar]*", "# **foo *[bar]***");
+
+  // not a selection of comment text
+  checkToggle("bold", "[# foo] bar", null);
+  checkToggle("bold", "# foo[   ]bar", null);
+  checkToggle("bold", "# foo [**]bar** baz", null);
+
+  // can't be written without changing what else is styled, or isn't
+  // Markdown once wrapped: left as is
+  checkToggle("bold", "# _[foo_ bar]", "# _[foo_ bar]");
+  checkToggle("italic", "# glob [*.R] here", "# glob [*.R] here");
+
+  // --- Markdown in comments: toggling a style on the editor's selection ---
+
+  var EditSession = require("ace/edit_session").EditSession;
+  var Range = require("ace/range").Range;
+  var TextMode = require("ace/mode/text").Mode;
+
+  var mode = new TextMode();
+  mode.HighlightRules = RHighlightRules;
+
+  var editor = ace.edit("editor");
+
+  // 'lines' marks the selection with [ and ], as does 'expected'; 'toggled'
+  // is whether the selection should be taken as one to style
+  function checkToggleSelection(label, name, lines, toggled, expected) {
+    var text = lines.join("\n");
+    var session = new EditSession(text.replace("[", "").replace("]", ""), mode);
+    editor.setSession(session);
+
+    var doc = session.getDocument();
+    var start = doc.indexToPosition(text.indexOf("["));
+    var end = doc.indexToPosition(text.indexOf("]") - 1);
+    editor.selection.setSelectionRange(Range.fromPoints(start, end));
+
+    var result = CommentHighlight.toggleSelection(editor, name);
+
+    var range = editor.getSelectionRange();
+    var actual = session.getValue();
+    var from = doc.positionToIndex(range.start);
+    var to = doc.positionToIndex(range.end);
+    actual = actual.substring(0, from) + "[" + actual.substring(from, to) + "]" + actual.substring(to);
+
+    check(
+      label,
+      result === toggled && actual === expected.join("\n"),
+      "got " + result + ", " + JSON.stringify(actual)
+    );
+  }
+
+  checkToggleSelection(
+    "selection: text in a comment",
+    "bold",
+    ['x <- 1', 'y <- 2 # some [bold] text', 'z <- 3'],
+    true,
+    ['x <- 1', 'y <- 2 # some **[bold]** text', 'z <- 3']
+  );
+
+  checkToggleSelection(
+    "selection: styled text in a comment",
+    "italic",
+    ['# some *[italic]* text'],
+    true,
+    ['# some [italic] text']
+  );
+
+  checkToggleSelection(
+    "selection: a request that can't be met is still taken",
+    "bold",
+    ['# _[foo_ bar]'],
+    true,
+    ['# _[foo_ bar]']
+  );
+
+  checkToggleSelection(
+    "selection: code is not a comment",
+    "bold",
+    ['x <- [foo] # bar'],
+    false,
+    ['x <- [foo] # bar']
+  );
+
+  checkToggleSelection(
+    "selection: a '#' in a string is not a comment",
+    "bold",
+    ['x <- "# [foo]"'],
+    false,
+    ['x <- "# [foo]"']
+  );
+
+  checkToggleSelection(
+    "selection: a whole comment line is a line, not comment text",
+    "italic",
+    ['[# foo bar]'],
+    false,
+    ['[# foo bar]']
+  );
+
+  checkToggleSelection(
+    "selection: code and its trailing comment",
+    "italic",
+    ['x [<- 1 # foo] bar'],
+    false,
+    ['x [<- 1 # foo] bar']
+  );
+
+  checkToggleSelection(
+    "selection: more than one line",
+    "bold",
+    ['# [foo', '# bar]'],
+    false,
+    ['# [foo', '# bar]']
+  );
+
+  checkToggleSelection(
+    "selection: roxygen comments have their own Markdown",
+    "bold",
+    ["#' some [bold] text"],
+    false,
+    ["#' some [bold] text"]
+  );
+
+  checkToggleSelection(
+    "selection: section headers are not styled",
+    "bold",
+    ['# [Section] ----'],
+    false,
+    ['# [Section] ----']
+  );
+
+  // one undo takes back the whole change
+  var UndoManager = require("ace/undomanager").UndoManager;
+  var undoSession = new EditSession('# **foo bar baz**', mode);
+  undoSession.setUndoManager(new UndoManager());
+  editor.setSession(undoSession);
+  editor.selection.setSelectionRange(new Range(0, 8, 0, 11));
+  CommentHighlight.toggleSelection(editor, "bold");
+  check(
+    "selection: toggled",
+    editor.getValue() === '# **foo** bar **baz**',
+    "got " + JSON.stringify(editor.getValue())
+  );
+  editor.undo();
+  check(
+    "selection: undone in one step",
+    editor.getValue() === '# **foo bar baz**',
+    "got " + JSON.stringify(editor.getValue())
+  );
 
   document.getElementById("passed").innerText = String(passed);
   document.getElementById("failed").innerText = String(failed);

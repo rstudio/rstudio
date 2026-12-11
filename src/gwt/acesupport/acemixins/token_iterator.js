@@ -376,6 +376,24 @@ var Range = require("ace/range").Range;
       return Range.fromPoints(start, end);
    };
 
+   // A comment is split into tokens wherever its styling changes, so one of
+   // its tokens can be just ')' or '{'.
+   function isComment(token)
+   {
+      return /\bcomment\b/.test(token.type);
+   }
+
+   // The value of a token, for matching brackets with the token the search
+   // started from: code pairs with code, and text in comments with text in
+   // comments, so that '(' in code is not closed by a ')' in a comment.
+   function valueGetter(start)
+   {
+      var inComment = isComment(start);
+      return function(token) {
+         return isComment(token) === inComment ? token.value : null;
+      };
+   }
+
    function $moveToMatchingToken(cursor, getter, mover, lhs, rhs)
    {
       var balance = 1;
@@ -413,7 +431,7 @@ var Range = require("ace/range").Range;
       if (isOpeningBracket(token.value, true)) {
          return $moveToMatchingToken(
                this,
-               function(token) { return token.value;  },
+               valueGetter(token),
                this.moveToNextToken,
                token.value,
                getComplement(token.value)
@@ -437,7 +455,7 @@ var Range = require("ace/range").Range;
       if (isClosingBracket(token.value, true)) {
          return $moveToMatchingToken(
                this,
-               function(token) { return token.value; },
+               valueGetter(token),
                this.moveToPreviousToken,
                token.value,
                getComplement(token.value)
@@ -465,7 +483,7 @@ var Range = require("ace/range").Range;
             continue;
 
          var token = this.getCurrentToken();
-         if (token.value === value)
+         if (token.value === value && !isComment(token))
             return true;
 
       } while (this.moveToPreviousToken());
@@ -483,7 +501,7 @@ var Range = require("ace/range").Range;
             continue;
 
          var token = this.getCurrentToken();
-         if (token.value === value)
+         if (token.value === value && !isComment(token))
             return true;
 
       } while (this.moveToNextToken());

@@ -26,7 +26,7 @@ define("mode/auto_brace_insert", ["require", "exports", "module"], function(requ
    {
       // Don't place closing parenthesis for function argument lists on its own line.
       var token = session.getTokenAt(position.row, position.column - 1);
-      if (token && token.value === 'function')
+      if (token && token.value === 'function' && !/\bcomment\b/.test(token.type))
          return false;
 
       return (

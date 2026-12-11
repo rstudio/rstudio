@@ -1219,7 +1219,7 @@ var RCodeModel = function(session, tokenizer,
          // determine the 'type' of brace -- e.g. is it associated
          // with a function definition, or just it's own code block?
          // And so on.
-         else if (isInRMode && value === "{")
+         else if (isInRMode && value === "{" && !Utils.isCommentToken(token))
          {
             // Within here, since we know that we're dealing with R code, we
             // can fall back to using the R token cursor.
@@ -1320,7 +1320,7 @@ var RCodeModel = function(session, tokenizer,
          }
 
          // A closing brace will close a scope.
-         else if (isInRMode && value === "}")
+         else if (isInRMode && value === "}" && !Utils.isCommentToken(token))
          {
             // Ensure that the closing '}' is treated as part of the scope
             position.column += 1;
@@ -1545,7 +1545,8 @@ var RCodeModel = function(session, tokenizer,
          while ((token = it.stepForward()))
          {
             // Close the fold for structural terminators.
-            if (token.value === "}" || /\bcode(?:begin|end)\b/.test(token.type)) {
+            var inCode = !Utils.isCommentToken(token);
+            if ((inCode && token.value === "}") || /\bcode(?:begin|end)\b/.test(token.type)) {
                break;
             }
 
@@ -1565,7 +1566,7 @@ var RCodeModel = function(session, tokenizer,
              // Walk over matching braces -- this allows us to
              // e.g. skip function definitions (and hence, any
              // sub-sections within those functions).
-             if (token.value === "{" && it.fwdToMatchingToken())
+             if (inCode && token.value === "{" && it.fwdToMatchingToken())
                 continue;
          }
 

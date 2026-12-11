@@ -123,6 +123,12 @@ public class AceEditorNative extends JavaScriptObject
       });
    }-*/;
    
+   // Toggles a Markdown style ("bold" or "italic") on the selection, if it is
+   // text within a single comment; returns whether it was.
+   public native final boolean toggleCommentStyle(String style) /*-{
+      return $wnd.require("mode/comment_highlight").toggleSelection(this, style);
+   }-*/;
+
    public native final void toggleCommentLines() /*-{
       this.toggleCommentLines();
    }-*/;

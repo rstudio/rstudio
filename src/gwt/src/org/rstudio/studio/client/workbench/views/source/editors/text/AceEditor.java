@@ -644,7 +644,9 @@ public class AceEditor implements DocDisplay
                case AceEditorCommandEvent.SPLIT_INTO_LINES:           splitIntoLines();           break;
                case AceEditorCommandEvent.BLOCK_INDENT:               blockIndent();              break;
                case AceEditorCommandEvent.BLOCK_OUTDENT:              blockOutdent();             break;
-               case AceEditorCommandEvent.REINDENT:                   reindent();                 break;
+               case AceEditorCommandEvent.REINDENT:                   reindentOrToggleItalic();   break;
+               case AceEditorCommandEvent.TOGGLE_COMMENT_BOLD:        toggleCommentStyle("bold"); break;
+               case AceEditorCommandEvent.TOGGLE_COMMENT_ITALIC:      toggleCommentStyle("italic"); break;
                }
             }));
    }
@@ -2804,6 +2806,35 @@ public class AceEditor implements DocDisplay
    public void reindent(Range range)
    {
       getSession().reindent(range);
+   }
+
+   // Only R's highlight rules render Markdown in comments, so that is where
+   // the delimiters are worth writing.
+   private boolean toggleCommentStyle(String style)
+   {
+      if (!DocumentMode.isSelectionInRMode(this))
+         return false;
+
+      return widget_.getEditor().toggleCommentStyle(style);
+   }
+
+   // Reindent Lines had Cmd+I before comments had italics. While the two
+   // commands share a shortcut, a selection of text within a comment is taken
+   // as a request for italics; anything else (no selection, whole lines, code)
+   // is reindented as before. Binding either command to another key separates
+   // them. The check is made here rather than by the shortcut manager because
+   // on desktop the key arrives as Reindent Lines' menu accelerator.
+   private void reindentOrToggleItalic()
+   {
+      KeySequence keys = commands_.reindent().getKeySequence();
+      boolean shared =
+            !keys.isEmpty() &&
+            keys.equals(commands_.toggleCommentItalic().getKeySequence());
+
+      if (shared && toggleCommentStyle("italic"))
+         return;
+
+      reindent();
    }
 
    @Override

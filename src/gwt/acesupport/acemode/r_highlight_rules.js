@@ -37,6 +37,7 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
   var RainbowParenHighlightRules = require("mode/rainbow_paren_highlight_rules").RainbowParenHighlightRules;
   var Utils = require("mode/utils");
   var Colors = require("mode/colors");
+  var CommentHighlight = require("mode/comment_highlight");
 
   var reLhsBracket = "[[({]";
   var reRhsBracket = "[\\])}]";
@@ -46,6 +47,10 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
   // '#', '=', '-'. Used by both the tokenizer below and r_code_model.js for
   // label trimming and fold-range computation; must be used with the 'u' flag.
   var reSectionDelimChars = "\\p{Pd}\\u0023\\u002d\\u003d\\u2500\\u2501";
+
+  // A plain comment that opens with a TODO marker: the leading '#'s and
+  // whitespace, the marker, and the rest of the line.
+  var reTodoComment = "(#+\\s*)(TODO|FIXME)\\b(.*)$";
 
   var RoxygenHighlightRules = function()
   {
@@ -233,6 +238,8 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
       "(" : ")"
     };
 
+    var reTodoCommentParts = new RegExp("^" + reTodoComment);
+
     var rules = {};
 
     // Define rule sub-blocks that can be included to create
@@ -258,14 +265,25 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
       },
       {
         // todo in plain comment
-        token : ["comment", "comment.keyword.operator", "comment"],
-        regex : "(#+\\s*)(TODO|FIXME)\\b(.*)$",
-        next  : "start"
+        token   : "comment",
+        regex   : reTodoComment,
+        next    : "start",
+        onMatch : function(value, state, stack, line) {
+          var match = reTodoCommentParts.exec(value);
+          var tokens = [
+            { type: this.token, value: match[1] },
+            { type: "comment.keyword.operator", value: match[2] }
+          ];
+          return tokens.concat(CommentHighlight.tokenize(match[3], this.token));
+        }
       },
       {
-        token : "comment",
-        regex : "#.*$",
-        next  : "start"
+        token   : "comment",
+        regex   : "#.*$",
+        next    : "start",
+        onMatch : function(value, state, stack, line) {
+          return CommentHighlight.tokenize(value, this.token);
+        }
       }
     ];
 

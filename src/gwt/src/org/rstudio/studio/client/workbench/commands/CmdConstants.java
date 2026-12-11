@@ -1640,6 +1640,18 @@ public interface CmdConstants extends Constants {
     @DefaultStringValue("Reflow selected comment lines so they wrap evenly") // $NON-NLS-1$
     String reflowCommentDesc();
     
+    // toggleCommentBold
+    @DefaultStringValue("Toggle Bold in Comment") // $NON-NLS-1$
+    String toggleCommentBoldLabel();
+    @DefaultStringValue("Make the selected comment text bold, or no longer bold, using Markdown") // $NON-NLS-1$
+    String toggleCommentBoldDesc();
+    
+    // toggleCommentItalic
+    @DefaultStringValue("Toggle Italic in Comment") // $NON-NLS-1$
+    String toggleCommentItalicLabel();
+    @DefaultStringValue("Make the selected comment text italic, or no longer italic, using Markdown") // $NON-NLS-1$
+    String toggleCommentItalicDesc();
+    
     // renameInScope
     @DefaultStringValue("Rename Symbol in Scope") // $NON-NLS-1$
     String renameInScopeLabel();

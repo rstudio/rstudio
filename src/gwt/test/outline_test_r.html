@@ -20,6 +20,7 @@
   <script type="text/javascript" src="../acesupport/acemode/tex_highlight_rules.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/token_cursor.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/token_utils.js"></script>
+  <script type="text/javascript" src="../acesupport/acemode/comment_highlight.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/r_highlight_rules.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/r_matching_brace_outdent.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/r.js"></script>
@@ -636,6 +637,103 @@ check("a scope on the row a parsing batch resumes from is added once",
       treeOf(stan.getScopeList(), "", []).join("\n"),
       ["section Data [199..199]",
        "section Model [200..200]"].join("\n"));
+
+// ---------------------------------------------------------------------------
+// Comments with Markdown styling
+// ---------------------------------------------------------------------------
+//
+// Styled text splits a comment into several tokens, and one of them can be
+// just a bracket. None of them is code: the same document with the styling
+// taken out (leaving each comment a single token) must read the same way.
+
+function unstyled(lines) {
+  return lines.map(function(line) {
+    return line.replace(/[*]/g, "");
+  });
+}
+
+var styledScopes = [
+  "outer <- function() {",
+  "  x <- 1 # **a**{**b**",
+  "  y <- 2 # end of **loop**}",
+  "  inner <- function() {",
+  "    z # see (**this**)",
+  "  }",
+  "}",
+  "after <- function() {}"
+];
+
+check("the styling leaves bare brackets among a comment's tokens",
+      makeSession(styledScopes.join("\n")).getTokens(1).map(function(token) {
+        return token.value;
+      }).filter(function(value) {
+        return value === "{";
+      }).length,
+      1);
+
+check("brackets in styled comments don't open or close scopes",
+      tree(makeSession(styledScopes.join("\n"))),
+      tree(makeSession(unstyled(styledScopes).join("\n"))));
+
+var styledFold = [
+  "# Section ----",
+  "x <- 1 # end of **loop**}",
+  "y <- 2 # **a**{**b**",
+  "z <- 3"
+];
+
+function sectionFold(lines) {
+  var session = makeSession(lines.join("\n"));
+  var range = session.getFoldWidgetRange(0);
+  return range ? range.start.row + ".." + range.end.row : "none";
+}
+
+check("a section folds to the end of the document",
+      sectionFold(unstyled(styledFold)),
+      "0..3");
+
+check("brackets in styled comments don't end a section's fold",
+      sectionFold(styledFold),
+      "0..3");
+
+var TokenIterator = require("ace/token_iterator").TokenIterator;
+
+// An iterator on the first token of a row with the given value.
+function iteratorAt(session, row, value) {
+  var it = new TokenIterator(session, row, 0);
+  var token = it.getCurrentToken();
+  while (token && token.value !== value)
+    token = it.stepForward();
+  return it;
+}
+
+function where(it) {
+  return it.getCurrentTokenRow() + ":" + it.getCurrentTokenColumn();
+}
+
+var styledCall = makeSession([
+  "foo(",
+  "  a, # see (**this**)",
+  "  b",
+  ")",
+  "# **a**(**b**)"
+].join("\n"));
+
+var it = iteratorAt(styledCall, 0, "(");
+check("an opening bracket in code has a match", it.fwdToMatchingToken(), true);
+check("its match is the closing bracket in code", where(it), "3:0");
+
+it = iteratorAt(styledCall, 3, ")");
+check("a closing bracket in code has a match", it.bwdToMatchingToken(), true);
+check("its match is the opening bracket in code", where(it), "0:3");
+
+it = iteratorAt(styledCall, 2, "b");
+check("a search for a value finds one", it.findTokenValueBwd("(", true), true);
+check("the value found is not in a comment", where(it), "0:3");
+
+it = iteratorAt(styledCall, 4, "(");
+check("an opening bracket in a comment has a match", it.fwdToMatchingToken(), true);
+check("its match is the closing bracket in that comment", where(it), "4:13");
 
 document.getElementById("passed").textContent = passed;
 document.getElementById("failed").textContent = failed;

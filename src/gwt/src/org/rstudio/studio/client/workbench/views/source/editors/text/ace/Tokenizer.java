@@ -156,7 +156,24 @@ public class Tokenizer extends JavaScriptObject
          
       }
       
-      return tokens;
+      // Callers find code (brackets, keywords) by the values of tokens, so
+      // give them each comment as a single token: the highlight rules split a
+      // comment wherever its styling changes, and one of the pieces can be
+      // just ')' or 'function'. A comment ends with its line, and line breaks
+      // are 'text' tokens, so adjacent comment tokens are one comment.
+      var reComment = /\bcomment\b/;
+      var merged = [];
+      for (var i = 0; i < tokens.length; i++)
+      {
+         var token = tokens[i];
+         var previous = merged[merged.length - 1];
+         if (previous && reComment.test(previous.type) && reComment.test(token.type))
+            previous.value += token.value;
+         else
+            merged.push(token);
+      }
+      
+      return merged;
       
    }-*/;
    
