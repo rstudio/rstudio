@@ -12,7 +12,7 @@ import {
   type ExecuteInConsoleOptions,
 } from '../pages/console_pane.page';
 import { CRAN_REPOS, sleep, TIMEOUTS, typingTimeout } from '../utils/constants';
-import { documentCloseAllNoSave, executeCommand, getVersion, resetSourcePaneState } from '../utils/commands';
+import { documentCloseAllNoSave, executeCommand, getPref, getVersion, resetSourcePaneState } from '../utils/commands';
 import { setConsoleInput } from '../utils/console';
 import { heredoc } from '../utils/heredoc';
 
@@ -208,6 +208,24 @@ export class ConsolePaneActions {
    */
   async lastOutputText(): Promise<string> {
     return this.consolePane.consoleOutput.innerText();
+  }
+
+  /**
+   * Why RStudio can't see errors as they're raised, or '' if it can. It does
+   * so through a global calling handler, which R provides from 4.0.0 on, and
+   * which RStudio installs only when the console highlights errors. Errors
+   * that print their own message (rlang's) need it to get an error box.
+   */
+  async globalErrorHandlerSkipReason(): Promise<string> {
+    const isR4 = await this.evalRLogical('getRversion() >= "4.0.0"');
+    if (isR4 === null)
+      throw new Error(`could not read the R version: ${await this.lastOutputText()}`);
+
+    if (!isR4)
+      return 'R before 4.0.0 has no global calling handlers';
+    if ((await getPref(this.page, 'console_highlight_conditions')) === 'none')
+      return 'console_highlight_conditions is none';
+    return '';
   }
 
   /**

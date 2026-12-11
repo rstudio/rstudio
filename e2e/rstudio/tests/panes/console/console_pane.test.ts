@@ -17,7 +17,7 @@ import {
 } from '@utils/console';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { DebuggerActions } from '@actions/debugger.actions';
-import { waitForConsoleFocus } from '@pages/console_pane.page';
+import { CONSOLE_SCROLLBACK, waitForConsoleFocus } from '@pages/console_pane.page';
 
 // Focus Last Console Error
 const FOCUS_LAST_ERROR = process.platform === 'darwin' ? 'Control+Alt+7' : 'Alt+Shift+7';
@@ -476,6 +476,59 @@ test.describe('Console pane', () => {
       await expect(consoleActions.consolePane.tracebackBtn).toHaveText('Show Traceback');
     } finally {
       await clearPref(page, 'auto_expand_error_tracebacks');
+    }
+  });
+
+  // rlang prints an error's message itself and leaves R's error message
+  // nearly empty, so the box must be matched to what rlang printed (#19995).
+  test.describe('errors that rlang prints', () => {
+    let missingPackages: string[] = [];
+    let skipReason = '';
+
+    test.beforeAll(async () => {
+      skipReason = await consoleActions.globalErrorHandlerSkipReason();
+      if (skipReason)
+        return;
+
+      missingPackages = await consoleActions.ensurePackages(['rlang']);
+    });
+
+    const cases = [
+      {
+        name: 'a plain abort()',
+        code: 'h <- function() rlang::abort("rlang boom"); k <- function() h(); k()',
+        message: ['! rlang boom'],
+      },
+      {
+        name: 'an abort() with a parent error',
+        code: 'h <- function() rlang::abort("outer boom", parent = simpleError("inner boom")); k <- function() h(); k()',
+        message: ['! outer boom', 'Caused by error', '! inner boom'],
+      },
+    ];
+
+    for (const { name, code, message } of cases) {
+      test(`${name} gets an error box`, async ({ rstudioPage: page }) => {
+        test.skip(skipReason !== '', skipReason);
+        test.skip(missingPackages.length > 0, `Missing: ${missingPackages.join(', ')}`);
+
+        await consoleActions.executeInConsole(code);
+        const pane = consoleActions.consolePane;
+        await expect(pane.tracebackBtn).toBeVisible({ timeout: 10000 });
+
+        const box = pane.consoleOutput.locator('.ace_console_error');
+        await expect(box).toHaveCount(1);
+        for (const line of message)
+          await expect(box).toContainText(line);
+
+        // the box replaces the text rlang printed, rather than following it
+        const output = await page.locator(CONSOLE_SCROLLBACK).innerText();
+        for (const line of message)
+          expect(output.split(line).length - 1, `copies of "${line}"`).toBe(1);
+
+        await pane.tracebackBtn.click();
+        await expect(pane.stackTrace).toContainText('k()');
+        await expect(pane.stackTrace).toContainText('h()');
+      });
     }
   });
 
