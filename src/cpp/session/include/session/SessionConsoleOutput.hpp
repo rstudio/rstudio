@@ -47,6 +47,11 @@ enum OutputType {
 PendingOutputType getPendingOutputType();
 void setPendingOutputType(PendingOutputType type);
 
+// Adds console output written as pending error output to the console text kept
+// for the error being raised, if it is being kept; the unhandled error event
+// reports that text.
+void recordErrorOutput(const std::string& output);
+
 boost::regex reErrorPrefix();
 boost::regex reWarningPrefix();
 boost::regex reInAdditionPrefix();
