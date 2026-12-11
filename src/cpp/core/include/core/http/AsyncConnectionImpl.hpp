@@ -23,6 +23,7 @@
 #include <boost/optional.hpp>
 #include <boost/shared_ptr.hpp>
 #include <boost/function.hpp>
+#include <boost/make_shared.hpp>
 #include <boost/enable_shared_from_this.hpp>
 #include <boost/date_time/posix_time/ptime.hpp>
 
@@ -149,7 +150,7 @@ public:
         requestSequence_(requestSequence),
         bytesTransferred_(0),
         lingerTimer_(ioContext),
-        strand_(ioContext)
+        pStrand_(boost::make_shared<boost::asio::io_context::strand>(ioContext))
         
    {
       if (sslContext)
@@ -160,12 +161,12 @@ public:
          // the owner is the SSL stream pointer - this ensures we don't double delete
          socket_.reset(sslStream_, &sslStream_->next_layer());
 
-         socketOperations_.reset(new SocketOperations<boost::asio::ssl::stream<SocketType> >(sslStream_, strand_));
+         socketOperations_.reset(new SocketOperations<boost::asio::ssl::stream<SocketType> >(sslStream_, *pStrand_));
       }
       else
       {
          socket_.reset(new SocketType(ioContext));
-         socketOperations_.reset(new SocketOperations<SocketType>(socket_, strand_));
+         socketOperations_.reset(new SocketOperations<SocketType>(socket_, *pStrand_));
       }
       request_.setRequestSequence(requestSequence);
    }
@@ -273,7 +274,7 @@ public:
    // That ordering is the whole point. A previous winner's asyncWrite holds
    // buffers that point straight into response_'s member strings, and it is
    // still in flight after the call that started it returned -- running on
-   // strand_ does not wait for it, a strand only serializes the handlers that
+   // the strand does not wait for it, a strand only serializes the handlers that
    // start such writes. So a caller that assigns first and asks second can free
    // bytes asio is mid-read even in the case where it never writes anything at
    // all because its claim fails.
@@ -364,7 +365,12 @@ public:
 
    virtual boost::asio::io_context::strand& getStrand()
    {
-      return strand_;
+      return *pStrand_;
+   }
+
+   virtual boost::shared_ptr<boost::asio::io_context::strand> sharedStrand()
+   {
+      return pStrand_;
    }
 
    void setUploadHandler(const AsyncUriUploadHandlerFunction& handler)
@@ -384,7 +390,7 @@ public:
       // this is posted to be invoked asynchronously
       // so callers are not reentrantly locked
       //
-      // Posted through strand_ rather than bare onto the io_context: every
+      // Posted through the strand rather than bare onto the io_context: every
       // other invocation of handleRead() arrives on it (readSome() binds its
       // completion to it), and a resumed parse is not a passive operation --
       // it can decide to write a response of its own (RequestParser::error ->
@@ -394,7 +400,7 @@ public:
       // resumed parse runs concurrently with this connection's own reads,
       // writes and response state.
       boost::asio::post(
-               strand_,
+               *pStrand_,
                boost::bind(
                   &AsyncConnectionImpl<SocketType>::handleRead,
                   AsyncConnectionImpl<SocketType>::shared_from_this(),
@@ -488,7 +494,7 @@ private:
    // directly through the accessor and only then asks us to write it -- the
    // claim only sees the call, which comes after the mutation. That is why
    // response()'s declaration in AsyncConnection requires such callers to keep
-   // the populate-then-write pair on strand_ as one unit, the way
+   // the populate-then-write pair on the strand as one unit, the way
    // FixedBufferProxy::writeHeaders() does.
    bool claimResponse(const Socket::Handler& handler)
    {
@@ -517,7 +523,7 @@ private:
       if (handler)
       {
          boost::asio::post(
-                  strand_,
+                  *pStrand_,
                   boost::bind(handler,
                               boost::system::error_code(boost::asio::error::already_started),
                               std::size_t(0)));
@@ -934,7 +940,7 @@ private:
          lingerTimer_.expires_after(kLingerTimeout);
          lingerTimer_.async_wait(
             boost::asio::bind_executor(
-               strand_,
+               *pStrand_,
                boost::bind(&AsyncConnectionImpl<SocketType>::handleLingerTimeout,
                            AsyncConnectionImpl<SocketType>::shared_from_this(),
                            boost::asio::placeholders::error)));
@@ -951,7 +957,7 @@ private:
       socket_->async_read_some(
          boost::asio::buffer(buffer_),
          boost::asio::bind_executor(
-            strand_,
+            *pStrand_,
             boost::bind(&AsyncConnectionImpl<SocketType>::handleDiscard,
                         AsyncConnectionImpl<SocketType>::shared_from_this(),
                         boost::asio::placeholders::error)));
@@ -1078,7 +1084,10 @@ private:
    boost::asio::steady_timer lingerTimer_;
 
 protected:
-   boost::asio::io_context::strand strand_;
+   // Shared, so that a proxy client still completing an operation through it after
+   // this connection is gone does not dispatch through freed memory (see
+   // IAsyncClient::setSharedStrand()).
+   boost::shared_ptr<boost::asio::io_context::strand> pStrand_;
 };
 
 } // namespace http
