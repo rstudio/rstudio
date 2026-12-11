@@ -270,7 +270,7 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
         onMatch : function(value, state, stack, line) {
           var match = reTodoCommentParts.exec(value);
           var tokens = [
-            { type: this.token, value: match[1] },
+            { type: this.token, value: match[1], markdown: true },
             { type: "comment.keyword.operator", value: match[2] }
           ];
 

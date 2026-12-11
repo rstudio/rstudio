@@ -556,9 +556,31 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
     return tokens;
   };
 
+  // The pieces to draw for a token a highlight rule marked 'markdown': those
+  // tokenize() makes of it, with the '#'s that start a comment drawn apart
+  // from its text (see 'ace_md_hash' in themeStyles.css).
+  function pieces(token)
+  {
+    var result = exports.tokenize(token.value, token.type);
+
+    var hashes = /^#*/.exec(token.value)[0];
+    if (hashes.length === 0)
+      return result;
+
+    // Nothing before the '#'s can open a span, so the first piece is plain
+    // comment and holds them all.
+    var first = result[0];
+    var rest = first.value.substring(hashes.length);
+    var split = [{ type: token.type + ".md_hash", value: hashes }];
+    if (rest.length > 0)
+      split.push({ type: first.type, value: rest });
+
+    return split.concat(result.slice(1));
+  }
+
   // The tokens to draw for a row: the row's own, but with each token that a
-  // highlight rule marked 'markdown' (the text of a comment) replaced by the
-  // pieces that tokenize() makes of it.
+  // highlight rule marked 'markdown' (a plain comment, or part of one)
+  // replaced by the pieces made of it.
   exports.styled = function(tokens)
   {
     var result = tokens;
@@ -571,7 +593,7 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
         if (result === tokens)
           result = tokens.slice(0, i);
 
-        result = result.concat(exports.tokenize(token.value, token.type));
+        result = result.concat(pieces(token));
       }
       else if (result !== tokens)
       {

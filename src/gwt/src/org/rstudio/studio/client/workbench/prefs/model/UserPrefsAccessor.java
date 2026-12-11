@@ -131,6 +131,7 @@ public class UserPrefsAccessor extends Prefs
    public static final String SCROLL_PAST_END_OF_DOCUMENT = "scroll_past_end_of_document";
    public static final String SMOOTH_SCROLLING = "smooth_scrolling";
    public static final String HIGHLIGHT_R_FUNCTION_CALLS = "highlight_r_function_calls";
+   public static final String INCREASE_COMMENT_CONTRAST = "increase_comment_contrast";
    public static final String COLOR_PREVIEW = "color_preview";
    public static final String RAINBOW_PARENTHESES = "rainbow_parentheses";
    public static final String RAINBOW_FENCED_DIVS = "rainbow_fenced_divs";
@@ -1628,6 +1629,18 @@ public class UserPrefsAccessor extends Prefs
          _constants.highlightRFunctionCallsTitle(), 
          _constants.highlightRFunctionCallsDescription(), 
          false);
+   }
+
+   /**
+    * Whether to draw comments with more contrast against the editor background when the editor theme's comment color is faint.
+    */
+   public PrefValue<Boolean> increaseCommentContrast()
+   {
+      return bool(
+         "increase_comment_contrast",
+         _constants.increaseCommentContrastTitle(), 
+         _constants.increaseCommentContrastDescription(), 
+         true);
    }
 
    /**
@@ -4975,6 +4988,8 @@ public class UserPrefsAccessor extends Prefs
          smoothScrolling().setValue(layer, source.getBool("smooth_scrolling"));
       if (source.hasKey("highlight_r_function_calls"))
          highlightRFunctionCalls().setValue(layer, source.getBool("highlight_r_function_calls"));
+      if (source.hasKey("increase_comment_contrast"))
+         increaseCommentContrast().setValue(layer, source.getBool("increase_comment_contrast"));
       if (source.hasKey("color_preview"))
          colorPreview().setValue(layer, source.getBool("color_preview"));
       if (source.hasKey("rainbow_parentheses"))
@@ -5520,6 +5535,7 @@ public class UserPrefsAccessor extends Prefs
       prefs.add(scrollPastEndOfDocument());
       prefs.add(smoothScrolling());
       prefs.add(highlightRFunctionCalls());
+      prefs.add(increaseCommentContrast());
       prefs.add(colorPreview());
       prefs.add(rainbowParentheses());
       prefs.add(rainbowFencedDivs());

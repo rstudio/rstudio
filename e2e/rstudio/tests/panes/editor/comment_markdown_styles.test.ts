@@ -11,7 +11,7 @@ import { SourcePaneActions } from '@actions/source_pane.actions';
 import { AceEditor } from '@pages/ace_editor.page';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { writeAndOpenFile, closeAndDeleteSandboxFiles } from '@utils/files';
-import { executeCommand, isCommandEnabled } from '@utils/commands';
+import { executeCommand, isCommandEnabled, setPref } from '@utils/commands';
 import { heredoc } from '@utils/heredoc';
 
 const FILE = 'comment_markdown_styles.R';
@@ -23,6 +23,51 @@ const CONTENT = heredoc`
   x <- 1 # trailing words here
   }
 `;
+
+// The colours a piece of a line is drawn in, as sRGB bytes: its text fill, its
+// own colour, and the editor's background. The browser converts each from
+// whatever colour syntax it computes to, through a canvas.
+interface PieceColors {
+  fill: number[];
+  color: number[];
+  background: number[];
+}
+
+async function pieceColors(piece: Locator): Promise<PieceColors> {
+  return piece.evaluate((el) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d')!;
+    const rgb = (css: string) => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = css;
+      context.fillRect(0, 0, 1, 1);
+      return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+    };
+
+    const style = getComputedStyle(el);
+    const editor = el.closest('.ace_editor')!;
+    return {
+      fill: rgb(style.getPropertyValue('-webkit-text-fill-color')),
+      color: rgb(style.color),
+      background: rgb(getComputedStyle(editor).backgroundColor),
+    };
+  });
+}
+
+// The WCAG contrast ratio of two sRGB colours.
+function contrast(a: number[], b: number[]): number {
+  const luminance = (c: number[]) => {
+    const [r, g, bl] = c.map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}
 
 // Selects the first occurrence of `needle` and gives the editor keyboard focus.
 async function select(page: Page, editor: AceEditor, needle: string): Promise<void> {
@@ -73,6 +118,35 @@ test.describe('Markdown styles in R comments', () => {
     expect(tokens.map((token) => `${token.type}:${token.value}`)).toEqual([
       'comment:# a plain comment with **bold** and *italic* text',
     ]);
+  });
+
+  test('comment text is drawn with more contrast unless that is turned off', async ({ rstudioPage: page }) => {
+    const line = page.locator('.ace_editor .ace_line', { hasText: 'a plain comment with' });
+    const hash = line.locator('.ace_comment.ace_md_hash');
+    const text = line.locator('.ace_comment', { hasText: 'a plain comment with' });
+    const bold = line.locator('.ace_comment.ace_md_bold');
+
+    // The default theme's comment colour is fainter than WCAG AA asks for
+    // (4.5:1); the comment's text is drawn darker, to at least that.
+    const drawn = await pieceColors(text);
+    expect(contrast(drawn.color, drawn.background)).toBeLessThan(4.5);
+    expect(contrast(drawn.fill, drawn.background)).toBeGreaterThanOrEqual(4.5);
+
+    // The '#' keeps the theme's colour, and bold text the editor's text colour.
+    const hashColors = await pieceColors(hash);
+    expect(hashColors.fill).toEqual(hashColors.color);
+    const boldColors = await pieceColors(bold);
+    expect(boldColors.fill).toEqual(boldColors.color);
+
+    try {
+      await setPref(page, 'increase_comment_contrast', false);
+      await expect.poll(async () => {
+        const colors = await pieceColors(text);
+        return colors.fill.join(',') === colors.color.join(',');
+      }).toBe(true);
+    } finally {
+      await setPref(page, 'increase_comment_contrast', true);
+    }
   });
 
   test('the bold shortcut toggles bold on the selected comment text', async ({ rstudioPage: page }) => {

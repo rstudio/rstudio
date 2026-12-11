@@ -247,11 +247,26 @@
   );
 
   checkTokens(
-    "comment: plain text is one token",
+    "comment: the '#' is drawn apart from plain text",
     RHighlightRules,
     ['# plain comment'],
     0,
-    "comment:# plain comment"
+    "comment.md_hash:# | comment: plain comment"
+  );
+
+  check(
+    "comment: so are several '#', after code",
+    describe(CommentHighlight.styled(tokenize(RHighlightRules, ['x <- 1 ## note']).tokens[0]).slice(-2)) ===
+      "comment.md_hash:## | comment: note",
+    "got " + JSON.stringify(describe(CommentHighlight.styled(tokenize(RHighlightRules, ['x <- 1 ## note']).tokens[0])))
+  );
+
+  checkTokens(
+    "comment: a comment that is only '#'",
+    RHighlightRules,
+    ['#'],
+    0,
+    "comment.md_hash:#"
   );
 
   checkTokens(
@@ -259,7 +274,7 @@
     RHighlightRules,
     ['# some **bold** text'],
     0,
-    "comment:# some  | comment.md_marker:** | comment.md_bold:bold | comment.md_marker:** | comment: text"
+    "comment.md_hash:# | comment: some  | comment.md_marker:** | comment.md_bold:bold | comment.md_marker:** | comment: text"
   );
 
   checkTokens(
@@ -268,7 +283,7 @@
     ['x # an *italic* word'],
     0,
     "identifier:x | text:  | " +
-    "comment:# an  | comment.md_marker:* | comment.md_italic:italic | comment.md_marker:* | comment: word"
+    "comment.md_hash:# | comment: an  | comment.md_marker:* | comment.md_italic:italic | comment.md_marker:* | comment: word"
   );
 
   checkTokens(
@@ -276,7 +291,7 @@
     RHighlightRules,
     ['# __bold__ and _italic_'],
     0,
-    "comment:#  | comment.md_marker:__ | comment.md_bold:bold | comment.md_marker:__ | comment: and  | " +
+    "comment.md_hash:# | comment:  | comment.md_marker:__ | comment.md_bold:bold | comment.md_marker:__ | comment: and  | " +
     "comment.md_marker:_ | comment.md_italic:italic | comment.md_marker:_"
   );
 
@@ -285,7 +300,7 @@
     RHighlightRules,
     ['# ***both***'],
     0,
-    "comment:#  | comment.md_marker:*** | comment.md_bold.md_italic:both | comment.md_marker:***"
+    "comment.md_hash:# | comment:  | comment.md_marker:*** | comment.md_bold.md_italic:both | comment.md_marker:***"
   );
 
   checkTokens(
@@ -293,7 +308,7 @@
     RHighlightRules,
     ['# **a *b* c**'],
     0,
-    "comment:#  | comment.md_marker:** | comment.md_bold:a  | comment.md_marker:* | " +
+    "comment.md_hash:# | comment:  | comment.md_marker:** | comment.md_bold:a  | comment.md_marker:* | " +
     "comment.md_bold.md_italic:b | comment.md_marker:* | comment.md_bold: c | comment.md_marker:**"
   );
 
@@ -302,7 +317,7 @@
     RHighlightRules,
     ['# **a *b***'],
     0,
-    "comment:#  | comment.md_marker:** | comment.md_bold:a  | comment.md_marker:* | " +
+    "comment.md_hash:# | comment:  | comment.md_marker:** | comment.md_bold:a  | comment.md_marker:* | " +
     "comment.md_bold.md_italic:b | comment.md_marker:***"
   );
 
@@ -311,7 +326,7 @@
     RHighlightRules,
     ['# (**Note:**) see *"this"*.'],
     0,
-    "comment:# ( | comment.md_marker:** | comment.md_bold:Note: | comment.md_marker:** | comment:) see  | " +
+    "comment.md_hash:# | comment: ( | comment.md_marker:** | comment.md_bold:Note: | comment.md_marker:** | comment:) see  | " +
     "comment.md_marker:* | comment.md_italic:\"this\" | comment.md_marker:* | comment:."
   );
 
@@ -320,7 +335,7 @@
     RHighlightRules,
     ['# `a *b* c` but *d*'],
     0,
-    "comment:# `a *b* c` but  | comment.md_marker:* | comment.md_italic:d | comment.md_marker:*"
+    "comment.md_hash:# | comment: `a *b* c` but  | comment.md_marker:* | comment.md_italic:d | comment.md_marker:*"
   );
 
   checkTokens(
@@ -328,7 +343,7 @@
     RHighlightRules,
     ['# TODO: fix *this* soon'],
     0,
-    "comment:#  | comment.keyword.operator:TODO | comment:: fix  | comment.md_marker:* | " +
+    "comment.md_hash:# | comment:  | comment.keyword.operator:TODO | comment:: fix  | comment.md_marker:* | " +
     "comment.md_italic:this | comment.md_marker:* | comment: soon"
   );
 
@@ -337,7 +352,7 @@
     RHighlightRules,
     ['# TODO'],
     0,
-    "comment:#  | comment.keyword.operator:TODO"
+    "comment.md_hash:# | comment:  | comment.keyword.operator:TODO"
   );
 
   // text that only looks like Markdown: arithmetic, identifiers, globs,
@@ -361,7 +376,7 @@
       RHighlightRules,
       [notMarkdown[i]],
       0,
-      "comment:" + notMarkdown[i]
+      "comment.md_hash:# | comment:" + notMarkdown[i].substring(1)
     );
   }
 
@@ -370,7 +385,7 @@
     RHighlightRules,
     ['# **bold', '# still** plain'],
     1,
-    "comment:# still** plain"
+    "comment.md_hash:# | comment: still** plain"
   );
 
   checkTokens(
@@ -399,7 +414,7 @@
   check(
     "rmd: comments in R chunks are styled",
     describe(CommentHighlight.styled(rmd4.tokens[1])) ===
-      "comment:# some  | comment.md_marker:** | comment.md_bold:bold | comment.md_marker:** | comment: text",
+      "comment.md_hash:# | comment: some  | comment.md_marker:** | comment.md_bold:bold | comment.md_marker:** | comment: text",
     "got " + JSON.stringify(describe(CommentHighlight.styled(rmd4.tokens[1])))
   );
   checkState("rmd: state after a styled comment", rmd4.states[1], "r-start");
@@ -645,6 +660,12 @@
     "drawing: italic text",
     drawn(".ace_comment.ace_md_italic") === "text",
     "got " + JSON.stringify(drawn(".ace_comment.ace_md_italic"))
+  );
+
+  check(
+    "drawing: the '#'",
+    drawn(".ace_comment.ace_md_hash") === "#",
+    "got " + JSON.stringify(drawn(".ace_comment.ace_md_hash"))
   );
 
   check(

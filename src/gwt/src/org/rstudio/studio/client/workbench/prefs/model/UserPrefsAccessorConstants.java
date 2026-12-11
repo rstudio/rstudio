@@ -760,6 +760,14 @@ public interface UserPrefsAccessorConstants extends Constants {
    String highlightRFunctionCallsDescription();
 
    /**
+    * Whether to draw comments with more contrast against the editor background when the editor theme's comment color is faint.
+    */
+   @DefaultStringValue("Increase contrast of comments")
+   String increaseCommentContrastTitle();
+   @DefaultStringValue("Whether to draw comments with more contrast against the editor background when the editor theme's comment color is faint.")
+   String increaseCommentContrastDescription();
+
+   /**
     * Whether to show preview for named and hexadecimal colors.
     */
    @DefaultStringValue("Enable preview of named and hexadecimal colors")
