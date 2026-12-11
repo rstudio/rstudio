@@ -198,6 +198,8 @@ public abstract class
    public abstract AppCommand blockOutdent();
    public abstract AppCommand reindent();
    public abstract AppCommand reflowComment();
+   public abstract AppCommand toggleCommentBold();
+   public abstract AppCommand toggleCommentItalic();
    public abstract AppCommand setWorkingDirToActiveDoc();
    public abstract AppCommand codeCompletion();
    public abstract AppCommand findUsages();

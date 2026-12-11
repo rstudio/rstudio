@@ -1155,6 +1155,19 @@ core::Error UserPrefValues::setHighlightRFunctionCalls(bool val)
 }
 
 /**
+ * Whether to draw comments with more contrast against the editor background when the editor theme's comment color is faint.
+ */
+bool UserPrefValues::increaseCommentContrast()
+{
+   return readPref<bool>("increase_comment_contrast");
+}
+
+core::Error UserPrefValues::setIncreaseCommentContrast(bool val)
+{
+   return writePref("increase_comment_contrast", val);
+}
+
+/**
  * Whether to show preview for named and hexadecimal colors.
  */
 bool UserPrefValues::colorPreview()
@@ -4195,6 +4208,7 @@ std::vector<std::string> UserPrefValues::allKeys()
       kScrollPastEndOfDocument,
       kSmoothScrolling,
       kHighlightRFunctionCalls,
+      kIncreaseCommentContrast,
       kColorPreview,
       kRainbowParentheses,
       kRainbowFencedDivs,

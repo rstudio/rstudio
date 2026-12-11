@@ -462,7 +462,13 @@ public class AceEditor implements DocDisplay
          MainWindowObject.lastFocusedEditorId().set(id);
       });
 
-      addFocusHandler((FocusEvent event) -> s_lastFocusedEditor = this);
+      addFocusHandler((FocusEvent event) -> setLastFocusedEditor(this));
+
+      addSelectionChangedHandler(event ->
+      {
+         if (this == s_lastFocusedEditor)
+            syncCommentStyleCommands();
+      });
 
       // https://github.com/rstudio/rstudio/issues/13118
       setColorPreview(userPrefs_.colorPreview().getValue());
@@ -563,7 +569,7 @@ public class AceEditor implements DocDisplay
          scopes_.detach();
 
       if (s_lastFocusedEditor == AceEditor.this)
-         s_lastFocusedEditor = null;
+         setLastFocusedEditor(null);
 
       widget_.detach();
    }
@@ -645,6 +651,8 @@ public class AceEditor implements DocDisplay
                case AceEditorCommandEvent.BLOCK_INDENT:               blockIndent();              break;
                case AceEditorCommandEvent.BLOCK_OUTDENT:              blockOutdent();             break;
                case AceEditorCommandEvent.REINDENT:                   reindent();                 break;
+               case AceEditorCommandEvent.TOGGLE_COMMENT_BOLD:        toggleCommentStyle("bold"); break;
+               case AceEditorCommandEvent.TOGGLE_COMMENT_ITALIC:      toggleCommentStyle("italic"); break;
                }
             }));
    }
@@ -1906,7 +1914,7 @@ public class AceEditor implements DocDisplay
       // command routing from the editor the user is really in.
       // See: https://github.com/rstudio/rstudio/issues/13605
       if (widget_.getEditor().isFocused())
-         s_lastFocusedEditor = this;
+         setLastFocusedEditor(this);
    }
 
    public boolean isFocused()
@@ -2804,6 +2812,40 @@ public class AceEditor implements DocDisplay
    public void reindent(Range range)
    {
       getSession().reindent(range);
+   }
+
+   // Only R's highlight rules render Markdown in comments, so that is where
+   // the delimiters are worth writing.
+   private boolean canToggleCommentStyle()
+   {
+      return widget_.getEditor().canToggleCommentStyle() &&
+             DocumentMode.isSelectionInRMode(this);
+   }
+
+   private void toggleCommentStyle(String style)
+   {
+      if (canToggleCommentStyle())
+         widget_.getEditor().toggleCommentStyle(style);
+   }
+
+   // The comment style commands are enabled only while the editor that
+   // commands are routed to has comment text selected. A disabled command
+   // leaves its shortcut alone, so Cmd+B and Cmd+I otherwise go to whatever
+   // else has them: Reindent Lines, the visual editor, Vim.
+   private static void syncCommentStyleCommands()
+   {
+      AceEditor editor = s_lastFocusedEditor;
+      boolean enabled = editor != null && editor.canToggleCommentStyle();
+
+      Commands commands = RStudioGinjector.INSTANCE.getCommands();
+      commands.toggleCommentBold().setEnabled(enabled);
+      commands.toggleCommentItalic().setEnabled(enabled);
+   }
+
+   private static void setLastFocusedEditor(AceEditor editor)
+   {
+      s_lastFocusedEditor = editor;
+      syncCommentStyleCommands();
    }
 
    @Override
@@ -5401,7 +5443,7 @@ public class AceEditor implements DocDisplay
 
    public static void clearLastFocusedEditor()
    {
-      s_lastFocusedEditor = null;
+      setLastFocusedEditor(null);
    }
    
    public AceGhostText getGhostText()

@@ -646,6 +646,12 @@
             "title": "Highlight R function calls",
             "description": "Whether to highlight R function calls in the code editor."
         },
+        "increase_comment_contrast": {
+            "type": "boolean",
+            "default": true,
+            "title": "Increase contrast of comments",
+            "description": "Whether to draw comments with more contrast against the editor background when the editor theme's comment color is faint."
+        },
         "color_preview": {
             "type": "boolean", 
             "default": true, 

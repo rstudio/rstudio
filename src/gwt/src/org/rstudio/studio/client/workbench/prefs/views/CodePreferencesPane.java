@@ -258,6 +258,7 @@ public class CodePreferencesPane extends PreferencesPane
       displayPanel.add(checkboxPref(prefs_.highlightRFunctionCalls()));
       displayPanel.add(checkboxPref(prefs_.colorPreview()));
       displayPanel.add(checkboxPref(prefs_.rainbowParentheses()));
+      displayPanel.add(checkboxPref(prefs_.increaseCommentContrast()));
       
       VerticalTabPanel formattingPanel = new VerticalTabPanel(ElementIds.EDIT_FORMATTING_PREFS);
       

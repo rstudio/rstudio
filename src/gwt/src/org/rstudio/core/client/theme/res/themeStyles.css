@@ -10,6 +10,7 @@
 @external ace_breakpoint, ace_inactive-breakpoint, ace_pending-breakpoint, ace_executing-line, ace_next-edit-suggestion;
 @external ace_chunk-queued-line, ace_chunk-executed-line, ace_chunk-resting-line, ace_chunk-error-line;
 @external ace_marker-layer, ace_find_match;
+@external ace_comment, ace_md_bold, ace_md_italic, ace_md_marker, ace_md_hash, editor_comment_contrast;
 @external ace_active_debug_line, ace_next-edit-suggestion-background, ace_next-edit-suggestion-highlight, ace_next-edit-suggestion-deletion, ace_next-edit-suggestion-deletion-bounds, ace_deletion-clickable, ace_insertion_preview, ace_next-edit-suggestion-insertion-bounds, ace_insertion-clickable, ace_replacement_deletion, ace_next-edit-suggestion-replacement-bounds, ace_replacement-clickable;
 @external ace_nes-gutter, ace_nes-gutter-background, ace_nes-gutter-highlight, ace_nes-gutter-deletion, ace_nes-gutter-insertion, ace_nes-gutter-replacement;
 @external ace_nes-offscreen-gutter, ace_nes-offscreen-gutter-up, ace_nes-offscreen-gutter-down;
@@ -400,6 +401,57 @@ pre {
 
 .editor_dark .ace_active_debug_line {
    background-color: rgb(54, 50, 8);
+}
+
+/* Markdown in comments (acesupport/acemode/comment_highlight.js). The
+   delimiters are part of the document, so they stay visible, but step back
+   to let the text they style read as text. */
+.ace_md_bold {
+   font-weight: bold;
+}
+
+/* Weight alone is not enough to see: a font with no bold face (Monaco, the
+   default on macOS) gets a synthesized one that is barely heavier. So bold
+   text also leaves the comment's colour for the editor's text colour. The
+   selector outranks a theme's comment rule, including one scoped to the
+   theme ('.ace-foo .ace_comment'). */
+.ace_editor .ace_comment.ace_md_bold {
+   color: inherit;
+}
+
+.ace_md_italic {
+   font-style: italic;
+}
+
+.ace_md_marker {
+   opacity: 0.5;
+}
+
+/* Comments drawn with more contrast (the 'increase_comment_contrast'
+   preference; AceThemes sets the class). Many themes draw comments too faint
+   to read comfortably, so a comment colour darker than a set lightness on a
+   dark theme is lifted to it, and one lighter than a set lightness on a light
+   theme is lowered to it, keeping its hue; colours already past it are left
+   alone. These two lightnesses bring every bundled theme's comments to at
+   least 4.5:1 (WCAG AA) against its background.
+
+   The text fill is set rather than 'color' because only there does
+   'currentColor' name the element's own (theme) colour rather than its
+   parent's. A browser without relative colour syntax drops the declaration
+   and keeps the theme's colour. */
+.editor_comment_contrast.editor_dark .ace_comment {
+   -webkit-text-fill-color: literal("oklch(from currentColor max(l, 0.75) c h)");
+}
+
+.editor_comment_contrast.editor_light .ace_comment {
+   -webkit-text-fill-color: literal("oklch(from currentColor min(l, 0.5) c h)");
+}
+
+/* Except the '#' that starts a comment, which keeps the theme's colour, and
+   bold text, which is drawn in the editor's text colour. */
+.editor_comment_contrast .ace_editor .ace_comment.ace_md_hash,
+.editor_comment_contrast .ace_editor .ace_comment.ace_md_bold {
+   -webkit-text-fill-color: currentColor;
 }
 
 /* The current Find match. This only places the marker (above the selection
