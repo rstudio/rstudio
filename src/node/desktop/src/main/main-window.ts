@@ -93,6 +93,9 @@ function isSameOrigin(url: string, baseUrl?: string): boolean {
 // where the session serves the GWT module from
 const kGwtModulePath = '/rstudio/';
 
+// Chromium's net::ERR_ABORTED, as 'did-fail-load' reports it
+const kNetErrAborted = -3;
+
 /**
  * Whether a URL is served from the GWT module's directory, as the bootstrap
  * script and the compiled application are. The libraries the host page also
@@ -222,8 +225,14 @@ export class MainWindow extends GwtWindow {
     // Only a failed load of the session is retried. A page shown in its place
     // (the connection error page, say) that fails to load leaves nothing to
     // retry, and asking for it again would only repeat the failure.
+    //
+    // A load cancelled by a navigation is not a failure either. When the
+    // connection error page replaces a workbench page that is still loading,
+    // the workbench page's load is reported as aborted only after the error
+    // page's navigation has started, and counting it would mark the error
+    // page's load as failed and retry the session in its place.
     this.window.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-      if (isMainFrame && isSameOrigin(validatedURL, this.options.baseUrl)) {
+      if (isMainFrame && errorCode !== kNetErrAborted && isSameOrigin(validatedURL, this.options.baseUrl)) {
         this.didMainFrameLoadSuccessfully = false;
       }
     });
@@ -492,7 +501,9 @@ export class MainWindow extends GwtWindow {
   }
 
   reload(): void {
-    if (this.isErrorDisplayed) {
+    // An automatic retry can still be pending when its window is destroyed,
+    // and the count of retries is shared with the windows that follow it.
+    if (this.isErrorDisplayed || this.window.isDestroyed()) {
       return;
     }
     reloadCount++;
