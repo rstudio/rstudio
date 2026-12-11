@@ -1074,6 +1074,8 @@ public class VisualMode implements VisualModeEditorSync,
          commands_.runSelectionAsWorkbenchJob(),
          commands_.sendToTerminal(),
          commands_.shrinkSelection(),
+         commands_.toggleCommentBold(),
+         commands_.toggleCommentItalic(),
          commands_.yankAfterCursor(),
          commands_.yankBeforeCursor()
       };

@@ -2663,6 +2663,8 @@ public class SourceColumnManager implements CommandPaletteEntrySource,
       dynamicCommands_.add(commands_.commentUncomment());
       dynamicCommands_.add(commands_.reindent());
       dynamicCommands_.add(commands_.reflowComment());
+      dynamicCommands_.add(commands_.toggleCommentBold());
+      dynamicCommands_.add(commands_.toggleCommentItalic());
       dynamicCommands_.add(commands_.jumpTo());
       dynamicCommands_.add(commands_.jumpToMatching());
       dynamicCommands_.add(commands_.goToHelp());
