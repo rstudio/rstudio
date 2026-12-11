@@ -37,7 +37,6 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
   var RainbowParenHighlightRules = require("mode/rainbow_paren_highlight_rules").RainbowParenHighlightRules;
   var Utils = require("mode/utils");
   var Colors = require("mode/colors");
-  var CommentHighlight = require("mode/comment_highlight");
 
   var reLhsBracket = "[[({]";
   var reRhsBracket = "[\\])}]";
@@ -274,7 +273,11 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
             { type: this.token, value: match[1] },
             { type: "comment.keyword.operator", value: match[2] }
           ];
-          return tokens.concat(CommentHighlight.tokenize(match[3], this.token));
+
+          if (match[3].length > 0)
+            tokens.push({ type: this.token, value: match[3], markdown: true });
+
+          return tokens;
         }
       },
       {
@@ -282,7 +285,7 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
         regex   : "#.*$",
         next    : "start",
         onMatch : function(value, state, stack, line) {
-          return CommentHighlight.tokenize(value, this.token);
+          return [{ type: this.token, value: value, markdown: true }];
         }
       }
     ];

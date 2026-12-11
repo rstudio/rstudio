@@ -52,19 +52,6 @@ test.describe('Markdown styles in R comments', () => {
   });
 
   test('bold and italic text in a comment is rendered as such', async ({ rstudioPage: page }) => {
-    const tokens = await editor.getTokens(0);
-    expect(tokens.map((token) => `${token.type}:${token.value}`)).toEqual([
-      'comment:# a plain comment with ',
-      'comment.md_marker:**',
-      'comment.md_bold:bold',
-      'comment.md_marker:**',
-      'comment: and ',
-      'comment.md_marker:*',
-      'comment.md_italic:italic',
-      'comment.md_marker:*',
-      'comment: text',
-    ]);
-
     const bold = page.locator('.ace_editor .ace_comment.ace_md_bold', { hasText: 'bold' });
     await expect(bold).toHaveCount(1);
     await expect(bold).toHaveCSS('font-weight', '700');
@@ -72,6 +59,13 @@ test.describe('Markdown styles in R comments', () => {
     const italic = page.locator('.ace_editor .ace_comment.ace_md_italic', { hasText: 'italic' });
     await expect(italic).toHaveCount(1);
     await expect(italic).toHaveCSS('font-style', 'italic');
+
+    // The styling is drawn only. To anything that reads the document's
+    // tokens, the comment's text is in one piece.
+    const tokens = await editor.getTokens(0);
+    expect(tokens.map((token) => `${token.type}:${token.value}`)).toEqual([
+      'comment:# a plain comment with **bold** and *italic* text',
+    ]);
   });
 
   test('the bold shortcut toggles bold on the selected comment text', async ({ rstudioPage: page }) => {
@@ -116,8 +110,8 @@ test.describe('Markdown styles in R comments', () => {
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
   });
 
-  // The styling splits a comment into several tokens, one of which is the ')'
-  // that follows the bold text here. It is not the ')' that closes the call.
+  // The ')' after the bold text is comment text, not the ')' that closes the
+  // call.
   test('reformatting code reads a bracket in a styled comment as comment text', async ({ rstudioPage: page }) => {
     const initial = 'c(1 # see (**this**)\n)';
     await editor.setValue(initial);
@@ -133,8 +127,8 @@ test.describe('Markdown styles in R comments', () => {
   });
 
   test('roxygen comments are left alone', async ({ rstudioPage: page }) => {
-    const tokens = await editor.getTokens(1);
-    expect(tokens.some((token) => /\bmd_/.test(token.type))).toBe(false);
+    // the one in the plain comment, and none for '**bold**' in the roxygen one
+    await expect(page.locator('.ace_editor .ace_comment.ace_md_bold')).toHaveCount(1);
 
     // The selection is not plain comment text, so the shortcut has nothing to
     // toggle. Run a second edit after it: were the first key press to change

@@ -38,6 +38,7 @@ var Utils = require("mode/utils");
 require("mixins/token_iterator");     // adds mixins to TokenIterator.prototype
 require("mixins/multi_select_guard"); // exception-safety for multi-select state
 require("mixins/fold_widget_click");  // fold widget clicks right after a tokenizer update
+require("mixins/comment_styles");     // draws Markdown styling in comments
 
 
 

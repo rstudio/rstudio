@@ -259,15 +259,6 @@ var YamlHighlightRules = require("mode/yaml_highlight_rules").YamlHighlightRules
 
    };
 
-   // Whether a token is part of a comment. What such a token's value is says
-   // nothing about code: a comment is split into tokens wherever its styling
-   // changes, so one of them can be just ')' or '{'. Check this before taking
-   // a token found in the session's own (unfiltered) tokens for a bracket.
-   this.isCommentToken = function(token)
-   {
-      return /\bcomment\b/.test(token.type);
-   };
-
    this.isOpeningBracket = function(string, allowArrow)
    {
       return string === "{" ||

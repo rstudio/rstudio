@@ -376,19 +376,6 @@ var Range = require("ace/range").Range;
       return Range.fromPoints(start, end);
    };
 
-   function isComment(token)
-   {
-      return /\bcomment\b/.test(token.type);
-   }
-
-   // The value of a token, for matching it as code. A comment is split into
-   // tokens wherever its styling changes, so one of its tokens can be just
-   // ')' or '{'; that is text, and neither is a bracket nor pairs with one.
-   function codeValue(token)
-   {
-      return isComment(token) ? null : token.value;
-   }
-
    function $moveToMatchingToken(cursor, getter, mover, lhs, rhs)
    {
       var balance = 1;
@@ -423,10 +410,10 @@ var Range = require("ace/range").Range;
    this.fwdToMatchingToken = function()
    {
       var token = this.getCurrentToken();
-      if (!isComment(token) && isOpeningBracket(token.value, true)) {
+      if (isOpeningBracket(token.value, true)) {
          return $moveToMatchingToken(
                this,
-               codeValue,
+               function(token) { return token.value;  },
                this.moveToNextToken,
                token.value,
                getComplement(token.value)
@@ -447,10 +434,10 @@ var Range = require("ace/range").Range;
    this.bwdToMatchingToken = function()
    {
       var token = this.getCurrentToken();
-      if (!isComment(token) && isClosingBracket(token.value, true)) {
+      if (isClosingBracket(token.value, true)) {
          return $moveToMatchingToken(
                this,
-               codeValue,
+               function(token) { return token.value; },
                this.moveToPreviousToken,
                token.value,
                getComplement(token.value)
@@ -478,7 +465,7 @@ var Range = require("ace/range").Range;
             continue;
 
          var token = this.getCurrentToken();
-         if (codeValue(token) === value)
+         if (token.value === value)
             return true;
 
       } while (this.moveToPreviousToken());
@@ -496,7 +483,7 @@ var Range = require("ace/range").Range;
             continue;
 
          var token = this.getCurrentToken();
-         if (codeValue(token) === value)
+         if (token.value === value)
             return true;
 
       } while (this.moveToNextToken());

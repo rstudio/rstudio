@@ -8,6 +8,7 @@
   <script type="text/javascript" src="../acesupport/acemode/doc_comment_highlight_rules.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/tex_highlight_rules.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/comment_highlight.js"></script>
+  <script type="text/javascript" src="../acesupport/acemixins/comment_styles.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/r_highlight_rules.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/c_cpp_highlight_rules.js"></script>
   <script type="text/javascript" src="../acesupport/acemode/python_highlight_rules.js"></script>
@@ -219,10 +220,31 @@
     }).join(" | ");
   }
 
+  // the tokens as they are drawn
   function checkTokens(label, HighlightRules, lines, row, expected) {
-    var actual = describe(tokenize(HighlightRules, lines).tokens[row]);
+    var tokens = tokenize(HighlightRules, lines).tokens[row];
+    var actual = describe(CommentHighlight.styled(tokens));
     check(label, actual === expected, "got " + JSON.stringify(actual));
   }
+
+  // The session's own tokens don't change with the styling: code that reads
+  // them finds a comment's text in one piece, brackets and all.
+  var whole = tokenize(RHighlightRules, [
+    'x <- 1 # see (**this**) and {*that*}',
+    '# TODO: fix (**this**)'
+  ]);
+
+  check(
+    "comment: styled text is one token to the session",
+    describe(whole.tokens[0].slice(-1)) === "comment:# see (**this**) and {*that*}",
+    "got " + JSON.stringify(describe(whole.tokens[0]))
+  );
+
+  check(
+    "comment: so is the text after a TODO",
+    describe(whole.tokens[1]) === "comment:#  | comment.keyword.operator:TODO | comment:: fix (**this**)",
+    "got " + JSON.stringify(describe(whole.tokens[1]))
+  );
 
   checkTokens(
     "comment: plain text is one token",
@@ -362,8 +384,8 @@
   var roxygen = tokenize(RHighlightRules, ["#' some **bold** text", "x <- 1 # *done*"]);
   check(
     "comment: roxygen keeps its own rules",
-    !/md_/.test(describe(roxygen.tokens[0])),
-    "got " + JSON.stringify(describe(roxygen.tokens[0]))
+    !/md_/.test(describe(CommentHighlight.styled(roxygen.tokens[0]))),
+    "got " + JSON.stringify(describe(CommentHighlight.styled(roxygen.tokens[0])))
   );
   checkState("comment: state after a roxygen comment", roxygen.states[0], "rdoc-start");
   checkState("comment: state after a styled comment", roxygen.states[1], "start");
@@ -376,9 +398,9 @@
 
   check(
     "rmd: comments in R chunks are styled",
-    describe(rmd4.tokens[1]) ===
+    describe(CommentHighlight.styled(rmd4.tokens[1])) ===
       "comment:# some  | comment.md_marker:** | comment.md_bold:bold | comment.md_marker:** | comment: text",
-    "got " + JSON.stringify(describe(rmd4.tokens[1]))
+    "got " + JSON.stringify(describe(CommentHighlight.styled(rmd4.tokens[1])))
   );
   checkState("rmd: state after a styled comment", rmd4.states[1], "r-start");
 
@@ -596,6 +618,51 @@
     "selection: undone in one step",
     editor.getValue() === '# **foo bar baz**',
     "got " + JSON.stringify(editor.getValue())
+  );
+
+  // --- Markdown in comments: drawing ---
+
+  require("mixins/comment_styles");
+
+  var drawnSession = new EditSession('x <- 1 # some **bold** (*text*)', mode);
+  editor.setSession(drawnSession);
+  editor.renderer.updateFull(true);
+
+  function drawn(selector) {
+    var elements = document.querySelectorAll("#editor " + selector);
+    return Array.prototype.map.call(elements, function(element) {
+      return element.textContent;
+    }).join(" | ");
+  }
+
+  check(
+    "drawing: bold text",
+    drawn(".ace_comment.ace_md_bold") === "bold",
+    "got " + JSON.stringify(drawn(".ace_comment.ace_md_bold"))
+  );
+
+  check(
+    "drawing: italic text",
+    drawn(".ace_comment.ace_md_italic") === "text",
+    "got " + JSON.stringify(drawn(".ace_comment.ace_md_italic"))
+  );
+
+  check(
+    "drawing: delimiters",
+    drawn(".ace_comment.ace_md_marker") === "** | ** | * | *",
+    "got " + JSON.stringify(drawn(".ace_comment.ace_md_marker"))
+  );
+
+  check(
+    "drawing: the line reads the same",
+    drawn(".ace_line") === drawnSession.getLine(0),
+    "got " + JSON.stringify(drawn(".ace_line"))
+  );
+
+  check(
+    "drawing: the session's tokens are left whole",
+    describe(drawnSession.getTokens(0).slice(-1)) === "comment:# some **bold** (*text*)",
+    "got " + JSON.stringify(describe(drawnSession.getTokens(0)))
   );
 
   document.getElementById("passed").innerText = String(passed);

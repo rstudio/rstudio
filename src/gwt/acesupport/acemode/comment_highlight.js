@@ -17,6 +17,10 @@
 // *italic* (or _italic_), nested or combined (***both***). A span never
 // crosses a line, and nothing is styled inside a `code span`.
 //
+// A highlight rule opts a comment's text in by marking its token 'markdown'.
+// The styling is only drawn (see mixins/comment_styles): the token itself
+// stays whole.
+//
 // The rules are stricter than CommonMark's, because comments are mostly not
 // Markdown, and often hold code. A delimiter only opens at the start of a
 // word or of something quoted or bracketed, and only closes at the end of
@@ -483,7 +487,7 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
   }
 
   // The column at which a row's comment starts, or -1 if the row has no
-  // comment that tokenize() is used for: roxygen comments, Quarto's '#|'
+  // comment that takes Markdown: roxygen comments, Quarto's '#|'
   // options and section headers are highlighted by other rules.
   function commentColumn(session, row)
   {
@@ -550,6 +554,32 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
     }
 
     return tokens;
+  };
+
+  // The tokens to draw for a row: the row's own, but with each token that a
+  // highlight rule marked 'markdown' (the text of a comment) replaced by the
+  // pieces that tokenize() makes of it.
+  exports.styled = function(tokens)
+  {
+    var result = tokens;
+
+    for (var i = 0; i < tokens.length; i++)
+    {
+      var token = tokens[i];
+      if (token.markdown)
+      {
+        if (result === tokens)
+          result = tokens.slice(0, i);
+
+        result = result.concat(exports.tokenize(token.value, token.type));
+      }
+      else if (result !== tokens)
+      {
+        result.push(token);
+      }
+    }
+
+    return result;
   };
 
   exports.toggle = toggle;

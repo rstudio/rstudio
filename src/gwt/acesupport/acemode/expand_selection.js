@@ -292,9 +292,7 @@ var Utils = require("mode/utils");
             // Check for complementing brace types
             isMatching =
                Utils.isOpeningBracket(lhsToken.value) &&
-               Utils.getComplement(lhsToken.value) === rhsToken.value &&
-               !Utils.isCommentToken(lhsToken) &&
-               !Utils.isCommentToken(rhsToken);
+               Utils.getComplement(lhsToken.value) === rhsToken.value;
          }
 
          if (isMatching)
@@ -330,11 +328,8 @@ var Utils = require("mode/utils");
          if (iterator.bwdToMatchingToken())
             continue;
 
-         var isBracket =
-            Utils.isOpeningBracket(token.value) &&
-            !Utils.isCommentToken(token);
-
-         if (isBracket || token.type === "support.function.codebegin")
+         if (Utils.isOpeningBracket(token.value) ||
+             token.type === "support.function.codebegin")
          {
             var startPos = iterator.getCurrentTokenPosition();
             if (token.type === "support.function.codebegin") {
