@@ -15,10 +15,12 @@
 package org.rstudio.studio.client.projects;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import com.google.gwt.core.client.GWT;
 
 import org.rstudio.core.client.DuplicateHelper;
+import org.rstudio.core.client.DuplicateHelper.DuplicationInfo;
 import org.rstudio.core.client.StringUtil;
 import org.rstudio.core.client.command.AppCommand;
 import org.rstudio.core.client.files.FileSystemItem;
@@ -114,6 +116,11 @@ public class ProjectMRUList extends MRUList
    @Override
    protected String transformMruEntryPath(String entryPath)
    {
+      return toDirectoryEntry(entryPath);
+   }
+
+   private static String toDirectoryEntry(String entryPath)
+   {
       // split out the path component and tweak it
       ProjectMRUEntry mruEntry = new ProjectMRUEntry(entryPath);
       String newPath = FileSystemItem.createFile(mruEntry.getProjectFilePath()).getParentPathString();
@@ -121,9 +128,38 @@ public class ProjectMRUList extends MRUList
       // then reappend the custom name (if any)
       return new ProjectMRUEntry(newPath, mruEntry.getProjectName()).getMRUValue();
    }
+
+   @Override
+   public String getQualifiedLabel(String projectFile)
+   {
+      return generateUnnamedLabel(getMruEntries(), projectFile);
+   }
+
+   // The label the project at projectFile has in the list when it has no
+   // name. The list may not hold the project yet (at startup), or may still
+   // hold it under a name that was just cleared, so its own entry is set
+   // aside: matching the whole entry would qualify the project against itself
+   static String generateUnnamedLabel(List<String> mruEntries, String projectFile)
+   {
+      ArrayList<String> entries = new ArrayList<String>();
+      entries.add(toDirectoryEntry(projectFile));
+      for (String entry : mruEntries)
+      {
+         if (!new ProjectMRUEntry(entry).getProjectFilePath().equals(projectFile))
+            entries.add(toDirectoryEntry(entry));
+      }
+
+      return generateProjectLabels(entries).get(0);
+   }
    
    @Override
    protected ArrayList<String> generateLabels(ArrayList<String> mruEntries, boolean includeExt)
+   {
+      return generateProjectLabels(mruEntries);
+   }
+
+   // mruEntries hold project directories, as transformMruEntryPath() leaves them
+   static ArrayList<String> generateProjectLabels(ArrayList<String> mruEntries)
    {
       // split out the paths and names so we can dedupe the paths
       ArrayList<String> mruPaths = new ArrayList<String>();
@@ -134,7 +170,7 @@ public class ProjectMRUList extends MRUList
          mruPaths.add(mruEntry.getProjectFilePath());
          mruNames.add(StringUtil.notNull(mruEntry.getProjectName()));
       }
-      // Before the project naming feature was added, this generateLabels() method consisted 
+      // Before the project naming feature was added, this generateLabels() method consisted
       // of a single of code:
       //
       //   return DuplicateHelper.getPathLabels(mruEntries, true);
@@ -142,18 +178,58 @@ public class ProjectMRUList extends MRUList
       // Note that it hardcoded true for the "includeExtensions" parameter and did not use
       // the value of the "includeExt" parameter. Also have to do that here to avoid
       // https://github.com/rstudio/rstudio/issues/14107.
-      mruPaths = DuplicateHelper.getPathLabels(mruPaths, true);
-      
-      // recombine paths and names for display
+      ArrayList<String> pathLabels = DuplicateHelper.getPathLabels(mruPaths, true);
+
+      // recombine paths and names for display; a project in a linked git
+      // worktree is recorded as "<primary project> [<worktree directory>]"
+      // (SessionInfo.getActiveProjectWorktreeName()), which already names
+      // its directory, so it is shown as is
+      ArrayList<String> fullLabels = new ArrayList<String>();
       ArrayList<String> result = new ArrayList<String>();
       for (int i = 0; i < mruEntries.size(); i++)
       {
-         if (mruNames.get(i).length() > 0)
-            result.add(mruPaths.get(i) + " (" + mruNames.get(i) + ")");
+         String name = mruNames.get(i);
+         String fullLabel = name.length() > 0
+               ? pathLabels.get(i) + " (" + name + ")"
+               : pathLabels.get(i);
+         fullLabels.add(fullLabel);
+
+         if (isWorktreeName(name, mruPaths.get(i)))
+            result.add(name);
          else
-            result.add(mruPaths.get(i));
+            result.add(fullLabel);
       }
+
+      // worktree labels can coincide where the paths did not (e.g. clones of
+      // one project in two places, each with a worktree of the same name);
+      // the full labels tell those apart
+      DuplicationInfo<String> dupeInfo = DuplicateHelper.detectDupes(
+            result,
+            String.CASE_INSENSITIVE_ORDER);
+      for (ArrayList<Integer> dupeList : dupeInfo.dupes())
+      {
+         for (Integer index : dupeList)
+            result.set(index, fullLabels.get(index));
+      }
+
       return result;
+   }
+
+   // whether name is "<project> [<directory>]" for one of the directories on
+   // the path (the worktree's root can be above the project's own directory)
+   private static boolean isWorktreeName(String name, String path)
+   {
+      for (String directory : path.split("/"))
+      {
+         if (directory.isEmpty())
+            continue;
+
+         String suffix = " [" + directory + "]";
+         if (name.length() > suffix.length() && name.endsWith(suffix))
+            return true;
+      }
+
+      return false;
    }
    private static final StudioClientProjectConstants constants_ = GWT.create(StudioClientProjectConstants.class);
 
