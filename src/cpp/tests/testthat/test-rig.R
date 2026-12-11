@@ -150,7 +150,7 @@ fakeRig <- function(home, dirs)
 
 test_that("the default R install directory is rig's user-mode root", {
 
-   skip_if(.rs.platform.isWindows, "the stand-in rig is a shell script")
+   skip_if(.rs.platform.isWindows, "on Windows rig reads R's folder from the registry, which the stand-in rig can't imitate")
 
    home <- tempfile("rig-home-")
    dir.create(home)
