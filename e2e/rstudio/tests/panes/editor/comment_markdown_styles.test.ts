@@ -1,7 +1,8 @@
 // Comments in R scripts show a small subset of Markdown: **bold** and
-// *italic*. Two commands toggle those styles on the selected comment text;
-// the italic one shares its shortcut with Reindent Lines, which keeps the
-// shortcut for everything but a selection of comment text.
+// *italic*. Two commands toggle those styles on the selected comment text.
+// They are enabled only while there is such a selection, so their shortcuts
+// are otherwise left to whatever else has them; for the italic one, that is
+// Reindent Lines.
 
 import type { Page } from 'playwright';
 import { test, expect } from '@fixtures/rstudio.fixture';
@@ -99,12 +100,20 @@ test.describe('Markdown styles in R comments', () => {
     await expect.poll(() => editor.getLine(3)).toBe('  x <- 1 # trailing words here');
   });
 
-  // On desktop, the shortcut of a command in the main menu runs that command
-  // directly, so the italic toggle has to be reachable through Reindent Lines.
-  test('the reindent command toggles italic on the selected comment text', async ({ rstudioPage: page }) => {
+  test('the reindent command reindents whatever is selected', async ({ rstudioPage: page }) => {
     await select(page, editor, 'trailing words');
     await executeCommand(page, 'reindent');
-    await expect.poll(() => editor.getLine(3)).toBe('x <- 1 # *trailing words* here');
+    await expect.poll(() => editor.getLine(3)).toBe('  x <- 1 # trailing words here');
+  });
+
+  test('the commands are enabled only while comment text is selected', async ({ rstudioPage: page }) => {
+    await select(page, editor, 'trailing words');
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(true);
+
+    await select(page, editor, 'x <- 1');
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
   });
 
   // The styling splits a comment into several tokens, one of which is the ')'
@@ -127,24 +136,36 @@ test.describe('Markdown styles in R comments', () => {
     const tokens = await editor.getTokens(1);
     expect(tokens.some((token) => /\bmd_/.test(token.type))).toBe(false);
 
-    // The selection is not plain comment text, so the command has nothing to
-    // toggle. Run a second edit after it: were the command to change the line
-    // late, the later edit's result would show it.
+    // The selection is not plain comment text, so the shortcut has nothing to
+    // toggle. Run a second edit after it: were the first key press to change
+    // its line late, the later edit's result would show it.
     await select(page, editor, 'roxygen comment');
-    await executeCommand(page, 'toggleCommentBold');
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
+    await page.keyboard.press('ControlOrMeta+b');
+
     await select(page, editor, 'trailing words');
-    await executeCommand(page, 'toggleCommentBold');
+    await page.keyboard.press('ControlOrMeta+b');
     await expect.poll(() => editor.getLine(3)).toBe('x <- 1 # **trailing words** here');
     expect(await editor.getLine(1)).toBe("#' a roxygen comment with **bold** text");
   });
 });
 
-// The two commands take Cmd+B and Cmd+I. Where there are no R comments to
+// The two commands take Cmd+B and Cmd+I. Where there is no R comment to
 // style, those keys belong to whatever else is there.
 test.describe('Markdown style shortcuts outside R code', () => {
   const sandbox = useSuiteSandbox();
   const PYTHON_FILE = 'comment_markdown_styles.py';
   const QUARTO_FILE = 'comment_markdown_styles.qmd';
+
+  const FENCE = '`'.repeat(3);
+
+  const QUARTO_CONTENT = heredoc`
+    some plain words
+
+    ${FENCE}{r}
+    x <- 1 # chunk comment words
+    ${FENCE}
+  `;
 
   test.beforeAll(async ({ rstudioPage: page }) => {
     await new ConsolePaneActions(page).resetSourcePane();
@@ -155,18 +176,36 @@ test.describe('Markdown style shortcuts outside R code', () => {
   });
 
   // An enabled command consumes its shortcut, and Vim's Ctrl+I with it.
-  test('the commands are not offered in a Python script', async ({ rstudioPage: page }) => {
-    await writeAndOpenFile(page, sandbox.dir, PYTHON_FILE, '# a comment\n');
+  test('the commands stay disabled for a comment in a Python script', async ({ rstudioPage: page }) => {
+    await writeAndOpenFile(page, sandbox.dir, PYTHON_FILE, '# some comment words\n');
 
-    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
-    await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
+    const editor = new AceEditor(page, '');
+    await select(page, editor, 'comment words');
+
+    // Disabled is also what the commands start as. Sample for a while, so
+    // that a late change to enabled is seen.
+    for (let i = 0; i < 10; i++) {
+      expect(await isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
+      expect(await isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
+      await page.waitForTimeout(100);
+    }
+
+    await page.keyboard.press('ControlOrMeta+b');
+    await editor.insert('!');
+    await expect.poll(() => editor.getLine(0)).toBe('# some !');
   });
 
+  // The source editor is left holding a selection that the commands would
+  // act on. In the visual editor's prose, the keys are the visual editor's.
   test('the visual editor keeps its bold and italic shortcuts', async ({ rstudioPage: page }) => {
-    await writeAndOpenFile(page, sandbox.dir, QUARTO_FILE, 'some plain words\n');
+    await writeAndOpenFile(page, sandbox.dir, QUARTO_FILE, QUARTO_CONTENT);
+
+    const editor = new AceEditor(page, '');
+    await select(page, editor, 'comment words');
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
 
-    await new SourcePaneActions(page, new ConsolePaneActions(page)).ensureVisualMode();
+    const sourceActions = new SourcePaneActions(page, new ConsolePaneActions(page));
+    await sourceActions.ensureVisualMode();
 
     const prose = page.locator('.ProseMirror');
     const text = prose.getByText('some plain words');
@@ -181,5 +220,8 @@ test.describe('Markdown style shortcuts outside R code', () => {
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('ControlOrMeta+i');
     await expect(prose.locator('em')).toHaveText('some plain words');
+
+    await sourceActions.ensureSourceMode();
+    await expect.poll(() => editor.getValue()).toContain('x <- 1 # chunk comment words');
   });
 });

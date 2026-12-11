@@ -391,15 +391,6 @@ public class TextFileType extends EditableFileType
       {
          results.add(commands.executeCurrentFunction());
       }
-
-      // These take Cmd+B and Cmd+I, so offer them only where a document can
-      // hold R code, whose comments are what render the styles; elsewhere the
-      // keys are the editor's (Vim's Ctrl+I, for one).
-      if (isR() || isRmd() || isRnw() || isRhtml() || isRpres() || isC())
-      {
-         results.add(commands.toggleCommentBold());
-         results.add(commands.toggleCommentItalic());
-      }
       
       if (canExecuteCode())
       {

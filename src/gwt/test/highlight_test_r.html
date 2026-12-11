@@ -477,7 +477,14 @@
     var end = doc.indexToPosition(text.indexOf("]") - 1);
     editor.selection.setSelectionRange(Range.fromPoints(start, end));
 
+    var able = CommentHighlight.canToggleSelection(editor);
     var result = CommentHighlight.toggleSelection(editor, name);
+
+    check(
+      label + " (known beforehand)",
+      able === toggled,
+      "got " + able
+    );
 
     var range = editor.getSelectionRange();
     var actual = session.getValue();

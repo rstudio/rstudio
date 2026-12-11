@@ -554,32 +554,56 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
 
   exports.toggle = toggle;
 
-  // Toggles a style ("bold" or "italic") on the editor's selection, if that
-  // is some text within a single comment. Returns whether it was; if not, the
-  // document is untouched and the key press can mean something else.
-  exports.toggleSelection = function(editor, name)
+  // The comment that the editor's selection is on the line of (where it is,
+  // and its text), with the selection as offsets into that text; null if
+  // there is no selection within a single line, or no comment on that line.
+  function selectedComment(editor)
   {
     if (editor.getReadOnly() || editor.inMultiSelectMode)
-      return false;
+      return null;
 
     var selection = editor.getSelectionRange();
     if (selection.isEmpty() || selection.isMultiLine())
+      return null;
+
+    var row = selection.start.row;
+    var column = commentColumn(editor.getSession(), row);
+    if (column === -1)
+      return null;
+
+    return {
+      row: row,
+      column: column,
+      text: editor.getSession().getLine(row).substring(column),
+      start: selection.start.column - column,
+      end: selection.end.column - column
+    };
+  }
+
+  // Whether the editor's selection is some text within a single comment,
+  // which is what toggleSelection() works on.
+  exports.canToggleSelection = function(editor)
+  {
+    var selected = selectedComment(editor);
+    return selected != null &&
+           toggle(selected.text, selected.start, selected.end, "bold") != null;
+  };
+
+  // Toggles a style ("bold" or "italic") on the editor's selection, if that
+  // is some text within a single comment. Returns whether it was; if not, the
+  // document is untouched.
+  exports.toggleSelection = function(editor, name)
+  {
+    var selected = selectedComment(editor);
+    if (selected == null)
       return false;
 
     var session = editor.getSession();
-    var row = selection.start.row;
-    var column = commentColumn(session, row);
-    if (column === -1)
-      return false;
+    var row = selected.row;
+    var column = selected.column;
+    var comment = selected.text;
 
-    var comment = session.getLine(row).substring(column);
-    var result = toggle(
-      comment,
-      selection.start.column - column,
-      selection.end.column - column,
-      name
-    );
-
+    var result = toggle(comment, selected.start, selected.end, name);
     if (result == null)
       return false;
 
