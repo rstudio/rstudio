@@ -67,6 +67,7 @@ import org.rstudio.studio.client.common.rstudioapi.model.ChoiceListDialogTests;
 import org.rstudio.studio.client.common.shell.ConsoleErrorTrackerTests;
 import org.rstudio.studio.client.common.sourcemarkers.SourceMarkerItemCodecTests;
 import org.rstudio.studio.client.projects.PackageNamePatternTests;
+import org.rstudio.studio.client.projects.ProjectMRUListTests;
 import org.rstudio.studio.client.projects.model.ProjectMRUEntryTests;
 import org.rstudio.studio.client.projects.model.ProjectTemplateDescriptionTests;
 import org.rstudio.studio.client.projects.model.ProjectTemplateWidgetTests;
@@ -196,6 +197,7 @@ public class RStudioUnitTestSuite extends GWTTestSuite
       suite.addTestSuite(QuitGateTests.class);
       suite.addTestSuite(UpdateCheckResultTests.class);
       suite.addTestSuite(ProjectMRUEntryTests.class);
+      suite.addTestSuite(ProjectMRUListTests.class);
       suite.addTestSuite(YamlTreeTests.class);
       suite.addTestSuite(DataImportPreviewResponseTests.class);
       suite.addTestSuite(PrefsTests.class);

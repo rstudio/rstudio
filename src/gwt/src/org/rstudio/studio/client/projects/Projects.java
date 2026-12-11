@@ -163,7 +163,7 @@ public class Projects implements OpenProjectFileEvent.Handler,
          // enable/disable commands
          ProjectMRUEntry activeProject = new ProjectMRUEntry(
             sessionInfo.getActiveProjectFile(),
-            sessionInfo.getActiveProjectMruName());
+            sessionInfo.getActiveProjectDisplayName());
          boolean hasProject = !StringUtil.isNullOrEmpty(activeProject.getProjectFilePath());
          commands.closeProject().setEnabled(hasProject);
          commands.projectOptions().setEnabled(hasProject);
