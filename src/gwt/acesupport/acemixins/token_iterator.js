@@ -376,22 +376,17 @@ var Range = require("ace/range").Range;
       return Range.fromPoints(start, end);
    };
 
-   // A comment is split into tokens wherever its styling changes, so one of
-   // its tokens can be just ')' or '{'.
    function isComment(token)
    {
       return /\bcomment\b/.test(token.type);
    }
 
-   // The value of a token, for matching brackets with the token the search
-   // started from: code pairs with code, and text in comments with text in
-   // comments, so that '(' in code is not closed by a ')' in a comment.
-   function valueGetter(start)
+   // The value of a token, for matching it as code. A comment is split into
+   // tokens wherever its styling changes, so one of its tokens can be just
+   // ')' or '{'; that is text, and neither is a bracket nor pairs with one.
+   function codeValue(token)
    {
-      var inComment = isComment(start);
-      return function(token) {
-         return isComment(token) === inComment ? token.value : null;
-      };
+      return isComment(token) ? null : token.value;
    }
 
    function $moveToMatchingToken(cursor, getter, mover, lhs, rhs)
@@ -428,10 +423,10 @@ var Range = require("ace/range").Range;
    this.fwdToMatchingToken = function()
    {
       var token = this.getCurrentToken();
-      if (isOpeningBracket(token.value, true)) {
+      if (!isComment(token) && isOpeningBracket(token.value, true)) {
          return $moveToMatchingToken(
                this,
-               valueGetter(token),
+               codeValue,
                this.moveToNextToken,
                token.value,
                getComplement(token.value)
@@ -452,10 +447,10 @@ var Range = require("ace/range").Range;
    this.bwdToMatchingToken = function()
    {
       var token = this.getCurrentToken();
-      if (isClosingBracket(token.value, true)) {
+      if (!isComment(token) && isClosingBracket(token.value, true)) {
          return $moveToMatchingToken(
                this,
-               valueGetter(token),
+               codeValue,
                this.moveToPreviousToken,
                token.value,
                getComplement(token.value)
@@ -483,7 +478,7 @@ var Range = require("ace/range").Range;
             continue;
 
          var token = this.getCurrentToken();
-         if (token.value === value && !isComment(token))
+         if (codeValue(token) === value)
             return true;
 
       } while (this.moveToPreviousToken());
@@ -501,7 +496,7 @@ var Range = require("ace/range").Range;
             continue;
 
          var token = this.getCurrentToken();
-         if (token.value === value && !isComment(token))
+         if (codeValue(token) === value)
             return true;
 
       } while (this.moveToNextToken());

@@ -732,8 +732,34 @@ check("a search for a value finds one", it.findTokenValueBwd("(", true), true);
 check("the value found is not in a comment", where(it), "0:3");
 
 it = iteratorAt(styledCall, 4, "(");
-check("an opening bracket in a comment has a match", it.fwdToMatchingToken(), true);
-check("its match is the closing bracket in that comment", where(it), "4:13");
+check("a bracket in a comment is text, with no match", it.fwdToMatchingToken(), false);
+
+// Brackets in two comments must not pair up across the code between them.
+var styledBody = makeSession([
+  "# **see**(",
+  "f <- function() {",
+  "  g(x) # **done**)",
+  "  y",
+  "}"
+].join("\n"));
+
+check("the comments' brackets are tokens of their own",
+      [styledBody.getTokens(0), styledBody.getTokens(2)].map(function(tokens) {
+        return tokens[tokens.length - 1].value;
+      }).join(""),
+      "()");
+
+it = iteratorAt(styledBody, 2, ")");
+it.stepForward();
+while (it.getCurrentToken().value !== ")")
+  it.stepForward();
+check("a closing bracket in a comment has no match", it.bwdToMatchingToken(), false);
+
+it = iteratorAt(styledBody, 3, "y");
+check("a search skipping matched pairs finds the enclosing brace",
+      it.findTokenValueBwd("{", true),
+      true);
+check("the brace found is the function's", where(it), "1:16");
 
 document.getElementById("passed").textContent = passed;
 document.getElementById("failed").textContent = failed;

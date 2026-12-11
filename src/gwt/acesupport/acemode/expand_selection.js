@@ -293,7 +293,8 @@ var Utils = require("mode/utils");
             isMatching =
                Utils.isOpeningBracket(lhsToken.value) &&
                Utils.getComplement(lhsToken.value) === rhsToken.value &&
-               Utils.isCommentToken(lhsToken) === Utils.isCommentToken(rhsToken);
+               !Utils.isCommentToken(lhsToken) &&
+               !Utils.isCommentToken(rhsToken);
          }
 
          if (isMatching)
