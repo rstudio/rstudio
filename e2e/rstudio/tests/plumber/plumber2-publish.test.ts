@@ -20,6 +20,7 @@ import { executeInConsoleChecked } from '@pages/console_pane.page';
 import {
   CANCEL_BTN,
   CONFIRM_BTN,
+  YES_BTN,
   dismissBlockingModals,
   installDepIfPrompted,
 } from '@pages/modals.page';
@@ -158,7 +159,11 @@ test.describe('plumber2 publishing (#16529)', () => {
     await expect(sourceActions.sourcePane.publishBtn).toBeVisible({ timeout: 10000 });
     await sourceActions.sourcePane.publishBtn.click();
 
-    // An rsconnect older than the IDE asks for is offered an update first.
+    // An rsconnect older than the IDE asks for is offered an update first, sometimes slowly.
+    await page
+      .locator(`${YES_BTN}:visible, ${NOT_PUBLISHABLE_DIALOG}:visible`)
+      .first()
+      .waitFor({ timeout: 30000 });
     await installDepIfPrompted(page);
 
     const dialog = page.locator(NOT_PUBLISHABLE_DIALOG);
