@@ -4,7 +4,7 @@
 // are otherwise left to whatever else has them; for the italic one, that is
 // Reindent Lines.
 
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { SourcePaneActions } from '@actions/source_pane.actions';
@@ -55,6 +55,13 @@ test.describe('Markdown styles in R comments', () => {
     const bold = page.locator('.ace_editor .ace_comment.ace_md_bold', { hasText: 'bold' });
     await expect(bold).toHaveCount(1);
     await expect(bold).toHaveCSS('font-weight', '700');
+
+    // Bold text is drawn in the editor's text colour, not the comment's.
+    const colorOf = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).color);
+    const textColor = await colorOf(page.locator('.ace_editor:has(.ace_md_bold)'));
+    const commentColor = await colorOf(page.locator('.ace_editor .ace_comment', { hasText: 'a plain comment' }));
+    expect(commentColor).not.toBe(textColor);
+    await expect.poll(() => colorOf(bold)).toBe(textColor);
 
     const italic = page.locator('.ace_editor .ace_comment.ace_md_italic', { hasText: 'italic' });
     await expect(italic).toHaveCount(1);
