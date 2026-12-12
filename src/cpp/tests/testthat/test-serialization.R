@@ -243,3 +243,65 @@ test_that("the object explorer's cache survives a suspend", {
    .rs.explorer.restoreCache(cacheDir)
    expect_identical(cache[[id]], object)
 })
+
+test_that("a workspace of objects of many kinds comes back as R's serialization has it", {
+   file <- tempfile()
+   on.exit(unlink(file), add = TRUE)
+
+   # Made in the workspace, as a session's objects are made in the global
+   # environment, so that the closures and formulas among them hold it and
+   # not a frame of this test. Its parent is one that is written by name.
+   env <- new.env(parent = globalenv())
+   evalq(envir = env, {
+      fit <- lm(mpg ~ wt + factor(cyl), data = mtcars)
+      logistic <- glm(am ~ wt, data = mtcars, family = binomial)
+      curve <- nls(mpg ~ a * exp(b * wt), data = mtcars, start = list(a = 40, b = -0.3))
+      counts <- rpois(50, 3)
+      likelihood <- stats4::mle(function(lambda = 1) -sum(dpois(counts, lambda, log = TRUE)))
+      series <- ts(1:24, start = c(2020, 1), frequency = 12)
+      frame <- data.frame(id = 1:3, when = as.Date("2024-01-01") + 0:2, kind = factor(c("a", "b", "a")))
+      frame$nested <- list(1, "a", NULL)
+      local <- as.POSIXlt("2024-01-01 12:00:00", tz = "America/Vancouver")
+      strings <- c("ascii", "caf\u00e9", "\u65e5\u672c\u8a9e", NA)
+      latin1 <- iconv("caf\u00e9", "UTF-8", "latin1")
+      sequence <- 1:1e6
+      call <- quote(if (a > b) f(a, b = 1)[[2]] else NULL)
+      compiled <- compiler::cmpfun(function(x, ...) { y <- x + 1; y * 2 })
+      counter <- local({ n <- 0; function() { n <<- n + 1; n } })
+      generator <- setRefClass("RStudioTestAccount", fields = list(balance = "numeric"), where = environment())
+      account <- generator$new(balance = 10)
+   })
+
+   if (requireNamespace("Matrix", quietly = TRUE))
+      env$sparse <- Matrix::sparseMatrix(i = c(1, 3, 5), j = c(2, 4, 6), x = c(1.5, 2.5, 3.5))
+
+   if (requireNamespace("S7", quietly = TRUE))
+   {
+      evalq(envir = env, {
+         Point <- S7::new_class("RStudioTestPoint", properties = list(x = S7::class_double, y = S7::class_double))
+         point <- Point(x = 1, y = 2)
+      })
+   }
+
+   # Read as one object, the workspace has its names in the order they had,
+   # which what R writes of it goes by. Not expect_identical(), which would
+   # print megabytes of bytes that differ.
+   .rs.saveObject(env, file)
+   expect_true(.rs.rws.isRwsFile(file))
+   expect_true(identical(serialize(.rs.readObject(file), NULL), serialize(env, NULL)))
+
+   # loaded as a session's workspace is, its objects work as they did
+   .rs.saveEnvironment(env, file)
+   loaded <- new.env(parent = globalenv())
+   names <- .rs.loadEnvironment(file, loaded)
+   expect_setequal(names, ls(env, all.names = TRUE))
+
+   newdata <- data.frame(wt = c(2, 3, 4), cyl = c(4, 6, 8))
+   expect_identical(predict(loaded$fit, newdata), predict(env$fit, newdata))
+   expect_identical(predict(loaded$curve, newdata), predict(env$curve, newdata))
+   expect_identical(stats4::coef(loaded$likelihood), stats4::coef(env$likelihood))
+   expect_identical(loaded$compiled(1), 4)
+   expect_identical(loaded$counter(), 1)
+   expect_identical(loaded$account$balance, 10)
+   expect_identical(environment(formula(loaded$fit)), loaded)
+})
