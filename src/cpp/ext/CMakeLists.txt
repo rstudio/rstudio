@@ -459,6 +459,22 @@ dependency(RAPIDJSON
 )
 
 
+# rws
+# CUSTOM TRUE: rws builds against R, which is located after this directory is
+# processed, so its target is added from src/cpp/r.
+dependency(RWS
+   DEPNAME    "rws"
+   COMMENT    "Fast, sharing-preserving serialization of R workspaces."
+   VERSION    "0.1.0"
+   REPOSITORY "https://github.com/kevinushey/rws"
+   REVISION   "ee1656669008dbd35af163c38a9b5a79226f7cd5" # pragma: allowlist secret
+   LICENSE    "MIT AND BSD-3-Clause"
+   LICENSE_PATH "LICENSE,inst/COPYRIGHTS"
+   CUSTOM     TRUE
+   ALWAYS_FETCH TRUE
+)
+
+
 # tl-expected
 dependency(TL_EXPECTED
    DEPNAME    "tl::expected"
@@ -589,6 +605,7 @@ fetch(
    libgit2               LIBGIT2
    hunspell              HUNSPELL
    RapidJSON             RAPIDJSON
+   rws                   RWS
    tl-expected           TL_EXPECTED
    utf8cpp               UTFCPP
    websocketpp           WEBSOCKETPP

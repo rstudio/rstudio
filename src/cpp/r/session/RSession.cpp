@@ -41,6 +41,7 @@
 #include <r/RInterface.hpp>
 #include <r/ROptions.hpp>
 #include <r/RRoutines.hpp>
+#include <r/RSerialization.hpp>
 #include <r/RSourceManager.hpp>
 #include <r/RUtil.hpp>
 #include <r/session/RSessionState.hpp>
@@ -396,6 +397,7 @@ Error run(const ROptions& options, const RCallbacks& callbacks)
    RS_REGISTER_CALL_METHOD(rs_completeUrl);
    RS_REGISTER_CALL_METHOD(rs_GEcopyDisplayList, 1);
    RS_REGISTER_CALL_METHOD(rs_GEplayDisplayList, 0);
+   r::serialization::initialize();
 
    // run R
 

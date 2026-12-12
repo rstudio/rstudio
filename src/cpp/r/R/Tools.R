@@ -457,18 +457,160 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
    package_version(v)
 })
 
-# save an environment to a file
-.rs.addFunction("saveEnvironment", function(env, filename)
+#' Is rws Enabled?
+#'
+#' RStudio saves the workspace of a suspended session, and other R objects
+#' that it reads back itself, with rws (<https://github.com/kevinushey/rws>),
+#' which writes an object once however many others share it and restores it
+#' still shared. The files are RStudio's own, and are not read by R's `load()`
+#' or `readRDS()`.
+#'
+#' Set the `rstudio.rws.enabled` option to `FALSE` to write those files with
+#' `save()` and `saveRDS()` again, for instance while sessions that an older
+#' version of RStudio will resume are still being suspended. R's own
+#' serialization is also used under a version of R that rws does not support.
+#' Whatever is in use when a file is written, either format can be read back.
+#'
+#' @return `TRUE` if files are written with rws.
+.rs.addFunction("rws.enabled", function()
 {
-   # suppress warnings emitted here, as they are not actionable
-   # by the user (and seem to be harmless)
-   suppressWarnings(
-      save(list = ls(envir = env, all.names = TRUE),
-           file = filename,
-           envir = env)
-   )
+   !identical(getOption("rstudio.rws.enabled"), FALSE) &&
+      .Call("rs_rwsAvailable", PACKAGE = "(embedding)")
+})
+
+#' Is a File Written by rws?
+#'
+#' @param filename The path to a file that exists.
+#' @return `TRUE` if the file starts with the signature of the rws format.
+.rs.addFunction("rws.isRwsFile", function(filename)
+{
+   signature <- as.raw(c(0x89, 0x52, 0x57, 0x53, 0x0d, 0x0a, 0x1a, 0x0a))
+   identical(readBin(filename, what = "raw", n = length(signature)), signature)
+})
+
+#' Should rws Compress?
+#'
+#' rws compresses where `save()` or `save.image()` would have, so that the
+#' options which already control that (set in ServerOptions.R, by
+#' `.rs.disableSaveCompression()`, or by an administrator) keep their meaning.
+#'
+#' @param defaults The option holding the defaults of the function that rws
+#'   stands in for: `"save.defaults"` or `"save.image.defaults"`.
+#' @return `TRUE` unless the option turns compression off.
+.rs.addFunction("rws.compress", function(defaults = "save.defaults")
+{
+   compress <- getOption(defaults)[["compress"]]
+   !identical(compress, FALSE)
+})
+
+#' Save an Environment
+#'
+#' Save every binding of an environment to a file that
+#' `.rs.loadEnvironment()` reads back.
+#'
+#' @param env The environment to save.
+#' @param filename The path of the file to write.
+#' @param defaults Passed to `.rs.rws.compress()`.
+.rs.addFunction("saveEnvironment", function(env, filename, defaults = "save.defaults")
+{
+   if (.rs.rws.enabled())
+   {
+      .Call(
+         "rs_rwsSave",
+         env,
+         path.expand(filename),
+         .rs.rws.compress(defaults),
+         PACKAGE = "(embedding)"
+      )
+   }
+   else
+   {
+      # suppress warnings emitted here, as they are not actionable
+      # by the user (and seem to be harmless)
+      suppressWarnings(
+         save(list = ls(envir = env, all.names = TRUE),
+              file = filename,
+              envir = env)
+      )
+   }
 
    invisible (NULL)
+})
+
+#' Load an Environment
+#'
+#' Load the bindings saved by `.rs.saveEnvironment()`, or by `save()`, which
+#' is what earlier versions of RStudio wrote the same files with.
+#'
+#' @param filename The path of the file to read.
+#' @param env The environment to load into.
+#' @return The names of the bindings that were loaded, invisibly.
+.rs.addFunction("loadEnvironment", function(filename, env)
+{
+   if (.rs.rws.isRwsFile(filename))
+      loaded <- .Call("rs_rwsLoad", path.expand(filename), env, PACKAGE = "(embedding)")
+   else
+      loaded <- load(filename, envir = env)
+
+   invisible(loaded)
+})
+
+#' Save the Global Environment
+#'
+#' Save the workspace of a session that is being suspended.
+#'
+#' @param filename The path of the file to write.
+.rs.addFunction("saveGlobalEnvironment", function(filename)
+{
+   # without rws, save as R itself saves the workspace when it quits
+   # (R_SaveGlobalEnvToFile)
+   if (.rs.rws.enabled())
+      .rs.saveEnvironment(globalenv(), filename, defaults = "save.image.defaults")
+   else
+      eval(call("sys.save.image", filename), envir = globalenv())
+
+   invisible(NULL)
+})
+
+#' Save an Object
+#'
+#' Save a single object to a file that `.rs.readObject()` reads back.
+#'
+#' @param object The object to save.
+#' @param filename The path of the file to write.
+.rs.addFunction("saveObject", function(object, filename)
+{
+   if (.rs.rws.enabled())
+   {
+      .Call(
+         "rs_rwsWrite",
+         object,
+         path.expand(filename),
+         .rs.rws.compress(),
+         PACKAGE = "(embedding)"
+      )
+   }
+   else
+   {
+      saveRDS(object, file = filename)
+   }
+
+   invisible(NULL)
+})
+
+#' Read an Object
+#'
+#' Read an object saved by `.rs.saveObject()`, or by `saveRDS()`, which is
+#' what earlier versions of RStudio wrote the same files with.
+#'
+#' @param filename The path of the file to read.
+#' @return The object.
+.rs.addFunction("readObject", function(filename)
+{
+   if (.rs.rws.isRwsFile(filename))
+      .Call("rs_rwsRead", path.expand(filename), PACKAGE = "(embedding)")
+   else
+      readRDS(filename)
 })
 
 .rs.addFunction("disableSaveCompression", function()
@@ -483,7 +625,7 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
       stop(gettextf("file '%s' not found", filename), domain = NA)
 
    .Internal(attach(NULL, pos, name))
-   load(filename, envir = as.environment(pos))
+   .rs.loadEnvironment(filename, as.environment(pos))
 
    invisible (NULL)
 })
