@@ -97,6 +97,10 @@ on:
         description: "Optional Playwright --grep-invert pattern to skip tests by title. Empty by default (runs all tests)."
         type: string
         default: ""
+      allow_r_install:
+        description: "Also run the tests that download and install a build of R (PW_ALLOW_R_INSTALL). Off by default."
+        type: boolean
+        default: false
       rstudio_extra_args:
         description: "Optional extra args passed to RStudio Desktop on launch (space-separated). Maps to PW_RSTUDIO_EXTRA_ARGS. Set to '--no-sandbox' if the in-container Chromium sandbox won't initialize."
         type: string
@@ -153,6 +157,9 @@ on:
       grep_invert:
         type: string
         default: ""
+      allow_r_install:
+        type: boolean
+        default: false
       rstudio_extra_args:
         type: string
         default: ""
@@ -944,6 +951,7 @@ jobs:
           # unprivileged user namespaces, pass '--no-sandbox' via
           # rstudio_extra_args as a fallback rather than changing the flow.
           PW_RSTUDIO_EXTRA_ARGS: ${{ inputs.rstudio_extra_args }}
+          PW_ALLOW_R_INSTALL: ${{ inputs.allow_r_install && '1' || '' }}
           # Relative to this step's working-directory, so it resolves the same
           # inside a container as on a bare runner -- github.workspace would be
           # the host path, which the container doesn't share. Empty (not set)

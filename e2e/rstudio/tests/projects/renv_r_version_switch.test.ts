@@ -25,6 +25,9 @@ const LAUNCH_AGENT = "io.r-lib.rig.rstudio-which-r";
 // the first from a series not installed on this machine is used.
 const INSTALL_CANDIDATES = ["4.4.3", "4.3.3", "4.2.3"];
 
+// The same, for Windows on ARM, where only these have ARM64 builds.
+const INSTALL_CANDIDATES_WINDOWS_ARM64 = ["4.6.2", "4.5.3", "4.4.3"];
+
 function pathExists(path: string): boolean {
   try {
     lstatSync(path);
@@ -417,6 +420,54 @@ test.describe("renv lockfile R version", { tag: ["@desktop_only"] }, () => {
           launchdEnv(whichRBefore ? ["setenv", "RSTUDIO_WHICH_R", whichRBefore] : ["unsetenv", "RSTUDIO_WHICH_R"]);
       }
     }
+  });
+
+  // The Install R dialog installs a missing R and the session restarts under
+  // it, on every platform. Downloads and installs R, so it runs only on request.
+  test("installs a missing R from the Install R dialog", async ({ rstudioPage: page }) => {
+    test.setTimeout(900000);
+    test.skip(!process.env.PW_ALLOW_R_INSTALL, "downloads and installs a build of R; set PW_ALLOW_R_INSTALL=1 to allow");
+
+    const current = (await getVersion(page)).r;
+    const arch = await captureResult(page, 'R.version$arch');
+    const candidates =
+      process.platform === "win32" && arch === "aarch64" ? INSTALL_CANDIDATES_WINDOWS_ARM64 : INSTALL_CANDIDATES;
+    const known = (await captureResult(page, 'paste(.rs.rInstallations.cached(refresh = TRUE)$version, collapse = ",")'))
+      .split(",")
+      .filter(Boolean);
+    const series = new Set([current, ...known].map(majorMinor));
+    const target = candidates.find((version) => !series.has(majorMinor(version)));
+    test.skip(!target, "every candidate series of R is already installed");
+
+    await openProjectRequestingR(page, `${sandbox.dir.replace(/\\/g, "/")}/renv-r-install-dialog`, target!);
+    const installButton = page
+      .locator(CONSOLE_PANE)
+      .getByRole("button", { name: `Install and Switch to R ${target}`, exact: true });
+    await expect(installButton).toBeVisible({ timeout: 60000 });
+    originalR ||= await captureResult(page, SESSION_R);
+
+    await installButton.click();
+    const dialog = page.getByRole("dialog", { name: `Install R ${target}`, exact: true });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: `Install and Switch to R ${target}`, exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    const failure = page.getByText(`Installation of R ${target} failed`);
+    await expect
+      .poll(
+        async () => {
+          if (await failure.count()) throw new Error(await failure.first().innerText());
+          return (await getVersion(page).catch(() => ({ r: "" }))).r;
+        },
+        { timeout: 600000, intervals: [5000], message: `R ${target} is not running after 10 minutes` },
+      )
+      .toBe(target!);
+    await waitForSessionRestart(page);
+
+    // the new R is the same build (ARM64 or x64) as the one it replaced, and
+    // the session's own child processes run it too
+    expect(await captureResult(page, 'R.version$arch')).toBe(arch);
+    expect(await captureResult(page, CHILD_R_VERSION)).toBe(target!);
   });
 });
 

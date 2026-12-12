@@ -40,6 +40,10 @@ on:
         description: "Optional Playwright --grep-invert pattern to skip tests by title."
         type: string
         default: ""
+      allow_r_install:
+        description: "Also run the tests that download and install a build of R (PW_ALLOW_R_INSTALL). Off by default."
+        type: boolean
+        default: false
       rstudio_extra_args:
         description: "Optional extra args passed to RStudio Desktop on launch (space-separated). Maps to PW_RSTUDIO_EXTRA_ARGS."
         type: string
@@ -90,6 +94,9 @@ on:
       grep_invert:
         type: string
         default: ""
+      allow_r_install:
+        type: boolean
+        default: false
       rstudio_extra_args:
         type: string
         default: ""
@@ -868,6 +875,7 @@ jobs:
           PW_TEST_SELECTOR: ${{ inputs.test_selector }}
           PW_TEST_IGNORE: ${{ inputs.test_ignore }}
           PW_RSTUDIO_EXTRA_ARGS: ${{ inputs.rstudio_extra_args }}
+          PW_ALLOW_R_INSTALL: ${{ inputs.allow_r_install && '1' || '' }}
           # Relative to this step's working-directory. Empty (not set) unless
           # this run opted in, leaving the fixture's default prefs alone.
           PW_RSTUDIO_PREFS_OVERRIDE: ${{ inputs.posit_assistant_test_manifest && '.prefs.local.json' || '' }}
