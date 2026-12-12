@@ -70,6 +70,7 @@ public:
    const std::string& handlerPrefix() const override { return handlerPrefix_; }
    void setHandlerPrefix(const std::string& prefix) override { handlerPrefix_ = prefix; }
    boost::asio::io_context::strand& getStrand() override { return *pStrand_; }
+   boost::shared_ptr<boost::asio::io_context::strand> sharedStrand() override { return pStrand_; }
 
    // Socket
    void asyncReadSome(boost::asio::mutable_buffer, Socket::Handler) override {}
@@ -91,7 +92,7 @@ private:
    boost::any data_;
    std::string username_;
    std::string handlerPrefix_;
-   boost::asio::io_context::strand* pStrand_ = nullptr;
+   boost::shared_ptr<boost::asio::io_context::strand> pStrand_;
 };
 
 // The downstream (session) client. setConnectHandler() decides, per the

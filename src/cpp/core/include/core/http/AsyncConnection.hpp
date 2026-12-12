@@ -19,6 +19,7 @@
 #include <boost/any.hpp>
 #include <boost/shared_ptr.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/io_context_strand.hpp>
 
 #include <core/http/Response.hpp>
 #include <core/http/Socket.hpp>
@@ -115,6 +116,11 @@ public:
    virtual void setHandlerPrefix(const std::string& prefix) = 0;
 
    virtual boost::asio::io_context::strand& getStrand() = 0;
+
+   // The same strand, shared: a client handed it with IAsyncClient::setSharedStrand()
+   // keeps it alive after the connection is gone, while its own operations still
+   // complete through it.
+   virtual boost::shared_ptr<boost::asio::io_context::strand> sharedStrand() = 0;
 };
 
 } // namespace http
