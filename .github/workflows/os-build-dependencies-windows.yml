@@ -14,6 +14,9 @@
 #
 #   s3://rstudio-buildtools/Boost/boost-<version>-win-msvc<toolset>-arm64.zip
 #
+# With 'check_arm64_setup', it builds nothing: one job checks the ARM64
+# developer setup on a clean runner instead.
+#
 # Prerequisites:
 #
 # - The Boost source archive Boost/boost_<X_Y_Z>.7z must already exist in
@@ -55,6 +58,10 @@ on:
         description: "Upload the ARM64 Boost archive alone (needs arm64; never replaces one already there)"
         type: boolean
         default: false
+      check_arm64_setup:
+        description: "Build nothing; check the ARM64 developer setup on a clean runner (Install-RStudio-Prereqs.ps1, install-dependencies.cmd arm64, make-package.bat arm64)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -62,6 +69,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !inputs.check_arm64_setup }}
     runs-on: windows-2025
     timeout-minutes: 300
 
@@ -197,3 +205,92 @@ jobs:
             --acl public-read --if-none-match '*'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Host "Uploaded s3://rstudio-buildtools/Boost/$zip"
+
+  # The ARM64 developer setup on a clean runner: nothing is restored from a
+  # cache, and the dependencies go to C:\rstudio-tools, outside the checkout.
+  check-arm64-setup:
+    if: ${{ inputs.check_arm64_setup }}
+    runs-on: windows-2025
+    timeout-minutes: 300
+    permissions:
+      contents: read
+
+    env:
+      RSTUDIO_TOOLS_ROOT: C:\rstudio-tools
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # as the end-to-end workflows do: the Electron output can pass 260 characters
+      - name: Enable Windows long paths
+        run: |
+          Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'LongPathsEnabled' -Value 1
+          git config --global core.longpaths true
+
+      # In its own Windows PowerShell, as a developer runs it. It ends with exit
+      # code 0 even when a part of it fails, so the next step checks what it left.
+      - name: Run Install-RStudio-Prereqs.ps1
+        working-directory: ${{ runner.temp }}
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File "%GITHUB_WORKSPACE%\dependencies\windows\Install-RStudio-Prereqs.ps1"
+
+      # The x64 R goes first on the PATH, as in the build image; the vswhere
+      # list shows every Visual Studio, the one the scripts pick first.
+      - name: Check what Install-RStudio-Prereqs.ps1 left
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($f in 'C:\R\R-4.4.0-arm64\bin\R.dll', 'C:\R\R-3.6.3\bin\x64\R.exe') {
+            if (-not (Test-Path $f)) { Write-Error "Install-RStudio-Prereqs.ps1 left no $f"; exit 1 }
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\R\R-3.6.3\bin\x64'
+          & 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe' -products * -sort -property installationPath
+
+      # the folders the end-to-end workflows' builds remove to make room
+      - name: Free disk space
+        run: |
+          foreach ($d in 'C:\Program Files\dotnet', 'C:\Program Files (x86)\Android', 'C:\Program Files\Microsoft SQL Server', 'C:\Android') {
+            if (Test-Path $d) { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue }
+          }
+          Write-Host "Free on C: $([math]::Round((Get-PSDrive -Name C).Free / 1GB, 1)) GB"
+
+      # Three runs: arm64 on the clean machine, arm64 again, then without arm64.
+      # The script does not stop on every failure, so each run's files are checked.
+      - name: Run install-dependencies.cmd (arm64, arm64 again, then without)
+        working-directory: dependencies/windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Test-Path $env:RSTUDIO_TOOLS_ROOT) { Write-Error "$env:RSTUDIO_TOOLS_ROOT is already there: not a clean machine"; exit 1 }
+          $deps = "$env:RSTUDIO_TOOLS_ROOT\dependencies"
+          $expected = @("$deps\common\libclang\*\x86_64\libclang.dll", "$deps\common\libclang\*\arm64\libclang.dll")
+          foreach ($v in 'debug', 'release') {
+            $expected += "$deps\windows\boost-*-$v-static\boost64\lib\cmake\Boost-*\BoostConfig.cmake"
+            $expected += "$deps\windows\boost-*-$v-static\boostarm64\lib\cmake\Boost-*\BoostConfig.cmake"
+            $expected += "$deps\windows\openssl-*\openssl-*-$v-64\lib\libcrypto.lib"
+            $expected += "$deps\windows\openssl-*\openssl-*-$v-arm64\lib\libcrypto.lib"
+            $expected += "$deps\windows\install-soci\sqlite\sqlite3-$v-x64.lib"
+            $expected += "$deps\windows\install-soci\sqlite\sqlite3-$v-arm64.lib"
+          }
+          foreach ($a in 'x64', 'arm64') { $expected += "$deps\windows\install-soci\soci-msvc*\build\$a\lib\Release\libsoci_core_*.lib" }
+          foreach ($arch in 'arm64', 'arm64', '') {
+            Write-Host "::group::install-dependencies.cmd $arch"
+            cmd /d /c "install-dependencies.cmd $arch"
+            $code = $LASTEXITCODE
+            Write-Host "::endgroup::"
+            if ($code -ne 0) { Write-Error "install-dependencies.cmd $arch exited $code"; exit 1 }
+            $missing = @($expected | Where-Object { -not (Test-Path $_) })
+            if ($missing) { Write-Error "After install-dependencies.cmd ${arch}: missing $($missing -join ', ')"; exit 1 }
+          }
+          # none of it may land in the checkout
+          $src = "$env:GITHUB_WORKSPACE\dependencies\windows"
+          if ((Test-Path "$src\boost-*") -or (Test-Path "$src\openssl-*")) { Write-Error "Boost or OpenSSL landed in $src"; exit 1 }
+
+      # LIBR_HOME_ARM64 stays unset: make-package.bat falls back to C:\R\R-4.4.0-arm64
+      - name: Build with make-package.bat arm64
+        working-directory: package/win32
+        shell: cmd
+        run: |
+          if defined LIBR_HOME_ARM64 (echo LIBR_HOME_ARM64 is set & exit /b 1)
+          call make-package.bat nozip arm64 || exit /b 1
+          for %%F in (rsession.exe rsession-utf8.exe rsession.dll) do (
+            if not exist build-arm64\src\cpp\session\%%F (echo No ARM64 %%F was built & exit /b 1)
+          )

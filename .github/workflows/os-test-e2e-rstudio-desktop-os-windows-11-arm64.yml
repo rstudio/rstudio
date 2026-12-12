@@ -74,6 +74,10 @@ on:
         description: "Run only the build job (to seed the rstudio-tools / sccache caches) and skip the e2e job. Only meaningful when build_from_source is true."
         type: boolean
         default: false
+      arm64_unit_tests:
+        description: "Also run the ARM64 rsession's C++ and R unit tests on the ARM64 runner, under ARM64 R 4.4 and 4.6. Only meaningful when build_from_source is true."
+        type: boolean
+        default: false
       post_pr_comment:
         description: "Post test results as a sticky comment on the PR. Pass true only from PR-triggered callers."
         type: boolean
@@ -125,6 +129,9 @@ on:
         type: boolean
         default: false
       build_only:
+        type: boolean
+        default: false
+      arm64_unit_tests:
         type: boolean
         default: false
       post_pr_comment:
@@ -576,6 +583,54 @@ jobs:
             make-package.bat nozip arm64
           )
 
+      # An x64 runner can't run ARM64 programs, so the ARM64 unit tests run on
+      # the ARM64 runner from these copies. The helpers are x64, as installed.
+      - name: Stage the ARM64 unit-test programs
+        if: inputs.arm64_unit_tests == true
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $arm64 = 'package\win32\build-arm64\src\cpp'
+          $x64 = 'package\win32\build\src\cpp'
+          $out = Join-Path $env:RUNNER_TEMP 'arm64-unit-tests'
+          $copies = [ordered]@{
+            "$arm64\core\rstudio-core-tests.exe"               = 'core'
+            "$arm64\shared_core\rstudio-shared-core-tests.exe" = 'shared_core'
+            "$arm64\session\rsession.exe"                      = 'session'
+            "$arm64\session\rsession.exe.manifest"             = 'session'
+            "$arm64\session\rsession.dll"                      = 'session'
+            "$arm64\session\modules\R"                         = 'session\modules'
+            "$x64\session\postback\rpostback.exe"              = 'x64'
+            "$x64\session\consoleio\consoleio.exe"             = 'x64'
+          }
+          foreach ($from in $copies.Keys) {
+            if (-not (Test-Path $from)) {
+              Write-Error "Missing $from"
+              exit 1
+            }
+            $to = Join-Path $out $copies[$from]
+            New-Item -ItemType Directory -Force -Path $to | Out-Null
+            Copy-Item -Path $from -Destination $to -Recurse
+          }
+          # only the libclang versions that have an ARM64 build
+          $libclang = Join-Path $env:RSTUDIO_TOOLS_ROOT 'dependencies\common\libclang'
+          $versions = Get-ChildItem $libclang -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'arm64') }
+          if (-not $versions) {
+            Write-Error "No ARM64 libclang under $libclang"
+            exit 1
+          }
+          foreach ($v in $versions) {
+            Copy-Item -Path $v.FullName -Destination (Join-Path $out "libclang\$($v.Name)") -Recurse
+          }
+          Get-ChildItem $out -Recurse -File | ForEach-Object { Write-Host $_.FullName.Substring($out.Length + 1) }
+
+      - name: Upload the ARM64 unit-test programs
+        if: inputs.arm64_unit_tests == true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rstudio-arm64-unit-tests
+          path: ${{ runner.temp }}\arm64-unit-tests
+          retention-days: 7
+
       # Drop what no later build reads before saving the tools cache (~1 GB of
       # a ~2.1 GB entry; see the action for what goes). The Windows Server
       # 2025 workflow runs the same action. Same condition as the save below; a failed trim only means a larger entry.
@@ -653,6 +708,132 @@ jobs:
           name: rstudio-app-windows-x64-for-arm64-test
           path: RStudio-installer.exe
           retention-days: 7
+
+  # Runs the ARM64 rsession's C++ and R unit tests on an ARM64 machine, from
+  # the programs the build job cross-compiled. Does what rstudio-tests.bat
+  # does, which the ARM64 build doesn't generate. Off by default.
+  arm64-unit-tests:
+    needs: build
+    if: inputs.arm64_unit_tests == true && needs.build.result == 'success'
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        r-version: ['4.4.0', '4.6.2']
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      R_LIBS_USER: ${{ github.workspace }}\R-libs
+      NO_COLOR: '1'
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Install R
+        id: install-r
+        uses: ./.github/actions/os-install-r-windows
+        with:
+          r-version: ${{ matrix.r-version }}
+          arch: arm64
+
+      - name: Download the ARM64 unit-test programs
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: rstudio-arm64-unit-tests
+          path: ${{ runner.temp }}\arm64-unit-tests
+
+      # dependencies/common/install-packages' list, plus renv for test-renv.R.
+      # Package Manager has no Windows ARM64 binaries.
+      - name: Install the R tests' packages
+        env:
+          R_HOME_DIR: ${{ steps.install-r.outputs.r-home }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path $env:R_LIBS_USER | Out-Null
+          $packages = "c('digest', 'purrr', 'rmarkdown', 'S7', 'testthat', 'xml2', 'yaml', 'renv')"
+          & "$env:R_HOME_DIR\bin\Rscript.exe" -e "install.packages($packages, repos = 'https://cran.r-universe.dev'); stopifnot(all(sapply($packages, requireNamespace, quietly = TRUE)))"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # What rdesktop-dev.conf and rstudio-tests.bat would set, with this
+      # runner's paths; the ARM64 build's paths are baked in for its own machine.
+      - name: Set up the session's config and environment
+        id: setup
+        env:
+          R_HOME_DIR: ${{ steps.install-r.outputs.r-home }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_WORKSPACE -replace '\\', '/'
+          $tests = (Join-Path $env:RUNNER_TEMP 'arm64-unit-tests') -replace '\\', '/'
+          $conf = @(
+            'program-mode=desktop'
+            'r-auto-reload-source=1'
+            "r-core-source=$repo/src/cpp/r/R"
+            "r-modules-source=$tests/session/modules/R"
+            "r-resources-path=$repo/src/cpp/session/resources"
+            "external-rpostback-path=$tests/x64/rpostback.exe"
+            "external-consoleio-path=$tests/x64/consoleio.exe"
+            "external-libclang-path=$tests/libclang"
+          )
+          Set-Content -Path "$tests/rdesktop-dev.conf" -Value $conf -Encoding ascii
+          @(
+            "TESTS_DIR=$tests"
+            "R_HOME=$env:R_HOME_DIR"
+            "R_DOC_DIR=$env:R_HOME_DIR\doc"
+            "R_LIB_DIR=$env:R_HOME_DIR\lib"
+            'RSTUDIO_TESTS_HELPER=1'
+          ) | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "$env:R_HOME_DIR\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: C++ tests (core)
+        run: |
+          $failed = $false
+          foreach ($exe in 'core/rstudio-core-tests.exe', 'shared_core/rstudio-shared-core-tests.exe') {
+            Write-Host "Running $exe"
+            & "$env:TESTS_DIR/$exe"
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+          }
+          if ($failed) { exit 1 }
+
+      # Each scope gets fresh data and config folders, as rstudio-tests.bat
+      # gives it; the client-state folder keeps startup from migrating state.
+      - name: C++ tests (rsession)
+        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP "rstudio-tests-$([guid]::NewGuid())"
+          New-Item -ItemType Directory -Force -Path "$tmp\data\client-state", "$tmp\config" | Out-Null
+          $env:RSTUDIO_DATA_HOME = "$tmp\data"
+          $env:RSTUDIO_CONFIG_HOME = "$tmp\config"
+          & "$env:TESTS_DIR/session/rsession.exe" --run-tests "--config-file=$env:TESTS_DIR/rdesktop-dev.conf" --www-port=0
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # A missing or empty failures log means the R tests crashed.
+      - name: R tests
+        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP "rstudio-tests-$([guid]::NewGuid())"
+          New-Item -ItemType Directory -Force -Path "$tmp\data\client-state", "$tmp\config" | Out-Null
+          $env:RSTUDIO_DATA_HOME = "$tmp\data"
+          $env:RSTUDIO_CONFIG_HOME = "$tmp\config"
+          $repo = $env:GITHUB_WORKSPACE -replace '\\', '/'
+          $env:TESTTHAT_TESTS_DIR = "$repo/src/cpp/tests/testthat"
+          $env:TESTTHAT_OUTPUT_DIR = $env:TESTS_DIR
+          $failLog = "$env:TESTS_DIR/testthat-failures.log"
+          Remove-Item $failLog -ErrorAction SilentlyContinue
+          & "$env:TESTS_DIR/session/rsession.exe" --run-script "source('$repo/src/cpp/tests/testthat/run-tests.R'); runTests()" "--config-file=$env:TESTS_DIR/rdesktop-dev.conf" --www-port=0
+          $code = $LASTEXITCODE
+          $failures = if (Test-Path $failLog) { (Get-Content $failLog -TotalCount 1) } else { '' }
+          if (-not $failures) {
+            Write-Error "testthat-failures.log missing or empty (the R tests likely crashed)"
+            exit 1
+          }
+          if ($failures -ne '0' -or $code -ne 0) {
+            Write-Error "testthat reported $failures failure(s); rsession exited $code"
+            exit 1
+          }
 
   # Reads the Windows shard count from .github/e2e/shards.json and republishes
   # it as job outputs: the e2e job's strategy.matrix cannot read a file or an
