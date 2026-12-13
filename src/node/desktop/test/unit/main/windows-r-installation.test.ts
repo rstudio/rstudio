@@ -81,14 +81,18 @@ describe('windows-r-installation', () => {
     assert.isTrue(arm64SessionAvailableWin32());
 
     // a build made without arm64
-    noteArm64SessionWin32(session, 'win32');
+    noteArm64SessionWin32(session, 'win32', () => true);
     assert.isFalse(arm64SessionAvailableWin32());
 
-    // a build made with arm64
+    // a build made with arm64, on an ARM64 machine
     mkdirSync(join(bin, 'arm64'));
     writeFileSync(join(bin, 'arm64', 'rsession.exe'), fakePeImage(kArm64));
-    noteArm64SessionWin32(session, 'win32');
+    noteArm64SessionWin32(session, 'win32', () => true);
     assert.isTrue(arm64SessionAvailableWin32());
+
+    // the same build on an x64 machine, which can't run its ARM64 rsession
+    noteArm64SessionWin32(session, 'win32', () => false);
+    assert.isFalse(arm64SessionAvailableWin32());
   });
 
   it('never runs an ARM64 R from bin when there is no ARM64 rsession', () => {

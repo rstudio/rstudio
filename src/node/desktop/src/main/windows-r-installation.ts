@@ -20,8 +20,8 @@ import { logger } from '../core/logger';
 import { readPeMachine } from '../core/pe';
 import { kWindowsRExe } from '../ui/utils';
 
-// whether this RStudio can start an ARM64 rsession; set at startup
-// (application.ts), and true until then so that nothing is hidden by default
+// whether this RStudio can start an ARM64 rsession on this machine; set at
+// startup (application.ts), and true until then so that nothing is hidden by default
 let arm64SessionAvailable = true;
 
 /**
@@ -47,17 +47,23 @@ export function setArm64SessionAvailableWin32(available: boolean): void {
 
 /**
  * At startup, on Windows: records whether this RStudio, whose rsession is
- * `sessionPath`, has an ARM64 rsession. A build made without arm64 has none.
+ * `sessionPath`, can start an ARM64 rsession here. A build made without arm64
+ * has none, and an x64 machine can't run the one a build made with arm64 has.
  */
-export function noteArm64SessionWin32(sessionPath: string, platform = process.platform): void {
+export function noteArm64SessionWin32(
+  sessionPath: string,
+  platform = process.platform,
+  arm64Machine: () => boolean = isArm64MachineWin32,
+): void {
   if (platform === 'win32') {
-    setArm64SessionAvailableWin32(hasArm64SessionWin32(sessionPath));
+    setArm64SessionAvailableWin32(hasArm64SessionWin32(sessionPath) && arm64Machine());
   }
 }
 
 /**
- * Whether this RStudio can start an ARM64 rsession. Without one, an R built
- * only for ARM64 is neither offered nor picked: its session couldn't start.
+ * Whether this RStudio can start an ARM64 rsession on this machine. Without
+ * one, an R built only for ARM64 is neither offered nor picked: its session
+ * couldn't start.
  */
 export function arm64SessionAvailableWin32(): boolean {
   return arm64SessionAvailable;
