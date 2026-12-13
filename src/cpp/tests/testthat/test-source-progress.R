@@ -59,7 +59,7 @@ test_that("sections in source are emitted as status", {
    expect_equal("Compute", output[["section"]])
 })
 
-test_that("environment import/export works", {
+test_that("a job can import a legacy workspace and export it with rws", {
    # create a new environment with a couple of values
    inputEnv <- new.env(parent = emptyenv())
    assign("x", 1, envir = inputEnv)
@@ -81,8 +81,9 @@ test_that("environment import/export works", {
                       exportRdata = outputRdata)
 
    # load results into a new environment
+   expect_true(.rs.rws.isRwsFile(outputRdata))
    outputEnv <- new.env(parent = emptyenv())
-   load(file = outputRdata, envir = outputEnv)
+   .rs.loadEnvironment(outputRdata, outputEnv)
 
    # validate results
    expect_equal(3, get("z", envir = outputEnv))

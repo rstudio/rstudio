@@ -63,7 +63,7 @@ else()
 
 endif()
 
-# Combine the x86_64 and arm64 builds of diagnostics and rpostback into
+# Combine the x86_64 and arm64 builds of the tools and the job module into
 # universal binaries. This runs only for universal builds: the primary build is
 # x86_64 (so the binaries already installed under bin/ are the x86_64 slices)
 # and a separate arm64 build has been produced. lipo cannot merge two inputs of
@@ -71,12 +71,14 @@ endif()
 # hence gating on RSTUDIO_UNIVERSAL_BUILD, not on file existence alone.
 if("@RSTUDIO_UNIVERSAL_BUILD@" STREQUAL "1")
 
-   foreach(TOOL diagnostics rpostback)
+   foreach(TOOL diagnostics rpostback rstudioRws.so)
 
       if("${TOOL}" STREQUAL "diagnostics")
          set(ARM64_SOURCE "@DIAGNOSTICS_ARM64_PATH@")
-      else()
+      elseif("${TOOL}" STREQUAL "rpostback")
          set(ARM64_SOURCE "@RPOSTBACK_ARM64_PATH@")
+      else()
+         set(ARM64_SOURCE "@RSTUDIO_RWS_ARM64_PATH@")
       endif()
 
       set(X64_BINARY "${RSESSION_BINARY_DIR}/${TOOL}")

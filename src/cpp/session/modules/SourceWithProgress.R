@@ -23,9 +23,13 @@
 .rs.sourceWithProgress <- function(script,               # path to R script
                                    encoding = "unknown", # character encoding of script
                                    con = NULL,           # connection to write progress
-                                   importRdata = NULL,   # RData file to import on start 
-                                   exportRdata = NULL)   # RData file to export when done
+                                   importRdata = NULL,   # workspace to import on start
+                                   exportRdata = NULL,   # workspace to export when done
+                                   rwsModule = NULL)     # module provided by rsession
 {
+   if (!is.null(rwsModule))
+      dyn.load(rwsModule)
+
    # parse the script
    statements <- parse(file = script, keep.source = TRUE, encoding = encoding)
    units <- length(statements)
@@ -43,7 +47,7 @@
    if (!is.null(importRdata)) {
       # indicate that we're importing the requested env
       .rs.emitProgress("section", "Importing environment", con)
-      load(importRdata, envir = globalenv())
+      .rs.loadEnvironment(importRdata, globalenv())
 
       # clear progress text and advance marker
       unit <- unit + 1
@@ -90,11 +94,7 @@
    {
       # export any created values
       .rs.emitProgress("section", "Exporting environment", con)
-      vars <- ls(envir = globalenv(), all.names = TRUE)
-      
-      save(list = vars,
-           file = exportRdata, 
-           envir = globalenv())
+      .rs.saveEnvironment(globalenv(), exportRdata)
 
       # update progress
       unit <- unit + 1

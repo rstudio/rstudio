@@ -149,44 +149,42 @@ test_that("job tags can be set and retrieved", {
    expect_true(sum(job[["tags"]] == theTags) == length(theTags))
 })
 
-test_that("script jobs run and can be replayed", {
-   
-   # helper function to wait for a job to finish running
-   waitForJob <- function(id)
-   {
-      # wait a bit before first query to avoid timing failures
-      Sys.sleep(1L)
-      
-      # wait for the job to finish
-      tries <- 0L
-      repeat
-      {
-         state <- .Call("rs_getJobState", id, PACKAGE = "(embedding)")
-         if (is.null(state))
-            stop("Job ", id, " does not exist.")
-         
-         if (state %in% c("idle", "running"))
-         {
-            tries <- tries + 1L
-            if (tries > 60L)
-               stop("Giving up on job ", id, " after 60 seconds (state: ", state, ")")
+# helper function to wait for a job to finish running
+waitForJob <- function(id)
+{
+   # wait a bit before first query to avoid timing failures
+   Sys.sleep(1L)
 
-            # wait and perform background processing
-            Sys.sleep(1L)
-            .Call("rs_performBackgroundProcessing", FALSE, PACKAGE = "(embedding)")
-         }
-         else if (state %in% c("succeeded", "cancelled", "failed"))
-         {
-            return(state)
-         }
-         else
-         {
-            stop("Unexpected job state '", state, "'")
-         }
-         
+   # wait for the job to finish
+   tries <- 0L
+   repeat
+   {
+      state <- .Call("rs_getJobState", id, PACKAGE = "(embedding)")
+      if (is.null(state))
+         stop("Job ", id, " does not exist.")
+
+      if (state %in% c("idle", "running"))
+      {
+         tries <- tries + 1L
+         if (tries > 60L)
+            stop("Giving up on job ", id, " after 60 seconds (state: ", state, ")")
+
+         # wait and perform background processing
+         Sys.sleep(1L)
+         .Call("rs_performBackgroundProcessing", FALSE, PACKAGE = "(embedding)")
+      }
+      else if (state %in% c("succeeded", "cancelled", "failed"))
+      {
+         return(state)
+      }
+      else
+      {
+         stop("Unexpected job state '", state, "'")
       }
    }
+}
 
+test_that("script jobs run and can be replayed", {
    # tell the script job which file to create by creating a global variable
    filePath <- tempfile(pattern = "test", fileext = ".txt")
    assign("filePath", filePath, envir = globalenv())
@@ -214,7 +212,9 @@ test_that("script jobs run and can be replayed", {
    unlink(filePath)
    expect_false(file.exists(filePath))
 
-   # now replay the job to put the file back
+   # Replay picks up the current option and can still import a base R image.
+   saved <- options(rstudio.rws.enabled = FALSE)
+   on.exit(options(saved), add = TRUE)
    .rs.api.executeJobAction(jobId, "replay")
    status <- waitForJob(jobId)
 
@@ -226,4 +226,67 @@ test_that("script jobs run and can be replayed", {
    unlink(filePath)
 })
 
+test_that("a missing job module falls back to a base R image without closing connections", {
+   file <- tempfile()
+   on.exit(unlink(file), add = TRUE)
+   con <- rawConnection(raw(), "w")
+   on.exit(close(con), add = TRUE)
 
+   assign(".jobInput", 42, envir = globalenv())
+   on.exit(rm(".jobInput", envir = globalenv()), add = TRUE)
+   expect_identical(.rs.prepareJobEnvironment(tempdir(), file), "")
+   expect_true(isOpen(con))
+   env <- new.env(parent = emptyenv())
+   load(file, envir = env)
+   expect_identical(env$.jobInput, 42)
+})
+
+test_that("script jobs preserve shared objects on import and export", {
+   script <- tempfile(fileext = ".R")
+   on.exit(unlink(script), add = TRUE)
+   writeLines(".jobTotal <- sum(.jobX, .jobY)", script)
+
+   # Base R would make two copies on either leg of the round trip.
+   x <- runif(100)
+   assign(".jobX", x, envir = globalenv())
+   assign(".jobY", x, envir = globalenv())
+   on.exit(rm(list = c(".jobX", ".jobY", ".jobResults"), envir = globalenv()), add = TRUE)
+
+   job <- .rs.api.runScriptJob(
+      path = script,
+      importEnv = TRUE,
+      exportEnv = ".jobResults"
+   )
+   expect_identical(waitForJob(job), "succeeded")
+
+   results <- globalenv()$.jobResults
+   expect_identical(parent.env(results), emptyenv())
+   expect_false(exists(".rs.Env", envir = results, inherits = FALSE))
+   expect_identical(results$.jobTotal, sum(x, x))
+   address <- function(x) sub(" .*", "", capture.output(.Internal(inspect(x)))[[1L]])
+   expect_identical(address(results$.jobX), address(results$.jobY))
+})
+
+test_that("export-only jobs respect the session's rws option", {
+   script <- tempfile(fileext = ".R")
+   on.exit(unlink(script), add = TRUE)
+   writeLines(c(
+      ".jobValue <- 42",
+      "lockBinding('.jobValue', globalenv())"
+   ), script)
+
+   # rws preserves a locked binding, whereas save() just saves its value.
+   job <- .rs.api.runScriptJob(script, exportEnv = "R_GlobalEnv")
+   expect_identical(waitForJob(job), "succeeded")
+   on.exit(rm(list = ".jobValue", envir = globalenv()), add = TRUE)
+   expect_identical(globalenv()$.jobValue, 42)
+   expect_true(bindingIsLocked(".jobValue", globalenv()))
+
+   saved <- options(rstudio.rws.enabled = FALSE)
+   on.exit(options(saved), add = TRUE)
+   job <- .rs.api.runScriptJob(script, exportEnv = ".jobLegacyResults")
+   expect_identical(waitForJob(job), "succeeded")
+   on.exit(rm(list = ".jobLegacyResults", envir = globalenv()), add = TRUE)
+   expect_identical(globalenv()$.jobLegacyResults$.jobValue, 42)
+   expect_false(bindingIsLocked(".jobValue", globalenv()$.jobLegacyResults))
+})
