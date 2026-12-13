@@ -746,9 +746,31 @@ jobs:
           name: rstudio-arm64-unit-tests
           path: ${{ runner.temp }}\arm64-unit-tests
 
+      # The tests' packages, kept between runs; one entry per R version.
+      - name: Restore the R tests' packages
+        id: rlibs-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.R_LIBS_USER }}
+          key: r-libs-windows-arm64-${{ matrix.r-version }}-v1
+
+      # R 4.4 has no ready-made Windows ARM64 packages, so they're built from
+      # source with CRAN's ARM64 Rtools44, which the runner doesn't have.
+      - name: Install Rtools44 (ARM64)
+        if: matrix.r-version == '4.4.0' && steps.rlibs-cache.outputs.cache-hit != 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:RUNNER_TEMP 'rtools44-aarch64.exe'
+          Invoke-WebRequest -Uri 'https://cran.r-project.org/bin/windows/Rtools/rtools44/files/rtools44-aarch64-6459-6401.exe' -OutFile $exe
+          $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/DIR=C:\rtools44-aarch64' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Rtools44 installer exited $($p.ExitCode)" }
+          # the installer's own setting doesn't reach this job's later steps
+          'RTOOLS44_AARCH64_HOME=C:\rtools44-aarch64' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       # dependencies/common/install-packages' list, plus renv for test-renv.R.
       # Package Manager has no Windows ARM64 binaries.
       - name: Install the R tests' packages
+        if: steps.rlibs-cache.outputs.cache-hit != 'true'
         env:
           R_HOME_DIR: ${{ steps.install-r.outputs.r-home }}
         run: |
@@ -757,6 +779,13 @@ jobs:
           $packages = "c('digest', 'purrr', 'rmarkdown', 'S7', 'testthat', 'xml2', 'yaml', 'renv')"
           & "$env:R_HOME_DIR\bin\Rscript.exe" -e "install.packages($packages, repos = 'https://cran.r-universe.dev'); stopifnot(all(sapply($packages, requireNamespace, quietly = TRUE)))"
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Save the R tests' packages
+        if: github.ref == 'refs/heads/main' && steps.rlibs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.R_LIBS_USER }}
+          key: ${{ steps.rlibs-cache.outputs.cache-primary-key }}
 
       # What rdesktop-dev.conf and rstudio-tests.bat would set, with this
       # runner's paths; the ARM64 build's paths are baked in for its own machine.
