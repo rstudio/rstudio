@@ -171,6 +171,11 @@ public abstract class PreferencesDialogPaneBase<T> extends VerticalPanel
       Label headerLabel = new Label(caption);
       headerLabel.addStyleName(res().styles().headerLabel());
       nudgeRight(headerLabel);
+
+      // Section titles, below the dialog's own name; the heading role gives screen reader
+      // users the pane's structure and lets them jump between sections
+      Roles.getHeadingRole().set(headerLabel.getElement());
+      Roles.getHeadingRole().setAriaLevelProperty(headerLabel.getElement(), 2);
       return headerLabel;
    }
 
