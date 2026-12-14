@@ -249,8 +249,9 @@ applyFixups.textmate <- function(content, parsed) {
    # Ace's Textmate token colors fall below WCAG's 4.5:1 text contrast
    # (https://github.com/rstudio/rstudio/issues/20018). Each keeps its hue,
    # darkened just enough to reach 4.5:1 on #ededed, the highlighted current
-   # line; that also covers white and R Markdown chunk lines (#f3f3f3).
-   # Invalid tokens are measured on their own pink background over that line.
+   # line; that also covers white and R Markdown chunk lines (#f3f3f3). The
+   # opt-in current-line highlight inside a chunk (#e2e2e2) stays near 4.1:1.
+   # Invalid tokens are measured on their own pink background over #ededed.
    colors <- list(
       "ace_comment"                 = "#42765d",
       "ace_comment.ace_doc"         = "#0060f0",
