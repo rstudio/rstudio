@@ -41,6 +41,7 @@
 #include <session/SessionConstants.hpp>
 #include <session/SessionMain.hpp>
 #include <session/SessionOptions.hpp>
+#include <session/SessionSuspend.hpp>
 #include <session/projects/ProjectsSettings.hpp>
 #include "../SessionRpc.hpp"
 #include "../SessionAsyncRpcConnection.hpp"
@@ -256,9 +257,21 @@ bool checkForSuspend(boost::shared_ptr<HttpConnection> ptrConnection)
          {
             LOG_DEBUG_MESSAGE("handle session suspend");
          }
-         // send a signal to this process to suspend
-         using namespace rstudio::core::system;
-         sendSignalToSelf(force ? SigUsr2 : SigUsr1);
+         // request the suspend by calling the signal handlers directly, as
+         // the foreground suspend_session handler does, rather than signaling
+         // this process: an LSM can refuse a self-signal (e.g. AppArmor under
+         // a stacked container profile), and kill's result was never checked.
+         // the handlers only set flags the main thread polls, so they are
+         // safe to call from this thread. as with the signals, which are
+         // only handled in server mode (registerSignalHandlers), other
+         // modes don't act on the request
+         if (session::options().programMode() == kSessionProgramModeServer)
+         {
+            if (force)
+               suspend::handleUSR2(0);
+            else
+               suspend::handleUSR1(0);
+         }
 
          // send response
          ptrConnection->sendJsonRpcResponse();
