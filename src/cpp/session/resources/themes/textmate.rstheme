@@ -40,7 +40,7 @@
 }
 .ace_invalid {
   background-color: rgba(255, 0, 0, 0.1);
-  color: red;
+  color: #c00000;
 }
 .ace_support.ace_function {
   color: rgb(60, 76, 114);
