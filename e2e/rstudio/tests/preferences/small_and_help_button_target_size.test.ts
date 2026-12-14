@@ -13,6 +13,7 @@ import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 
 import { ConsolePaneActions } from '@actions/console_pane.actions';
+import { SourcePaneActions } from '@actions/source_pane.actions';
 import {
   DIALOG_BOX,
   PACKAGES_MANAGEMENT_PANEL,
@@ -183,8 +184,8 @@ test.describe('Small and help button target size (#20026)', () => {
   test('Source Find and Replace fits its 24px buttons', { tag: '@server_only' }, async ({
     rstudioPage: page,
   }) => {
-    await executeCommand(page, 'newSourceDoc');
-    await expect(page.locator(`${SOURCE_PANEL} .ace_editor:visible`).first()).toBeVisible();
+    // Waits until the new document is the active one, so Find and Replace opens in it
+    await new SourcePaneActions(page, new ConsolePaneActions(page)).newDocument('newSourceDoc');
     await executeCommand(page, 'findReplace');
     await expect(page.locator(SOURCE_FIND_INPUT)).toBeVisible();
     const bar = page.locator(SOURCE_PANEL);
