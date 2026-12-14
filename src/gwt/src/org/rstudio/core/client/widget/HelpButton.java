@@ -36,45 +36,27 @@ import elemental2.dom.URL;
 
 public class HelpButton extends FocusWidget
 {
-   private final static int kDefaultTopMargin = 3;
-   
    public static void addHelpButton(SelectWidget selectWidget,
                                     String rstudioLinkName,
                                     String altText)
    {
-      addHelpButton(selectWidget, rstudioLinkName, altText, kDefaultTopMargin);
-   }
-   
-   public static void addHelpButton(SelectWidget selectWidget,
-                                    String rstudioLinkName,
-                                    String altText,
-                                    int marginTop)
-   {
-      selectWidget.addWidget(createHelpButton(rstudioLinkName, altText, marginTop));
+      selectWidget.addWidget(createHelpButton(rstudioLinkName, altText));
    }
 
    public static HelpButton createHelpButton(String rstudioLinkName, String altText)
    {
-      return createHelpButton(rstudioLinkName, altText, kDefaultTopMargin);
+      return new HelpButton(rstudioLinkName, false, altText);
    }
-   
-  
-   public static HelpButton createHelpButton(String rstudioLinkName, String altText, int marginTop)
-   {
-      HelpButton helpButton = new HelpButton(rstudioLinkName, false, altText);
-      Style style = helpButton.getElement().getStyle();
-      style.setMarginTop(marginTop, Unit.PX);
-      style.setMarginLeft(2, Unit.PX);
-      return helpButton;
-   }
-   
+
    public static HorizontalPanel checkBoxWithHelp(CheckBox checkBox, HelpButton helpButton)
    {
       HorizontalPanel panel = new HorizontalPanel();
       panel.add(checkBox);
+      // Top-aligned, not centered: some checkboxes carry a bottom margin, which centering
+      // would include. The -2px centers the 16px icon on a 21px checkbox row.
       Style helpStyle = helpButton.getElement().getStyle();
-      helpStyle.setMarginTop(1, Unit.PX);
-      helpStyle.setMarginLeft(6, Unit.PX);
+      helpStyle.setMarginTop(-2, Unit.PX);
+      helpStyle.setMarginLeft(2, Unit.PX);
       panel.add(helpButton);
       return panel;
    }
