@@ -50,13 +50,6 @@
 #include <server_core/sessions/SessionSignature.hpp>
 #endif
 
-#ifndef _WIN32
-#include <errno.h>
-#include <signal.h>
-#include <string.h>
-#include <unistd.h>
-#endif
-
 namespace rstudio {
 namespace session {
 namespace console_input {
@@ -270,17 +263,20 @@ bool checkForSuspend(boost::shared_ptr<HttpConnection> ptrConnection)
          // socketSelect(). an LSM can refuse a self-signal, though (e.g.
          // AppArmor under a stacked container profile), so check the result
          // and fall back to calling the handler directly from this thread.
-         // it only sets flags, which are atomic. as with the signals, which
-         // are only handled in server mode (registerSignalHandlers), other
-         // modes don't act on the request
+         // the handler sets the (atomic) suspend flags and, for a forced
+         // suspend while R is busy, R's interrupt flag, as checkForInterrupt()
+         // does from this thread. as with the signals, which are only handled
+         // in server mode (registerSignalHandlers), other modes don't act on
+         // the request
          if (session::options().programMode() == kSessionProgramModeServer)
          {
-            if (::kill(::getpid(), force ? SIGUSR2 : SIGUSR1) == -1)
+            using namespace rstudio::core::system;
+            core::Error signalError = sendSignalToSelf(force ? SigUsr2 : SigUsr1);
+            if (signalError)
             {
-               int signalErrno = errno;
                LOG_WARNING_MESSAGE("Unable to signal this session to suspend, "
-                                   "requesting it directly: " +
-                                   std::string(::strerror(signalErrno)));
+                                   "requesting it directly");
+               LOG_ERROR(signalError);
 
                if (force)
                   suspend::handleUSR2(0);
