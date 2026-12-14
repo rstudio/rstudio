@@ -14,7 +14,6 @@
  */
 package org.rstudio.studio.client.projects.ui.prefs;
 
-import org.rstudio.core.client.prefs.PreferencesDialogBaseResources;
 import org.rstudio.core.client.prefs.PreferencesDialogPaneBase;
 import org.rstudio.core.client.theme.DialogTabLayoutPanel;
 import org.rstudio.core.client.widget.MessageDialog;
@@ -49,11 +48,7 @@ public abstract class ProjectPreferencesPane
    
    protected void addHeader(String caption, boolean spacedBefore)
    {
-      PreferencesDialogBaseResources baseRes =
-                              PreferencesDialogBaseResources.INSTANCE;
-      Label headerLabel = new Label(caption);
-      headerLabel.addStyleName(baseRes.styles().headerLabel());
-      nudgeRight(headerLabel);
+      Label headerLabel = headerLabel(caption);
       if (spacedBefore)
          spacedBefore(headerLabel);
       add(headerLabel);
