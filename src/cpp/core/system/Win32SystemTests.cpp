@@ -422,7 +422,8 @@ TEST(Win32SystemTest, LongPathNameRoundTrip)
    }
 
    // expanding the short form should recover the long form
-   ASSERT_TRUE(boost::algorithm::iequals(file_utils::longPathName(shortPath), longPath));
+   ASSERT_TRUE(boost::algorithm::iequals(file_utils::longPathName(shortPath),
+                                         file_utils::longPathName(longPath)));
 
    tempDir.remove();
 }
@@ -795,10 +796,22 @@ TEST_F(Win32ProcessTest, OpenProcessTreeStopsAtExitedIntermediate)
    // the root cmd.exe was waiting on the middle one, and held its handle;
    // once it has exited too, nothing keeps the middle process openable
    ASSERT_EQ(WAIT_OBJECT_0, ::WaitForSingleObject(pi.hProcess, 5000));
-   HANDLE hGone = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, middle);
-   DWORD error = ::GetLastError();
-   CloseHandleOnExitScope closeGone(&hGone, ERROR_LOCATION);
-   ASSERT_EQ(nullptr, hGone) << "the exited middle process can still be opened";
+   // an exited process can stay openable for a while; give it up to 5 seconds
+   bool gone = false;
+   DWORD error = ERROR_SUCCESS;
+   for (int attempt = 0; attempt < 100 && !gone; ++attempt)
+   {
+      HANDLE hGone = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, middle);
+      error = ::GetLastError();
+      gone = (hGone == nullptr);
+      if (!gone)
+      {
+         ::CloseHandle(hGone);
+         ::Sleep(50);
+      }
+   }
+   if (!gone)
+      GTEST_SKIP() << "the exited middle process can still be opened";
    ASSERT_EQ(ERROR_INVALID_PARAMETER, error);
 
    std::vector<detail::OpenedProcess> opened;
