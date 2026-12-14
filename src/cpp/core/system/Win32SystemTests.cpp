@@ -410,6 +410,7 @@ TEST(Win32SystemTest, LongPathNameRoundTrip)
 
    err = tempDir.ensureDirectory();
    ASSERT_FALSE(err);
+   RemoveOnExitScope removeTempDir(tempDir, ERROR_LOCATION);
 
    // The temp directory can itself be spelled with short names (GitHub's Windows
    // runners use C:\Users\RUNNER~1\...), and GetLongPathNameW expands every component,
@@ -430,14 +431,11 @@ TEST(Win32SystemTest, LongPathNameRoundTrip)
    {
       // 8.3 name generation can be disabled per-volume, in which case there's no
       // short name to expand back
-      tempDir.remove();
       GTEST_SKIP() << "no 8.3 short name available for the temporary directory";
    }
 
    // expanding the short form should recover the long form
    ASSERT_TRUE(boost::algorithm::iequals(file_utils::longPathName(shortPath), longPath));
-
-   tempDir.remove();
 }
 
 TEST(Win32SystemTest, LongPathNamePassesThroughMissingPaths)
