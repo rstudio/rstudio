@@ -120,8 +120,10 @@
    text-overflow: ellipsis;
 }
 
-.completionGrid td span.packageName {
-   color: #999;
+/* No gray hint reaches 4.5:1 on the selection color, so the selected
+   row's hints take the row's text color. */
+.completionGrid .selected span {
+   color: inherit;
 }
 
 .selected {

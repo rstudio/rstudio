@@ -245,6 +245,31 @@ applyFixups.twilight <- function(content, parsed) {
 
 applyFixups.vibrant_ink <- applyFixups.tomorrow_night_eighties
 
+applyFixups.textmate <- function(content, parsed) {
+   # Ace's Textmate token colors fall below WCAG's 4.5:1 text contrast
+   # (https://github.com/rstudio/rstudio/issues/20018). Each keeps its hue,
+   # darkened just enough to reach 4.5:1 on #ededed, the highlighted current
+   # line; that also covers white and R Markdown chunk lines (#f3f3f3). The
+   # opt-in current-line highlight inside a chunk (#e2e2e2) stays near 4.1:1.
+   # Invalid tokens are measured on their own pink background over #ededed.
+   colors <- list(
+      "ace_comment"                 = "#42765d",
+      "ace_comment.ace_doc"         = "#0060f0",
+      "ace_comment.ace_doc.ace_tag" = "#4a6e94",
+      "ace_constant.ace_language"   = "#5155f6",
+      "ace_constant.ace_library"    = "#057d0c",
+      "ace_invalid"                 = "#c00000",
+      "ace_keyword.ace_operator"    = "#606d7d",
+      "ace_string.ace_regex"        = "#d90000",
+      "ace_support.ace_class"       = "#505ed7",
+      "ace_support.ace_constant"    = "#057d0c",
+      "ace_variable"                = "#2b7584"
+   )
+   for (cssClass in names(colors))
+      content <- .rs.updateSetting(content, colors[[cssClass]], cssClass, "color")
+   content
+}
+
 ## Get the set of all theme .css files
 aceRoot <- "./rstudio-ace"
 args <- commandArgs(trailingOnly=TRUE)
