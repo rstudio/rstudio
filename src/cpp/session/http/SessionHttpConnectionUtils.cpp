@@ -50,6 +50,13 @@
 #include <server_core/sessions/SessionSignature.hpp>
 #endif
 
+#ifndef _WIN32
+#include <errno.h>
+#include <signal.h>
+#include <string.h>
+#include <unistd.h>
+#endif
+
 namespace rstudio {
 namespace session {
 namespace console_input {
@@ -257,20 +264,29 @@ bool checkForSuspend(boost::shared_ptr<HttpConnection> ptrConnection)
          {
             LOG_DEBUG_MESSAGE("handle session suspend");
          }
-         // request the suspend by calling the signal handlers directly, as
-         // the foreground suspend_session handler does, rather than signaling
-         // this process: an LSM can refuse a self-signal (e.g. AppArmor under
-         // a stacked container profile), and kill's result was never checked.
-         // the handlers only set flags the main thread polls, so they are
-         // safe to call from this thread. as with the signals, which are
-         // only handled in server mode (registerSignalHandlers), other
+         // signal this process to suspend. the signal is handled on the main
+         // thread (the listener threads block signals), where it also
+         // interrupts a blocking system call such as select() in R's
+         // socketSelect(). an LSM can refuse a self-signal, though (e.g.
+         // AppArmor under a stacked container profile), so check the result
+         // and fall back to calling the handler directly from this thread.
+         // it only sets flags, which are atomic. as with the signals, which
+         // are only handled in server mode (registerSignalHandlers), other
          // modes don't act on the request
          if (session::options().programMode() == kSessionProgramModeServer)
          {
-            if (force)
-               suspend::handleUSR2(0);
-            else
-               suspend::handleUSR1(0);
+            if (::kill(::getpid(), force ? SIGUSR2 : SIGUSR1) == -1)
+            {
+               int signalErrno = errno;
+               LOG_WARNING_MESSAGE("Unable to signal this session to suspend, "
+                                   "requesting it directly: " +
+                                   std::string(::strerror(signalErrno)));
+
+               if (force)
+                  suspend::handleUSR2(0);
+               else
+                  suspend::handleUSR1(0);
+            }
          }
 
          // send response
