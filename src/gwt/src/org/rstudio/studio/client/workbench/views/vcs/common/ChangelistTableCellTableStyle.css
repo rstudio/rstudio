@@ -49,12 +49,24 @@ span.status img:first-child {
 }
 
 .cellTableSortableHeader img {
-   background-size: 7px 4px !important;
-   background-position: 2px 1px !important;
+   width: 0 !important;
+   height: 0 !important;
+   background: none !important;
+   border-left: 5px solid transparent;
+   border-right: 5px solid transparent;
+   margin-left: 3px;
+}
+
+.cellTableSortedHeaderAscending img {
+   border-bottom: 7px solid #818a98;
+}
+
+.cellTableSortedHeaderDescending img {
+   border-top: 7px solid #818a98;
 }
 
 .cellTableSortableHeader > [role="button"] > div {
-   padding-left: 13px !important;
+   padding-left: 16px !important;
 }
 
 .cellTableHeader {
@@ -73,7 +85,7 @@ span.status img:first-child {
 .cellTableSortableHeader > [role="button"] {
    min-height: 18px;
    line-height: 18px;
-   padding: 3px 2px;
+   padding: 3px 6px;
 }
 
 .cellTableHeader:last-child {
