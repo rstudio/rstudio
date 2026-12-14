@@ -17,7 +17,15 @@
 
 }
 
+/* A 24px box around the 9px icon meets the WCAG 2.5.8 minimum target size. With its
+   1px top margin it fits the 26px bar. */
 .closeButton {
+   display: flex;
+   align-items: center;
+   justify-content: center;
+   width: 24px;
+   height: 24px;
+   padding: 0 !important;
    background: inherit !important;
    border: none !important;
 }
