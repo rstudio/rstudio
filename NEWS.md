@@ -18,6 +18,7 @@
 - ([#19997](https://github.com/rstudio/rstudio/pull/19997)): Clearing a project's display name in Project Options now shows the project's default name (its folder name, or `<project> [<worktree>]` in a git worktree) on the project toolbar button and browser tab right away. Previously they kept the cleared name, or showed the folder name with its parent folder appended, until the project was reopened.
 - ([#20018](https://github.com/rstudio/rstudio/issues/20018)): [Accessibility] Text now meets WCAG's 4.5:1 minimum contrast in these places: comments, operators, `TRUE`/`FALSE`/`NULL` and other tokens in the default Textmate editor theme, including in R Markdown chunks; the package names and other hints in the code completion list; "(None)" in the SSH key box in Global Options; and placeholder text in read-only boxes such as Project Options' scratch path
 - ([#19920](https://github.com/rstudio/rstudio/issues/19920)): [Accessibility] Section titles in Global Options and Project Options, such as "Assistive Tools" and "Other" in the Accessibility pane, are now marked up as headings, so screen readers announce them as headings and can move between them
+- ([#20029](https://github.com/rstudio/rstudio/issues/20029)): Git and SVN column headers now use the same left padding and sort arrows as the Files pane. Previously, labels sat close to the column edges and the arrows were hard to see in dark themes.
 
 ### Dependencies
 - OpenSSL 3.5.10 (macOS and Windows)
