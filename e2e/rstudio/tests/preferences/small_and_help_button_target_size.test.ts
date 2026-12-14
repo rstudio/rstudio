@@ -32,6 +32,9 @@ const REPO_BUTTONS = ['Add...', 'Remove...', 'Up', 'Down'];
 const HELP_PANEL = '#rstudio_workbench_panel_help';
 const FIND_IN_TOPIC = '[id^="rstudio_sw_help_find_in_topic"]';
 const TOPIC_NAV_NAMES = /^Find (next|previous)/;
+const SOURCE_PANEL = "[class*='rstudio_source_panel']";
+const SOURCE_FIND_INPUT = `${SOURCE_PANEL} .rstudio-find-replace-find-input`;
+const SOURCE_FIND_CLOSE = `${SOURCE_PANEL} button[aria-label='Close find and replace']`;
 
 async function scanTargetSize(page: Page, include: string): Promise<AxeResults> {
   return new AxeBuilder({ page }).include(include).withRules(['target-size']).analyze();
@@ -88,7 +91,7 @@ async function unclickableEdges(button: Locator): Promise<string[]> {
 
 async function expect24pxTargets(buttons: Locator[]): Promise<void> {
   for (const button of buttons) {
-    const label = (await button.innerText()).trim();
+    const label = (await button.getAttribute('aria-label')) ?? (await button.innerText()).trim();
     const box = await button.boundingBox();
     expect(box, `${label} box`).not.toBeNull();
     expect(box!.width, `${label} width`).toBeGreaterThanOrEqual(24);
@@ -155,6 +158,8 @@ test.describe('Small and help button target size (#20026)', () => {
     }
   });
 
+  // The find bars' close (x) buttons were 21x17.5 (Console) and 9x15.5 (Source),
+  // 2px below their pane toolbar's 24px buttons.
   test('Find in Console fits its 24px buttons', { tag: '@server_only' }, async ({
     rstudioPage: page,
   }) => {
@@ -166,10 +171,32 @@ test.describe('Small and help button target size (#20026)', () => {
       await expect24pxTargets([
         pane.findBar.getByRole('button', { name: 'Next', exact: true }),
         pane.findBar.getByRole('button', { name: 'Prev', exact: true }),
+        pane.findClose,
       ]);
     } finally {
       // Logged only, so a cleanup problem can't hide the original error
       await pane.findClose.click()
+        .catch((err: Error) => console.warn(`find bar not closed: ${err.message}`));
+    }
+  });
+
+  test('Source Find and Replace fits its 24px buttons', { tag: '@server_only' }, async ({
+    rstudioPage: page,
+  }) => {
+    await executeCommand(page, 'newSourceDoc');
+    await expect(page.locator(`${SOURCE_PANEL} .ace_editor:visible`).first()).toBeVisible();
+    await executeCommand(page, 'findReplace');
+    await expect(page.locator(SOURCE_FIND_INPUT)).toBeVisible();
+    const bar = page.locator(SOURCE_PANEL);
+    try {
+      await expect24pxTargets([
+        ...['Next', 'Prev', 'Replace']
+          .map((name) => bar.getByRole('button', { name, exact: true })),
+        page.locator(SOURCE_FIND_CLOSE),
+      ]);
+    } finally {
+      // Logged only, so a cleanup problem can't hide the original error
+      await page.locator(SOURCE_FIND_CLOSE).click()
         .catch((err: Error) => console.warn(`find bar not closed: ${err.message}`));
     }
   });
