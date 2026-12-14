@@ -411,7 +411,12 @@ TEST(Win32SystemTest, LongPathNameRoundTrip)
    err = tempDir.ensureDirectory();
    ASSERT_FALSE(err);
 
-   std::string longPath = tempDir.getAbsolutePath();
+   // The temp directory can itself be spelled with short names (GitHub's Windows
+   // runners use C:\Users\RUNNER~1\...), and GetLongPathNameW expands every component,
+   // not just the ones shortPathName() shortened, so start from the fully long form.
+   // This still fails if longPathName() expands nothing: the unique leaf name is longer
+   // than 8.3, so its short form differs from it.
+   std::string longPath = file_utils::longPathName(tempDir.getAbsolutePath());
    std::string shortPath = file_utils::shortPathName(longPath);
    if (shortPath == longPath)
    {
