@@ -3,8 +3,14 @@
 
 }
 
+/* The bar is 26px tall (getHeightPx), so the 24px Next/Prev buttons get a 1px margin on each
+   side, and their usual 2px bottom margin is dropped. */
 .findPanel {
-   margin-top: 4px;
+   margin-top: 1px;
+}
+
+.findPanel td > button {
+   margin-bottom: 0;
 }
 
 .findTextBox {
