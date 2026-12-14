@@ -417,6 +417,14 @@ TEST(Win32SystemTest, LongPathNameRoundTrip)
    // This still fails if longPathName() expands nothing: the unique leaf name is longer
    // than 8.3, so its short form differs from it.
    std::string longPath = file_utils::longPathName(tempDir.getAbsolutePath());
+
+   // longPathName() is also the function under test, so confirm it named the same
+   // directory: after a mangled expansion shortPathName() would hand back its input,
+   // and the test would skip below instead of failing
+   FilePath longDir(longPath);
+   ASSERT_TRUE(longDir.isDirectory());
+   ASSERT_EQ(tempDir.getFilename(), longDir.getFilename());
+
    std::string shortPath = file_utils::shortPathName(longPath);
    if (shortPath == longPath)
    {
