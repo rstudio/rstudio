@@ -33,10 +33,10 @@
   color: rgb(88, 72, 246);
 }
 .ace_constant.ace_language {
-  color: rgb(88, 92, 246);
+  color: #5155f6;
 }
 .ace_constant.ace_library {
-  color: rgb(6, 150, 14);
+  color: #057d0c;
 }
 .ace_invalid {
   background-color: rgba(255, 0, 0, 0.1);
@@ -46,32 +46,32 @@
   color: rgb(60, 76, 114);
 }
 .ace_support.ace_constant {
-  color: rgb(6, 150, 14);
+  color: #057d0c;
 }
 .ace_support.ace_type,
 .ace_support.ace_class {
-  color: rgb(109, 121, 222);
+  color: #505ed7;
 }
 .ace_keyword.ace_operator {
-  color: rgb(104, 118, 135);
+  color: #606d7d;
 }
 .ace_string {
   color: rgb(3, 106, 7);
 }
 .ace_comment {
-  color: rgb(76, 136, 107);
+  color: #42765d;
 }
 .ace_comment.ace_doc {
-  color: rgb(0, 102, 255);
+  color: #0060f0;
 }
 .ace_comment.ace_doc.ace_tag {
-  color: rgb(128, 159, 191);
+  color: #4a6e94;
 }
 .ace_constant.ace_numeric {
   color: rgb(0, 0, 205);
 }
 .ace_variable {
-  color: rgb(49, 132, 149);
+  color: #2b7584;
 }
 .ace_xml-pe {
   color: rgb(104, 104, 91);
@@ -89,7 +89,7 @@
   color:rgb(0, 22, 142);
 }
 .ace_string.ace_regex {
-  color: rgb(255, 0, 0)
+  color: #d90000;
 }
 .ace_marker-layer .ace_selection {
   background: rgb(181, 213, 255);
