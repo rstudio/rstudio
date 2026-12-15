@@ -2,9 +2,11 @@
    margin-left: 2px;
 }
 
+/* As tall as the button column: four 24px buttons, their 2px bottom margins, and
+   Up's 10px top margin, less the last button's bottom margin. */
 .listBox {
    width: 271px;
-   height: 90px;
+   height: 112px;
 }
 
 .button {
