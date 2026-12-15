@@ -179,9 +179,9 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
    }
 
    // Moves to another row, keeping the control the user last chose. A row
-   // without it (a base package has no Remove button, and few packages have
-   // a vulnerability button) takes focus on the nearest control before it,
-   // and the next row that has it returns to it.
+   // with no vulnerability button takes focus on its name, and one with an
+   // empty column (a base package has no Remove button) on the nearest
+   // earlier column's control. The next row that has the control gets it.
    private void moveToRow(int row)
    {
       row = Math.max(0, Math.min(row, getVisibleItemCount() - 1));
