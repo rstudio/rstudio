@@ -67,6 +67,7 @@ import org.rstudio.studio.client.workbench.projects.RenvAction;
 import org.rstudio.studio.client.workbench.views.BasePresenter;
 import org.rstudio.studio.client.workbench.views.console.events.ConsolePromptEvent;
 import org.rstudio.studio.client.workbench.views.console.events.SendToConsoleEvent;
+import org.rstudio.studio.client.workbench.views.help.events.ActivateHelpEvent;
 import org.rstudio.studio.client.workbench.views.help.events.ShowHelpEvent;
 import org.rstudio.studio.client.workbench.views.packages.events.LoadedPackageUpdatesEvent;
 import org.rstudio.studio.client.workbench.views.packages.events.PackageStateChangedEvent;
@@ -788,6 +789,10 @@ public class Packages
    public void showHelp(PackageInfo packageInfo)
    {
       events_.fireEvent(new ShowHelpEvent(packageInfo.getHelpUrl()));
+
+      // The Help tab usually takes the Packages tab's place, which would
+      // leave focus on nothing; the name that was activated had it.
+      events_.fireEvent(new ActivateHelpEvent());
    }
 
    public void onPackageStateChanged(PackageStateChangedEvent event)

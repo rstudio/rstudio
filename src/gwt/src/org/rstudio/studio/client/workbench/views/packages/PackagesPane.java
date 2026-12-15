@@ -28,7 +28,6 @@ import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
 import org.rstudio.core.client.theme.res.ThemeStyles;
 import org.rstudio.core.client.widget.OperationWithInput;
-import org.rstudio.core.client.widget.RStudioDataGrid;
 import org.rstudio.core.client.widget.SearchWidget;
 import org.rstudio.core.client.widget.Toolbar;
 import org.rstudio.core.client.widget.ToolbarButton;
@@ -64,6 +63,7 @@ import org.rstudio.studio.client.workbench.views.packages.ui.InstallPackageDialo
 import org.rstudio.studio.client.workbench.views.packages.ui.PackageLinkColumn;
 import org.rstudio.studio.client.workbench.views.packages.ui.PackageManagerSelectRepositoryModalDialog;
 import org.rstudio.studio.client.workbench.views.packages.ui.PackagesCellTableResources;
+import org.rstudio.studio.client.workbench.views.packages.ui.PackagesDataGrid;
 import org.rstudio.studio.client.workbench.views.packages.ui.PackagesDataGridResources;
 
 import com.google.gwt.cell.client.AbstractCell;
@@ -91,7 +91,6 @@ import com.google.gwt.user.cellview.client.AbstractCellTable;
 import com.google.gwt.user.cellview.client.Column;
 import com.google.gwt.user.cellview.client.DataGrid;
 import com.google.gwt.user.cellview.client.DefaultCellTableBuilder;
-import com.google.gwt.user.cellview.client.HasKeyboardSelectionPolicy.KeyboardSelectionPolicy;
 import com.google.gwt.user.cellview.client.SafeHtmlHeader;
 import com.google.gwt.user.cellview.client.TextHeader;
 import com.google.gwt.user.client.Timer;
@@ -555,7 +554,7 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       try
       {
          packagesTableContainer_.clear();
-         packagesTable_ = new RStudioDataGrid<>(
+         packagesTable_ = new PackagesDataGrid(
             packagesDataProvider_.getList().size(),
             dataGridRes_);
       }
@@ -596,7 +595,6 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
    
    private void initPackagesTable()
    {
-      packagesTable_.setKeyboardSelectionPolicy(KeyboardSelectionPolicy.DISABLED);
       packagesTable_.setSelectionModel(new NoSelectionModel<>());
       packagesTable_.addCellPreviewHandler(new CellPreviewEvent.Handler<PackageInfo>()
       {
@@ -929,13 +927,10 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       @Override
       public void render(Context context, PackageInfo value, SafeHtmlBuilder sb)
       {
-         // Keyboard selection is disabled, so without one tab stop nothing in
-         // the list could take focus. The scroller can't take it instead: it
-         // sits between the grid's role="table" and its rowgroups.
-         int tabIndex = context.getIndex() == 0 ? 0 : -1;
+         // The grid makes the keyboard selected control its one tab stop.
          SafeHtml checkbox = value.isAttached()
-            ? TEMPLATES.checkboxChecked(value.getName(), tabIndex)
-            : TEMPLATES.checkboxUnchecked(value.getName(), tabIndex);
+            ? TEMPLATES.checkboxChecked(value.getName())
+            : TEMPLATES.checkboxUnchecked(value.getName());
 
          sb.append(checkbox);
       }
@@ -1003,6 +998,7 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
          if (pkg.isFirstInLibrary())
          {
            TableRowBuilder row = startRow();
+           row.attribute(PackagesDataGrid.LIBRARY_HEADER_ATTRIBUTE, "true");
            TableCellBuilder cell = row.startTD();
            cell.colSpan(5).className(
                  PackagesCellTableResources.INSTANCE.cellTableStyle()
@@ -1085,14 +1081,14 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       @Template("<div class=\"{0}\" title=\"{1}\">{1}</div>")
       SafeHtml description(String className, String packageDescription);
 
-      @Template("<input type=\"checkbox\" tabindex=\"{1}\" aria-label=\"{0}\" checked />")
-      SafeHtml checkboxChecked(String label, int tabIndex);
+      @Template("<input type=\"checkbox\" tabindex=\"-1\" aria-label=\"{0}\" checked />")
+      SafeHtml checkboxChecked(String label);
 
-      @Template("<input type=\"checkbox\" tabindex=\"{1}\" aria-label=\"{0}\" />")
-      SafeHtml checkboxUnchecked(String label, int tabIndex);
+      @Template("<input type=\"checkbox\" tabindex=\"-1\" aria-label=\"{0}\" />")
+      SafeHtml checkboxUnchecked(String label);
    }
 
-   private RStudioDataGrid<PackageInfo> packagesTable_;
+   private PackagesDataGrid packagesTable_;
    private ListDataProvider<PackageInfo> packagesDataProvider_;
    private ToolbarButton repositoryButton_;
    private SearchWidget searchWidget_;
