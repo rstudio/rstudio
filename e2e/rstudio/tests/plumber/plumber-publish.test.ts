@@ -15,6 +15,7 @@ import type { Locator, Page } from '@playwright/test';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { SourcePaneActions } from '@actions/source_pane.actions';
 import { executeInConsoleChecked } from '@pages/console_pane.page';
+import { YES_BTN, installDepIfPrompted } from '@pages/modals.page';
 import { dismissAllModals } from '@utils/commands';
 import { ConnectMock } from '@utils/connect-mock';
 import { openFile, seedSandboxFile } from '@utils/files';
@@ -99,9 +100,17 @@ test.describe.serial('publishing a plumber api', () => {
 
   test('publishing without an account asks to connect one', async ({ rstudioPage: page }) => {
     skipUnlessPackagesAvailable();
+    // Covers the IDE updating an rsconnect older than it asks for, from source.
+    test.setTimeout(600_000);
 
     await openFile(page, apiPath);
     const dialog = await clickPublish(page);
+    // The rsconnect update prompt can show up after installDepIfPrompted has stopped looking.
+    await page
+      .locator(`${YES_BTN}:visible, ${ACCOUNT_WIZARD}:visible`)
+      .first()
+      .waitFor({ timeout: 30000 });
+    await installDepIfPrompted(page);
     const wizard = page.locator(ACCOUNT_WIZARD);
     await expect(wizard).toBeVisible({ timeout: 30000 });
     await expect(wizard).toContainText('Connect Publishing Account');

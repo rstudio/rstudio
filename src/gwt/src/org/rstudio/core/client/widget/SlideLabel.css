@@ -53,7 +53,10 @@
    padding-left: 6px;
 }
 
+/* This style replaces SmallButton's own, so the button lacks the borders that make a
+   SmallButton 24px tall; the minimum height restores the WCAG 2.5.8 target size. */
 .cancelButton {
+   min-height: 24px;
    margin-top: 1px;
    border: 0px;
    padding: 0px;

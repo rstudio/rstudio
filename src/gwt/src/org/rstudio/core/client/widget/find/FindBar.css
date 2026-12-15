@@ -3,15 +3,29 @@
 
 }
 
+/* The bar is 26px tall (getHeightPx), so the 24px Next/Prev buttons get a 1px margin on each
+   side, and their usual 2px bottom margin is dropped. */
 .findPanel {
-   margin-top: 4px;
+   margin-top: 1px;
+}
+
+.findPanel td > button {
+   margin-bottom: 0;
 }
 
 .findTextBox {
 
 }
 
+/* A 24px box around the 9px icon meets the WCAG 2.5.8 minimum target size. With its
+   1px top margin it fits the 26px bar. */
 .closeButton {
+   display: flex;
+   align-items: center;
+   justify-content: center;
+   width: 24px;
+   height: 24px;
+   padding: 0 !important;
    background: inherit !important;
    border: none !important;
 }
