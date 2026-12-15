@@ -12,7 +12,7 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { NO_BTN, YES_BTN } from '@pages/modals.page';
-import { getPref, setPref } from '@utils/commands';
+import { executeCommand, getPref, setPref } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
 import {
@@ -237,15 +237,19 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
   // column shown or hidden to its left shifts.
   test('Up and Down keep their column when the Source column is hidden or shown', async ({ rstudioPage: page }) => {
     const WEBSITE = 'button img[alt$=" website"]';
-    // The first row with a Website button whose next row has one too.
-    const row = await page.evaluate(([panel, website]) => {
+    const BROWSE = 'button img[alt^="Browse "]';
+    // The first row with a Website button whose next row has one too. The
+    // next row needs a Browse button as well: it is where a stale index
+    // lands, and a row without one would fall back to Website regardless.
+    const row = await page.evaluate(([panel, website, browse]) => {
       const rows = Array.from(document.querySelectorAll(
         `${panel} [role="table"] tr[__gwt_row]:not([data-library-header])`));
       const index = rows.findIndex((tr, i) =>
-        i + 1 < rows.length && tr.querySelector(website) && rows[i + 1].querySelector(website));
+        i + 1 < rows.length && tr.querySelector(website) &&
+        rows[i + 1].querySelector(website) && rows[i + 1].querySelector(browse));
       return index < 0 ? -1 : Number(rows[index].getAttribute('__gwt_row'));
-    }, [PACKAGES_PANEL, WEBSITE] as const);
-    test.skip(row < 0, 'no two neighbouring packages both have a Website button');
+    }, [PACKAGES_PANEL, WEBSITE, BROWSE] as const);
+    test.skip(row < 0, 'no package with a Website button is followed by one with Website and Browse');
 
     const isWebsite = { kind: 'button', name: expect.stringMatching(/ website$/) };
     const websiteIn = (index: number) => page
@@ -402,6 +406,19 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
         .toBe(Math.min(row, rows - 1));
       expect((await focusedControl(page))?.kind).not.toBe('other');
       expect(await tabStopCount(page)).toBe(1);
+
+      // Once focus has been restored, a later rebuild leaves it alone: with
+      // focus on nothing, the list must not take it.
+      const table = await page.locator(`${PACKAGES_PANEL} [role="table"]`).elementHandle();
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      expect(await focusedControl(page)).toBeNull();
+      await executeCommand(page, 'refreshPackages');
+      await expect.poll(() => page.evaluate(
+        ([old, panel]) => document.querySelector(`${panel} [role="table"]`) !== old,
+        [table, PACKAGES_PANEL] as const)).toBe(true);
+      await expectHoldsFor(1000, async () => {
+        expect(await focusedControl(page)).toBeNull();
+      });
     } finally {
       await restoreLibPaths(page, consoleActions);
     }
