@@ -21,6 +21,7 @@ import org.rstudio.core.client.widget.RStudioDataGrid;
 import org.rstudio.studio.client.workbench.views.packages.model.PackageInfo;
 
 import com.google.gwt.dom.client.BrowserEvents;
+import com.google.gwt.user.client.Command;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.EventTarget;
 import com.google.gwt.dom.client.NativeEvent;
@@ -79,13 +80,15 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
    /** Where keyboard focus is in the list, to carry over to a rebuilt list. */
    public static class KeyboardPosition
    {
-      private KeyboardPosition(PackageInfo pkg, int row, int column, int offset)
+      private KeyboardPosition(PackageInfo pkg, int row, PackagesDataGrid grid)
       {
          name_ = pkg.getName();
          library_ = pkg.getLibrary();
          row_ = row;
-         column_ = column;
-         offset_ = offset;
+         column_ = grid.getKeyboardSelectedColumn();
+         offset_ = grid.controlOffset_;
+         preferredColumn_ = grid.preferredColumn_;
+         preferredOffset_ = grid.preferredOffset_;
       }
 
       private boolean isAt(PackageInfo pkg)
@@ -99,6 +102,11 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
       private final int row_;
       private final int column_;
       private final int offset_;
+
+      // The control Up and Down return to, which the selected one isn't when
+      // its row lacks that control.
+      private final int preferredColumn_;
+      private final int preferredOffset_;
    }
 
    /**
@@ -110,8 +118,7 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
       if (!hasKeyboardFocus() || row < 0 || row >= getVisibleItemCount())
          return null;
 
-      return new KeyboardPosition(
-            getVisibleItem(row), row, getKeyboardSelectedColumn(), controlOffset_);
+      return new KeyboardPosition(getVisibleItem(row), row, this);
    }
 
    /** @return whether keyboard focus is on one of the list's controls */
@@ -153,7 +160,27 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
       preferredColumn_ = position.column_;
       preferredOffset_ = position.offset_;
       moveToRow(row, focusIsFree);
+
+      if (position.preferredColumn_ >= 0)
+      {
+         preferredColumn_ = position.preferredColumn_;
+         preferredOffset_ = position.preferredOffset_;
+      }
       return focusIsFree;
+   }
+
+   /** Sets what to run each time keyboard focus arrives on one of the controls. */
+   public void setKeyboardFocusHandler(Command handler)
+   {
+      keyboardFocusHandler_ = handler;
+   }
+
+   @Override
+   protected void onFocus()
+   {
+      super.onFocus();
+      if (keyboardFocusHandler_ != null)
+         keyboardFocusHandler_.execute();
    }
 
    // The saved column is an index, which stops naming the same column when
@@ -401,6 +428,8 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
    }
 
    private static final String CONTROLS = "button, input, [role=\"" + LINK_ROLE + "\"]";
+
+   private Command keyboardFocusHandler_;
 
    // Which of a cell's controls is keyboard selected, counted from its last.
    private int controlOffset_ = 0;

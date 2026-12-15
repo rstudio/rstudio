@@ -221,19 +221,10 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       if (keyboardPosition_ == null || packagesTable_ == null)
          return;
 
-      final PackagesDataGrid table = packagesTable_;
-      if (!table.restoreKeyboardPosition(keyboardPosition_))
-      {
-         // Something else has focus, which the list doesn't take back.
+      // The position is forgotten once focus arrives (see initPackagesTable),
+      // or now, if something else has focus, which the list doesn't take back.
+      if (!packagesTable_.restoreKeyboardPosition(keyboardPosition_))
          keyboardPosition_ = null;
-         return;
-      }
-
-      Scheduler.get().scheduleDeferred(() ->
-      {
-         if (table == packagesTable_ && table.hasKeyboardFocus())
-            keyboardPosition_ = null;
-      });
    }
    
    @Override
@@ -630,6 +621,11 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
    private void initPackagesTable()
    {
       packagesTable_.setSelectionModel(new NoSelectionModel<>());
+
+      // Focus reaching the list ends the wait to restore a rebuilt list's
+      // keyboard position. Left waiting, it would pull focus into the list on
+      // some later rebuild.
+      packagesTable_.setKeyboardFocusHandler(() -> keyboardPosition_ = null);
       packagesTable_.getElement().setAttribute("aria-label", constants_.packagesTitle());
       packagesTable_.addCellPreviewHandler(new CellPreviewEvent.Handler<PackageInfo>()
       {
