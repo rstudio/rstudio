@@ -19,6 +19,7 @@
 !dependencies/windows/tools
 !dependencies/windows/tools.R
 !dependencies/windows/win-msvc-helper.cmd
+!dependencies/tools/build-mathjax4
 !dependencies/tools/rstudio-tools.sh
 !dependencies/tools/rstudio-tools.cmd
 !docker/jenkins
