@@ -18,7 +18,6 @@ import java.util.Map;
 
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.StringUtil;
-import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.prefs.RestartRequirement;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.DialogTabLayoutPanel;
@@ -31,8 +30,6 @@ import org.rstudio.studio.client.common.HelpLink;
 import org.rstudio.studio.client.workbench.prefs.PrefsConstants;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 
-import com.google.gwt.aria.client.Id;
-import com.google.gwt.aria.client.Roles;
 import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JsArrayString;
 import com.google.gwt.dom.client.Style;
@@ -87,9 +84,6 @@ public class AccessibilityPreferencesPane extends PreferencesPane
       announcementsPanel.add(announcementsLabel);
       announcementsLabel.getElement().getStyle().setMarginTop(8, Unit.PX);
       announcementsPanel.add(announcements_);
-      DomUtils.ensureHasId(announcementsLabel.getElement());
-      Roles.getListboxRole().setAriaLabelledbyProperty(announcements_.getElement(),
-            Id.of(announcementsLabel.getElement()));
       announcements_.setHeight("380px");
       announcements_.setWidth("390px");
       announcements_.getElement().getStyle().setMarginBottom(15, Unit.PX);

@@ -27,8 +27,6 @@ import org.rstudio.studio.client.panmirror.server.PanmirrorZoteroResult;
 import org.rstudio.studio.client.panmirror.server.PanmirrorZoteroServerOperations;
 import org.rstudio.studio.client.workbench.prefs.PrefsConstants;
 
-import com.google.gwt.aria.client.Id;
-import com.google.gwt.aria.client.Roles;
 import com.google.gwt.core.client.JavaScriptObject;
 import com.google.gwt.core.client.JsArrayString;
 import com.google.gwt.user.client.ui.CheckBox;
@@ -72,10 +70,7 @@ public class ZoteroLibrariesWidget extends Composite
       libraries_ = new CheckBoxList(selectedLibs_.getLabel());
       libraries_.addStyleName(RES.styles().librariesList());
       panel.add(libraries_);
-   
-      Roles.getListboxRole().setAriaLabelledbyProperty(libraries_.getElement(),
-            Id.of(selectedLibs_.getLabel().getElement()));
-      
+
       manageUI();
       selectedLibs_.addChangeHandler((value) -> {
          manageUI();
