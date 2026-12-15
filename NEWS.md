@@ -20,6 +20,7 @@
 - ([#20026](https://github.com/rstudio/rstudio/issues/20026)): [Accessibility] Enlarged controls that were too small, or too close to their neighbors, to click easily: the small buttons in Global Options and Project Options (such as Add, Remove, Up and Down beside the secondary repositories list), the Next, Prev and close (x) buttons in find bars, and the help (?) buttons beside options
 - ([#19920](https://github.com/rstudio/rstudio/issues/19920)): [Accessibility] Section titles in Global Options and Project Options, such as "Assistive Tools" and "Other" in the Accessibility pane, are now marked up as headings, so screen readers announce them as headings and can move between them
 - ([#20029](https://github.com/rstudio/rstudio/issues/20029)): Git and SVN column headers now use the same left padding and sort arrows as the Files pane. Previously, labels sat close to the column edges and the arrows were hard to see in dark themes.
+- ([#20031](https://github.com/rstudio/rstudio/issues/20031)): [Accessibility] The checked-out branch label in the Git History window, such as "HEAD -> main", now meets WCAG's 4.5:1 minimum text contrast, and the checkbox lists in the Accessibility and R Markdown panes of Global Options no longer carry an unsupported ARIA label
 
 ### Dependencies
 - OpenSSL 3.5.10 (macOS and Windows)
