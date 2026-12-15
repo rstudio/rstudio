@@ -91,6 +91,7 @@ public abstract class FindBar extends Composite
 
       HorizontalPanel findPanel = new HorizontalPanel();
       findPanel.addStyleName(RES.styles().findPanel());
+      findPanel.setVerticalAlignment(HasVerticalAlignment.ALIGN_MIDDLE);
       findPanel.add(txtFind_);
       findPanel.add(btnFindNext_);
       findPanel.add(btnFindPrev_);

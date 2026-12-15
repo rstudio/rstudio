@@ -65,9 +65,8 @@ public class Shelf extends Composite
    
    public Shelf(boolean large)
    {
-      large_ = large;
       HorizontalPanel mainPanel = binder.createAndBindUi(this);
-      if (large_)
+      if (large)
          mainPanel.setStyleName(RES.styles().largeShelf());
   
       initWidget(mainPanel);
@@ -98,15 +97,6 @@ public class Shelf extends Composite
       right_.setVerticalAlignment(alignment);
    }
 
-   public int getHeight()
-   {
-
-      if (large_)
-         return RES.shelfbgLarge().getHeight();
-      else
-         return RES.shelfbg().getHeight();
-   }
-
    public HandlerRegistration addKeyDownHandler(KeyDownHandler handler)
    {
       return addDomHandler(handler, KeyDownEvent.getType());
@@ -118,8 +108,6 @@ public class Shelf extends Composite
    HorizontalPanel left_;
    @UiField
    HorizontalPanel right_;
-   
-   private boolean large_ = false;
-   
+
    private static final Resources RES = (Resources)GWT.create(Resources.class);
 }
