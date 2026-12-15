@@ -14,6 +14,7 @@
  */
 package org.rstudio.studio.client.workbench.views.packages.ui;
 
+import org.rstudio.core.client.StringUtil;
 import org.rstudio.core.client.command.KeyboardShortcut;
 import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.widget.RStudioDataGrid;
@@ -71,6 +72,86 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
       NodeList<Element> controls = controlsIn(cellOf(elem));
       for (int i = 0; i < controls.getLength(); i++)
          controls.getItem(i).setTabIndex(-1);
+   }
+
+   /** Where keyboard focus is in the list, to carry over to a rebuilt list. */
+   public static class KeyboardPosition
+   {
+      private KeyboardPosition(PackageInfo pkg, int row, int column, int offset)
+      {
+         name_ = pkg.getName();
+         library_ = pkg.getLibrary();
+         row_ = row;
+         column_ = column;
+         offset_ = offset;
+      }
+
+      private boolean isAt(PackageInfo pkg)
+      {
+         return StringUtil.equals(name_, pkg.getName()) &&
+               StringUtil.equals(library_, pkg.getLibrary());
+      }
+
+      private final String name_;
+      private final String library_;
+      private final int row_;
+      private final int column_;
+      private final int offset_;
+   }
+
+   /**
+    * @return the focused control's position, or null if focus isn't in the list
+    */
+   public KeyboardPosition getKeyboardPosition()
+   {
+      int row = getKeyboardSelectedRow();
+      if (!hasKeyboardFocus() || row < 0 || row >= getVisibleItemCount())
+         return null;
+
+      return new KeyboardPosition(
+            getVisibleItem(row), row, getKeyboardSelectedColumn(), controlOffset_);
+   }
+
+   /** @return whether keyboard focus is on one of the list's controls */
+   public boolean hasKeyboardFocus()
+   {
+      Element active = DomUtils.getActiveElement();
+      return active != null && getElement().isOrHasChild(active);
+   }
+
+   /**
+    * Selects the control at a position recorded from an earlier list showing
+    * these packages, and focuses it unless something else has taken focus.
+    * A package that is gone (it was removed) gives its place to the package
+    * now in its row.
+    *
+    * @return whether focus was asked for; it arrives after this returns
+    */
+   public boolean restoreKeyboardPosition(KeyboardPosition position)
+   {
+      int count = getVisibleItemCount();
+      if (count == 0)
+         return false;
+
+      int row = Math.min(position.row_, count - 1);
+      for (int i = 0; i < count; i++)
+      {
+         if (position.isAt(getVisibleItem(i)))
+         {
+            row = i;
+            break;
+         }
+      }
+
+      // Asking for a row makes the list render any rows it has yet to.
+      getRowElement(row);
+
+      Element active = DomUtils.getActiveElement();
+      boolean focusIsFree = active == null || active.hasTagName("body");
+      preferredColumn_ = position.column_;
+      preferredOffset_ = position.offset_;
+      moveToRow(row, focusIsFree);
+      return focusIsFree;
    }
 
    // The table builder emits a library's heading as the first sub-row of that
@@ -184,6 +265,11 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
    // earlier column's control. The next row that has the control gets it.
    private void moveToRow(int row)
    {
+      moveToRow(row, true);
+   }
+
+   private void moveToRow(int row, boolean stealFocus)
+   {
       row = Math.max(0, Math.min(row, getVisibleItemCount() - 1));
       TableRowElement tr = packageRow(row);
       if (tr == null)
@@ -200,7 +286,7 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
          Element control = controlIn(cells.getItem(column), offset);
          if (control != null)
          {
-            selectControl(row, control, true);
+            selectControl(row, control, stealFocus);
             return;
          }
          offset = 0;

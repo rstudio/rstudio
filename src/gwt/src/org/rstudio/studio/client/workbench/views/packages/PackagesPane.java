@@ -142,6 +142,16 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       activeRepository_ = activeRepository;
       vulns_ = vulns;
 
+      // The list is rebuilt, which would drop keyboard focus from it and put
+      // its tab stop back on the first package, so the focused position is
+      // carried over. Rebuilds can come back to back (removing a package
+      // causes several), the next one before focus has reached the list just
+      // built, so a position is kept until focus has arrived.
+      PackagesDataGrid.KeyboardPosition position =
+            packagesTable_ == null ? null : packagesTable_.getKeyboardPosition();
+      if (position != null)
+         keyboardPosition_ = position;
+
       packagesDataProvider_.setList(packages);
       createPackagesTable();
 
@@ -200,6 +210,30 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
          helpButton_.setVisible(true);
          helpSeparator_.setVisible(true);
       }
+
+      // The new list has its data once the current event has been handled.
+      if (keyboardPosition_ != null)
+         Scheduler.get().scheduleDeferred(() -> restoreKeyboardPosition());
+   }
+
+   private void restoreKeyboardPosition()
+   {
+      if (keyboardPosition_ == null || packagesTable_ == null)
+         return;
+
+      final PackagesDataGrid table = packagesTable_;
+      if (!table.restoreKeyboardPosition(keyboardPosition_))
+      {
+         // Something else has focus, which the list doesn't take back.
+         keyboardPosition_ = null;
+         return;
+      }
+
+      Scheduler.get().scheduleDeferred(() ->
+      {
+         if (table == packagesTable_ && table.hasKeyboardFocus())
+            keyboardPosition_ = null;
+      });
    }
    
    @Override
@@ -1090,6 +1124,7 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
    }
 
    private PackagesDataGrid packagesTable_;
+   private PackagesDataGrid.KeyboardPosition keyboardPosition_;
    private ListDataProvider<PackageInfo> packagesDataProvider_;
    private ToolbarButton repositoryButton_;
    private SearchWidget searchWidget_;
