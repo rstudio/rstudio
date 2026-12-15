@@ -43,6 +43,12 @@ async function focusedControl(page: Page): Promise<FocusedControl | null> {
   }, PACKAGES_PANEL);
 }
 
+// The index of the package row that has keyboard focus, or NaN if none has.
+async function focusedRow(page: Page): Promise<number> {
+  return page.evaluate(() =>
+    Number(document.activeElement?.closest('tr')?.getAttribute('__gwt_row') ?? NaN));
+}
+
 // How many of the list's elements Tab stops on. A button or checkbox is a tab
 // stop with no tabindex at all, so the attribute alone isn't enough to count.
 async function tabStopCount(page: Page): Promise<number> {
@@ -138,29 +144,22 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
     await expect.poll(() => focusedControl(page)).toBeNull();
   });
 
-  test('Home and End reach the first and last package, in the column last chosen', async ({ rstudioPage: page }) => {
-    const rowOfFocus = () => page.evaluate(() =>
-      Number(document.activeElement?.closest('tr')?.getAttribute('__gwt_row')));
+  test('Home and End reach the first and last package', async ({ rstudioPage: page }) => {
     const lastRow = await page.evaluate((panel) => {
       const rows = document.querySelectorAll(`${panel} [role="table"] tr[__gwt_row]`);
       return Number(rows[rows.length - 1].getAttribute('__gwt_row'));
     }, PACKAGES_PANEL);
 
     await focusName(page);
-    await arrowRightToRemove(page);
 
-    // The last package is a base package, which has no Remove button, so
-    // focus falls back to a control it does have.
     await page.keyboard.press('End');
-    await expect.poll(rowOfFocus).toBe(lastRow);
-    expect((await focusedControl(page))?.kind).not.toBe('other');
+    await expect.poll(() => focusedRow(page)).toBe(lastRow);
+    expect((await focusedControl(page))?.kind).toBe('link');
     expect(await tabStopCount(page)).toBe(1);
 
-    // The first package is in the user library, and focus returns to Remove.
     await page.keyboard.press('Home');
-    await expect.poll(rowOfFocus).toBe(0);
-    expect(await focusedControl(page))
-      .toEqual({ kind: 'button', name: expect.stringMatching(/^Remove /) });
+    await expect.poll(() => focusedRow(page)).toBe(0);
+    expect((await focusedControl(page))?.kind).toBe('link');
     expect(await tabStopCount(page)).toBe(1);
   });
 
@@ -169,19 +168,56 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
     await pressAndExpectFocus(page, 'ArrowLeft', { kind: 'checkbox', name: PKG });
     await pressAndExpectFocus(page, 'ArrowRight', { kind: 'link', name: PKG });
 
+    // Rows are told apart by index: a package installed twice has two rows
+    // whose controls have the same names.
+    const row = await focusedRow(page);
+
     // Past the row's last control is the next row's first, and back again.
     await arrowRightToRemove(page);
     await page.keyboard.press('ArrowRight');
-    await expect.poll(async () => (await focusedControl(page))?.kind).toBe('checkbox');
-    expect((await focusedControl(page))?.name).not.toBe(PKG);
+    await expect.poll(() => focusedRow(page)).toBe(row + 1);
+    expect((await focusedControl(page))?.kind).toBe('checkbox');
     await pressAndExpectFocus(page, 'ArrowLeft', { kind: 'button', name: `Remove ${PKG}` });
+    expect(await focusedRow(page)).toBe(row);
 
     // Up and Down change rows and stay on the same kind of control.
     await focusName(page);
     await page.keyboard.press('ArrowDown');
-    await expect.poll(async () => (await focusedControl(page))?.name).not.toBe(PKG);
+    await expect.poll(() => focusedRow(page)).toBe(row + 1);
     expect((await focusedControl(page))?.kind).toBe('link');
     await pressAndExpectFocus(page, 'ArrowUp', { kind: 'link', name: PKG });
+    expect(await focusedRow(page)).toBe(row);
+  });
+
+  // A base package has no Remove button. Down onto one from a Remove button
+  // falls back to a control it has, and Up returns to Remove.
+  test('Up and Down keep their column across a row that lacks it', async ({ rstudioPage: page }) => {
+    // The first row with a Remove button whose next row has none.
+    const row = await page.evaluate((panel) => {
+      const rows = Array.from(document.querySelectorAll(`${panel} [role="table"] tr[__gwt_row]`));
+      const hasRemove = (tr: Element) => tr.querySelector('button img[alt^="Remove "]') !== null;
+      const index = rows.findIndex((tr, i) => i + 1 < rows.length && hasRemove(tr) && !hasRemove(rows[i + 1]));
+      return index < 0 ? -1 : Number(rows[index].getAttribute('__gwt_row'));
+    }, PACKAGES_PANEL);
+    test.skip(row < 0, 'no removable package is followed by one that cannot be removed');
+
+    const remove = page.locator(`${PACKAGES_PANEL} [role="table"] tr[__gwt_row="${row}"]`)
+      .getByRole('button', { name: /^Remove / });
+    await remove.scrollIntoViewIfNeeded();
+    await remove.focus();
+    await expect.poll(() => focusedRow(page)).toBe(row);
+
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => focusedRow(page)).toBe(row + 1);
+    const fallback = await focusedControl(page);
+    expect(fallback?.kind).not.toBe('other');
+    expect(fallback?.name).not.toMatch(/^Remove /);
+
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => focusedRow(page)).toBe(row);
+    expect(await focusedControl(page))
+      .toEqual({ kind: 'button', name: expect.stringMatching(/^Remove /) });
+    expect(await tabStopCount(page)).toBe(1);
   });
 
   test('Space loads and unloads the package and focus stays on its checkbox', async ({ rstudioPage: page }) => {

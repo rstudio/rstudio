@@ -170,6 +170,7 @@ public class PackageLinkColumnTests extends GWTTestCase
          Element button = parent.getElementsByTagName("button").getItem(0);
          assertEquals("Show vulnerabilities for foo", button.getAttribute("aria-label"));
          assertEquals("-1", button.getAttribute("tabindex"));
+         assertTrue(button.getFirstChildElement().hasAttribute("alt"));
          assertEquals("", button.getFirstChildElement().getAttribute("alt"));
 
          Element link = DomUtils.querySelector(parent, "[role=\"link\"]");
