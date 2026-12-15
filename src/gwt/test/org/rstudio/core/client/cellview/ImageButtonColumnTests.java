@@ -143,9 +143,43 @@ public class ImageButtonColumnTests extends GWTTestCase
       assertEquals("-1", button.getAttribute("tabindex"));
    }
 
-   // The browser turns Enter on a focused button into a click, which runs
-   // the action; the key must not run it a second time.
-   public void testEnterOnFocusedButtonIsLeftToItsClick()
+   private static NativeEvent enterUpOn(Element target)
+   {
+      NativeEvent keyUp = Document.get().createKeyUpEvent(
+            false, false, false, false, KeyCodes.KEY_ENTER);
+      target.dispatchEvent(keyUp);
+      return keyUp;
+   }
+
+   // The focused button acts when Enter is released, once however long the
+   // key was held: acting on each keydown would let a held key's repeats go
+   // on to press the default button of a dialog the first one opened.
+   public void testEnterOnFocusedButtonActsOnRelease()
+   {
+      ImageButtonColumn<String> column = helpColumn();
+      DivElement parent = Document.get().createDivElement();
+      parent.setInnerHTML(render(column, "dplyr"));
+      Document.get().getBody().appendChild(parent);
+      Element button = parent.getFirstChildElement();
+      Cell.Context context = new Cell.Context(0, 0, "dplyr");
+      int[] updates = { 0 };
+
+      column.getCell().onBrowserEvent(context, parent, "dplyr",
+            enterOn(button), value -> updates[0]++);
+      column.getCell().onBrowserEvent(context, parent, "dplyr",
+            enterOn(button), value -> updates[0]++);
+      assertEquals(0, updates[0]);
+
+      column.getCell().onBrowserEvent(context, parent, "dplyr",
+            enterUpOn(button), value -> updates[0]++);
+      assertEquals(1, updates[0]);
+
+      parent.removeFromParent();
+   }
+
+   // Enter that closes a dialog returns focus to the button before the key
+   // is released, and that release must not press the button again.
+   public void testEnterReleasedOnButtonWithoutPressIsIgnored()
    {
       ImageButtonColumn<String> column = helpColumn();
       DivElement parent = Document.get().createDivElement();
@@ -154,7 +188,7 @@ public class ImageButtonColumnTests extends GWTTestCase
       String[] updated = { null };
 
       column.getCell().onBrowserEvent(new Cell.Context(0, 0, "dplyr"), parent, "dplyr",
-            enterOn(parent.getFirstChildElement()), value -> updated[0] = value);
+            enterUpOn(parent.getFirstChildElement()), value -> updated[0] = value);
 
       parent.removeFromParent();
       assertNull(updated[0]);

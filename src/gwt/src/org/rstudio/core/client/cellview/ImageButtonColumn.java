@@ -16,7 +16,9 @@ package org.rstudio.core.client.cellview;
 
 import static com.google.gwt.dom.client.BrowserEvents.CLICK;
 import static com.google.gwt.dom.client.BrowserEvents.KEYDOWN;
+import static com.google.gwt.dom.client.BrowserEvents.KEYUP;
 
+import org.rstudio.core.client.command.KeyboardShortcut;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.OperationWithInput;
 
@@ -54,7 +56,7 @@ public class ImageButtonColumn<T> extends Column<T, T>
                              final TitleProvider<U> altProvider,
                              final TitleProvider<U> tooltipProvider)
       {
-         super(CLICK, KEYDOWN);
+         super(CLICK, KEYDOWN, KEYUP);
 
          image_ = image;
          altProvider_ = altProvider;
@@ -85,10 +87,18 @@ public class ImageButtonColumn<T> extends Column<T, T>
          if (value == null)
             return;
 
-         // Enter on the focused button clicks it, so handling the key as well
-         // would run the action twice. A grid that focuses the cell instead
-         // of the button still needs the key.
-         if (KEYDOWN.equals(event.getType()) && isOnButton(parent, event))
+         boolean isKey = KEYDOWN.equals(event.getType()) || KEYUP.equals(event.getType());
+         if (isKey && isOnButton(parent, event))
+         {
+            // The focused button acts when Enter is released on it.
+            if (enterOnRelease_.isActivation(event, parent.getFirstChildElement()))
+               onEnterKeyDown(context, parent, value, event, valueUpdater);
+            return;
+         }
+
+         // A grid that focuses the cell, not its button, acts on the key
+         // press, though not on the repeats of a held key.
+         if (isKey && KeyboardShortcut.isRepeating(event))
             return;
 
          super.onBrowserEvent(context, parent, value, event, valueUpdater);
@@ -120,6 +130,7 @@ public class ImageButtonColumn<T> extends Column<T, T>
             valueUpdater.update(value);
       }
 
+      private final EnterOnRelease enterOnRelease_ = new EnterOnRelease();
       private final ImageResource2x image_;
       private final TitleProvider<U> altProvider_;
       private final TitleProvider<U> tooltipProvider_;

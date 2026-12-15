@@ -20,6 +20,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.rstudio.core.client.cellview.EnterOnRelease;
 import org.rstudio.core.client.command.KeyboardShortcut;
 import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.widget.OperationWithInput;
@@ -58,7 +59,7 @@ public abstract class PackageLinkColumn extends Column<PackageInfo, PackageInfo>
                              final OperationWithInput<PackageInfo> onClicked,
                              final boolean alwaysUnderline)
       {
-         super("click", "keydown");
+         super("click", "keydown", "keyup");
 
          dataProvider_ = dataProvider;
          style_ = style;
@@ -167,6 +168,10 @@ public abstract class PackageLinkColumn extends Column<PackageInfo, PackageInfo>
             return;
          Element targetEl = Element.as(target);
 
+         // a click from the keyboard is on the button, not on its image
+         Element button = DomUtils.findParentElement(targetEl, true,
+               el -> el.hasClassName(RESOURCES.styles().iconButton()));
+
          if ("click".equals(event.getType()))
          {
             // verify that the click was on the package link
@@ -176,14 +181,18 @@ public abstract class PackageLinkColumn extends Column<PackageInfo, PackageInfo>
                return;
             }
 
-            // a click from the keyboard is on the button, not on its image
-            Element button = DomUtils.findParentElement(targetEl, true,
-                  el -> el.hasClassName(RESOURCES.styles().iconButton()));
             if (button != null)
             {
                onIconClicked(context);
                return;
             }
+         }
+         else if (button != null)
+         {
+            // The button opens a dialog, so it acts when Enter is released:
+            // a held key's repeats would go on to press the dialog's button.
+            if (enterOnRelease_.isActivation(event, button))
+               onIconClicked(context);
          }
          else if ("keydown".equals(event.getType()))
          {
@@ -234,6 +243,7 @@ public abstract class PackageLinkColumn extends Column<PackageInfo, PackageInfo>
          return Array.isArray(obj);
       }-*/;
 
+      private final EnterOnRelease enterOnRelease_ = new EnterOnRelease();
       private final ListDataProvider<PackageInfo> dataProvider_;
       private final PackagesDataGridStyle style_;
       private final RepositoryPackageVulnerabilityListMap vulns_;
