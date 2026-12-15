@@ -224,11 +224,10 @@ for (const context of contexts) {
 
       test('token matching a formal also offers aesthetics', async () => {
         test.skip(missingPackages.length > 0, `Missing: ${missingPackages.join(', ')}`);
-        const items = await getCompletions(['library(ggplot2)'], 'geom_line(line');
-        // Both real formal args and aesthetics surface for the shorter token.
-        expect(items).toContain('lineend =');   // formal argument
-        expect(items).toContain('linetype =');  // aesthetic
-        expect(items).toContain('linewidth ='); // aesthetic
+        // geom_point(sh, not geom_line(line: lineend is a formal only in ggplot2 >= 4.0.
+        const items = await getCompletions(['library(ggplot2)'], 'geom_point(sh');
+        expect(items).toContain('show.legend ='); // formal argument
+        expect(items).toContain('shape =');       // aesthetic
       });
     });
   });
