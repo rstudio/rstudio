@@ -85,6 +85,7 @@ public class FindReplaceBar extends Composite implements Display, RequiresResize
 
       HorizontalPanel findReplacePanel = new HorizontalPanel();
       findReplacePanel.addStyleName(RES.styles().findPanel());
+      findReplacePanel.setVerticalAlignment(HasVerticalAlignment.ALIGN_MIDDLE);
       findReplacePanel.add(txtFind_ = new FindTextBox(constants_.findCapitalized()));
       txtFind_.addStyleName(RES.styles().findTextBox());
       txtFind_.getElement().addClassName("rstudio-find-replace-find-input");

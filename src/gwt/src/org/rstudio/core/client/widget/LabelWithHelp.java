@@ -15,8 +15,8 @@
 
 package org.rstudio.core.client.widget;
 
-import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.user.client.ui.Composite;
+import com.google.gwt.user.client.ui.HasVerticalAlignment;
 import com.google.gwt.user.client.ui.HorizontalPanel;
 import com.google.gwt.user.client.ui.Widget;
 
@@ -47,10 +47,10 @@ public class LabelWithHelp extends Composite
                         Widget labeledWidget)
    {
       HorizontalPanel labelPanel = new HorizontalPanel();
+      labelPanel.setVerticalAlignment(HasVerticalAlignment.ALIGN_MIDDLE);
       FormLabel label = new FormLabel(text, labeledWidget);
       labelPanel.add(label);
       HelpButton helpButton =  new HelpButton(helpTopic, includeVersionInfo, title);
-      helpButton.getElement().getStyle().setMarginLeft(3, Unit.PX);
       labelPanel.add(helpButton);
       initWidget(labelPanel);
    }  

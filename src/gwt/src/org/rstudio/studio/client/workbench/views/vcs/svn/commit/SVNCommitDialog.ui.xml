@@ -48,7 +48,7 @@
    </ui:style>
 
    <g:DockLayoutPanel>
-      <g:north size="22"><!-- 19 is the height of SmallButton -->
+      <g:north size="26"><!-- SmallButton is 24px tall, plus its 2px bottom margin -->
          <g:HorizontalPanel ui:field="topHPanel_" width="100%">
             <g:Label ui:field="selectLabel_" text="Select items to commit:"><ui:attribute name="text" key="selectItems"/></g:Label>
             <rs:SmallButton ui:field="btnClearSelection_"
