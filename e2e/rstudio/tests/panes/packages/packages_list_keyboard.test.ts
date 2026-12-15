@@ -120,9 +120,11 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
     await page.locator(FILES_TAB).click().catch(() => {});
   });
 
-  test('the list is one tab stop and its row controls have roles', async ({ rstudioPage: page }) => {
+  test('the list is a named table with one tab stop, and its row controls have roles', async ({ rstudioPage: page }) => {
     const row = packageRow(page);
     expect(await tabStopCount(page)).toBe(1);
+    await expect(page.locator(PACKAGES_PANEL).getByRole('table', { name: 'Packages', exact: true }))
+      .toBeVisible();
 
     await expect(row.getByRole('checkbox', { name: PKG, exact: true })).toHaveCount(1);
     await expect(row.getByRole('link', { name: PKG, exact: true })).toHaveCount(1);

@@ -596,6 +596,7 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
    private void initPackagesTable()
    {
       packagesTable_.setSelectionModel(new NoSelectionModel<>());
+      packagesTable_.getElement().setAttribute("aria-label", constants_.packagesTitle());
       packagesTable_.addCellPreviewHandler(new CellPreviewEvent.Handler<PackageInfo>()
       {
          @Override
