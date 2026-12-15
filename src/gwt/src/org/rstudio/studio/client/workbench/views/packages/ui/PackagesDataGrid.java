@@ -28,7 +28,9 @@ import com.google.gwt.dom.client.NodeList;
 import com.google.gwt.dom.client.TableCellElement;
 import com.google.gwt.dom.client.TableRowElement;
 import com.google.gwt.event.dom.client.KeyCodes;
+import com.google.gwt.user.cellview.client.Column;
 import com.google.gwt.user.cellview.client.DataGrid;
+import com.google.gwt.user.cellview.client.Header;
 import com.google.gwt.view.client.CellPreviewEvent;
 
 /**
@@ -152,6 +154,23 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
       preferredOffset_ = position.offset_;
       moveToRow(row, focusIsFree);
       return focusIsFree;
+   }
+
+   // The saved column is an index, which stops naming the same column when
+   // one is added or removed (the Source column can be, on a live list).
+   @Override
+   public void insertColumn(int beforeIndex, Column<PackageInfo, ?> col,
+                            Header<?> header, Header<?> footer)
+   {
+      preferredColumn_ = -1;
+      super.insertColumn(beforeIndex, col, header, footer);
+   }
+
+   @Override
+   public void removeColumn(int index)
+   {
+      preferredColumn_ = -1;
+      super.removeColumn(index);
    }
 
    // The table builder emits a library's heading as the first sub-row of that
