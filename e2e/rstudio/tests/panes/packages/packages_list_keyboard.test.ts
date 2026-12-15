@@ -12,6 +12,7 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { NO_BTN, YES_BTN } from '@pages/modals.page';
+import { getPref, setPref } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
 import {
@@ -232,6 +233,49 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
     expect(await tabStopCount(page)).toBe(1);
   });
 
+  // The column Up and Down stay in is remembered as a cell index, which a
+  // column shown or hidden to its left shifts.
+  test('Up and Down keep their column when the Source column is hidden or shown', async ({ rstudioPage: page }) => {
+    const WEBSITE = 'button img[alt$=" website"]';
+    // The first row with a Website button whose next row has one too.
+    const row = await page.evaluate(([panel, website]) => {
+      const rows = Array.from(document.querySelectorAll(
+        `${panel} [role="table"] tr[__gwt_row]:not([data-library-header])`));
+      const index = rows.findIndex((tr, i) =>
+        i + 1 < rows.length && tr.querySelector(website) && rows[i + 1].querySelector(website));
+      return index < 0 ? -1 : Number(rows[index].getAttribute('__gwt_row'));
+    }, [PACKAGES_PANEL, WEBSITE] as const);
+    test.skip(row < 0, 'no two neighbouring packages both have a Website button');
+
+    const isWebsite = { kind: 'button', name: expect.stringMatching(/ website$/) };
+    const websiteIn = (index: number) => page
+      .locator(`${PACKAGES_PANEL} [role="table"] tr[__gwt_row="${index}"]:not([data-library-header])`)
+      .getByRole('button', { name: / website$/ });
+    const sourceShown = await getPref(page, 'packages_source_column_enabled');
+
+    try {
+      for (const shown of [!sourceShown, sourceShown]) {
+        // Selecting a control with the pointer sets the column, as a key does.
+        await websiteIn(row).scrollIntoViewIfNeeded();
+        await websiteIn(row).focus();
+        await expect.poll(() => focusedRow(page)).toBe(row);
+
+        await setPref(page, 'packages_source_column_enabled', shown as boolean);
+        await expect(page.locator(PACKAGES_PANEL).getByRole('columnheader', { name: 'Source', exact: true }))
+          .toHaveCount(shown ? 1 : 0);
+
+        // Changing the columns redraws the list; start again from the button.
+        await websiteIn(row).focus();
+        await expect.poll(() => focusedRow(page)).toBe(row);
+        await page.keyboard.press('ArrowDown');
+        await expect.poll(() => focusedRow(page)).toBe(row + 1);
+        expect(await focusedControl(page)).toEqual(isWebsite);
+      }
+    } finally {
+      await setPref(page, 'packages_source_column_enabled', sourceShown as boolean);
+    }
+  });
+
   // Few packages have a vulnerability button, which sits before the name in
   // the same cell. The session has no vulnerability data to show one, so a
   // button put in its place stands in for it.
@@ -371,6 +415,14 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
     await expect.poll(() => focusedRow(page)).toBeGreaterThan(row + 1);
     const pageDownRow = await focusedRow(page);
     expect((await focusedControl(page))?.kind).toBe('link');
+
+    // A page is what the pane shows, well short of the end of the list, which
+    // holds every base package besides.
+    const lastRow = await page.evaluate((panel) => {
+      const rows = document.querySelectorAll(`${panel} [role="table"] tr[__gwt_row]`);
+      return Number(rows[rows.length - 1].getAttribute('__gwt_row'));
+    }, PACKAGES_PANEL);
+    expect(pageDownRow).toBeLessThan(lastRow);
 
     await page.keyboard.press('PageUp');
     await expect.poll(() => focusedRow(page)).toBeLessThan(pageDownRow - 1);

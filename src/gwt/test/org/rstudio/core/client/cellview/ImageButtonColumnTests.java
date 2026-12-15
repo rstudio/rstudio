@@ -14,6 +14,7 @@
  */
 package org.rstudio.core.client.cellview;
 
+import org.rstudio.core.client.command.KeyboardShortcut;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
 
@@ -208,5 +209,55 @@ public class ImageButtonColumnTests extends GWTTestCase
 
       parent.removeFromParent();
       assertEquals("dplyr", updated[0]);
+   }
+
+   // A keydown the browser sends for a held Enter. Dispatching sets its target.
+   private static native NativeEvent repeatedEnterOn(Element target) /*-{
+      var event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, repeat: true });
+      Object.defineProperty(event, "keyCode", { get: function() { return 13; } });
+      target.dispatchEvent(event);
+      return event;
+   }-*/;
+
+   // Enter held on a dialog button returns focus here while still down. Its
+   // repeats and its release arrive on this button, which was never pressed.
+   public void testRepeatOfEnterPressedElsewhereDoesNotArmButton()
+   {
+      ImageButtonColumn<String> column = helpColumn();
+      DivElement parent = Document.get().createDivElement();
+      parent.setInnerHTML(render(column, "dplyr"));
+      Document.get().getBody().appendChild(parent);
+      Element button = parent.getFirstChildElement();
+      Cell.Context context = new Cell.Context(0, 0, "dplyr");
+      int[] updates = { 0 };
+
+      NativeEvent repeat = repeatedEnterOn(button);
+      assertTrue(KeyboardShortcut.isRepeating(repeat));
+      column.getCell().onBrowserEvent(context, parent, "dplyr", repeat, value -> updates[0]++);
+      column.getCell().onBrowserEvent(context, parent, "dplyr",
+            enterUpOn(button), value -> updates[0]++);
+
+      parent.removeFromParent();
+      assertEquals(0, updates[0]);
+   }
+
+   public void testHeldEnterOnFocusedCellUpdatesValueOnce()
+   {
+      ImageButtonColumn<String> column = helpColumn();
+      DivElement parent = Document.get().createDivElement();
+      parent.setInnerHTML(render(column, "dplyr"));
+      Document.get().getBody().appendChild(parent);
+      Cell.Context context = new Cell.Context(0, 0, "dplyr");
+      int[] updates = { 0 };
+
+      column.getCell().onBrowserEvent(context, parent, "dplyr",
+            enterOn(parent), value -> updates[0]++);
+      column.getCell().onBrowserEvent(context, parent, "dplyr",
+            repeatedEnterOn(parent), value -> updates[0]++);
+      column.getCell().onBrowserEvent(context, parent, "dplyr",
+            repeatedEnterOn(parent), value -> updates[0]++);
+
+      parent.removeFromParent();
+      assertEquals(1, updates[0]);
    }
 }
