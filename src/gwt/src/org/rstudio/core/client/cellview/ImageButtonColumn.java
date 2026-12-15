@@ -40,7 +40,11 @@ public class ImageButtonColumn<T> extends Column<T, T>
 
    public interface RenderTemplates extends SafeHtmlTemplates
    {
-      @Template("<span title=\"{1}\" style=\"cursor: pointer;\">{0}</span>")
+      // The grid decides which one control is its tab stop, so the button
+      // starts out of the Tab order.
+      @Template("<button type=\"button\" tabindex=\"-1\" title=\"{1}\" style=\"" +
+                "cursor: pointer; border: none; background: none; padding: 0; margin: 0;\">" +
+                "{0}</button>")
       SafeHtml render(SafeHtml image, String title);
    }
 
@@ -81,19 +85,28 @@ public class ImageButtonColumn<T> extends Column<T, T>
          if (value == null)
             return;
 
+         // Enter on the focused button clicks it, so handling the key as well
+         // would run the action twice. A grid that focuses the cell instead
+         // of the button still needs the key.
+         if (KEYDOWN.equals(event.getType()) && isOnButton(parent, event))
+            return;
+
          super.onBrowserEvent(context, parent, value, event, valueUpdater);
 
          if (CLICK.equals(event.getType()))
          {
-            EventTarget eventTarget = event.getEventTarget();
-            if (!Element.is(eventTarget))
-               return;
-
-            if (parent.getFirstChildElement().isOrHasChild(Element.as(eventTarget))) {
+            if (isOnButton(parent, event)) {
                // Ignore clicks that occur outside of the main element.
                onEnterKeyDown(context, parent, value, event, valueUpdater);
             }
          }
+      }
+
+      private boolean isOnButton(Element parent, NativeEvent event)
+      {
+         EventTarget eventTarget = event.getEventTarget();
+         return Element.is(eventTarget) &&
+               parent.getFirstChildElement().isOrHasChild(Element.as(eventTarget));
       }
 
       @Override

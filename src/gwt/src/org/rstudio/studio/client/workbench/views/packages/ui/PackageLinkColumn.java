@@ -20,7 +20,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.rstudio.core.client.command.KeyboardShortcut;
+import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.widget.OperationWithInput;
+import org.rstudio.studio.client.workbench.views.packages.PackagesConstants;
 import org.rstudio.studio.client.workbench.views.packages.model.PackageInfo;
 import org.rstudio.studio.client.workbench.views.packages.model.PackageVulnerabilityTypes.PackageVulnerability;
 import org.rstudio.studio.client.workbench.views.packages.model.PackageVulnerabilityTypes.PackageVulnerabilityListMap;
@@ -32,6 +35,7 @@ import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JavaScriptObject;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.NativeEvent;
+import com.google.gwt.event.dom.client.KeyCodes;
 import com.google.gwt.resources.client.ClientBundle;
 import com.google.gwt.resources.client.CssResource;
 import com.google.gwt.resources.client.ImageResource;
@@ -54,7 +58,7 @@ public abstract class PackageLinkColumn extends Column<PackageInfo, PackageInfo>
                              final OperationWithInput<PackageInfo> onClicked,
                              final boolean alwaysUnderline)
       {
-         super("click");
+         super("click", "keydown");
 
          dataProvider_ = dataProvider;
          style_ = style;
@@ -103,7 +107,9 @@ public abstract class PackageLinkColumn extends Column<PackageInfo, PackageInfo>
             name + " " + version + " has the following known vulnerabilities:\n" + vulnText;
 
          SafeUri uri = RESOURCES.iconWarning().getSafeUri();
-         sb.append(TEMPLATES.renderIcon(RESOURCES.styles().icon(), title, uri));
+         sb.append(TEMPLATES.renderIcon(
+               RESOURCES.styles().iconButton(), RESOURCES.styles().icon(),
+               constants_.showPackageVulnerabilitiesLabel(name), title, uri));
       }
 
       // collect the vulnerabilities affecting this specific (name, version)
@@ -155,24 +161,41 @@ public abstract class PackageLinkColumn extends Column<PackageInfo, PackageInfo>
                                  NativeEvent event, ValueUpdater<PackageInfo> valueUpdater)
       {
          super.onBrowserEvent(context, parent, value, event, valueUpdater);
+
+         JavaScriptObject target = event.getEventTarget().cast();
+         if (!Element.is(target))
+            return;
+         Element targetEl = Element.as(target);
+
          if ("click".equals(event.getType()))
          {
             // verify that the click was on the package link
-            JavaScriptObject target = event.getEventTarget().cast();
-            if (!Element.is(target))
-               return;
-
-            Element targetEl = Element.as(target);
             if (targetEl.hasClassName(RESOURCES.styles().link()))
             {
                onPackageNameClicked(context);
                return;
             }
 
-            if (targetEl.hasClassName(RESOURCES.styles().icon()))
+            // a click from the keyboard is on the button, not on its image
+            Element button = DomUtils.findParentElement(targetEl, true,
+                  el -> el.hasClassName(RESOURCES.styles().iconButton()));
+            if (button != null)
             {
                onIconClicked(context);
                return;
+            }
+         }
+         else if ("keydown".equals(event.getType()))
+         {
+            // The name isn't a native link, so Enter has to open it. A held
+            // or modified Enter is left alone, as in the Files pane's list.
+            if (event.getKeyCode() == KeyCodes.KEY_ENTER &&
+                targetEl.hasClassName(RESOURCES.styles().link()) &&
+                KeyboardShortcut.getModifierValue(event) == KeyboardShortcut.NONE &&
+                !KeyboardShortcut.isRepeating(event))
+            {
+               event.preventDefault();
+               onPackageNameClicked(context);
             }
          }
       }
@@ -229,11 +252,15 @@ public abstract class PackageLinkColumn extends Column<PackageInfo, PackageInfo>
 
    interface Templates extends SafeHtmlTemplates
    {
-      @Template("<div class=\"{0}\" title=\"{1}\">{1}</div>")
+      // role="link" is how PackagesDataGrid recognizes the name as a control.
+      @Template("<div class=\"{0}\" title=\"{1}\" role=\"link\" tabindex=\"-1\">{1}</div>")
       SafeHtml renderPackageName(String className, String title);
 
-      @Template("<img class=\"rstudio_vulnerability_icon {0}\" title=\"{1}\" src=\"{2}\"></img>")
-      SafeHtml renderIcon(String className, String hoverInfo, SafeUri imgUri);
+      @Template("<button type=\"button\" tabindex=\"-1\" class=\"{0}\" aria-label=\"{2}\" " +
+                "title=\"{3}\"><img class=\"rstudio_vulnerability_icon {1}\" alt=\"\" " +
+                "src=\"{4}\"></img></button>")
+      SafeHtml renderIcon(String buttonClassName, String className, String label,
+                          String hoverInfo, SafeUri imgUri);
 
       @Template("<div class=\"{0}\"></div>")
       SafeHtml renderIconPlaceholder(String className);
@@ -242,6 +269,7 @@ public abstract class PackageLinkColumn extends Column<PackageInfo, PackageInfo>
    interface Styles extends CssResource
    {
       String icon();
+      String iconButton();
       String iconPlaceholder();
       String link();
       String linkUnderlined();
@@ -269,4 +297,5 @@ public abstract class PackageLinkColumn extends Column<PackageInfo, PackageInfo>
    }
 
    static Templates TEMPLATES = GWT.create(Templates.class);
+   private static final PackagesConstants constants_ = GWT.create(PackagesConstants.class);
 }

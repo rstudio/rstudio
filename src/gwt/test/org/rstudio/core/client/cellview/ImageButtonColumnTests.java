@@ -22,6 +22,7 @@ import com.google.gwt.dom.client.DivElement;
 import com.google.gwt.dom.client.Document;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.NativeEvent;
+import com.google.gwt.event.dom.client.KeyCodes;
 import com.google.gwt.junit.client.GWTTestCase;
 import com.google.gwt.safehtml.shared.SafeHtmlBuilder;
 
@@ -110,13 +111,68 @@ public class ImageButtonColumnTests extends GWTTestCase
       DivElement parent = Document.get().createDivElement();
       parent.setInnerHTML(render(column, "dplyr"));
 
-      // Click the image inside the rendered span, as a user would.
+      // Click the image inside the rendered button, as a user would.
       String[] updated = { null };
 
       column.getCell().onBrowserEvent(new Cell.Context(0, 0, "dplyr"), parent, "dplyr",
             clickOn(parent.getFirstChildElement().getFirstChildElement()),
             value -> updated[0] = value);
 
+      assertEquals("dplyr", updated[0]);
+   }
+
+   // Dispatching sets the event's target, which the cell reads.
+   private static NativeEvent enterOn(Element target)
+   {
+      NativeEvent keyDown = Document.get().createKeyDownEvent(
+            false, false, false, false, KeyCodes.KEY_ENTER);
+      target.dispatchEvent(keyDown);
+      return keyDown;
+   }
+
+   // The grid makes one control its tab stop; the rest stay out of the Tab
+   // order, which a button with no tabindex would not.
+   public void testRendersButtonOutOfTabOrder()
+   {
+      DivElement parent = Document.get().createDivElement();
+      parent.setInnerHTML(render(helpColumn(), "dplyr"));
+
+      Element button = parent.getFirstChildElement();
+      assertEquals("button", button.getTagName().toLowerCase());
+      assertEquals("button", button.getAttribute("type"));
+      assertEquals("-1", button.getAttribute("tabindex"));
+   }
+
+   // The browser turns Enter on a focused button into a click, which runs
+   // the action; the key must not run it a second time.
+   public void testEnterOnFocusedButtonIsLeftToItsClick()
+   {
+      ImageButtonColumn<String> column = helpColumn();
+      DivElement parent = Document.get().createDivElement();
+      parent.setInnerHTML(render(column, "dplyr"));
+      Document.get().getBody().appendChild(parent);
+      String[] updated = { null };
+
+      column.getCell().onBrowserEvent(new Cell.Context(0, 0, "dplyr"), parent, "dplyr",
+            enterOn(parent.getFirstChildElement()), value -> updated[0] = value);
+
+      parent.removeFromParent();
+      assertNull(updated[0]);
+   }
+
+   // A grid that focuses the cell and not its button gets no click from Enter.
+   public void testEnterOnFocusedCellUpdatesValue()
+   {
+      ImageButtonColumn<String> column = helpColumn();
+      DivElement parent = Document.get().createDivElement();
+      parent.setInnerHTML(render(column, "dplyr"));
+      Document.get().getBody().appendChild(parent);
+      String[] updated = { null };
+
+      column.getCell().onBrowserEvent(new Cell.Context(0, 0, "dplyr"), parent, "dplyr",
+            enterOn(parent), value -> updated[0] = value);
+
+      parent.removeFromParent();
       assertEquals("dplyr", updated[0]);
    }
 }
