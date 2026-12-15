@@ -71,6 +71,7 @@ import org.rstudio.studio.client.projects.ProjectMRUListTests;
 import org.rstudio.studio.client.projects.model.ProjectMRUEntryTests;
 import org.rstudio.studio.client.projects.model.ProjectTemplateDescriptionTests;
 import org.rstudio.studio.client.projects.model.ProjectTemplateWidgetTests;
+import org.rstudio.studio.client.projects.ui.prefs.ProjectPreferencesPaneTests;
 import org.rstudio.studio.client.renv.RVersionChooserTests;
 import org.rstudio.studio.client.renv.RenvRVersionManagerTests;
 import org.rstudio.studio.client.renv.ui.ChooseRVersionDialogTests;
@@ -200,6 +201,7 @@ public class RStudioUnitTestSuite extends GWTTestSuite
       suite.addTestSuite(UpdateCheckResultTests.class);
       suite.addTestSuite(ProjectMRUEntryTests.class);
       suite.addTestSuite(ProjectMRUListTests.class);
+      suite.addTestSuite(ProjectPreferencesPaneTests.class);
       suite.addTestSuite(YamlTreeTests.class);
       suite.addTestSuite(DataImportPreviewResponseTests.class);
       suite.addTestSuite(PrefsTests.class);

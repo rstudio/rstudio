@@ -84,12 +84,20 @@
    text-decoration: underline;
 }
 
+/* A 24px box around the 16px icon makes the button meet the WCAG 2.5.8 minimum target size. */
 .rstudio-HelpButton {
    display: block;
-   padding: 0;
+   box-sizing: border-box;
+   width: 24px;
+   height: 24px;
+   padding: 4px;
    margin: 0;
    border: none;
    background-color: transparent;
+}
+
+.rstudio-HelpButton > img {
+   display: block;
 }
 
 .rstudio-HelpButton:focus {
