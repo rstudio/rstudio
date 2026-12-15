@@ -7,12 +7,15 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { TIMEOUTS } from '@utils/constants';
-import { executeCommand } from '@utils/commands';
-import { rStringLiteral } from '@utils/r';
+import {
+  PACKAGES_PANEL,
+  installLocalPackage,
+  packageRow,
+  restoreLibPaths,
+  selectPackagesTab,
+} from '@utils/packages-pane';
 import type { Page } from 'playwright';
 
-const PACKAGES_TAB = '#rstudio_workbench_tab_packages';
-const PACKAGES_PANEL = '#rstudio_workbench_panel_packages';
 const FILES_TAB = '#rstudio_workbench_tab_files';
 
 function checkboxLocator(page: Page, packageName: string) {
@@ -25,65 +28,10 @@ function checkboxLocator(page: Page, packageName: string) {
     .first();
 }
 
-async function selectPackagesTab(page: Page): Promise<void> {
-  await page.locator(PACKAGES_TAB).click();
-  await expect(page.locator(PACKAGES_PANEL)).toBeVisible({ timeout: TIMEOUTS.consoleReady });
-}
-
 async function clickPackageCheckbox(page: Page, packageName: string): Promise<void> {
   const checkbox = checkboxLocator(page, packageName);
   await checkbox.scrollIntoViewIfNeeded();
   await checkbox.click();
-}
-
-function packageRow(page: Page, packageName: string) {
-  return page
-    .locator(`${PACKAGES_PANEL} tr`)
-    .filter({ has: page.locator(`input[type='checkbox'][aria-label='${packageName}']`) });
-}
-
-// Installs a minimal package from a local source directory into a temporary
-// library placed first on .libPaths(), then shows it in the pane. Undo with
-// restoreLibPaths.
-async function installLocalPackage(
-  page: Page,
-  consoleActions: ConsolePaneActions,
-  packageName: string,
-): Promise<void> {
-  const pkg = rStringLiteral(packageName);
-  await consoleActions.executeInConsole(
-    [
-      'local({',
-      `src <- file.path(tempfile("pwsrc"), ${pkg}); dir.create(src, recursive = TRUE);`,
-      `writeLines(c(paste("Package:", ${pkg}), "Version: 0.0.1", "Title: Local Test Package",`,
-      '"Description: Installed from a local path.", "License: GPL-2"),',
-      'file.path(src, "DESCRIPTION"));',
-      'file.create(file.path(src, "NAMESPACE"));',
-      'lib <- tempfile("pwlib"); dir.create(lib);',
-      'install.packages(src, repos = NULL, type = "source", lib = lib, quiet = TRUE);',
-      'options(pw.savedLibPaths = .libPaths()); .libPaths(c(lib, .libPaths()))',
-      '})',
-    ].join(' '),
-    { wait: true },
-  );
-
-  const ok = await consoleActions.evalRLogical(
-    `${pkg} %in% rownames(installed.packages(.libPaths()[1]))`,
-  );
-  expect(ok, `setup failed to install ${packageName} into a temporary library`).toBe(true);
-
-  await selectPackagesTab(page);
-  await executeCommand(page, 'refreshPackages');
-  await expect(packageRow(page, packageName)).toHaveCount(1, { timeout: TIMEOUTS.consoleReady });
-}
-
-async function restoreLibPaths(page: Page, consoleActions: ConsolePaneActions): Promise<void> {
-  await consoleActions.executeInConsole(
-    'if (!is.null(getOption("pw.savedLibPaths"))) ' +
-      '{ .libPaths(getOption("pw.savedLibPaths")); options(pw.savedLibPaths = NULL) }',
-    { wait: true },
-  );
-  await executeCommand(page, 'refreshPackages');
 }
 
 test.describe('Packages pane', () => {

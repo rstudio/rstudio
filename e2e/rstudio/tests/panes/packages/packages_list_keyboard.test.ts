@@ -11,14 +11,22 @@ import type { Locator, Page } from 'playwright';
 import { test, expect } from '@fixtures/rstudio.fixture';
 
 import { ConsolePaneActions } from '@actions/console_pane.actions';
-import { NO_BTN } from '@pages/modals.page';
+import { NO_BTN, YES_BTN } from '@pages/modals.page';
 import { TIMEOUTS } from '@utils/constants';
+import { expectHoldsFor } from '@utils/expect-holds';
+import {
+  PACKAGES_PANEL,
+  PACKAGES_TAB,
+  installLocalPackage,
+  packageRow as rowOfPackage,
+  restoreLibPaths,
+} from '@utils/packages-pane';
 
-const PACKAGES_TAB = '#rstudio_workbench_tab_packages';
-const PACKAGES_PANEL = '#rstudio_workbench_panel_packages';
 const FILES_TAB = '#rstudio_workbench_tab_files';
 const HELP_TAB = '#rstudio_workbench_tab_help';
 const PKG = 'DBI';
+// A package the tests install into a temporary library, and so can remove.
+const LOCAL_PKG = 'pwkeyboardpkg';
 
 interface FocusedControl {
   kind: 'checkbox' | 'link' | 'button' | 'other';
@@ -290,6 +298,84 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
     await expect.poll(() => focusedControl(page)).toEqual({ kind: 'button', name: `Remove ${PKG}` });
     // A second dialog, from the key and the click it causes, would be showing.
     await expect(page.locator('.gwt-DialogBox')).toHaveCount(0);
+  });
+
+  // The browser clicks a focused button on each keydown of a held Enter. The
+  // first would open the Uninstall dialog, whose default button is Yes, and
+  // the next would press it.
+  test('Enter held on Remove asks only once the key is released', async ({ rstudioPage: page }) => {
+    try {
+      await installLocalPackage(page, consoleActions, LOCAL_PKG);
+      const remove = rowOfPackage(page, LOCAL_PKG)
+        .getByRole('button', { name: `Remove ${LOCAL_PKG}`, exact: true });
+      await remove.scrollIntoViewIfNeeded();
+      await remove.focus();
+      await expect.poll(() => focusedControl(page))
+        .toEqual({ kind: 'button', name: `Remove ${LOCAL_PKG}` });
+
+      // Playwright sends a second keydown on a key it holds as a repeat, and
+      // would send the page's next Enter as one if this weren't released.
+      await page.keyboard.down('Enter');
+      try {
+        await page.keyboard.down('Enter');
+        await expectHoldsFor(500, async () => {
+          expect(await page.locator(YES_BTN).count()).toBe(0);
+        });
+      } finally {
+        await page.keyboard.up('Enter');
+      }
+
+      await expect(page.locator(NO_BTN)).toBeVisible();
+      await page.locator(NO_BTN).click();
+      await expect(page.locator(NO_BTN)).toHaveCount(0);
+      await expect(rowOfPackage(page, LOCAL_PKG)).toHaveCount(1);
+    } finally {
+      await restoreLibPaths(page, consoleActions);
+    }
+  });
+
+  // Removing a package rebuilds the list, which destroys the Remove button
+  // that had focus. Focus stays in the list, on the row that took its place.
+  test('removing a package leaves focus in the list', async ({ rstudioPage: page }) => {
+    try {
+      await installLocalPackage(page, consoleActions, LOCAL_PKG);
+      const remove = rowOfPackage(page, LOCAL_PKG)
+        .getByRole('button', { name: `Remove ${LOCAL_PKG}`, exact: true });
+      await remove.scrollIntoViewIfNeeded();
+      await remove.focus();
+      await expect.poll(() => focusedControl(page))
+        .toEqual({ kind: 'button', name: `Remove ${LOCAL_PKG}` });
+      const row = await focusedRow(page);
+
+      await page.keyboard.press('Enter');
+      await page.locator(YES_BTN).click();
+      await expect(rowOfPackage(page, LOCAL_PKG)).toHaveCount(0, { timeout: TIMEOUTS.consoleReady });
+
+      // The package in the removed one's row, or the last one if it was last.
+      const rows = await page.locator(
+        `${PACKAGES_PANEL} [role="table"] tr[__gwt_row]:not([data-library-header])`).count();
+      await expect.poll(() => focusedRow(page), { timeout: TIMEOUTS.consoleReady })
+        .toBe(Math.min(row, rows - 1));
+      expect((await focusedControl(page))?.kind).not.toBe('other');
+      expect(await tabStopCount(page)).toBe(1);
+    } finally {
+      await restoreLibPaths(page, consoleActions);
+    }
+  });
+
+  test('Page Down and Page Up move several rows on the same control', async ({ rstudioPage: page }) => {
+    await focusName(page);
+    const row = await focusedRow(page);
+
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => focusedRow(page)).toBeGreaterThan(row + 1);
+    const pageDownRow = await focusedRow(page);
+    expect((await focusedControl(page))?.kind).toBe('link');
+
+    await page.keyboard.press('PageUp');
+    await expect.poll(() => focusedRow(page)).toBeLessThan(pageDownRow - 1);
+    expect((await focusedControl(page))?.kind).toBe('link');
+    expect(await tabStopCount(page)).toBe(1);
   });
 
   test('Enter on a package name opens its help and moves focus there', async ({ rstudioPage: page }) => {
