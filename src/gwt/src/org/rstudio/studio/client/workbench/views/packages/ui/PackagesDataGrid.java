@@ -276,9 +276,13 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
          if (control == null)
             return;
 
+         // Focus arriving on the control the arrow keys just selected changes
+         // nothing, least of all the column Up and Down are staying in.
          int row = event.getIndex() - getPageStart();
-         if (row != getKeyboardSelectedRow() || control != getKeyboardSelectedElement())
-            selectControl(row, control, false);
+         if (row == getKeyboardSelectedRow() && control == getKeyboardSelectedElement())
+            return;
+
+         selectControl(row, control, false);
          preferredColumn_ = event.getColumn();
       }
    }

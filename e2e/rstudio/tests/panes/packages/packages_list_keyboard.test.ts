@@ -6,7 +6,7 @@
 // name is now a link and the icons are buttons, the list has one tab stop,
 // and the arrow keys move between the controls.
 
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 
 import { test, expect } from '@fixtures/rstudio.fixture';
 
@@ -43,8 +43,22 @@ async function focusedControl(page: Page): Promise<FocusedControl | null> {
   }, PACKAGES_PANEL);
 }
 
+// How many of the list's elements Tab stops on. A button or checkbox is a tab
+// stop with no tabindex at all, so the attribute alone isn't enough to count.
 async function tabStopCount(page: Page): Promise<number> {
-  return page.locator(`${PACKAGES_PANEL} [role="table"] [tabindex="0"]`).count();
+  return page.evaluate((panel) => {
+    const candidates = document.querySelectorAll<HTMLElement>(
+      `${panel} [role="table"] :is(button, input, a, [tabindex])`);
+    return Array.from(candidates).filter((el) => el.tabIndex >= 0).length;
+  }, PACKAGES_PANEL);
+}
+
+// The test package's row. A package installed in two libraries has two rows,
+// so this takes the first.
+function packageRow(page: Page): Locator {
+  return page.locator(`${PACKAGES_PANEL} tr`)
+    .filter({ has: page.getByRole('link', { name: PKG, exact: true }) })
+    .first();
 }
 
 // Presses a key and waits for focus to reach the expected control. The grid
@@ -57,7 +71,7 @@ async function pressAndExpectFocus(page: Page, key: string, expected: FocusedCon
 
 // Puts keyboard focus on the test package's name.
 async function focusName(page: Page): Promise<void> {
-  const name = page.locator(PACKAGES_PANEL).getByRole('link', { name: PKG, exact: true });
+  const name = packageRow(page).getByRole('link', { name: PKG, exact: true });
   await name.scrollIntoViewIfNeeded();
   await name.focus();
   await expect.poll(() => focusedControl(page)).toEqual({ kind: 'link', name: PKG });
@@ -92,8 +106,7 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
       { wait: true },
     );
     await page.locator(PACKAGES_TAB).click();
-    await expect(page.locator(PACKAGES_PANEL).getByRole('link', { name: PKG, exact: true }))
-      .toBeVisible({ timeout: TIMEOUTS.consoleReady });
+    await expect(packageRow(page)).toBeVisible({ timeout: TIMEOUTS.consoleReady });
   });
 
   // Leave the Files tab active so a later spec doesn't inherit another tab.
@@ -102,13 +115,53 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
   });
 
   test('the list is one tab stop and its row controls have roles', async ({ rstudioPage: page }) => {
-    const panel = page.locator(PACKAGES_PANEL);
+    const row = packageRow(page);
     expect(await tabStopCount(page)).toBe(1);
 
-    await expect(panel.getByRole('checkbox', { name: PKG, exact: true })).toHaveCount(1);
-    await expect(panel.getByRole('link', { name: PKG, exact: true })).toHaveCount(1);
-    await expect(panel.getByRole('button', { name: `Remove ${PKG}`, exact: true })).toHaveCount(1);
-    await expect(panel.getByRole('button', { name: `Browse ${PKG}`, exact: true })).toHaveCount(1);
+    await expect(row.getByRole('checkbox', { name: PKG, exact: true })).toHaveCount(1);
+    await expect(row.getByRole('link', { name: PKG, exact: true })).toHaveCount(1);
+    await expect(row.getByRole('button', { name: `Remove ${PKG}`, exact: true })).toHaveCount(1);
+    await expect(row.getByRole('button', { name: `Browse ${PKG}`, exact: true })).toHaveCount(1);
+  });
+
+  test('Tab enters the list on the selected control and leaves it again', async ({ rstudioPage: page }) => {
+    await focusName(page);
+    await pressAndExpectFocus(page, 'ArrowLeft', { kind: 'checkbox', name: PKG });
+
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(() => focusedControl(page)).toBeNull();
+    await page.keyboard.press('Tab');
+    await expect.poll(() => focusedControl(page)).toEqual({ kind: 'checkbox', name: PKG });
+
+    // The list's other controls are skipped: one more Tab is out of the list.
+    await page.keyboard.press('Tab');
+    await expect.poll(() => focusedControl(page)).toBeNull();
+  });
+
+  test('Home and End reach the first and last package, in the column last chosen', async ({ rstudioPage: page }) => {
+    const rowOfFocus = () => page.evaluate(() =>
+      Number(document.activeElement?.closest('tr')?.getAttribute('__gwt_row')));
+    const lastRow = await page.evaluate((panel) => {
+      const rows = document.querySelectorAll(`${panel} [role="table"] tr[__gwt_row]`);
+      return Number(rows[rows.length - 1].getAttribute('__gwt_row'));
+    }, PACKAGES_PANEL);
+
+    await focusName(page);
+    await arrowRightToRemove(page);
+
+    // The last package is a base package, which has no Remove button, so
+    // focus falls back to a control it does have.
+    await page.keyboard.press('End');
+    await expect.poll(rowOfFocus).toBe(lastRow);
+    expect((await focusedControl(page))?.kind).not.toBe('other');
+    expect(await tabStopCount(page)).toBe(1);
+
+    // The first package is in the user library, and focus returns to Remove.
+    await page.keyboard.press('Home');
+    await expect.poll(rowOfFocus).toBe(0);
+    expect(await focusedControl(page))
+      .toEqual({ kind: 'button', name: expect.stringMatching(/^Remove /) });
+    expect(await tabStopCount(page)).toBe(1);
   });
 
   test('the arrow keys move between a row\'s controls and between rows', async ({ rstudioPage: page }) => {
@@ -132,7 +185,7 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
   });
 
   test('Space loads and unloads the package and focus stays on its checkbox', async ({ rstudioPage: page }) => {
-    const checkbox = page.locator(PACKAGES_PANEL).getByRole('checkbox', { name: PKG, exact: true });
+    const checkbox = packageRow(page).getByRole('checkbox', { name: PKG, exact: true });
     await focusName(page);
     await pressAndExpectFocus(page, 'ArrowLeft', { kind: 'checkbox', name: PKG });
 
