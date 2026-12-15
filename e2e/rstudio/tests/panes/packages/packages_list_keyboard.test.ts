@@ -222,6 +222,42 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
     expect(await tabStopCount(page)).toBe(1);
   });
 
+  // Few packages have a vulnerability button, which sits before the name in
+  // the same cell. The session has no vulnerability data to show one, so a
+  // button put in its place stands in for it.
+  test('Up and Down return to a vulnerability button across rows without one', async ({ rstudioPage: page }) => {
+    const name = packageRow(page).getByRole('link', { name: PKG, exact: true });
+    await name.evaluate((link) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.tabIndex = -1;
+      button.setAttribute('aria-label', 'Stand-in warning');
+      link.before(button);
+    });
+    const warning: FocusedControl = { kind: 'button', name: 'Stand-in warning' };
+
+    try {
+      await focusName(page);
+      const row = await focusedRow(page);
+      await pressAndExpectFocus(page, 'ArrowLeft', warning);
+
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => focusedRow(page)).toBe(row + 1);
+      expect((await focusedControl(page))?.kind).toBe('link');
+      await pressAndExpectFocus(page, 'ArrowUp', warning);
+
+      // Choosing the name makes it the control to return to instead.
+      await pressAndExpectFocus(page, 'ArrowRight', { kind: 'link', name: PKG });
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => focusedRow(page)).toBe(row + 1);
+      await pressAndExpectFocus(page, 'ArrowUp', { kind: 'link', name: PKG });
+    } finally {
+      // The row isn't redrawn between tests, so the stand-in would stay.
+      await page.getByRole('button', { name: 'Stand-in warning' }).evaluateAll(
+        (buttons) => buttons.forEach((button) => button.remove()));
+    }
+  });
+
   test('Space loads and unloads the package and focus stays on its checkbox', async ({ rstudioPage: page }) => {
     const checkbox = packageRow(page).getByRole('checkbox', { name: PKG, exact: true });
     await focusName(page);

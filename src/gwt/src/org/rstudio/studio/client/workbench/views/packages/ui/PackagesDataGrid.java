@@ -168,12 +168,20 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
 
       Element control = controls.getItem(target);
       selectControl(row, control, true);
-      preferredColumn_ = cellOf(control).<TableCellElement>cast().getCellIndex();
+      preferControl(cellOf(control).<TableCellElement>cast().getCellIndex());
    }
 
-   // Moves to another row, keeping the column the user last chose. A row with
-   // no control there (a base package has no Remove button) takes focus on
-   // the nearest control before that column, and the next row returns to it.
+   // Records the selected control as the one Up and Down try to stay on.
+   private void preferControl(int column)
+   {
+      preferredColumn_ = column;
+      preferredOffset_ = controlOffset_;
+   }
+
+   // Moves to another row, keeping the control the user last chose. A row
+   // without it (a base package has no Remove button, and few packages have
+   // a vulnerability button) takes focus on the nearest control before it,
+   // and the next row that has it returns to it.
    private void moveToRow(int row)
    {
       row = Math.max(0, Math.min(row, getVisibleItemCount() - 1));
@@ -182,11 +190,11 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
          return;
 
       if (preferredColumn_ < 0)
-         preferredColumn_ = getKeyboardSelectedColumn();
+         preferControl(getKeyboardSelectedColumn());
 
       NodeList<TableCellElement> cells = tr.getCells();
       int column = Math.min(preferredColumn_, cells.getLength() - 1);
-      int offset = column == getKeyboardSelectedColumn() ? controlOffset_ : 0;
+      int offset = column == preferredColumn_ ? preferredOffset_ : 0;
       for (; column >= 0; column--)
       {
          Element control = controlIn(cells.getItem(column), offset);
@@ -283,7 +291,7 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
             return;
 
          selectControl(row, control, false);
-         preferredColumn_ = event.getColumn();
+         preferControl(event.getColumn());
       }
    }
 
@@ -292,6 +300,8 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
    // Which of a cell's controls is keyboard selected, counted from its last.
    private int controlOffset_ = 0;
 
-   // The column Up and Down try to stay in, or -1 until the user chooses one.
+   // The column Up and Down try to stay in, or -1 until the user chooses one,
+   // and which of that column's controls, counted like controlOffset_.
    private int preferredColumn_ = -1;
+   private int preferredOffset_ = 0;
 }
