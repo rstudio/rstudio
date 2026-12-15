@@ -16,10 +16,21 @@ package org.rstudio.studio.client.workbench.views.packages.ui;
 
 import java.util.List;
 
+import org.rstudio.core.client.dom.DomUtils;
+import org.rstudio.studio.client.workbench.views.packages.model.PackageInfo;
 import org.rstudio.studio.client.workbench.views.packages.model.PackageVulnerabilityTypes.PackageVulnerability;
 import org.rstudio.studio.client.workbench.views.packages.model.PackageVulnerabilityTypes.RepositoryPackageVulnerabilityListMap;
 
+import com.google.gwt.cell.client.Cell;
+import com.google.gwt.core.client.GWT;
+import com.google.gwt.dom.client.DivElement;
+import com.google.gwt.dom.client.Document;
+import com.google.gwt.dom.client.Element;
+import com.google.gwt.dom.client.NativeEvent;
+import com.google.gwt.event.dom.client.KeyCodes;
 import com.google.gwt.junit.client.GWTTestCase;
+import com.google.gwt.safehtml.shared.SafeHtmlBuilder;
+import com.google.gwt.view.client.ListDataProvider;
 
 public class PackageLinkColumnTests extends GWTTestCase
 {
@@ -122,6 +133,107 @@ public class PackageLinkColumnTests extends GWTTestCase
       assertEquals(1, result.size());
       assertEquals("CVE-1", result.get(0).id);
    }
+
+   private static PackageLinkColumn.PackageLinkCell cell(
+      ListDataProvider<PackageInfo> data,
+      RepositoryPackageVulnerabilityListMap vulns,
+      String[] opened)
+   {
+      PackagesDataGridResources res = GWT.create(PackagesDataGridResources.class);
+      return new PackageLinkColumn.PackageLinkCell(
+         data, res.dataGridStyle(), vulns, pkg -> opened[0] = pkg.getName(), false);
+   }
+
+   private static DivElement render(PackageLinkColumn.PackageLinkCell cell, PackageInfo pkg)
+   {
+      SafeHtmlBuilder sb = new SafeHtmlBuilder();
+      cell.render(new Cell.Context(0, 1, pkg), pkg, sb);
+      DivElement parent = Document.get().createDivElement();
+      parent.setInnerHTML(sb.toSafeHtml().asString());
+      Document.get().getBody().appendChild(parent);
+      return parent;
+   }
+
+   // The name and the vulnerability warning are the cell's two controls. Both
+   // start out of the Tab order: the grid makes one control its tab stop.
+   public void testRendersNameAsLinkAndVulnerabilityWarningAsButton()
+   {
+      RepositoryPackageVulnerabilityListMap vulns = emptyRepoMap();
+      addVuln(vulns, "repo1", "foo", "CVE-1", "1.0");
+      ListDataProvider<PackageInfo> data = new ListDataProvider<>();
+      PackageInfo pkg = packageInfo("foo", "1.0");
+      data.getList().add(pkg);
+
+      DivElement parent = render(cell(data, vulns, new String[1]), pkg);
+      try
+      {
+         Element button = parent.getElementsByTagName("button").getItem(0);
+         assertEquals("Show vulnerabilities for foo", button.getAttribute("aria-label"));
+         assertEquals("-1", button.getAttribute("tabindex"));
+         assertEquals("", button.getFirstChildElement().getAttribute("alt"));
+
+         Element link = DomUtils.querySelector(parent, "[role=\"link\"]");
+         assertEquals("foo", link.getInnerText());
+         assertEquals("-1", link.getAttribute("tabindex"));
+      }
+      finally
+      {
+         parent.removeFromParent();
+      }
+   }
+
+   public void testNoVulnerabilityButtonWithoutVulnerabilities()
+   {
+      ListDataProvider<PackageInfo> data = new ListDataProvider<>();
+      PackageInfo pkg = packageInfo("foo", "1.0");
+      data.getList().add(pkg);
+
+      DivElement parent = render(cell(data, emptyRepoMap(), new String[1]), pkg);
+      try
+      {
+         assertEquals(0, parent.getElementsByTagName("button").getLength());
+      }
+      finally
+      {
+         parent.removeFromParent();
+      }
+   }
+
+   // The name is not a native link, so the cell has to open it on Enter.
+   public void testEnterOnNameOpensIt()
+   {
+      ListDataProvider<PackageInfo> data = new ListDataProvider<>();
+      PackageInfo pkg = packageInfo("foo", "1.0");
+      data.getList().add(pkg);
+      String[] opened = { null };
+      PackageLinkColumn.PackageLinkCell cell = cell(data, emptyRepoMap(), opened);
+
+      DivElement parent = render(cell, pkg);
+      try
+      {
+         Element link = DomUtils.querySelector(parent, "[role=\"link\"]");
+         NativeEvent enter = Document.get().createKeyDownEvent(
+            false, false, false, false, KeyCodes.KEY_ENTER);
+         link.dispatchEvent(enter);
+         cell.onBrowserEvent(new Cell.Context(0, 1, pkg), parent, pkg, enter, null);
+         assertEquals("foo", opened[0]);
+
+         opened[0] = null;
+         NativeEvent shiftEnter = Document.get().createKeyDownEvent(
+            false, false, true, false, KeyCodes.KEY_ENTER);
+         link.dispatchEvent(shiftEnter);
+         cell.onBrowserEvent(new Cell.Context(0, 1, pkg), parent, pkg, shiftEnter, null);
+         assertNull(opened[0]);
+      }
+      finally
+      {
+         parent.removeFromParent();
+      }
+   }
+
+   private static native PackageInfo packageInfo(String name, String version) /*-{
+      return { name: name, version: version };
+   }-*/;
 
    private static native RepositoryPackageVulnerabilityListMap emptyRepoMap() /*-{
       return {};
