@@ -192,9 +192,11 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
   // A base package has no Remove button. Down onto one from a Remove button
   // falls back to a control it has, and Up returns to Remove.
   test('Up and Down keep their column across a row that lacks it', async ({ rstudioPage: page }) => {
-    // The first row with a Remove button whose next row has none.
+    // The first row with a Remove button whose next row has none. A library's
+    // heading row carries its first package's index, and isn't a package.
     const row = await page.evaluate((panel) => {
-      const rows = Array.from(document.querySelectorAll(`${panel} [role="table"] tr[__gwt_row]`));
+      const rows = Array.from(document.querySelectorAll(
+        `${panel} [role="table"] tr[__gwt_row]:not([data-library-header])`));
       const hasRemove = (tr: Element) => tr.querySelector('button img[alt^="Remove "]') !== null;
       const index = rows.findIndex((tr, i) => i + 1 < rows.length && hasRemove(tr) && !hasRemove(rows[i + 1]));
       return index < 0 ? -1 : Number(rows[index].getAttribute('__gwt_row'));
