@@ -413,9 +413,14 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       expect(await focusedControl(page)).toBeNull();
       await executeCommand(page, 'refreshPackages');
+      // Refresh shows a progress panel in the list's place first, so the old
+      // table being gone isn't the new one having arrived.
       await expect.poll(() => page.evaluate(
-        ([old, panel]) => document.querySelector(`${panel} [role="table"]`) !== old,
-        [table, PACKAGES_PANEL] as const)).toBe(true);
+        ([old, panel]) => {
+          const current = document.querySelector(`${panel} [role="table"]`);
+          return current !== null && current !== old;
+        },
+        [table, PACKAGES_PANEL] as const), { timeout: TIMEOUTS.consoleReady }).toBe(true);
       await expectHoldsFor(1000, async () => {
         expect(await focusedControl(page)).toBeNull();
       });
