@@ -49,32 +49,6 @@ var functionCompleter = {
    onInsert: function(editor) { editor.navigateLeft(1); }
 };
 
-// Ace's document words and completion prefixes both include hyphens.
-// Split both at SAS operators so accepting netPay in gross-netP replaces
-// just netP and never inserts a second copy of gross-.
-var wordCompleter = {
-   identifierRegexps: [/\w/],
-   getCompletions: function(editor, session, pos, prefix, callback)
-   {
-      var words = Object.create(null);
-      var text = session.getValue();
-      var cursor = session.getDocument().positionToIndex(pos);
-      var pattern = /\b[a-z_]\w*/ig;
-      var match;
-      while ((match = pattern.exec(text)))
-      {
-         var word = match[0];
-         if (match.index === cursor - prefix.length || word === prefix)
-            continue;
-         var score = text.length - Math.abs(cursor - match.index);
-         words[word] = Math.max(words[word] || 0, score);
-      }
-      callback(null, Object.keys(words).map(function(word) {
-         return { value: word, meta: "local", score: words[word] };
-      }));
-   }
-};
-
 function isProc(token)
 {
    return token && token.type === "keyword" && /^proc$/i.test(token.value);
@@ -195,13 +169,31 @@ Mode.prototype.attachToSession = function(session)
          return;
       }
 
-      // Completion can be enabled after the session is attached.
+      // Explicit completion after subtraction has an empty prefix.
+      // Otherwise Ace falls back to its hyphen-inclusive word rules.
+      if (event.command.name === "startAutocomplete" && !(event.args && event.args.matches))
+      {
+         var pos = editor.getCursorPosition();
+         if (session.getLine(pos.row).charAt(pos.column - 1) === "-")
+         {
+            var matches = mode.getCompletions(null, session, pos, "");
+            if (matches.length)
+               event.args = { matches: matches };
+            else
+               event.preventDefault();
+         }
+      }
+
+      // Use one provider for SAS keywords and document identifiers so
+      // both respect the same context and replacement boundaries.
       if (!editor.completers || editor.completers === local)
          return;
-      var textCompleter = require("ace/autocomplete/text_completer");
+      var tools = require("ace/ext/language_tools");
+      var keywords = Object.create(tools.keyWordCompleter);
+      keywords.identifierRegexps = [/\w/];
       original = editor.completers;
-      local = original.map(function(completer) {
-         return completer === textCompleter ? wordCompleter : completer;
+      local = original.filter(c => c !== tools.textCompleter).map(function(completer) {
+         return completer === tools.keyWordCompleter ? keywords : completer;
       });
       editor.completers = local;
    }
@@ -376,7 +368,22 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
          item.completer = functionCompleter;
       }
    });
-   return items(rules.keywords, "keyword", 0).concat(calls);
+   // Only suggest identifiers from preceding code. Raw document words
+   // also include comments, inline records and parts of strings.
+   var names = Object.create(null);
+   for (var row = 0; row <= pos.row; row++)
+   {
+      var tokens = session.getTokens(row);
+      for (var i = 0; i < tokens.length; i++)
+      {
+         var t = tokens[i];
+         if (row === pos.row && t.column >= column)
+            break;
+         if (t.type === "identifier" && t.value !== prefix)
+            names[t.value.toLowerCase()] = t.value;
+      }
+   }
+   return items(rules.keywords, "keyword", 0).concat(calls, items(Object.values(names), "local", 1));
 };
 
 exports.Mode = Mode;

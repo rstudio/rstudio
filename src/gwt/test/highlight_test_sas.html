@@ -615,6 +615,24 @@
    ed.execCommand("insertstring", "netP");
    ed.completer.insertMatch();
    equal(doc.getLine(1), "y=gross-netPay", "local completion after subtraction");
+   function popupItems(source)
+   {
+      ed.completer.detach();
+      ed.setValue(source, 1);
+      ed.execCommand("startAutocomplete");
+      return ed.completer.activated ? ed.completer.completions.filtered : [];
+   }
+   var operand = popupItems("x=gross-netPay;\ny=gross-").find(item => item.value === "netPay");
+   equal(!!operand, true, "explicit completion with no prefix after subtraction");
+   if (operand)
+      ed.completer.insertMatch(operand);
+   equal(doc.getLine(1), "y=gross-netPay", "preserve subtraction on explicit completion");
+   for (var source of ["%macro example;\n%let limit=10;\n%mend;\n&li", "/* %let limit=1; */\n&li",
+                       "/* %macro limit; */\n%lim", "data a;\ncards;\nlimit\n;\nrun;\nlim",
+                       "limit=1;\n/* lim", "limit=1;\ntitle 'lim", "limit=1;\ncards;\nlim"])
+      equal(popupItems(source).some(item => item.value === "limit"), false, "suppress local in " + source);
+   equal(popupItems("%let limit=10;\n&li").map(item => item.value), ["limit"], "in-scope reference");
+   ed.completer.detach();
    ed.setSession(ace.createEditSession(""));
    equal(ed.completers === defaultCompleters, true, "restore default completion on session change");
    ed.setSession(doc);
