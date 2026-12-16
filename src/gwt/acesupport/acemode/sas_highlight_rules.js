@@ -41,8 +41,8 @@ var SasHighlightRules = function() {
       return Object.assign(rule, transition);
    }
 
-   // WHEN and the macro quoting functions take a parenthesized argument.
-   // After the matching ')' resume where we saw the keyword or function.
+   // For WHEN and macro invocations, resume where we saw the keyword or
+   // function once the matching ')' is reached (or if there are no arguments).
    function group(token, regex, contents)
    {
       return {
@@ -66,9 +66,14 @@ var SasHighlightRules = function() {
 
    // Ace applies caseInsensitive to the whole state.
    var name = "[a-z_][a-z0-9_]*";
-   var macros = [
+   var macroStatement = "%(?:do|else|end|global|goto|if|include|let|local|macro|mend|" +
+                        "put|return|then|to|by|until|while)\\b";
+   var macroQuoting = [
       group("support.function", "%str", "str"),
-      group("support.function", "%nrstr", "nrstr"),
+      group("support.function", "%nrstr", "nrstr")
+   ];
+   var macros = [
+      macroQuoting,
       {
          token : "variable",
          regex : "&+" + name + "\\.?",
@@ -76,8 +81,7 @@ var SasHighlightRules = function() {
          caseInsensitive : true
       }, {
          token : "keyword",
-         regex : "%(?:do|else|end|global|goto|if|include|let|local|macro|mend|" +
-                 "put|return|then|to|by|until|while)\\b"
+         regex : macroStatement
       }, {
          token : "support.function",
          regex : "%" + name
@@ -153,6 +157,9 @@ var SasHighlightRules = function() {
          regex : "\\*",
          next  : "commentStatement"
       }, {
+         token : "entity.name.label",
+         regex : "%?" + name + "\\s*:"
+      }, {
          token : "identifier",
          regex : name + "(?=\\s*=)",
          caseInsensitive : true,
@@ -180,28 +187,29 @@ var SasHighlightRules = function() {
       }, {
          token : "keyword",
          regex : "(?:%?else|otherwise)\\b"
-      },
-      group("keyword", "when", "whenCondition"),
-      {
-         token : "keyword",
-         regex : "(?:" + statements + ")\\b",
-         next  : "statement"
       }, {
+         token : "keyword",
+         regex : "(?:" + statements + ")\\b|" + macroStatement,
+         next  : "statement"
+      },
+      group("keyword", "when", "expression"),
+      // A standalone macro call needs no semicolon before the next statement.
+      macroQuoting,
+      group("support.function", "%" + name, "expression"),
+      {
          token : "empty",
          regex : "(?=\\S)",
          next  : "statement"
       }],
 
-      "condition" : [{
-         token : "keyword",
-         regex : "then\\b",
-         next  : "start"
-      }, {
-         include : "statement"
-      }],
+      "condition" : [
+         paren("\\(", { push : "expression" }),
+         { token : "keyword", regex : "then\\b", next : "start" },
+         { include : "statement" }
+      ],
 
-      "whenCondition" : [
-         parentheses("whenCondition"),
+      "expression" : [
+         parentheses("expression"),
          { include : "statement" }
       ],
 
@@ -218,12 +226,14 @@ var SasHighlightRules = function() {
       },
       quoted("'", "string"),
       quoted('"', "string"),
+      {
+         // In work.x or &lib..x, .x isn't a missing value. The first
+         // dot after a macro variable belongs to the reference itself.
+         token : ["identifier", "variable", "punctuation.operator", "identifier"],
+         regex : "(?:(" + name + ")|(&+" + name + "\\.))(\\.)(" + name + ")"
+      },
       macros,
       {
-         // The dot in libref.member isn't a missing value or a format.
-         token : ["identifier", "punctuation.operator", "identifier"],
-         regex : "(" + name + ")(\\.)(" + name + ")"
-      }, {
          token : "punctuation.operator",
          regex : "\\.(?=[&'\"])"
       }, {

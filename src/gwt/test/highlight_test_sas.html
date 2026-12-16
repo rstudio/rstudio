@@ -98,6 +98,19 @@
    });
    check("set work.&member.;", { ".": "punctuation.operator", "&member.": "variable" });
    check("set work.'First Name'n;", { ".": "punctuation.operator", "'First Name'n": "string" });
+   check("data names;\n%fields()\ndatalines;\nO'Brien\n;\nrun;", { "run": "keyword" });
+   check("%fields(%upcase(name))\ndatalines;\nO'Brien", { "O'Brien": "string" });
+   check("%report\nproc print;", { "proc": "keyword" });
+   check("x = %value(y) * 2;", { "*": "keyword.operator" });
+   check("set &lib..x; a = .X;", {
+      "&lib.": "variable", ".": "punctuation.operator", "x": "identifier", ".X": "constant.language"
+   });
+   check("if (then * 3) > 0 then output;", {
+      "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("retry: if ready then output; done: * finished;", {
+      "if": "keyword", "then": "keyword", "output": "keyword", "* finished;": "comment"
+   });
 
    document.getElementById("passed").textContent = passed;
    document.getElementById("failed").textContent = failures.length;
