@@ -44,9 +44,24 @@ var functions = [
    "sum", "timepart", "today", "tranwrd", "trim", "upcase", "year"
 ];
 
-// Ace inserts the parens with the name. Leave the cursor between them.
-var functionCompleter = {
-   onInsert: function(editor) { editor.navigateLeft(1); }
+// Resolve the identifier at acceptance. A stored range goes stale as
+// the cursor moves, and different cursors can have different suffixes.
+var sasCompleter = {
+   insertMatch: function(editor, item)
+   {
+      editor.forEachSelection(function(ed) {
+         var pos = ed.getCursorPosition();
+         var line = ed.session.getLine(pos.row);
+         var begin = pos.column - /\w*$/.exec(line.slice(0, pos.column))[0].length;
+         var end = pos.column + /^\w*/.exec(line.slice(pos.column))[0].length;
+         var value = item.value;
+         var addParens = item.meta === "function" && !/^\s*\(/.test(line.slice(end));
+         if (item.meta === "function")
+            value = value.replace(/\(\)$/, "") + (addParens ? "()" : "");
+         var after = ed.session.replace(new Range(pos.row, begin, pos.row, end), value);
+         ed.moveCursorTo(after.row, after.column - (addParens ? 1 : 0));
+      });
+   }
 };
 
 function isProc(token)
@@ -54,12 +69,12 @@ function isProc(token)
    return token && token.type === "keyword" && /^proc$/i.test(token.value);
 }
 
-function procedureCompletions(prefix, range)
+function procedureCompletions(prefix)
 {
    var uppercase = /^[A-Z]+$/.test(prefix);
    return procedures.map(function(word, index) {
       return { value: uppercase ? word.toUpperCase() : word, meta: "procedure",
-               range: range, score: contextScore + procedures.length - index };
+               completer: sasCompleter, score: contextScore + procedures.length - index };
    });
 }
 
@@ -107,7 +122,7 @@ Mode.prototype.toggleCommentLines = function(state, session, start, end)
       {
          var block = match[0];
          // Only wrappers marked by this command use backslash escaping.
-         var escaped = block.startsWith("/*~") && /\*\\+\//.test(block);
+         var escaped = block.startsWith("/*~") && !/[\r\n]/.test(block) && /\*\\+\//.test(block);
          edits.push([match.index, escaped ? 3 : 2]);
          if (escaped)
          {
@@ -356,19 +371,14 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
    if (!token || token.type === "comment" || token.type === "string")
       return [];
 
-   // Ace replaces only the identifier, leaving the sigil in the buffer.
    var column = pos.column - prefix.length;
-   var suffix = /^\w*/.exec(line.slice(pos.column))[0];
-   var end = pos.column + suffix.length;
-   // Ace normally replaces only the prefix. In the middle of a word,
-   // give every candidate the range of the whole SAS identifier.
-   var range = suffix && prefix ? new Range(pos.row, column, pos.row, end) : null;
    var before = line.charAt(column - 1);
    var uppercase = /^[A-Z]+$/.test(prefix);
    function items(words, meta, score)
    {
       return words.map(function(word) {
-         return { value: uppercase ? word.toUpperCase() : word, meta: meta, score: score, range: range };
+         return { value: uppercase ? word.toUpperCase() : word, meta: meta, score: score,
+                  completer: sasCompleter };
       });
    }
 
@@ -387,17 +397,11 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
    while (previous && (previous.type === "comment" || /^\s+$/.test(previous.value)))
       previous = it.stepBackward();
    if (isProc(previous))
-      return procedureCompletions(prefix || previous.value, range);
+      return procedureCompletions(prefix || previous.value);
 
    var calls = items(functions, "function", -1);
-   var hasParen = /^\s*\(/.test(line.slice(end));
    calls.forEach(function(item) {
-      item.caption = item.value + "()";
-      if (!hasParen)
-      {
-         item.value = item.caption;
-         item.completer = functionCompleter;
-      }
+      item.value += "()";
    });
    // Only suggest identifiers from preceding code. Raw document words
    // also include comments, inline records and parts of strings.

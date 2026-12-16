@@ -543,6 +543,11 @@
    ed.setValue("/*pattern = '/foo*\\/bar/';*/", 1);
    ed.toggleCommentLines();
    equal(doc.getValue(), "pattern = '/foo*\\/bar/';", "hand-written backslash");
+   var condition = "~missing(name) and\nprxmatch('/foo*\\/bar/',name) and";
+   ed.setValue("/*" + condition + "*/", 1);
+   ed.selectAll();
+   ed.toggleCommentLines();
+   equal(doc.getValue(), condition, "preserve negation and backslash in a multiline comment");
    ed.setValue("x=123;", 1);
    ed.selection.setRange(new (require("ace/range").Range)(0, 2, 0, 5));
    ed.toggleCommentLines();
@@ -690,6 +695,27 @@
    if (operand)
       ed.completer.insertMatch(operand);
    equal(doc.getLine(1), "y=gross-netPay", "preserve subtraction on explicit completion");
+   ed.setValue("x=netPay;\ny=gross-netPay;", 1);
+   ed.moveCursorTo(1, 8);
+   ed.execCommand("startAutocomplete");
+   ed.completer.insertMatch(ed.completer.completions.filtered.find(item => item.value === "netPay"));
+   equal(doc.getLine(1), "y=gross-netPay;", "replace an existing operand after subtraction");
+   for (var action of ["move", "delete", "multi"])
+   {
+      ed.setValue("y=weight+10;\ny=wei+10;", 1);
+      ed.moveCursorTo(0, 5);
+      if (action === "multi")
+         ed.selection.addRange(new (require("ace/range").Range)(1, 5, 1, 5));
+      ed.execCommand("startAutocomplete");
+      if (action === "move")
+         ed.navigateRight(1);
+      if (action === "delete")
+         ed.remove("right");
+      ed.completer.insertMatch(ed.completer.completions.filtered.find(item => item.value === "weight"));
+      equal(doc.getLine(0), "y=weight+10;", "keep the operator after " + action);
+      equal(doc.getLine(1), action === "multi" ? "y=weight+10;" : "y=wei+10;", "second line " + action);
+      ed.exitMultiSelectMode();
+   }
    for (var source of ["%macro example;\n%let limit=10;\n%mend;\n&li", "/* %let limit=1; */\n&li",
                        "/* %macro limit; */\n%lim", "data a;\ncards;\nlimit\n;\nrun;\nlim",
                        "limit=1;\n/* lim", "limit=1;\ntitle 'lim", "limit=1;\ncards;\nlim"])
