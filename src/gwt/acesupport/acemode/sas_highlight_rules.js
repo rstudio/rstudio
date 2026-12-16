@@ -86,12 +86,11 @@ var SasHighlightRules = function() {
    // A doubled delimiter quotes itself.
    function quoted(quote, token, references, allowUnmatched)
    {
-      // %BQUOTE allows unmatched quotes. Treat quotes within words
-      // (O'Brien) as text. Both the literal and the rest of the argument
-      // can contain semicolons, so look for the closing quote and ')'.
+      // %BQUOTE allows unmatched quotes. Treat apostrophes inside words
+      // (O'Brien) as text, and only open a literal with a same-line match.
       var opener = quote;
       if (allowUnmatched)
-         opener = "\\B" + quote + "(?=[^" + quote + "]*" + quote + ".*\\))";
+         opener = "\\B" + quote + "(?=[^" + quote + "]*" + quote + ")";
 
       return {
          token : token,
@@ -175,7 +174,7 @@ var SasHighlightRules = function() {
          token : "identifier",
          regex : name + "(?=\\s*=)",
          caseInsensitive : true,
-         next  : "statement"
+         next  : "expression"
       }, {
          token : "keyword",
          regex : "(?:datalines|cards|lines)4\\b",
@@ -224,12 +223,13 @@ var SasHighlightRules = function() {
             token : "identifier",
             regex : "(?:then|" + binary + ")\\b",
             caseInsensitive : true,
-            next  : "condition"
+            next  : "expression"
          },
-         { token : "empty", regex : "(?=\\S)", next : "condition" }
+         { token : "empty", regex : "(?=\\S)", next : "expression" }
       ],
 
-      "condition" : [
+      // Conditions and assignments share the same expression syntax.
+      "expression" : [
          { include : "comments" },
          paren("[[({]", { push : "operand" }),
          paren("[\\])}]", { next : "pop" }),

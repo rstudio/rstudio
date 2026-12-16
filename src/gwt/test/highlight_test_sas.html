@@ -92,6 +92,7 @@
    check("%let text=%bquote('a);b');\nrun;", { "run": "keyword" });
    check("%let code=%bquote(put '(';);\nrun;", { "run": "keyword" });
    check("%let code=%bquote(put ')';);\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(put '(';\n);\nrun;", { "run": "keyword" });
    check("title \"%bquote(O'Brien)\"; footnote 'Report';\nrun;", { "run": "keyword" });
    check("%let first=%scan(&text,1,[);\nrun; proc print;", { "run": "keyword", "proc": "keyword" });
    check("%let last=%scan(&text,-1,});\nrun;", { "run": "keyword" });
@@ -171,6 +172,8 @@
    check("if x not in", { "in": "keyword.operator" });
    check("if x not in\n(1, 2) then output;", { "output": "keyword" });
    check("if not in then output;", { "in": "identifier", "output": "keyword" });
+   check("ne = 3;\nresult = ne * 2;", { "ne": "identifier", "*": "keyword.operator" });
+   check("result = x ne 3;", { "ne": "keyword.operator" });
    check("retry: if ready then output; done: * finished;", {
       "if": "keyword", "then": "keyword", "output": "keyword", "* finished;": "comment"
    });
