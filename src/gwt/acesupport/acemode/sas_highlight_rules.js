@@ -122,8 +122,10 @@ var SasHighlightRules = function() {
       var allowUnmatched = state === "bquote";
       return [
          { token : "string", regex : "%[%()'\"]" },
-         // An apostrophe within a word (O'Brien) isn't a delimiter.
-         allowUnmatched ? { token : "string", regex : "\\b'\\b" } : [],
+         // In %BQUOTE(O'Brien), the next quote may belong to a later
+         // statement. Treat an embedded apostrophe as text if we see a
+         // likely end of the argument before its matching quote.
+         allowUnmatched ? { token : "string", regex : "\\b'\\b(?=[^']*\\)(?![\\w']))" } : [],
          quoted("'", "string", [], allowUnmatched),
          quoted('"', "string", references, allowUnmatched),
          paren("\\(", { push : state }),

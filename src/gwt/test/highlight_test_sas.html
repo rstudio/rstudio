@@ -93,12 +93,16 @@
    check('%let msg=%NRQUOTE(%" %));\nrun;', { "run": "keyword" });
    check("%let surname=%bquote(O'Brien);\nrun;", { "run": "keyword" });
    check("%let surname=%bquote(O'Brien); title 'Report';\nrun;", { "run": "keyword" });
+   check("%let surname=%bquote(O'Brien); title 'B';\nrun;", { "run": "keyword" });
+   check("%let surname=%bquote(O'Brien); title ' Report';\nrun;", { "run": "keyword" });
    check("%let text=%bquote('a);b');\nrun;", { "run": "keyword" });
    check("%let code=%bquote(put '(';);\nrun;", { "run": "keyword" });
    check("%let code=%bquote(put ')';);\nrun;", { "run": "keyword" });
    check("%let code=%bquote(put '(';\n);\nrun;", { "run": "keyword" });
    check('%let code=%bquote(put"(";);\nrun;', { "run": "keyword" });
    check("%let code=%bquote(put'(';);\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(put'Value (';);\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(put'Value )';);\nrun;", { "run": "keyword" });
    check("title \"%bquote(O'Brien)\"; footnote 'Report';\nrun;", { "run": "keyword" });
    check("%let first=%scan(&text,1,[);\nrun; proc print;", { "run": "keyword", "proc": "keyword" });
    check("%let last=%scan(&text,-1,});\nrun;", { "run": "keyword" });
