@@ -32,6 +32,9 @@ import com.google.gwt.event.dom.client.KeyCodes;
 import com.google.gwt.user.cellview.client.Column;
 import com.google.gwt.user.cellview.client.DataGrid;
 import com.google.gwt.user.cellview.client.Header;
+import com.google.gwt.user.client.ui.CustomScrollPanel;
+import com.google.gwt.user.client.ui.HeaderPanel;
+import com.google.gwt.user.client.ui.IsWidget;
 import com.google.gwt.view.client.CellPreviewEvent;
 
 /**
@@ -51,6 +54,24 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
    {
       super(max, res);
       setKeyboardSelectionHandler(new KeyboardHandler());
+
+      HeaderPanel panel = (HeaderPanel) getWidget();
+      CustomScrollPanel scroller = (CustomScrollPanel) panel.getContentWidget();
+      removeFromTabOrder(scroller.getHorizontalScrollbar());
+      removeFromTabOrder(scroller.getVerticalScrollbar());
+   }
+
+   // Browsers make a scrolling element with nothing focusable inside it a tab
+   // stop, which a scrollbar that's always shown is. The list scrolls to
+   // whichever control has focus, so its scrollbars needn't be tab stops.
+   private static void removeFromTabOrder(IsWidget scrollbar)
+   {
+      if (scrollbar == null)
+         return;
+
+      Element scrollable = scrollbar.asWidget().getElement().getFirstChildElement();
+      if (scrollable != null)
+         scrollable.setTabIndex(-1);
    }
 
    @Override
