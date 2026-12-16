@@ -11,7 +11,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '@fixtures/rstudio.fixture';
 
 import { expectNoFindings } from '@utils/a11y';
-import { PACKAGES_PANEL, selectPackagesTab } from '@utils/packages-pane';
+import { PACKAGES_PANEL, packageRow, selectPackagesTab } from '@utils/packages-pane';
 
 const PACKAGE_LIST = `${PACKAGES_PANEL} [role="table"]`;
 
@@ -68,8 +68,10 @@ test.describe('Packages pane package list target size (#19859)', () => {
 
     // Website, Browse, and Remove fill their cells above the 1px row border,
     // rather than only being spaced 24px apart.
+    // DBI can be installed in more than one library, each with its own row.
+    const dbiRow = packageRow(page, 'DBI').first();
     for (const name of ['Open DBI website', 'Browse DBI', 'Remove DBI']) {
-      const box = await list.getByRole('button', { name, exact: true }).boundingBox();
+      const box = await dbiRow.getByRole('button', { name, exact: true }).boundingBox();
       expect(box?.width, `${name} width (px)`).toBeGreaterThanOrEqual(24);
       expect(box?.height, `${name} height (px)`).toBeGreaterThanOrEqual(23);
     }
