@@ -83,6 +83,14 @@
    height: 23px;
 }
 
+/* The cell clips its overflow and the button fills it, so the global -1px
+   outline offset would lose the focus ring's outer pixel. !important, as
+   the global rule in focus-visible.css is. */
+.actionColumn button:focus-visible
+{
+   outline-offset: -2px !important;
+}
+
 .actionColumn img
 {
    margin-top: 0;

@@ -66,6 +66,14 @@ test.describe('Packages pane package list target size (#19859)', () => {
       expect(Math.min(...gaps), 'closest controls in a row (px)').toBeGreaterThanOrEqual(24);
     }
 
+    // Website, Browse, and Remove fill their cells above the 1px row border,
+    // rather than only being spaced 24px apart.
+    for (const name of ['Open DBI website', 'Browse DBI', 'Remove DBI']) {
+      const box = await list.getByRole('button', { name, exact: true }).boundingBox();
+      expect(box?.width, `${name} width (px)`).toBeGreaterThanOrEqual(24);
+      expect(box?.height, `${name} height (px)`).toBeGreaterThanOrEqual(23);
+    }
+
     const rowGaps = rows.slice(1).map((row, i) => row[0].y - rows[i][0].y);
     expect(Math.min(...rowGaps), 'closest rows (px)').toBeGreaterThanOrEqual(24);
   });
