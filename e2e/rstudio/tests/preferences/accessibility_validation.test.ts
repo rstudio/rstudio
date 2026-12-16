@@ -2,6 +2,7 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 import { clearPref, dismissAllModals } from '@utils/commands';
 import { CONFIRM_BTN } from '@pages/modals.page';
 import {
+  CONSOLE_TAB,
   DIALOG_BOX,
   OPTIONS_APPLY,
   OPTIONS_OK,
@@ -15,11 +16,12 @@ test('Validate accessibility numbers with screen reader support off', async ({
     await openGlobalOptions(page);
     await page.locator('#rstudio_label_accessibility_options').click();
   };
-  // LayoutGrid labels the composite widget, so find the input following each label.
-  const field = (label: string) =>
-    page.getByText(label, { exact: true }).locator('xpath=following::input[1]');
-  const delay = field('Milliseconds after typing before speaking results:');
-  const lines = field('Maximum number of console output lines to read:');
+  const delay = page.getByLabel('Milliseconds after typing before speaking results:', {
+    exact: true,
+  });
+  const lines = page.getByLabel('Maximum number of console output lines to read:', {
+    exact: true,
+  });
 
   try {
     await openAccessibility();
@@ -28,6 +30,8 @@ test('Validate accessibility numbers with screen reader support off', async ({
     for (const [input, invalid, valid] of [[delay, '0', '1'], [lines, '1000', '999']] as const) {
       for (const [value, button] of [[invalid, OPTIONS_APPLY], ['', OPTIONS_OK]]) {
         await input.fill(value);
+        await page.getByRole('tab', { name: 'Announcements' }).click();
+        await page.locator(CONSOLE_TAB).click();
         await page.locator(button).click();
         await expect(page.locator(CONFIRM_BTN)).toBeVisible();
         await page.locator(CONFIRM_BTN).click();
