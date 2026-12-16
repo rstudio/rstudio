@@ -67,7 +67,7 @@ var SasHighlightRules = function() {
 
    // For WHEN and macro invocations, resume where we saw the keyword or
    // function once the matching ')' is reached (or if there are no arguments).
-   function group(token, regex, contents)
+   function group(token, regex, contents, inString)
    {
       return {
          token : token,
@@ -75,7 +75,7 @@ var SasHighlightRules = function() {
          push  : [
             // After a parameterless macro, leave comment markers to the
             // enclosing state. In "%dir/*.csv" the slash is string text.
-            token === "keyword" ? { include : "comments" } : [],
+            inString ? [] : { include : "comments" },
             paren("\\(", { next : contents }),
             { token : "empty", regex : "(?=\\S)", next : "pop" }
          ]
@@ -105,13 +105,17 @@ var SasHighlightRules = function() {
       return tokens;
    }
 
-   var macroCalls = [
-      group("support.function", "%(?:str|(?:nr)?quote)", "str"),
-      group("support.function", "%(?:nr)?bquote", "bquote"),
-      group("support.function", "%nrstr", "nrstr"),
-      group("support.function", "%" + name, "macroArguments")
-   ];
-   var macros = [
+   function macroCalls(inString)
+   {
+      return [
+         group("support.function", "%(?:str|(?:nr)?quote)", "str", inString),
+         group("support.function", "%(?:nr)?bquote", "bquote", inString),
+         group("support.function", "%nrstr", "nrstr", inString),
+         group("support.function", "%" + name, "macroArguments", inString)
+      ];
+   }
+
+   var references = [
       {
          token : "variable",
          regex : "&+" + name + "\\.?",
@@ -120,9 +124,11 @@ var SasHighlightRules = function() {
       }, {
          token : "keyword",
          regex : macroStatement
-      },
-      macroCalls
+      }
    ];
+   var calls = macroCalls(false);
+   var macros = references.concat(calls);
+   var stringMacros = references.concat(macroCalls(true));
 
    // Both strings and statement comments can contain quoted semicolons.
    // A doubled delimiter quotes itself.
@@ -157,19 +163,19 @@ var SasHighlightRules = function() {
    // quotes and parentheses. %NRSTR also masks references in its argument.
    function macroQuote(state)
    {
-      var references = state === "nrstr" ? [] : macros;
+      var masked = state === "nrstr";
       var allowUnmatched = state === "bquote";
       return [
          { token : "string", regex : "%[%()'\"]" },
          // In %BQUOTE(O'Brien), the next quote may belong to a later
          // statement. Treat an embedded apostrophe as text if we see a
          // likely end of the argument before its matching quote.
-         allowUnmatched ? { token : "string", regex : "\\b'\\b(?=[^']*\\)(?![\\w']))" } : [],
+         allowUnmatched ? { token : "string", regex : "\\b'\\b(?=[^']*\\)\\s*(?:;|$|\"))" } : [],
          quoted("'", "string", [], allowUnmatched),
-         quoted('"', "string", references, allowUnmatched),
+         quoted('"', "string", masked ? [] : stringMacros, allowUnmatched),
          paren("\\(", { push : state }),
          paren("\\)", { next : "pop" }),
-         references,
+         masked ? [] : macros,
          { defaultToken : "string" }
       ];
    }
@@ -213,7 +219,8 @@ var SasHighlightRules = function() {
          negation,
          {
             token : "identifier",
-            regex : "(?:then|" + binary + ")\\b",
+            // Leave IN= and two-level names like NE.X to the token rules.
+            regex : "(?!in\\s*=)(?:then|" + binary + ")\\b(?!\\.)",
             caseInsensitive : true,
             next  : next
          },
@@ -264,7 +271,7 @@ var SasHighlightRules = function() {
       },
       group("keyword", "when", "groupOperand"),
       // A standalone macro call needs no semicolon before the next statement.
-      macroCalls,
+      calls,
       {
          token : "empty",
          regex : "(?=\\S)",
@@ -294,7 +301,7 @@ var SasHighlightRules = function() {
          paren("[[({]", { push : "groupOperand" }),
          paren("[\\])}]", { next : "pop" }),
          { token : "punctuation.operator", regex : ",", push : "afterOperator" },
-         { token : "punctuation.operator", regex : ";", next : endStatement },
+         { token : "punctuation.operator", regex : ";", merge : false, next : endStatement },
          { token : "keyword", regex : "%then\\b", next : endStatement },
          { include : "tokens" }
       ],
@@ -303,7 +310,7 @@ var SasHighlightRules = function() {
          include : "comments"
       },
       quoted("'", "string"),
-      quoted('"', "string", macros),
+      quoted('"', "string", stringMacros),
       {
          // In work.x or &lib..x, .x isn't a missing value. The first
          // dot after a macro variable belongs to the reference itself.

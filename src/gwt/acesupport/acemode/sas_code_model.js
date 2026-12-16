@@ -43,14 +43,15 @@ var SasCodeModel = function(session)
       var row = Math.min(delta.start.row, this.rows.length);
       while (row && !this.rows[row - 1].boundary)
          row--;
+      // Ace clears widgets from the edit itself. Also clear earlier
+      // statement heads that read this row and the preceding step, which
+      // might gain or lose its body.
+      if (this.session.foldWidgets)
+         this.session.foldWidgets.fill(null, Math.max(0, row - 1), delta.start.row);
       if (row === this.rows.length)
          return;
 
       this.rows.length = row;
-      // A step with no body can gain or lose its fold when the next
-      // line starts a new step.
-      if (row && this.session.foldWidgets)
-         this.session.foldWidgets[row - 1] = null;
       var previous = this.rows[row - 1];
       var scope = this.root;
       for (var block = previous && previous.top; block; block = block.parent)
@@ -103,6 +104,9 @@ var SasCodeModel = function(session)
       var it = new TokenIterator(session, pos.row, pos.column + word.length);
       var arg = nextToken(it);
       if (arg && (/^[=\[{]/.test(arg) || (arg === "(" && kind !== "select")))
+         return null;
+      // SELECT (expr) starts a group, but select(i) = ... sets an array element.
+      if (arg === "(" && it.fwdToMatchingToken() && nextToken(it) === "=")
          return null;
 
       var head = { kind: kind, pos: pos };
@@ -169,6 +173,10 @@ var SasCodeModel = function(session)
          while (top !== block.parent)
          {
             top.end = end;
+            // The closing keyword can share the opener's line even when
+            // the semicolon is on a later line.
+            if (top.pos.row === row && end.row > row)
+               info.open = top;
             if (top.node)
                top.node.end = end;
             top = top.parent;

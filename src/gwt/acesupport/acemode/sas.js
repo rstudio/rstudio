@@ -93,6 +93,23 @@ Mode.prototype.toggleCommentLines = function(state, session, start, end)
       return;
 
    var lines = doc.getLines(start, end);
+   // A single block can span several lines. Strip just its outer pair,
+   // leaving any whitespace around the selection intact.
+   var block = lines.join("\n").trim();
+   if (block.startsWith("/*") && block.includes("\n") &&
+       block.indexOf("*/", 2) === block.length - 2)
+   {
+      var first = lines.findIndex(line => line.trim());
+      var last = lines.length - 1;
+      while (!lines[last].trim())
+         last--;
+      var open = lines[first].indexOf("/*");
+      var close = lines[last].lastIndexOf("*/");
+      doc.removeInLine(start + last, close, close + 2);
+      doc.removeInLine(start + first, open, open + 2);
+      return;
+   }
+
    var remove = lines.every(function(line) {
       var text = line.trim();
       if (!text)
@@ -136,6 +153,41 @@ Mode.prototype.attachToSession = function(session)
    this.foldingRules = model;
    var invalidate = model.invalidate.bind(model);
    var pending = null;
+
+   // Ace's default identifier includes hyphens. Restrict it for this
+   // editor only, so completing total-sub replaces just the sub prefix.
+   // Completion can be enabled after the session is attached.
+   var original;
+   var local;
+   function onCommand(event)
+   {
+      var editor = event.editor;
+      if (!editor || !editor.completers || editor.completers === local)
+         return;
+      original = editor.completers;
+      local = original.map(function(completer) {
+         if (completer.id !== "keywordCompleter")
+            return completer;
+         var copy = Object.create(completer);
+         copy.identifierRegexps = [/[a-z0-9_]/i];
+         return copy;
+      });
+      editor.completers = local;
+   }
+
+   function onChangeEditor(event)
+   {
+      if (event.editor)
+         event.editor.commands.on("exec", onCommand);
+      var editor = event.oldEditor;
+      if (!editor)
+         return;
+      editor.commands.off("exec", onCommand);
+      if (local && editor.completers === local)
+         editor.completers = original;
+      if (editor.completer && editor.completer.activated)
+         editor.completer.detach();
+   }
 
    function onEndOperation(event)
    {
@@ -181,16 +233,17 @@ Mode.prototype.attachToSession = function(session)
    }
 
    session.on("change", invalidate);
+   onChangeEditor({ editor: session.$editor });
+   session.on("changeEditor", onChangeEditor);
    session.on("endOperation", onEndOperation);
    session.on("changeMode", function detach(event) {
       if (event.oldMode === mode)
       {
          session.off("change", invalidate);
+         session.off("changeEditor", onChangeEditor);
          session.off("endOperation", onEndOperation);
          session.off("changeMode", detach);
-         var editor = session.$editor;
-         if (editor && editor.completer && editor.completer.activated)
-            editor.completer.detach();
+         onChangeEditor({ oldEditor: session.$editor });
       }
    });
 };
