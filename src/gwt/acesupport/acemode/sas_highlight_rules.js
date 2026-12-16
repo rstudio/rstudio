@@ -134,17 +134,10 @@ var SasHighlightRules = function() {
    // A doubled delimiter quotes itself.
    function quoted(quote, token, references, allowUnmatched)
    {
-      // %BQUOTE allows unmatched quotes of either kind. If the literal
-      // would swallow a ')', make sure its closing quote can end a token
-      // and any further literals balance up to the next ')' or line end.
+      // %BQUOTE also accepts unmatched quotes as text.
       var opener = quote;
       if (allowUnmatched)
-      {
-         var text = "[^" + quote + "]*";
-         var part = "[^)" + quote + "]*";
-         var rest = part + "(?:" + quote + text + quote + part + ")*(?:\\)|$)";
-         opener += "(?=" + part + quote + "|" + text + quote + "(?!\\w)" + rest + ")";
-      }
+         opener += "(?=[^" + quote + "]*" + quote + ")";
 
       return {
          token : token,
@@ -171,8 +164,16 @@ var SasHighlightRules = function() {
    {
       var masked = state === "nrstr";
       var allowUnmatched = state === "bquote";
+      // Consume embedded apostrophes and measurements before looking
+      // for a string. PUT and comparison operators can directly precede
+      // a literal. Its contents then use the normal SAS quoting rules.
+      var beforeLiteral = "(?:" + binary + "|put(?:log)?|(?:title|footnote)\\d*)\\b";
       return [
          { token : "string", regex : "%[%()'\"]" },
+         allowUnmatched ? {
+            token : "string",
+            regex : "\\b(?:\\d+['\"]|(?!" + beforeLiteral + ")" + name + "'(?=\\w))"
+         } : [],
          quoted("'", "string", [], allowUnmatched),
          quoted('"', "string", masked ? [] : stringMacros, allowUnmatched),
          paren("\\(", { push : state }),

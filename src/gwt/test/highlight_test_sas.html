@@ -527,6 +527,11 @@
                       "%let code=%bquote(put'Value (' x;);",
                       '%let size=%bquote(12"); title "Report";',
                       '%let size=%bquote(12"); title "Report (A)";',
+                      "%let surname=%bquote(O'Brien); title '(A)';",
+                      "%let msg=%bquote(O'Brien typed '(');",
+                      "%let code=%bquote(put ')' \"O'Brien\";);",
+                      "%let col=%bquote('Right )'n);",
+                      '%let col=%nrbquote("Right )"N);',
                       '%let code=%bquote(put "Value )" x "more";);',
                       "%let code=%bquote(put ')';\n);"])
    {
