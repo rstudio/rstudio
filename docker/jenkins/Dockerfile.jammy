@@ -132,8 +132,7 @@ RUN /bin/bash /tmp/install-dependencies
 # installs the same tools in one go for the other platforms. That script carries a note
 # pointing back here; when you change one list, change both.
 # Boost is installed above, before this section.
-ARG COMMON=/opt/rstudio-tools/dependencies/common
-WORKDIR ${COMMON}
+WORKDIR /opt/rstudio-tools/dependencies/common
 
 # Rarely-changing tools. An edit to any of these scripts rebuilds everything below.
 COPY dependencies/tools/build-mathjax4 /opt/rstudio-tools/dependencies/tools/
