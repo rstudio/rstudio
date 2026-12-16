@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>SAS highlighting</title>
+  <script src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/ace-uncompressed.js"></script>
+  <script src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/acesupport.js"></script>
+</head>
+<body>
+<h2>SAS highlighting</h2>
+<p>Passed: <span id="passed"></span>, Failed: <span id="failed"></span></p>
+<pre id="failures"></pre>
+<script>
+   var SasMode = require("mode/sas").Mode;
+   var session = ace.createEditSession("", new SasMode());
+   var passed = 0;
+   var failures = [];
+
+   // Check tokens on the last line, carrying state across the preceding lines.
+   function check(source, expected)
+   {
+      session.setValue(source);
+      var tokens;
+      for (var row = 0; row < session.getLength(); row++)
+         tokens = session.getTokens(row);
+      for (var value in expected)
+      {
+         var token = tokens.find(t => t.value === value);
+         if (token && token.type === expected[value])
+            passed++;
+         else
+            failures.push("[FAIL] " + JSON.stringify(source) + " expected " +
+               value + " to be " + expected[value] + ", got " + JSON.stringify(tokens));
+      }
+   }
+
+   check("DaTa work.sample; SeT sashelp.class; RuN;", {
+      "DaTa": "keyword", "work": "identifier", "SeT": "keyword", "RuN": "keyword"
+   });
+   check("proc PRINT data=work.sample; var name age; run;", {
+      "proc": "keyword", "PRINT": "support.function", "data": "keyword",
+      "var": "keyword", "age": "identifier"
+   });
+   check("set work.x(keep=height); format height best12.2 name $char8.;", {
+      "x": "identifier", "keep": "keyword", "best12.2": "support.type", "$char8.": "support.type"
+   });
+   check("if _N_ = 1 then output; else if missing(x) then delete;", {
+      "_N_": "constant.language", "output": "keyword", "else": "keyword",
+      "missing": "support.function", "delete": "keyword"
+   });
+   check("if age ge 12 then weight = round(1.5e2 * x);", {
+      "if": "keyword", "ge": "keyword.operator", "then": "keyword",
+      "round": "support.function", "1.5e2": "constant.numeric", "*": "keyword.operator"
+   });
+   check("data = .A; set = .25;", {
+      "data": "identifier", ".A": "constant.language", "set": "identifier", ".25": "constant.numeric"
+   });
+   check("label 'Start Date'n = 'It''s Monday'; d = '16dec2026'd;", {
+      "'Start Date'n": "string", "'It''s Monday'": "string", "'16dec2026'd": "string"
+   });
+   check("%MaCrO report(ds); %let n=10; %report(&ds.); %mend;", {
+      "%MaCrO": "keyword", "report": "entity.name.function", "%let": "keyword",
+      "%report": "support.function", "&ds.": "variable", "%mend": "keyword"
+   });
+   check('title "Report for &name."; put \'&name.\';', {
+      "&name.": "variable", "'&name.'": "string"
+   });
+   check('%if &flag %then %do; %put "He said ""&MSG"""; %end;', {
+      "%if": "keyword", "&flag": "variable", "%then": "keyword", "%do": "keyword",
+      "&MSG": "variable", "%end": "keyword"
+   });
+   check("x = a\n  * b; * note; run;", {
+      "*": "keyword.operator", "* note;": "comment", "run": "keyword"
+   });
+   check("/* run;\n still a comment */ * first\n second; %* end; quit;", {
+      " second;": "comment", "%* end;": "comment", "quit": "keyword"
+   });
+   check("x = 2 /* ;\n */ * 3;", { " */": "comment", "*": "keyword.operator" });
+   check("input name $; datalines;\nO'Brien", { "O'Brien": "string" });
+   check("cards;\n'abc\n;\nrun;", { "run": "keyword" });
+   check("DATA sample; DATALINES4;\na;b\nrun;", { "run;": "string" });
+   check("lines4;\n/*\n;;;;\nrun;", { "run": "keyword" });
+
+   document.getElementById("passed").textContent = passed;
+   document.getElementById("failed").textContent = failures.length;
+   document.getElementById("failures").textContent = failures.join("\n");
+</script>
+</body>
+</html>

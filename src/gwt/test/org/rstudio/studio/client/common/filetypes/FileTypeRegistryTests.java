@@ -78,6 +78,19 @@ public class FileTypeRegistryTests extends GWTTestCase
                  registry_.getTypeForFile(FileSystemItem.createFile("~/project/notes.txt")));
    }
 
+   public void testSasProgramsOpenWithSasHighlighting()
+   {
+      TextFileType type = registry_.getTextTypeForFile(fileWithMime("~/analysis.sas", "text/plain"));
+
+      assertEquals("mode/sas", type.getEditorLanguage().getParserName());
+      assertSame(type, registry_.getTypeForFile(FileSystemItem.createFile("~/analysis.SAS")));
+      assertSame(type, registry_.getTypeByTypeName("sas"));
+      assertFalse(type.canSourceOnSave());
+      assertFalse(type.canExecuteCode());
+      assertSame(FileTypeRegistry.SASS, registry_.getTypeForExt(".sass"));
+      assertNull(registry_.getTypeForExt(".sas7bdat"));
+   }
+
    public void testKnownExtensionTakesPrecedenceOverReportedPlainText()
    {
       assertSame(FileTypeRegistry.R,

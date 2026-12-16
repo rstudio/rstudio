@@ -102,6 +102,7 @@ public class FileTypeCommands
          FileTypeRegistry.C,
          FileTypeRegistry.CPP,
          FileTypeRegistry.PYTHON,
+         FileTypeRegistry.SAS,
          FileTypeRegistry.SQL,
          FileTypeRegistry.STAN
       ));

@@ -1,0 +1,229 @@
+/*
+ * sas_highlight_rules.js
+ *
+ * Copyright (C) 2026 by Posit Software, PBC
+ *
+ * Unless you have received this program directly from Posit Software pursuant
+ * to the terms of a commercial license agreement with Posit Software, then
+ * this program is licensed to you under the terms of version 3 of the
+ * GNU Affero General Public License. This program is distributed WITHOUT
+ * ANY EXPRESS OR IMPLIED WARRANTY, INCLUDING THOSE OF NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE. Please refer to the
+ * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
+ *
+ */
+
+define("mode/sas_highlight_rules", ["require", "exports", "module"], function(require, exports, module) {
+
+var oop = require("ace/lib/oop");
+var TextHighlightRules = require("ace/mode/text_highlight_rules").TextHighlightRules;
+var RainbowParenHighlightRules = require("mode/rainbow_paren_highlight_rules").RainbowParenHighlightRules;
+
+var SasHighlightRules = function() {
+
+   // Most SAS keywords can also be variable names. Match statement names
+   // only at a statement boundary, and leave assignments like 'data = 1' alone.
+   var statements = [
+      "array", "attrib", "by", "call", "class", "data", "delete",
+      "do", "drop", "end", "endsas", "error", "file", "filename",
+      "footnote(?:10|[1-9])?", "format", "freq", "goto", "id", "if", "infile",
+      "informat", "input", "keep", "label", "length", "libname", "link",
+      "merge", "missing", "model", "modify", "ods", "options", "otherwise",
+      "output", "proc", "put", "quit", "rename", "replace", "retain",
+      "return", "run", "select", "set", "stop", "tables?", "title(?:10|[1-9])?",
+      "update", "value", "var", "weight", "when", "where", "window"
+   ].join("|");
+
+   // Ace applies caseInsensitive to the whole state.
+   var name = "[a-z_][a-z0-9_]*";
+   var macros = [{
+      token : "variable",
+      regex : "&+" + name + "\\.?",
+      merge : false,
+      caseInsensitive : true
+   }, {
+      token : "keyword",
+      regex : "%(?:do|else|end|global|goto|if|include|let|local|macro|mend|" +
+              "put|return|then|to|by|until|while)\\b"
+   }, {
+      token : "support.function",
+      regex : "%" + name
+   }];
+
+   function stringRules(quote)
+   {
+      // Macro references resolve only inside double quotes. A doubled
+      // delimiter quotes itself. Keep literal suffixes ('01jan2026'd,
+      // 'First Name'n, etc.) with their strings.
+      var rules = quote === '"' ? macros : [];
+      return rules.concat([{
+         token : "string",
+         regex : quote + quote
+      }, {
+         token : "string",
+         regex : quote + "(?:(?:dt|[bdntx])\\b)?",
+         caseInsensitive : true,
+         next  : "statement"
+      }, {
+         defaultToken : "string"
+      }]);
+   }
+
+   // Inline data is opaque, even if it contains unmatched quotes or
+   // comment delimiters. DATALINES4 allows semicolons in the data.
+   function dataLines(terminator)
+   {
+      return [{
+         token : "punctuation.operator",
+         regex : terminator,
+         next  : "start"
+      }, {
+         defaultToken : "string"
+      }];
+   }
+
+   this.$rules = {
+      // A statement can span lines, and several can share a line. Only
+      // at the beginning of a statement does '*' introduce a comment.
+      "start" : [{
+         include : "comments"
+      }, {
+         token : "comment",
+         regex : "\\*",
+         next  : "commentStatement"
+      }, {
+         token : ["keyword", "punctuation.operator"],
+         regex : "((?:datalines|cards|lines)4)(\\s*;)",
+         caseInsensitive : true,
+         next  : "data4"
+      }, {
+         token : ["keyword", "punctuation.operator"],
+         regex : "(datalines|cards|lines)(\\s*;)",
+         next  : "data"
+      }, {
+         token : ["keyword", "text", "support.function"],
+         regex : "(proc)(\\s+)(" + name + ")",
+         next  : "statement"
+      }, {
+         token : ["keyword", "text", "entity.name.function"],
+         regex : "(%macro)(\\s+)(" + name + ")",
+         next  : "statement"
+      }, {
+         token : "identifier",
+         regex : name + "(?=\\s*=)",
+         next  : "statement"
+      }, {
+         token : "keyword",
+         regex : "%?else\\b"
+      }, {
+         token : "keyword",
+         regex : "(?:" + statements + ")\\b",
+         next  : "statement"
+      }, {
+         token : "empty",
+         regex : "(?=\\S)",
+         next  : "statement"
+      }],
+
+      "statement" : [{
+         include : "comments"
+      }, {
+         token : "punctuation.operator",
+         regex : ";",
+         next  : "start"
+      }, {
+         token : "string",
+         regex : "'",
+         next  : "singleQuoted"
+      }, {
+         token : "string",
+         regex : '"',
+         next  : "doubleQuoted"
+      }, {
+         // THEN and ELSE each introduce another statement.
+         token : "keyword",
+         regex : "%?then\\b",
+         next  : "start"
+      },
+      macros,
+      {
+         // The dot in libref.member isn't a missing value or a format.
+         token : ["identifier", "punctuation.operator", "identifier"],
+         regex : "(" + name + ")(\\.)(" + name + ")"
+      }, {
+         token : "support.type",
+         regex : "\\$?" + name + "\\.\\d*(?![\\w&'\"])"
+      }, {
+         token : "keyword",
+         regex : "(?:data|out|in|keep|drop|rename|where|firstobs|obs|end)(?=\\s*=)"
+      }, {
+         token : "keyword",
+         regex : "(?:to|by|until|while|of)\\b"
+      }, {
+         token : "keyword.operator",
+         regex : "(?:and|or|not|in|eq|ne|lt|le|gt|ge)\\b"
+      }, {
+         token : "support.function",
+         regex : name + "(?=\\s*\\()"
+      }, {
+         token : "constant.language",
+         regex : "_(?:n|error|null|all|numeric|character)_\\b"
+      }, {
+         token : "identifier",
+         regex : name
+      }, {
+         token : "constant.numeric",
+         regex : "\\d[0-9a-f]*x\\b|(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?"
+      }, {
+         token : "constant.language",
+         regex : "\\.[a-z_]?(?!\\w)"
+      }, {
+         token : "keyword.operator",
+         regex : "\\*\\*|\\|\\||[<>~=^]=?|[-+*/&|:$]"
+      },
+      RainbowParenHighlightRules.getParenRule(),
+      {
+         token : "text",
+         regex : "\\s+"
+      }],
+
+      "comments" : [{
+         token : "comment",
+         regex : "/\\*",
+         push  : "blockComment"
+      }, {
+         token : "comment",
+         regex : "%\\*",
+         push  : "commentStatement"
+      }],
+
+      "blockComment" : [{
+         token : "comment",
+         regex : "\\*/",
+         next  : "pop"
+      }, {
+         defaultToken : "comment"
+      }],
+
+      "commentStatement" : [{
+         token : "comment",
+         regex : ";",
+         next  : "pop"
+      }, {
+         defaultToken : "comment"
+      }],
+
+      "singleQuoted" : stringRules("'"),
+      "doubleQuoted" : stringRules('"'),
+      "data" : dataLines(";"),
+      "data4" : dataLines("^;;;;")
+   };
+
+   this.normalizeRules();
+};
+
+oop.inherits(SasHighlightRules, TextHighlightRules);
+
+exports.SasHighlightRules = SasHighlightRules;
+
+});
