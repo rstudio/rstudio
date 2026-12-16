@@ -17,6 +17,9 @@ package org.rstudio.studio.client.common.filetypes;
 import com.google.gwt.junit.client.GWTTestCase;
 
 import org.rstudio.core.client.files.FileSystemItem;
+import org.rstudio.studio.client.application.events.EventBus;
+import org.rstudio.studio.client.workbench.model.Session;
+import org.rstudio.studio.client.workbench.model.SessionInfo;
 
 public class FileTypeRegistryTests extends GWTTestCase
 {
@@ -90,6 +93,20 @@ public class FileTypeRegistryTests extends GWTTestCase
       assertSame(FileTypeRegistry.SASS, registry_.getTypeForExt(".sass"));
       assertNull(registry_.getTypeForExt(".sas7bdat"));
    }
+
+   public void testSasIsAvailableInTheLanguageMenu()
+   {
+      EventBus events = new EventBus(null, null);
+      Session session = new Session(events);
+      session.setSessionInfo(createSessionInfo());
+      FileTypeCommands commands = new FileTypeCommands(session, events, null);
+
+      assertTrue(commands.statusBarFileTypes().contains(registry_.getTypeForExt(".sas")));
+   }
+
+   private static native SessionInfo createSessionInfo() /*-{
+      return {quarto_config: {enabled: false}};
+   }-*/;
 
    public void testKnownExtensionTakesPrecedenceOverReportedPlainText()
    {

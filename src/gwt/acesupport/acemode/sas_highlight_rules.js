@@ -26,47 +26,108 @@ var SasHighlightRules = function() {
    var statements = [
       "array", "attrib", "by", "call", "class", "data", "delete",
       "do", "drop", "end", "endsas", "error", "file", "filename",
-      "footnote(?:10|[1-9])?", "format", "freq", "goto", "id", "if", "infile",
+      "footnote(?:10|[1-9])?", "format", "freq", "goto", "id", "infile",
       "informat", "input", "keep", "label", "length", "libname", "link",
-      "merge", "missing", "model", "modify", "ods", "options", "otherwise",
+      "merge", "missing", "model", "modify", "ods", "options",
       "output", "proc", "put", "quit", "rename", "replace", "retain",
       "return", "run", "select", "set", "stop", "tables?", "title(?:10|[1-9])?",
-      "update", "value", "var", "weight", "when", "where", "window"
+      "update", "value", "var", "weight", "where", "window"
    ].join("|");
+
+   function paren(regex, transition)
+   {
+      var rule = RainbowParenHighlightRules.getParenRule();
+      rule.regex = regex;
+      return Object.assign(rule, transition);
+   }
+
+   // WHEN and the macro quoting functions take a parenthesized argument.
+   // After the matching ')' resume where we saw the keyword or function.
+   function group(token, regex, contents)
+   {
+      return {
+         token : token,
+         regex : regex + "\\b",
+         push  : [
+            { include : "comments" },
+            paren("\\(", { next : contents }),
+            { token : "empty", regex : "(?=\\S)", next : "pop" }
+         ]
+      };
+   }
+
+   function parentheses(state)
+   {
+      return [
+         paren("\\(", { push : state }),
+         paren("\\)", { next : "pop" })
+      ];
+   }
 
    // Ace applies caseInsensitive to the whole state.
    var name = "[a-z_][a-z0-9_]*";
-   var macros = [{
-      token : "variable",
-      regex : "&+" + name + "\\.?",
-      merge : false,
-      caseInsensitive : true
-   }, {
-      token : "keyword",
-      regex : "%(?:do|else|end|global|goto|if|include|let|local|macro|mend|" +
-              "put|return|then|to|by|until|while)\\b"
-   }, {
-      token : "support.function",
-      regex : "%" + name
-   }];
+   var macros = [
+      group("support.function", "%str", "str"),
+      group("support.function", "%nrstr", "nrstr"),
+      {
+         token : "variable",
+         regex : "&+" + name + "\\.?",
+         merge : false,
+         caseInsensitive : true
+      }, {
+         token : "keyword",
+         regex : "%(?:do|else|end|global|goto|if|include|let|local|macro|mend|" +
+                 "put|return|then|to|by|until|while)\\b"
+      }, {
+         token : "support.function",
+         regex : "%" + name
+      }
+   ];
 
-   function stringRules(quote)
+   // Both strings and statement comments can contain quoted semicolons.
+   // A doubled delimiter quotes itself.
+   function quoted(quote, token)
    {
-      // Macro references resolve only inside double quotes. A doubled
-      // delimiter quotes itself. Keep literal suffixes ('01jan2026'd,
-      // 'First Name'n, etc.) with their strings.
-      var rules = quote === '"' ? macros : [];
-      return rules.concat([{
-         token : "string",
-         regex : quote + quote
-      }, {
-         token : "string",
-         regex : quote + "(?:(?:dt|[bdntx])\\b)?",
-         caseInsensitive : true,
-         next  : "statement"
-      }, {
-         defaultToken : "string"
-      }]);
+      var interpolate = token === "string" && quote === '"';
+      var rules = interpolate ? macros : [];
+      return {
+         token : token,
+         regex : quote,
+         push  : rules.concat([{
+            token : token,
+            regex : quote + quote
+         }, {
+            // Keep literal suffixes ('01jan2026'd, 'First Name'n, etc.)
+            // with their strings.
+            token : token,
+            regex : quote + "(?:(?:dt|[bdntx])\\b)?",
+            caseInsensitive : true,
+            next  : "pop"
+         }, {
+            defaultToken : token
+         }])
+      };
+   }
+
+   // %STR and %NRSTR mask semicolons. A percent sign escapes unmatched
+   // quotes and parentheses. %NRSTR also masks macro references.
+   function macroQuote(state)
+   {
+      return [
+         { token : "string", regex : "%[%()'\"]" },
+         parentheses(state),
+         state === "str" ? macros : [],
+         { defaultToken : "string" }
+      ];
+   }
+
+   function dataHeader(state)
+   {
+      return [
+         { include : "comments" },
+         { token : "punctuation.operator", regex : ";", next : state },
+         { token : "empty", regex : "(?=\\S)", next : "statement" }
+      ];
    }
 
    // Inline data is opaque, even if it contains unmatched quotes or
@@ -92,14 +153,18 @@ var SasHighlightRules = function() {
          regex : "\\*",
          next  : "commentStatement"
       }, {
-         token : ["keyword", "punctuation.operator"],
-         regex : "((?:datalines|cards|lines)4)(\\s*;)",
+         token : "identifier",
+         regex : name + "(?=\\s*=)",
          caseInsensitive : true,
-         next  : "data4"
+         next  : "statement"
       }, {
-         token : ["keyword", "punctuation.operator"],
-         regex : "(datalines|cards|lines)(\\s*;)",
-         next  : "data"
+         token : "keyword",
+         regex : "(?:datalines|cards|lines)4\\b",
+         next  : "dataHeader4"
+      }, {
+         token : "keyword",
+         regex : "(?:datalines|cards|lines)\\b",
+         next  : "dataHeader"
       }, {
          token : ["keyword", "text", "support.function"],
          regex : "(proc)(\\s+)(" + name + ")",
@@ -109,13 +174,15 @@ var SasHighlightRules = function() {
          regex : "(%macro)(\\s+)(" + name + ")",
          next  : "statement"
       }, {
-         token : "identifier",
-         regex : name + "(?=\\s*=)",
-         next  : "statement"
+         token : "keyword",
+         regex : "if\\b",
+         next  : "condition"
       }, {
          token : "keyword",
-         regex : "%?else\\b"
-      }, {
+         regex : "(?:%?else|otherwise)\\b"
+      },
+      group("keyword", "when", "whenCondition"),
+      {
          token : "keyword",
          regex : "(?:" + statements + ")\\b",
          next  : "statement"
@@ -125,6 +192,19 @@ var SasHighlightRules = function() {
          next  : "statement"
       }],
 
+      "condition" : [{
+         token : "keyword",
+         regex : "then\\b",
+         next  : "start"
+      }, {
+         include : "statement"
+      }],
+
+      "whenCondition" : [
+         parentheses("whenCondition"),
+         { include : "statement" }
+      ],
+
       "statement" : [{
          include : "comments"
       }, {
@@ -132,24 +212,20 @@ var SasHighlightRules = function() {
          regex : ";",
          next  : "start"
       }, {
-         token : "string",
-         regex : "'",
-         next  : "singleQuoted"
-      }, {
-         token : "string",
-         regex : '"',
-         next  : "doubleQuoted"
-      }, {
-         // THEN and ELSE each introduce another statement.
          token : "keyword",
-         regex : "%?then\\b",
+         regex : "%then\\b",
          next  : "start"
       },
+      quoted("'", "string"),
+      quoted('"', "string"),
       macros,
       {
          // The dot in libref.member isn't a missing value or a format.
          token : ["identifier", "punctuation.operator", "identifier"],
          regex : "(" + name + ")(\\.)(" + name + ")"
+      }, {
+         token : "punctuation.operator",
+         regex : "\\.(?=[&'\"])"
       }, {
          token : "support.type",
          regex : "\\$?" + name + "\\.\\d*(?![\\w&'\"])"
@@ -205,16 +281,17 @@ var SasHighlightRules = function() {
          defaultToken : "comment"
       }],
 
-      "commentStatement" : [{
-         token : "comment",
-         regex : ";",
-         next  : "pop"
-      }, {
-         defaultToken : "comment"
-      }],
+      "commentStatement" : [
+         quoted("'", "comment"),
+         quoted('"', "comment"),
+         { token : "comment", regex : ";", next : "pop" },
+         { defaultToken : "comment" }
+      ],
 
-      "singleQuoted" : stringRules("'"),
-      "doubleQuoted" : stringRules('"'),
+      "str" : macroQuote("str"),
+      "nrstr" : macroQuote("nrstr"),
+      "dataHeader" : dataHeader("data"),
+      "dataHeader4" : dataHeader("data4"),
       "data" : dataLines(";"),
       "data4" : dataLines("^;;;;")
    };

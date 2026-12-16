@@ -80,6 +80,24 @@
    check("cards;\n'abc\n;\nrun;", { "run": "keyword" });
    check("DATA sample; DATALINES4;\na;b\nrun;", { "run;": "string" });
    check("lines4;\n/*\n;;;;\nrun;", { "run": "keyword" });
+   check("datalines /* names */;\nO'Brien\n;\nrun;", { "run": "keyword" });
+   check("cards4\n /* records */ ;\na;b\n'abc\n;;;;\nrun;", { "run": "keyword" });
+   check("datalines = 'x'; cards = 2; lines4 = 3;\nrun;", { "run": "keyword" });
+   check("%let surname=%str(O%'Brien);\ndata names;", { "data": "keyword" });
+   check('%let msg=%nrstr(%"; &literal %( %)); run;', {
+      '%"; &literal %( %)': "string", "run": "keyword"
+   });
+   check('* put "a;b"; run;', { '* put "a;b";': "comment", "run": "keyword" });
+   check("%* 'it''s;\nstill a comment'; quit;", {
+      "still a comment';": "comment", "quit": "keyword"
+   });
+   check("then = 2; x = then * 3;", { "*": "keyword.operator", "3": "constant.numeric" });
+   check("if label = 'test' then output;", { "output": "keyword" });
+   check("select (group);\nwhen (sum(x, (y + 1))) output; otherwise delete; end;", {
+      "when": "keyword", "output": "keyword", "otherwise": "keyword", "delete": "keyword"
+   });
+   check("set work.&member.;", { ".": "punctuation.operator", "&member.": "variable" });
+   check("set work.'First Name'n;", { ".": "punctuation.operator", "'First Name'n": "string" });
 
    document.getElementById("passed").textContent = passed;
    document.getElementById("failed").textContent = failures.length;
