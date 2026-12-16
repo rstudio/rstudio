@@ -190,6 +190,13 @@ var SasCodeModel = function(session)
             continue;
 
          var pos = { row: row, column: token.column };
+         // Inline data ends the step at the terminator itself. Anything
+         // following it, even a multiline comment, is outside the step.
+         if (token.dataEnd && top && top.kind === "data")
+         {
+            close(top, { row: row, column: token.column + token.value.length });
+            info.align = null;
+         }
          var head = token.statement && readHead(session, pos, token.value);
          if (head)
          {
@@ -230,20 +237,13 @@ var SasCodeModel = function(session)
          first = false;
       }
 
-      // The inline data terminator is itself a step boundary.
-      if (previous.data && top && top.kind === "data" && session.getState(row) === "start")
-      {
-         close(top, { row: row, column: session.getLine(row).length });
-         info.align = null;
-      }
       var state = session.getState(row);
-      info.data = state === "data" || state === "data4";
       info.top = top;
       // Several statements may share a line. Fold the outermost block
       // opened here that is still open at the end of this line.
       for (var open = top; open && open.pos.row === row; open = open.parent)
          info.open = open;
-      info.boundary = state === "start" || info.data;
+      info.boundary = state === "start" || state === "data" || state === "data4";
       this.rows.push(info);
    };
 

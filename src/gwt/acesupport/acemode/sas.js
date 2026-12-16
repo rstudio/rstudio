@@ -108,8 +108,8 @@ function insideLiteral(session, row, forComment)
 }
 
 // Ace's default block toggle treats a trailing comment as if the whole
-// line were commented. Wrap each selected line, reopening the comment
-// immediately after any existing terminator (even one inside a string).
+// line were commented. Wrap each selected line, escaping embedded
+// terminators so they cannot be confused with adjacent comments.
 Mode.prototype.toggleCommentLines = function(state, session, start, end)
 {
    var doc = session.getDocument();
@@ -140,10 +140,8 @@ Mode.prototype.toggleCommentLines = function(state, session, start, end)
       var text = line.trim();
       if (!text)
          return true;
-      // Consume each escaped terminator as a unit. Adjacent comments
-      // otherwise create overlapping delimiter matches.
       return text.length >= 4 && text.startsWith("/*") && text.endsWith("*/") &&
-             !text.slice(2, -2).replace(/\*\/\/\*/g, " ").includes("*/");
+             !text.slice(2, -2).replace(/\*\/\s*\/\*/g, " ").includes("*/");
    });
 
    lines.forEach(function(line, index) {
@@ -151,25 +149,21 @@ Mode.prototype.toggleCommentLines = function(state, session, start, end)
       if (first < 0)
          return;
 
-      // Work right to left so the selection follows the original code.
       var row = start + index;
       var last = line.trimEnd().length;
+      var text = line.slice(first, last);
       if (remove)
       {
-         doc.removeInLine(row, last - 2, last);
-         for (var i = last - 6; i >= first + 2; i--)
-            if (line.substr(i, 4) === "*//*")
-               doc.removeInLine(row, i + 2, i + 4);
-         doc.removeInLine(row, first, first + 2);
+         text = text.slice(2, -2).replace(/\*\/(\s*)\/\*/g, "$1");
+         text = text.replace(/\*\\(\\*)\//g, "*$1/");
       }
       else
       {
-         doc.insertInLine({ row: row, column: last }, "*/");
-         for (var i = last - 2; i >= first; i--)
-            if (line.substr(i, 2) === "*/")
-               doc.insertInLine({ row: row, column: i + 2 }, "/*");
-         doc.insertInLine({ row: row, column: first }, "/*");
+         // Add one backslash even to an already escaped terminator,
+         // so toggling twice restores strings containing *\/ exactly.
+         text = "/*" + text.replace(/\*(\\*)\//g, "*\\$1/") + "*/";
       }
+      doc.replace(new Range(row, first, row, last), text);
    });
 };
 

@@ -201,7 +201,9 @@ var SasHighlightRules = function() {
    function dataLines(terminator)
    {
       return [{
-         token : "punctuation.operator",
+         onMatch : function(value) {
+            return [{ type: "punctuation.operator", value: value, dataEnd: true }];
+         },
          regex : terminator,
          next  : "start"
       }, {

@@ -520,6 +520,11 @@
    checkComments("x=1; /* note */");
    checkComments("x=1; /*a*//*b*/");
    checkComments("x='*//*'; y='*/*/'; /*a*//*b*/");
+   checkComments("x='*\\/'; y='*\\\\/'; /*a*//*b*/");
+   ed.setValue("/*x=1;*//*y=2;*/\n  /*z=3;*/ /*q=4;*/", 1);
+   ed.selectAll();
+   ed.toggleCommentLines();
+   equal(doc.getValue(), "x=1;y=2;\n  z=3; q=4;", "uncomment adjacent blocks");
    checkComments("data a;\n  /* test */\n  x='*/';\nrun;");
    checkComments("  /* a\n   comment */\n  y=2;");
    for (var quote of ['title "%bquote(O\'Brien)\'s report";', "%let code=%bquote(PUT'Value ); here';);",
@@ -575,6 +580,12 @@
       equal(model.getCurrentScope({ row: 5, column: 1 }), null, "no step after " + term);
       doc.reindent({ start: { row: 0 }, end: { row: 5 } });
       equal(doc.getLine(5), "options nocenter;", "global statement after " + term);
+      ed.setValue(records.replace("run;", "options nocenter;").replace(term + "\noptions",
+                  term + " /* done\n*/\noptions"), 1);
+      equal(doc.getFoldWidgetRange(0).end, { row: 4, column: term.length }, "end before comment");
+      equal(model.getCurrentScope({ row: 6, column: 1 }), null, "no scope after trailing comment");
+      doc.reindent({ start: { row: 0 }, end: { row: 6 } });
+      equal(doc.getLine(6), "options nocenter;", "no indentation after trailing comment");
       ed.setValue(records, 1);
       ed.selectAll();
       ed.execCommand("autoindent");

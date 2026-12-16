@@ -3,6 +3,7 @@
 
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
+import { AceEditor } from '@pages/ace_editor.page';
 import { SourcePane } from '@pages/source_pane.page';
 import { executeCommand, isCommandEnabled } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
@@ -29,6 +30,15 @@ test.describe('SAS editor', () => {
       () => page.evaluate(() => window.rstudio?.documents.activeEditor()?.session.$mode?.$id),
       { timeout: TIMEOUTS.fileOpen },
     ).toBe('mode/sas');
+
+    const editor = new AceEditor(page, '');
+    const program = await editor.getValue();
+    await editor.gotoLine(1);
+    await editor.focus();
+    await executeCommand(page, 'commentUncomment');
+    expect(await editor.getLine(0)).toBe('/*data example;*/');
+    await executeCommand(page, 'commentUncomment');
+    expect(await editor.getValue()).toBe(program);
 
     await files.locator('div[title="data.csv"]').click();
     await expect(page.getByRole('menuitem', { name: 'Import Dataset...' })).toBeVisible();
