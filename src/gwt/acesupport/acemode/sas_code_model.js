@@ -168,6 +168,7 @@ var SasCodeModel = function(session)
 
       function close(block, end)
       {
+         info.closed = block.pos.row;
          if (first)
             info.align = block.pos.row;
          while (top !== block.parent)
@@ -190,6 +191,7 @@ var SasCodeModel = function(session)
             continue;
 
          var pos = { row: row, column: token.column };
+         var before = top;
          // Inline data ends the step at the terminator itself. Anything
          // following it, even a multiline comment, is outside the step.
          if (token.dataEnd && top && top.kind === "data")
@@ -233,6 +235,14 @@ var SasCodeModel = function(session)
                head.parent = top;
                top = head;
             }
+         }
+         // Shift+Enter can split a line between two statements. Retain
+         // only the points at which the enclosing block changed.
+         if (before !== top)
+         {
+            if (!info.changes)
+               info.changes = [];
+            info.changes.push({ column: token.column + token.value.length, top: top });
          }
          first = false;
       }

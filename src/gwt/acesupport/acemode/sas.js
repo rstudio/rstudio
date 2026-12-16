@@ -54,12 +54,12 @@ function isProc(token)
    return token && token.type === "keyword" && /^proc$/i.test(token.value);
 }
 
-function procedureCompletions(prefix)
+function procedureCompletions(prefix, range)
 {
    var uppercase = /^[A-Z]+$/.test(prefix);
    return procedures.map(function(word, index) {
       return { value: uppercase ? word.toUpperCase() : word, meta: "procedure",
-               score: contextScore + procedures.length - index };
+               range: range, score: contextScore + procedures.length - index };
    });
 }
 
@@ -130,7 +130,13 @@ Mode.prototype.toggleCommentLines = function(state, session, start, end)
       if (first < 0)
          return;
       var row = start + index;
+      var selection = session.getSelection();
+      var endpoint = selection.isBackwards() ? selection.anchor : selection.lead;
+      var insertRight = endpoint.$insertRight;
+      if (!selection.isEmpty())
+         endpoint.$insertRight = true;
       doc.insertInLine({ row: row, column: line.trimEnd().length }, "*/");
+      endpoint.$insertRight = insertRight;
       var escape = /\*\\*\//.test(line);
       if (escape)
       {
@@ -193,7 +199,9 @@ Mode.prototype.attachToSession = function(session)
          return;
       var tools = require("ace/ext/language_tools");
       var keywords = Object.create(tools.keyWordCompleter);
-      keywords.identifierRegexps = [/\w/];
+      // Keep the operator separate even for a delayed live request
+      // that runs after the explicit operand popup has opened.
+      keywords.identifierRegexps = [/\w/, /-/];
       original = editor.completers;
       local = original.filter(c => c !== tools.textCompleter).map(function(completer) {
          return completer === tools.keyWordCompleter ? keywords : completer;
@@ -289,18 +297,26 @@ Mode.prototype.getNextLineIndent = function(state, line, tab, row, reindent)
    // Shift+Enter asks before splitting the line. The text following the
    // cursor may close a string that is still open at the insertion point.
    var endState = session.getState(row);
+   var top = info.top;
    if (!reindent && line !== session.getLine(row))
    {
       var previous = row ? session.getState(row - 1) : "start";
       endState = this.getTokenizer().getLineTokens(line, previous).state;
+      if (info.changes)
+      {
+         top = row ? model.rows[row - 1].top : null;
+         for (var change of info.changes)
+            if (change.column <= line.length)
+               top = change.top;
+      }
    }
    if (insideLiteral(endState, false))
       return reindent ? this.$getIndent(session.getLine(row + 1)) : "";
 
-   if (info.top)
-      return this.$getIndent(session.getLine(info.top.pos.row)) + tab;
-   if (info.align != null)
-      return this.$getIndent(session.getLine(info.align));
+   if (top)
+      return this.$getIndent(session.getLine(top.pos.row)) + tab;
+   if (info.closed != null)
+      return this.$getIndent(session.getLine(info.closed));
    return reindent ? "" : this.$getIndent(line);
 };
 
@@ -342,12 +358,17 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
 
    // Ace replaces only the identifier, leaving the sigil in the buffer.
    var column = pos.column - prefix.length;
+   var suffix = /^\w*/.exec(line.slice(pos.column))[0];
+   var end = pos.column + suffix.length;
+   // Ace normally replaces only the prefix. In the middle of a word,
+   // give every candidate the range of the whole SAS identifier.
+   var range = suffix && prefix ? new Range(pos.row, column, pos.row, end) : null;
    var before = line.charAt(column - 1);
    var uppercase = /^[A-Z]+$/.test(prefix);
    function items(words, meta, score)
    {
       return words.map(function(word) {
-         return { value: uppercase ? word.toUpperCase() : word, meta: meta, score: score };
+         return { value: uppercase ? word.toUpperCase() : word, meta: meta, score: score, range: range };
       });
    }
 
@@ -366,10 +387,10 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
    while (previous && (previous.type === "comment" || /^\s+$/.test(previous.value)))
       previous = it.stepBackward();
    if (isProc(previous))
-      return procedureCompletions(prefix || previous.value);
+      return procedureCompletions(prefix || previous.value, range);
 
    var calls = items(functions, "function", -1);
-   var hasParen = /^\s*\(/.test(line.slice(pos.column));
+   var hasParen = /^\s*\(/.test(line.slice(end));
    calls.forEach(function(item) {
       item.caption = item.value + "()";
       if (!hasParen)
@@ -381,7 +402,6 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
    // Only suggest identifiers from preceding code. Raw document words
    // also include comments, inline records and parts of strings.
    var names = Object.create(null);
-   var current = (prefix + /^\w*/.exec(line.slice(pos.column))[0]).toLowerCase();
    for (var row = 0; row <= pos.row; row++)
    {
       var tokens = session.getTokens(row);
@@ -390,7 +410,7 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
          var t = tokens[i];
          if (row === pos.row && t.column >= column)
             break;
-         if (t.type === "identifier" && t.value.toLowerCase() !== current)
+         if (t.type === "identifier" && t.value !== prefix)
             names[t.value.toLowerCase()] = t.value;
       }
    }

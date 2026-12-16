@@ -368,6 +368,16 @@
    ed.insert("run");
    ed.insert(";");
    equal(doc.getLine(3), "run;", "align RUN");
+   ed.setValue("data a;\n  do;\n    x=1;\n  end; run;\nproc print;\nrun;", 1);
+   ed.execCommand("autoindent");
+   equal(doc.getLine(3), "  end; run;", "align shared closers to the first opener");
+   equal(doc.getLine(4), "proc print;", "indent the next line after the last closer");
+   ed.setValue("%macro m;\n  data sample;x=1; run;\n%mend;", 1);
+   var prefixLine = "  data sample;";
+   var indent = doc.getMode().getNextLineIndent(doc.getState(1), prefixLine, "  ", 1);
+   ed.moveCursorTo(1, prefixLine.length);
+   ed.insert("\n" + indent);
+   equal(doc.getLine(2), "    x=1; run;", "split before a later RUN inside a macro");
 
    var program = [
       "%macro report(ds);",
@@ -540,6 +550,16 @@
    ed.toggleCommentLines();
    equal(ed.getSelectedText(), "123", "preserve selection when uncommenting");
    equal(ed.getValue(), "x=123;", "restore line around selection");
+   for (var backwards of [true, false])
+   {
+      ed.selection.setRange(new (require("ace/range").Range)(0, 2, 0, 6), backwards);
+      for (var pass = 0; pass < 2; pass++)
+      {
+         ed.toggleCommentLines();
+         equal(ed.getSelectedText(), "123;", "preserve selection to end of line");
+         equal(ed.selection.isBackwards(), backwards, "preserve selection direction");
+      }
+   }
    checkComments("data a;\n  /* test */\n  x='*/';\nrun;");
    checkComments("  /* a\n   comment */\n  y=2;");
    for (var quote of ['title "%bquote(O\'Brien)\'s report";', "%let code=%bquote(PUT'Value ); here';);",
@@ -646,11 +666,18 @@
    ed.execCommand("insertstring", "netP");
    ed.completer.insertMatch();
    equal(doc.getLine(1), "y=gross-netPay", "local completion after subtraction");
-   ed.setValue("x=netPay;\ny=netPay;", 1);
-   ed.moveCursorTo(1, 6);
-   ed.execCommand("startAutocomplete");
-   equal(ed.completer.activated && ed.completer.completions.filtered.some(item => item.value === "netPay"),
-         false, "do not duplicate the suffix of a local identifier");
+   for (var mid of ["x=netPay;\ny=netP|ay;", "x=wei|ght;", "proc pri|nt;", "x=sub|str();",
+                    "%let limit=1;\nx=&li|mit.;", "%macro report;\n%mend;\n%rep|ort()"])
+   {
+      var before = mid.split("|")[0].split("\n");
+      ed.setValue(mid.replace("|", ""), 1);
+      ed.moveCursorTo(before.length - 1, before.pop().length);
+      ed.execCommand("startAutocomplete");
+      equal(ed.completer.activated, true, "offer a completion at " + mid);
+      if (ed.completer.activated)
+         ed.completer.insertMatch();
+      equal(ed.getValue(), mid.replace("|", ""), "replace the entire identifier at " + mid);
+   }
    function popupItems(source)
    {
       ed.completer.detach();
