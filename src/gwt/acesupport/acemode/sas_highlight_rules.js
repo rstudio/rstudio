@@ -86,11 +86,12 @@ var SasHighlightRules = function() {
    // A doubled delimiter quotes itself.
    function quoted(quote, token, references, allowUnmatched)
    {
-      // %BQUOTE allows unmatched quotes. Don't pair an apostrophe in
-      // O'Brien with a quote from a later statement on the same line.
+      // %BQUOTE allows unmatched quotes. Treat quotes within words
+      // (O'Brien) as text. For a literal, look for the closing quote
+      // followed by the end of the call. The literal can itself hold ');'.
       var opener = quote;
       if (allowUnmatched)
-         opener += "(?=(?:(?!\\)\\s*;)[^" + quote + "])*" + quote + ")";
+         opener = "\\B" + quote + "(?=[^" + quote + "]*" + quote + "[^;]*\\))";
 
       return {
          token : token,
@@ -216,6 +217,8 @@ var SasHighlightRules = function() {
       // binary operators like NE can be variable names. NOT is still unary.
       "operand" : [
          { include : "comments" },
+         // In a NOT IN comparison the list still follows the operator.
+         { token : "keyword.operator", regex : "in(?=\\s*\\()" },
          {
             token : "identifier",
             regex : "(?:then|" + binary + ")\\b",
@@ -229,6 +232,7 @@ var SasHighlightRules = function() {
          { include : "comments" },
          paren("[[({]", { push : "operand" }),
          paren("[\\])}]", { next : "pop" }),
+         { token : "punctuation.operator", regex : ",", next : "operand" },
          { token : "keyword.operator", regex : operator, next : "operand" },
          { token : "keyword", regex : "then\\b", next : endStatement },
          { include : "statement" }

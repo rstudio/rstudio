@@ -69,6 +69,7 @@
       "%if": "keyword", "&flag": "variable", "%then": "keyword", "%do": "keyword",
       "&MSG": "variable", "%end": "keyword"
    });
+   check("%if &flag %then output;", { "output": "keyword" });
    check("x = a\n  * b; * note; run;", {
       "*": "keyword.operator", "* note;": "comment", "run": "keyword"
    });
@@ -88,6 +89,8 @@
    check('%let msg=%NRQUOTE(%" %));\nrun;', { "run": "keyword" });
    check("%let surname=%bquote(O'Brien);\nrun;", { "run": "keyword" });
    check("%let surname=%bquote(O'Brien); title 'Report';\nrun;", { "run": "keyword" });
+   check("%let text=%bquote('a);b');\nrun;", { "run": "keyword" });
+   check("title \"%bquote(O'Brien)\"; footnote 'Report';\nrun;", { "run": "keyword" });
    check("%let first=%scan(&text,1,[);\nrun; proc print;", { "run": "keyword", "proc": "keyword" });
    check("%let last=%scan(&text,-1,});\nrun;", { "run": "keyword" });
    check('%let msg=%nrstr(%"; &literal %( %)); run;', {
@@ -154,6 +157,12 @@
    check("if (x > 0 then output;\nrun; proc print;", { "run": "keyword", "proc": "keyword" });
    check("when ((a;\nrun; proc print;", { "run": "keyword", "proc": "keyword" });
    check("if (x = %value(a;*b)) then output;", { "*": "keyword.operator", "output": "keyword" });
+   check("if sum(x, then * 3) > 0 then output;", {
+      "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("if x not in (1, 2) then output;", {
+      "not": "keyword.operator", "in": "keyword.operator", "output": "keyword"
+   });
    check("retry: if ready then output; done: * finished;", {
       "if": "keyword", "then": "keyword", "output": "keyword", "* finished;": "comment"
    });
