@@ -17,15 +17,42 @@ define("mode/sas", ["require", "exports", "module"], function(require, exports, 
 
 var oop = require("ace/lib/oop");
 var TextMode = require("ace/mode/text").Mode;
-var SasHighlightRules = require("mode/sas_highlight_rules").SasHighlightRules;
+var rules = require("mode/sas_highlight_rules");
 
 var Mode = function() {
-   this.HighlightRules = SasHighlightRules;
+   this.HighlightRules = rules.SasHighlightRules;
 };
 oop.inherits(Mode, TextMode);
 
 Mode.prototype.$id = "mode/sas";
 Mode.prototype.blockComment = { start: "/*", end: "*/" };
+
+Mode.prototype.getCompletions = function(state, session, pos, prefix)
+{
+   var line = session.getLine(pos.row);
+   var token;
+   if (prefix)
+      token = session.getTokenAt(pos.row, pos.column);
+   else
+   {
+      // With no prefix the token to the left may be absent or already
+      // closed. Ask the tokenizer how it would treat a name at the cursor.
+      var start = pos.row > 0 ? session.getState(pos.row - 1) : "start";
+      var probe = line.slice(0, pos.column) + "x";
+      token = this.getTokenizer().getLineTokens(probe, start).tokens.pop();
+   }
+
+   if (token && /^(comment|string|variable)$/.test(token.type))
+      return [];
+
+   // Ace replaces just the identifier, leaving a leading '%' in the buffer.
+   var before = line.charAt(pos.column - prefix.length - 1);
+   var words = before === "%" ? rules.macroKeywords : rules.keywords;
+   var uppercase = /^[A-Z]+$/.test(prefix);
+   return words.map(function(word) {
+      return { value: uppercase ? word.toUpperCase() : word, meta: "keyword", score: 0 };
+   });
+};
 
 exports.Mode = Mode;
 

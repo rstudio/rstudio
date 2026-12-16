@@ -87,6 +87,7 @@ public class FileTypeRegistryTests extends GWTTestCase
       TextFileType type = registry_.getTextTypeForFile(file);
 
       assertEquals("mode/sas", type.getEditorLanguage().getParserName());
+      assertTrue(type.getEditorLanguage().useAceLanguageTools());
       assertSame(type, registry_.getTypeForFile(FileSystemItem.createFile("~/analysis.SAS")));
       assertSame(type, registry_.getTypeByTypeName("sas"));
       String icon = FileIconResources.INSTANCE.iconSas2x().getName();

@@ -55,7 +55,7 @@ public class EditorLanguage
    public static final EditorLanguage LANG_CMAKE = new EditorLanguage(
          "mode/cmake", false, true);
    public static final EditorLanguage LANG_SAS = new EditorLanguage(
-         "mode/sas", false);
+         "mode/sas", false, true);
    public static final EditorLanguage LANG_SQL = new EditorLanguage(
          "mode/sql", true);
    public static final EditorLanguage LANG_STAN = new EditorLanguage(

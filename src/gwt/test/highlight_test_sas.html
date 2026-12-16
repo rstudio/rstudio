@@ -2,12 +2,13 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>SAS highlighting</title>
+  <title>SAS highlighting and completion</title>
   <script src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/ace-uncompressed.js"></script>
+  <script src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/ext-language_tools-uncompressed.js"></script>
   <script src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/acesupport.js"></script>
 </head>
 <body>
-<h2>SAS highlighting</h2>
+<h2>SAS highlighting and completion</h2>
 <p>Passed: <span id="passed"></span>, Failed: <span id="failed"></span></p>
 <pre id="failures"></pre>
 <script>
@@ -40,6 +41,9 @@
    check("proc PRINT data=work.sample; var name age; run;", {
       "proc": "keyword", "PRINT": "support.function", "data": "keyword",
       "var": "keyword", "age": "identifier"
+   });
+   check("title2 'Report'; footnote10 'Source'; table x; tables y;", {
+      "title2": "keyword", "footnote10": "keyword", "table": "keyword", "tables": "keyword"
    });
    check("set work.x(keep=height); format height best12.2 name $char8.;", {
       "x": "identifier", "keep": "keyword", "best12.2": "support.type", "$char8.": "support.type"
@@ -204,6 +208,55 @@
    check("retry: if ready then output; done: * finished;", {
       "if": "keyword", "then": "keyword", "output": "keyword", "* finished;": "comment"
    });
+
+   // Use Ace's prefix detection and filtering, as in the editor popup.
+   var FilteredList = require("ace/autocomplete").FilteredList;
+   var autocomplete = require("ace/autocomplete/util");
+
+   function checkCompletion(source, expected)
+   {
+      session.setValue(source);
+      var row = session.getLength() - 1;
+      for (var i = 0; i <= row; i++)
+         session.getTokens(i);
+      var line = session.getLine(row);
+      var pos = { row: row, column: line.length };
+      var prefix = autocomplete.retrievePrecedingIdentifier(line, pos.column);
+      var items = session.getMode().getCompletions(session.getState(row), session, pos, prefix);
+      var matches = new FilteredList(items);
+      matches.setFilter(prefix);
+      var words = matches.filtered.map(item => item.value);
+      if (expected ? words.includes(expected) : words.length === 0)
+         passed++;
+      else
+         failures.push("[FAIL] " + JSON.stringify(source) + " expected " +
+            (expected || "no keywords") + ", got " + JSON.stringify(words));
+   }
+
+   checkCompletion("pr", "proc");
+   checkCompletion("DaT", "data");
+   checkCompletion("LIB", "LIBNAME");
+   checkCompletion("if x th", "then");
+   checkCompletion("data sample;\n   datal", "datalines4");
+   checkCompletion("tit", "title");
+   checkCompletion("foot", "footnote");
+   checkCompletion("tab", "tables");
+   checkCompletion("%mac", "macro");
+   checkCompletion("%ME", "MEND");
+   checkCompletion("%", "let");
+   checkCompletion("%pr", null);
+   checkCompletion("&", null);
+   checkCompletion("&lib", null);
+   checkCompletion("* pr", null);
+   checkCompletion("/* comment\npr", null);
+   checkCompletion("/* comment\n", null);
+   checkCompletion("/* comment */", "data");
+   checkCompletion("title 'pr", null);
+   checkCompletion('put "pr', null);
+   checkCompletion('put "text\n', null);
+   checkCompletion("datalines;\npr", null);
+   checkCompletion("datalines4;\n", null);
+   checkCompletion("datalines;\nx\n;\npr", "proc");
 
    document.getElementById("passed").textContent = passed;
    document.getElementById("failed").textContent = failures.length;

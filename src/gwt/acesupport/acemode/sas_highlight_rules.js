@@ -19,20 +19,44 @@ var oop = require("ace/lib/oop");
 var TextHighlightRules = require("ace/mode/text_highlight_rules").TextHighlightRules;
 var RainbowParenHighlightRules = require("mode/rainbow_paren_highlight_rules").RainbowParenHighlightRules;
 
+// Keep the words used for completion separate from the patterns that match
+// numbered statements such as TITLE2 and FOOTNOTE10.
+var statements = [
+   "array", "attrib", "by", "call", "class", "data", "delete",
+   "do", "drop", "end", "endsas", "error", "file", "filename",
+   "footnote", "format", "freq", "goto", "id", "infile",
+   "informat", "input", "keep", "label", "length", "libname", "link",
+   "merge", "missing", "model", "modify", "ods", "options",
+   "output", "proc", "put", "quit", "rename", "replace", "retain",
+   "return", "run", "select", "set", "stop", "table", "tables", "title",
+   "update", "value", "var", "weight", "where", "window"
+];
+
+var macroStatements = [
+   "do", "else", "end", "global", "goto", "if", "include", "let", "local",
+   "macro", "mend", "put", "return", "then", "to", "by", "until", "while"
+];
+
+var dataStatements = ["datalines", "cards", "lines"];
+var binary = "and|or|in|eq|ne|lt|le|gt|ge";
+
+exports.keywords = statements.concat(
+   ["if", "then", "else", "when", "otherwise", "to", "until", "while", "of",
+    "out", "firstobs", "obs", "not"],
+   binary.split("|"),
+   dataStatements,
+   dataStatements.map(function(word) { return word + "4"; })
+);
+exports.macroKeywords = macroStatements.concat(
+   ["str", "nrstr", "quote", "nrquote", "bquote", "nrbquote"]
+);
+
 var SasHighlightRules = function() {
 
    // Most SAS keywords can also be variable names. Match statement names
    // only at a statement boundary, and leave assignments like 'data = 1' alone.
-   var statements = [
-      "array", "attrib", "by", "call", "class", "data", "delete",
-      "do", "drop", "end", "endsas", "error", "file", "filename",
-      "footnote(?:10|[1-9])?", "format", "freq", "goto", "id", "infile",
-      "informat", "input", "keep", "label", "length", "libname", "link",
-      "merge", "missing", "model", "modify", "ods", "options",
-      "output", "proc", "put", "quit", "rename", "replace", "retain",
-      "return", "run", "select", "set", "stop", "tables?", "title(?:10|[1-9])?",
-      "update", "value", "var", "weight", "where", "window"
-   ].join("|");
+   var statement = "(?:" + statements.join("|") + "|(?:title|footnote)(?:10|[1-9]))\\b";
+   var dataStatement = "(?:" + dataStatements.join("|") + ")";
 
    function paren(regex, transition)
    {
@@ -60,12 +84,10 @@ var SasHighlightRules = function() {
 
    // Ace applies caseInsensitive to the whole state.
    var name = "[a-z_][a-z0-9_]*";
-   var binary = "and|or|in|eq|ne|lt|le|gt|ge";
    var negation = { token : "keyword.operator", regex : "not\\b|[~^](?!=)" };
    var operator = "(?:" + binary + ")\\b|" +
                   "\\*\\*|\\|\\||[<>~=^]=?|[-+*/|:$]|&(?![&a-z_])";
-   var macroStatement = "%(?:do|else|end|global|goto|if|include|let|local|macro|mend|" +
-                        "put|return|then|to|by|until|while)\\b";
+   var macroStatement = "%(?:" + macroStatements.join("|") + ")\\b";
    var macroCalls = [
       group("support.function", "%(?:str|(?:nr)?quote)", "str"),
       group("support.function", "%(?:nr)?bquote", "bquote"),
@@ -201,11 +223,11 @@ var SasHighlightRules = function() {
          next  : "statement"
       }, {
          token : "keyword",
-         regex : "(?:datalines|cards|lines)4\\b",
+         regex : dataStatement + "4\\b",
          next  : "dataHeader4"
       }, {
          token : "keyword",
-         regex : "(?:datalines|cards|lines)\\b",
+         regex : dataStatement + "\\b",
          next  : "dataHeader"
       }, {
          token : ["keyword", "text", "support.function"],
@@ -224,7 +246,7 @@ var SasHighlightRules = function() {
          regex : "(?:%?else|otherwise)\\b"
       }, {
          token : "keyword",
-         regex : "(?:" + statements + ")\\b|" + macroStatement,
+         regex : statement + "|" + macroStatement,
          next  : "statement"
       },
       group("keyword", "when", "groupOperand"),
