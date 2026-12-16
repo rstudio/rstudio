@@ -134,11 +134,17 @@ var SasHighlightRules = function() {
    // A doubled delimiter quotes itself.
    function quoted(quote, token, references, allowUnmatched)
    {
-      // %BQUOTE allows unmatched quotes. Only open a literal with a
-      // same-line match.
+      // %BQUOTE allows unmatched quotes of either kind. If the literal
+      // would swallow a ')', make sure its closing quote can end a token
+      // and any further literals balance up to the next ')' or line end.
       var opener = quote;
       if (allowUnmatched)
-         opener += "(?=[^" + quote + "]*" + quote + ")";
+      {
+         var text = "[^" + quote + "]*";
+         var part = "[^)" + quote + "]*";
+         var rest = part + "(?:" + quote + text + quote + part + ")*(?:\\)|$)";
+         opener += "(?=" + part + quote + "|" + text + quote + "(?!\\w)" + rest + ")";
+      }
 
       return {
          token : token,
@@ -167,10 +173,6 @@ var SasHighlightRules = function() {
       var allowUnmatched = state === "bquote";
       return [
          { token : "string", regex : "%[%()'\"]" },
-         // Between word characters, prefer an apostrophe (O'Brien,
-         // model's) unless the next quote ends a literal argument or
-         // statement, as in PUT'...'; or EQ'...').
-         allowUnmatched ? { token : "string", regex : "\\b'\\b(?![^']*'\\s*[,;)])" } : [],
          quoted("'", "string", [], allowUnmatched),
          quoted('"', "string", masked ? [] : stringMacros, allowUnmatched),
          paren("\\(", { push : state }),

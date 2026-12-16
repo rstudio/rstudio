@@ -519,11 +519,20 @@
    checkComments("x=1; /* note */");
    checkComments("data a;\n  /* test */\n  x='*/';\nrun;");
    checkComments("  /* a\n   comment */\n  y=2;");
-   for (var quote of ['title "%bquote(O\'Brien)\'s report";', "%let code=%bquote(PUT'Value ); here';);"])
+   for (var quote of ['title "%bquote(O\'Brien)\'s report";', "%let code=%bquote(PUT'Value ); here';);",
+                      "%let code=%bquote(where name eq'A(' and active;);",
+                      "%let code=%bquote(put'Value (' x;);",
+                      '%let size=%bquote(12"); title "Report";',
+                      '%let size=%bquote(12"); title "Report (A)";',
+                      '%let code=%bquote(put "Value )" x "more";);',
+                      "%let code=%bquote(put ')';\n);"])
    {
       ed.setValue(quote + "\nrun;", 1);
+      var last = doc.getLength() - 1;
+      model.getScopeTree();
+      equal(doc.getTokens(last)[0].type, "keyword", "resume highlighting after " + quote);
       ed.toggleCommentLines();
-      equal(doc.getLine(1), "/*run;*/", "comment after " + quote);
+      equal(doc.getLine(last), "/*run;*/", "comment after " + quote);
    }
    for (var block of ["/*\nx=1;\n*/", "\n  /*x=1;\n  y=2;*/  \n"])
    {
