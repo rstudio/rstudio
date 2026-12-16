@@ -167,10 +167,9 @@ var SasHighlightRules = function() {
       var allowUnmatched = state === "bquote";
       return [
          { token : "string", regex : "%[%()'\"]" },
-         // In %BQUOTE(O'Brien), the next quote may belong to a later
-         // statement. Treat an embedded apostrophe as text if we see a
-         // likely end of the argument before its matching quote.
-         allowUnmatched ? { token : "string", regex : "\\b'\\b(?=[^']*\\)\\s*(?:;|$|\"))" } : [],
+         // Keep O'Brien together, but let PUT'...' open a quoted literal.
+         // Its contents can include any apparent macro terminator.
+         allowUnmatched ? { token : "string", regex : "\\b(?!" + statement + ")" + name + "'(?=\\w)" } : [],
          quoted("'", "string", [], allowUnmatched),
          quoted('"', "string", masked ? [] : stringMacros, allowUnmatched),
          paren("\\(", { push : state }),

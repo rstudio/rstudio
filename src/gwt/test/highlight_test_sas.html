@@ -110,6 +110,8 @@
    check("%let code=%bquote(put'Value (';);\nrun;", { "run": "keyword" });
    check("%let code=%bquote(put'Value )';);\nrun;", { "run": "keyword" });
    check("%let code=%bquote(put'Value ) here';);\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(put'Value ); here';);\nrun;", { "run": "keyword" });
+   check('title "%bquote(O\'Brien)\'s report";\nrun;', { "run": "keyword" });
    check("%let surname=%str/* note */(O%'Brien);\nrun;", { "run": "keyword" });
    check("%let surname=%str /* note\ncontinued */ (O%'Brien);\nrun;", { "run": "keyword" });
    check("title \"%bquote(O'Brien)\"; footnote 'Report';\nrun;", { "run": "keyword" });
@@ -492,6 +494,12 @@
    checkComments("x=1; /* note */");
    checkComments("data a;\n  /* test */\n  x='*/';\nrun;");
    checkComments("  /* a\n   comment */\n  y=2;");
+   for (var quote of ['title "%bquote(O\'Brien)\'s report";', "%let code=%bquote(PUT'Value ); here';);"])
+   {
+      ed.setValue(quote + "\nrun;", 1);
+      ed.toggleCommentLines();
+      equal(doc.getLine(1), "/*run;*/", "comment after " + quote);
+   }
    for (var block of ["/*\nx=1;\n*/", "\n  /*x=1;\n  y=2;*/  \n"])
    {
       ed.setValue(block, 1);
