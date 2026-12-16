@@ -1092,7 +1092,7 @@ public class Files
       }
       else if (ext.equals(".csv") ||
                ext.equals(".xls") || ext.equals(".xlsx") ||
-               ext.equals(".sav") || ext.equals(".dta") || ext.equals("por") ||
+               ext.equals(".sav") || ext.equals(".dta") || ext.equals(".por") ||
                ext.equals(".stata"))
       {
          view_.showDataImportFileChoice(

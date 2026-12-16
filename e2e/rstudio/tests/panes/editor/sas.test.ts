@@ -14,13 +14,13 @@ test.describe('SAS editor', () => {
   const sandbox = useSuiteSandbox();
 
   test.afterEach(async ({ rstudioPage: page }) => {
-    await closeAndDeleteSandboxFiles(page, sandbox.dir, ['sample.sas', 'data.csv', 'steps.txt']);
+    await closeAndDeleteSandboxFiles(page, sandbox.dir, ['sample.sas', 'data.csv', 'data.por', 'steps.txt']);
   });
 
-  test('the Files pane opens SAS directly and still offers to import CSV', async ({ rstudioPage: page }) => {
+  test('the Files pane opens SAS directly and offers to import data files', async ({ rstudioPage: page }) => {
     await new ConsolePaneActions(page).executeInConsole(
       'writeLines(c("data example;", "run;"), "sample.sas"); ' +
-      'writeLines(c("a,b", "1,2"), "data.csv"); .rs.api.filesPaneNavigate(getwd())',
+      'writeLines(c("a,b", "1,2"), "data.csv"); file.create("data.por"); .rs.api.filesPaneNavigate(getwd())',
       { wait: true },
     );
     await executeCommand(page, 'activateFiles');
@@ -40,9 +40,13 @@ test.describe('SAS editor', () => {
     await executeCommand(page, 'commentUncomment');
     expect(await editor.getValue()).toBe(program);
 
-    await files.locator('div[title="data.csv"]').click();
-    await expect(page.getByRole('menuitem', { name: 'Import Dataset...' })).toBeVisible();
-    await page.keyboard.press('Escape');
+    for (const file of ['data.csv', 'data.por']) {
+      await files.locator(`div[title="${file}"]`).click();
+      const menu = page.getByRole('menuitem', { name: 'Import Dataset...' });
+      await expect(menu).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+    }
   });
 
   test('choosing SAS builds the outline of an unedited document', async ({ rstudioPage: page }) => {
