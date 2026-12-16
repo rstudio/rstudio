@@ -66,10 +66,12 @@ var SasHighlightRules = function() {
 
    // Ace applies caseInsensitive to the whole state.
    var name = "[a-z_][a-z0-9_]*";
+   var operator = "(?:and|or|not|in|eq|ne|lt|le|gt|ge)\\b|" +
+                  "\\*\\*|\\|\\||[<>~=^]=?|[-+*/|:$]|&(?![&a-z_])";
    var macroStatement = "%(?:do|else|end|global|goto|if|include|let|local|macro|mend|" +
                         "put|return|then|to|by|until|while)\\b";
    var macroQuoting = [
-      group("support.function", "%str", "str"),
+      group("support.function", "%(?:str|(?:nr)?b?quote)", "str"),
       group("support.function", "%nrstr", "nrstr")
    ];
    var macros = [
@@ -113,8 +115,8 @@ var SasHighlightRules = function() {
       };
    }
 
-   // %STR and %NRSTR mask semicolons. A percent sign escapes unmatched
-   // quotes and parentheses. %NRSTR also masks macro references.
+   // Macro quoting masks semicolons. A percent sign escapes unmatched
+   // quotes and parentheses. %NRSTR also masks references in its argument.
    function macroQuote(state)
    {
       return [
@@ -183,7 +185,7 @@ var SasHighlightRules = function() {
       }, {
          token : "keyword",
          regex : "if\\b",
-         next  : "condition"
+         next  : "operand"
       }, {
          token : "keyword",
          regex : "(?:%?else|otherwise)\\b"
@@ -202,8 +204,18 @@ var SasHighlightRules = function() {
          next  : "statement"
       }],
 
+      // A variable named THEN can start a condition or follow an operator.
+      // It only introduces the consequent after a complete expression.
+      "operand" : [
+         { include : "comments" },
+         { token : "identifier", regex : "then\\b", next : "condition" },
+         { token : "empty", regex : "(?=\\S)", next : "condition" }
+      ],
+
       "condition" : [
+         { include : "comments" },
          paren("\\(", { push : "expression" }),
+         { token : "keyword.operator", regex : operator, next : "operand" },
          { token : "keyword", regex : "then\\b", next : "start" },
          { include : "statement" }
       ],
@@ -247,7 +259,7 @@ var SasHighlightRules = function() {
          regex : "(?:to|by|until|while|of)\\b"
       }, {
          token : "keyword.operator",
-         regex : "(?:and|or|not|in|eq|ne|lt|le|gt|ge)\\b"
+         regex : operator
       }, {
          token : "support.function",
          regex : name + "(?=\\s*\\()"
@@ -263,9 +275,6 @@ var SasHighlightRules = function() {
       }, {
          token : "constant.language",
          regex : "\\.[a-z_]?(?!\\w)"
-      }, {
-         token : "keyword.operator",
-         regex : "\\*\\*|\\|\\||[<>~=^]=?|[-+*/&|:$]"
       },
       RainbowParenHighlightRules.getParenRule(),
       {

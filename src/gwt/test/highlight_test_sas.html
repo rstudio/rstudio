@@ -84,6 +84,9 @@
    check("cards4\n /* records */ ;\na;b\n'abc\n;;;;\nrun;", { "run": "keyword" });
    check("datalines = 'x'; cards = 2; lines4 = 3;\nrun;", { "run": "keyword" });
    check("%let surname=%str(O%'Brien);\ndata names;", { "data": "keyword" });
+   check("%let surname=%quote(O%'Brien);\nrun;", { "run": "keyword" });
+   check('%let msg=%NRQUOTE(%" %));\nrun;', { "run": "keyword" });
+   check("%let surname=%bquote(O'Brien);\nrun;", { "run": "keyword" });
    check('%let msg=%nrstr(%"; &literal %( %)); run;', {
       '%"; &literal %( %)': "string", "run": "keyword"
    });
@@ -107,6 +110,15 @@
    });
    check("if (then * 3) > 0 then output;", {
       "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("if then * 3 > 0 then output;", {
+      "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("if x = /* compare */\n then * 3 then output;", {
+      "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("if x and then ne &value then output;", {
+      "then": "identifier", "&value": "variable", "output": "keyword"
    });
    check("retry: if ready then output; done: * finished;", {
       "if": "keyword", "then": "keyword", "output": "keyword", "* finished;": "comment"
