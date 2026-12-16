@@ -24,8 +24,9 @@
 - ([#19859](https://github.com/rstudio/rstudio/issues/19859)): [Accessibility] The Packages pane's package list can now be used from the keyboard
 
 ### Dependencies
+- Copilot Language Server 1.577.0
+- Electron 44.13.0
+- Node.js 24.24.0 (GitHub Copilot, Posit Assistant)
 - OpenSSL 3.5.10 (macOS and Windows)
 - rig 0.11.1
-- Copilot Language Server 1.577.0
-- Node.js 24.24.0 (GitHub Copilot, Posit Assistant)
 
