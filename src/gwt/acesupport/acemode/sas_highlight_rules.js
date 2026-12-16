@@ -56,26 +56,20 @@ var SasHighlightRules = function() {
       };
    }
 
-   function parentheses(state)
-   {
-      return [
-         paren("\\(", { push : state }),
-         paren("\\)", { next : "pop" })
-      ];
-   }
-
    // Ace applies caseInsensitive to the whole state.
    var name = "[a-z_][a-z0-9_]*";
-   var operator = "(?:and|or|not|in|eq|ne|lt|le|gt|ge)\\b|" +
+   var binary = "and|or|in|eq|ne|lt|le|gt|ge";
+   var operator = "(?:not|" + binary + ")\\b|" +
                   "\\*\\*|\\|\\||[<>~=^]=?|[-+*/|:$]|&(?![&a-z_])";
    var macroStatement = "%(?:do|else|end|global|goto|if|include|let|local|macro|mend|" +
                         "put|return|then|to|by|until|while)\\b";
-   var macroQuoting = [
-      group("support.function", "%(?:str|(?:nr)?b?quote)", "str"),
-      group("support.function", "%nrstr", "nrstr")
+   var macroCalls = [
+      group("support.function", "%(?:str|(?:nr)?quote)", "str"),
+      group("support.function", "%(?:nr)?bquote", "bquote"),
+      group("support.function", "%nrstr", "nrstr"),
+      group("support.function", "%" + name, "expression")
    ];
    var macros = [
-      macroQuoting,
       {
          token : "variable",
          regex : "&+" + name + "\\.?",
@@ -84,22 +78,20 @@ var SasHighlightRules = function() {
       }, {
          token : "keyword",
          regex : macroStatement
-      }, {
-         token : "support.function",
-         regex : "%" + name
-      }
+      },
+      macroCalls
    ];
 
    // Both strings and statement comments can contain quoted semicolons.
    // A doubled delimiter quotes itself.
-   function quoted(quote, token)
+   function quoted(quote, token, references, allowUnmatched)
    {
-      var interpolate = token === "string" && quote === '"';
-      var rules = interpolate ? macros : [];
+      // %BQUOTE allows unmatched quotes, so only open a literal there
+      // if another delimiter follows on the line.
       return {
          token : token,
-         regex : quote,
-         push  : rules.concat([{
+         regex : allowUnmatched ? quote + "(?=[^" + quote + "]*" + quote + ")" : quote,
+         push  : (references || []).concat([{
             token : token,
             regex : quote + quote
          }, {
@@ -119,10 +111,15 @@ var SasHighlightRules = function() {
    // quotes and parentheses. %NRSTR also masks references in its argument.
    function macroQuote(state)
    {
+      var references = state === "nrstr" ? [] : macros;
+      var allowUnmatched = state === "bquote";
       return [
          { token : "string", regex : "%[%()'\"]" },
-         parentheses(state),
-         state === "str" ? macros : [],
+         quoted("'", "string", [], allowUnmatched),
+         quoted('"', "string", references, allowUnmatched),
+         paren("\\(", { push : state }),
+         paren("\\)", { next : "pop" }),
+         references,
          { defaultToken : "string" }
       ];
    }
@@ -196,34 +193,39 @@ var SasHighlightRules = function() {
       },
       group("keyword", "when", "expression"),
       // A standalone macro call needs no semicolon before the next statement.
-      macroQuoting,
-      group("support.function", "%" + name, "expression"),
+      macroCalls,
       {
          token : "empty",
          regex : "(?=\\S)",
          next  : "statement"
       }],
 
-      // A variable named THEN can start a condition or follow an operator.
-      // It only introduces the consequent after a complete expression.
+      // At the start of an expression or just after an operator, THEN and
+      // binary operators like NE can be variable names. NOT is still unary.
       "operand" : [
          { include : "comments" },
-         { token : "identifier", regex : "then\\b", caseInsensitive : true, next : "condition" },
+         {
+            token : "identifier",
+            regex : "(?:then|" + binary + ")\\b",
+            caseInsensitive : true,
+            next  : "condition"
+         },
          { token : "empty", regex : "(?=\\S)", next : "condition" }
       ],
 
       "condition" : [
          { include : "comments" },
-         paren("\\(", { push : "expression" }),
+         paren("[[({]", { push : "expression" }),
          { token : "keyword.operator", regex : operator, next : "operand" },
          { token : "keyword", regex : "then\\b", next : "start" },
          { include : "statement" }
       ],
 
-      // A semicolon can be part of a macro argument. Only the matching
-      // parenthesis ends a parenthesized expression.
+      // Match nested calls and array subscripts. A semicolon can be
+      // part of a macro argument without ending the surrounding statement.
       "expression" : [
-         parentheses("expression"),
+         paren("[[({]", { push : "expression" }),
+         paren("[\\])}]", { next : "pop" }),
          { token : "punctuation.operator", regex : ";" },
          { include : "tokens" }
       ],
@@ -238,7 +240,7 @@ var SasHighlightRules = function() {
          include : "comments"
       },
       quoted("'", "string"),
-      quoted('"', "string"),
+      quoted('"', "string", macros),
       {
          // In work.x or &lib..x, .x isn't a missing value. The first
          // dot after a macro variable belongs to the reference itself.
@@ -309,6 +311,7 @@ var SasHighlightRules = function() {
       ],
 
       "str" : macroQuote("str"),
+      "bquote" : macroQuote("bquote"),
       "nrstr" : macroQuote("nrstr"),
       "dataHeader" : dataHeader("data"),
       "dataHeader4" : dataHeader("data4"),

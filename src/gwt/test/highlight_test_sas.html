@@ -105,6 +105,12 @@
    check("%fields(input name $;)\ndatalines;\nO'Brien\n;\nrun;", { "run": "keyword" });
    check("%fields(input name $;)\ndatalines;\nO'Brien", { "O'Brien": "string" });
    check("x = %value(a;b) * 2;", { "*": "keyword.operator" });
+   check("x = %value(a;*b) * 2;", { "*": "keyword.operator", "2": "constant.numeric" });
+   check("n = %length(input name $; datalines4;);\nrun;", { "run": "keyword" });
+   check("%let predicate=%quote(name = '(');\nrun;", { "run": "keyword" });
+   check('%let msg=%str("Hello &who.");', { "&who.": "variable" });
+   check("%let msg=%str('first\n( second'); run;", { "run": "keyword" });
+   check('%let msg=%nrstr("a)b" &literal);\nrun;', { "run": "keyword" });
    check("%fields(%upcase(name))\ndatalines;\nO'Brien", { "O'Brien": "string" });
    check("%report\nproc print;", { "proc": "keyword" });
    check("x = %value(y) * 2;", { "*": "keyword.operator" });
@@ -128,6 +134,16 @@
    });
    check("if x and then ne &value then output;", {
       "then": "identifier", "&value": "variable", "output": "keyword"
+   });
+   check("if values[then * 2] then output;", {
+      "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("if values{then * 2} then output;", {
+      "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("if not x eq ne then output;", {
+      "not": "keyword.operator", "eq": "keyword.operator", "ne": "identifier",
+      "then": "keyword", "output": "keyword"
    });
    check("retry: if ready then output; done: * finished;", {
       "if": "keyword", "then": "keyword", "output": "keyword", "* finished;": "comment"
