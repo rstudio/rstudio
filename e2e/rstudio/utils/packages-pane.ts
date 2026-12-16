@@ -1,6 +1,6 @@
 // Helpers for the Packages pane's package list.
 
-import type { Locator, Page, Request } from 'playwright';
+import type { Locator, Page } from 'playwright';
 
 import { expect } from '@playwright/test';
 
@@ -8,6 +8,7 @@ import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { executeCommand } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { rStringLiteral } from '@utils/r';
+import { trackRpcs, waitForRpcResponse } from '@utils/rpc';
 
 export const PACKAGES_TAB = '#rstudio_workbench_tab_packages';
 export const PACKAGES_PANEL = '#rstudio_workbench_panel_packages';
@@ -29,31 +30,23 @@ export function packageRow(page: Page, packageName: string): Locator {
 // prompt returns, so a row can show while a rebuild is still pending. One that
 // lands while a dialog opened from the list is up takes the list's focus.
 async function refreshAfter(page: Page, action: () => Promise<void>): Promise<void> {
-  const isPackageState = (request: Request) => request.url().includes('/rpc/get_package_state');
-  let pending = 0;
-  const onRequest = (request: Request) => { if (isPackageState(request)) pending++; };
-  const onDone = (request: Request) => { if (isPackageState(request)) pending--; };
-  page.on('request', onRequest);
-  page.on('requestfinished', onDone);
-  page.on('requestfailed', onDone);
+  // A busy session answers an RPC with only an asyncHandle and sends the list
+  // later, which these helpers wait for too.
+  const tracker = trackRpcs(page);
   try {
     await action();
     // Only the Refresh command asks with manual = true; a request the pane
     // makes on its own, for a library change, asks with false.
-    const refreshed = page.waitForResponse(
-      (response) => isPackageState(response.request()) &&
-        /"params":\s*\[\s*true\s*\]/.test(response.request().postData() ?? ''),
-      { timeout: TIMEOUTS.consoleReady });
-    await executeCommand(page, 'refreshPackages');
-    await (await refreshed).finished();
-    await expect.poll(() => pending, { timeout: TIMEOUTS.consoleReady }).toBe(0);
-    // The page handles a finished response in a task of its own; this
-    // evaluation queues behind it.
+    const refreshed = waitForRpcResponse(page, 'get_package_state', {
+      request: (request) => /"params":\s*\[\s*true\s*\]/.test(request.postData() ?? ''),
+    });
+    await Promise.all([refreshed, executeCommand(page, 'refreshPackages')]);
+    await tracker.idle(TIMEOUTS.consoleReady);
+    // The page handles an answer in a task of its own; this evaluation
+    // queues behind it.
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
   } finally {
-    page.off('request', onRequest);
-    page.off('requestfinished', onDone);
-    page.off('requestfailed', onDone);
+    tracker.stop();
   }
 }
 
