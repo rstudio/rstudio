@@ -26,6 +26,9 @@ export function packageRow(page: Page, packageName: string): Locator {
 
 const GET_EVENTS = /\/events\/get_events(?:\?|$)/;
 const VULNERABILITIES_READY = '"package_vulnerabilities_ready"';
+// The session gives a Package Manager 30s to answer (kRequestTimeout in
+// SessionPPM.cpp), and a refresh can wait out one check and then its own.
+const VULNERABILITY_EVENT_TIMEOUT = 75000;
 
 // Runs an action that changes the package list, refreshes the list, and
 // waits until no rebuild of it is still on its way. The pane rebuilds the list
@@ -34,7 +37,11 @@ const VULNERABILITIES_READY = '"package_vulnerabilities_ready"';
 // repository is a Package Manager. So a row can show while a rebuild is still
 // pending, and one that lands while a dialog opened from the list is up takes
 // the list's focus.
-async function refreshAfter(page: Page, action: () => Promise<void>): Promise<void> {
+async function refreshAfter(
+  page: Page,
+  consoleActions: ConsolePaneActions,
+  action: () => Promise<void>,
+): Promise<void> {
   // A busy session answers an RPC with only an asyncHandle and sends the list
   // later, which the RPC helpers wait for too.
   const tracker = trackRpcs(page);
@@ -51,6 +58,11 @@ async function refreshAfter(page: Page, action: () => Promise<void>): Promise<vo
   try {
     await action();
     await tracker.idle(TIMEOUTS.consoleReady);
+    // Events reach the page in the order the session queued them, so once
+    // this command's prompt is back, so is any vulnerability event an earlier
+    // request queued. One still waiting on a Package Manager isn't queued
+    // yet; the session folds the refresh's check into that one's.
+    await consoleActions.executeInConsole('invisible(NULL)', { wait: true });
 
     // Only the Refresh command asks with manual = true; a request the pane
     // makes on its own, for a library change, asks with false.
@@ -63,7 +75,7 @@ async function refreshAfter(page: Page, action: () => Promise<void>): Promise<vo
     // any check already running, and sends one event when that is done.
     await expect.poll(() => vulnerabilityEvents, {
       message: 'vulnerability events since the refresh',
-      timeout: TIMEOUTS.consoleReady,
+      timeout: VULNERABILITY_EVENT_TIMEOUT,
     }).toBeGreaterThan(before);
     await tracker.idle(TIMEOUTS.consoleReady);
     // The page handles an answer in a task of its own; this evaluation
@@ -84,7 +96,7 @@ export async function installLocalPackage(
   packageName: string,
 ): Promise<void> {
   const pkg = rStringLiteral(packageName);
-  await refreshAfter(page, async () => {
+  await refreshAfter(page, consoleActions, async () => {
     await consoleActions.executeInConsole(
       [
         'local({',
@@ -112,7 +124,7 @@ export async function installLocalPackage(
 }
 
 export async function restoreLibPaths(page: Page, consoleActions: ConsolePaneActions): Promise<void> {
-  await refreshAfter(page, async () => {
+  await refreshAfter(page, consoleActions, async () => {
     await consoleActions.executeInConsole(
       'if (!is.null(getOption("pw.savedLibPaths"))) ' +
         '{ .libPaths(getOption("pw.savedLibPaths")); options(pw.savedLibPaths = NULL) }',
