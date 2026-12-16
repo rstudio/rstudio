@@ -521,10 +521,25 @@
    checkComments("x=1; /*a*//*b*/");
    checkComments("x='*//*'; y='*/*/'; /*a*//*b*/");
    checkComments("x='*\\/'; y='*\\\\/'; /*a*//*b*/");
+   checkComments("~x='*\\/';");
    ed.setValue("/*x=1;*//*y=2;*/\n  /*z=3;*/ /*q=4;*/", 1);
    ed.selectAll();
    ed.toggleCommentLines();
    equal(doc.getValue(), "x=1;y=2;\n  z=3; q=4;", "uncomment adjacent blocks");
+   ed.setValue("/*x=1;*/ /*y=2;\nz=3;*/", 1);
+   ed.selectAll();
+   ed.toggleCommentLines();
+   equal(doc.getValue(), "x=1; y=2;\nz=3;", "uncomment complete blocks across lines");
+   ed.setValue("/*pattern = '/foo*\\/bar/';*/", 1);
+   ed.toggleCommentLines();
+   equal(doc.getValue(), "pattern = '/foo*\\/bar/';", "hand-written backslash");
+   ed.setValue("x=123;", 1);
+   ed.selection.setRange(new (require("ace/range").Range)(0, 2, 0, 5));
+   ed.toggleCommentLines();
+   equal(ed.getSelectedText(), "123", "preserve selection when commenting");
+   ed.toggleCommentLines();
+   equal(ed.getSelectedText(), "123", "preserve selection when uncommenting");
+   equal(ed.getValue(), "x=123;", "restore line around selection");
    checkComments("data a;\n  /* test */\n  x='*/';\nrun;");
    checkComments("  /* a\n   comment */\n  y=2;");
    for (var quote of ['title "%bquote(O\'Brien)\'s report";', "%let code=%bquote(PUT'Value ); here';);",

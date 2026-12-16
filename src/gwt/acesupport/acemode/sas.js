@@ -92,52 +92,54 @@ Mode.prototype.toggleCommentLines = function(state, session, start, end)
    if (insideLiteral(session, start - 1, true) || insideLiteral(session, end, true))
       return;
 
-   var lines = doc.getLines(start, end);
-   // A single block can span several lines. Strip just its outer pair,
-   // leaving any whitespace around the selection intact.
-   var block = lines.join("\n").trim();
-   if (block.startsWith("/*") && block.includes("\n") &&
-       block.indexOf("*/", 2) === block.length - 2)
+   // Remove the delimiters of every complete block if there's only
+   // whitespace between them. Edit from right to left so Ace keeps the
+   // selection anchored to the original code.
+   var range = new Range(start, 0, end, doc.getLine(end).length);
+   var text = doc.getTextRange(range);
+   var blocks = /\/\*[\s\S]*?\*\//g;
+   if (!text.replace(blocks, "").trim())
    {
-      var first = lines.findIndex(line => line.trim());
-      var last = lines.length - 1;
-      while (!lines[last].trim())
-         last--;
-      var open = lines[first].indexOf("/*");
-      var close = lines[last].lastIndexOf("*/");
-      doc.removeInLine(start + last, close, close + 2);
-      doc.removeInLine(start + first, open, open + 2);
+      var edits = [];
+      var match;
+      while ((match = blocks.exec(text)))
+      {
+         var block = match[0];
+         // Only wrappers marked by this command use backslash escaping.
+         var escaped = block.startsWith("/*~") && /\*\\+\//.test(block);
+         edits.push([match.index, escaped ? 3 : 2]);
+         if (escaped)
+         {
+            var escape = /\*\\+\//g;
+            var token;
+            while ((token = escape.exec(block)))
+               edits.push([match.index + token.index + 1, 1]);
+         }
+         edits.push([blocks.lastIndex - 2, 2]);
+      }
+      edits.reverse().forEach(function(edit) {
+         var pos = doc.indexToPosition(edit[0], start);
+         doc.removeInLine(pos.row, pos.column, pos.column + edit[1]);
+      });
       return;
    }
 
-   var remove = lines.every(function(line) {
-      var text = line.trim();
-      if (!text)
-         return true;
-      return text.length >= 4 && text.startsWith("/*") && text.endsWith("*/") &&
-             !text.slice(2, -2).replace(/\*\/\s*\/\*/g, " ").includes("*/");
-   });
-
-   lines.forEach(function(line, index) {
+   doc.getLines(start, end).forEach(function(line, index) {
       var first = line.search(/\S/);
       if (first < 0)
          return;
-
       var row = start + index;
-      var last = line.trimEnd().length;
-      var text = line.slice(first, last);
-      if (remove)
+      doc.insertInLine({ row: row, column: line.trimEnd().length }, "*/");
+      var escape = /\*\\*\//.test(line);
+      if (escape)
       {
-         text = text.slice(2, -2).replace(/\*\/(\s*)\/\*/g, "$1");
-         text = text.replace(/\*\\(\\*)\//g, "*$1/");
+         // Escape a terminator even inside a string. Double any existing
+         // escapes in the same wrapper so that removal is lossless.
+         for (var i = line.length - 1; i >= first; i--)
+            if (line[i] === "*" && /^\\*\//.test(line.slice(i + 1)))
+               doc.insertInLine({ row: row, column: i + 1 }, "\\");
       }
-      else
-      {
-         // Add one backslash even to an already escaped terminator,
-         // so toggling twice restores strings containing *\/ exactly.
-         text = "/*" + text.replace(/\*(\\*)\//g, "*\\$1/") + "*/";
-      }
-      doc.replace(new Range(row, first, row, last), text);
+      doc.insertInLine({ row: row, column: first }, escape ? "/*~" : "/*");
    });
 };
 
