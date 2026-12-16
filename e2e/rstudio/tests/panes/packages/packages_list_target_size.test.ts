@@ -11,8 +11,10 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '@fixtures/rstudio.fixture';
 
 import { expectNoFindings } from '@utils/a11y';
+import { TIMEOUTS } from '@utils/constants';
 import { PACKAGES_PANEL, packageRow, selectPackagesTab } from '@utils/packages-pane';
 
+const FILES_TAB = '#rstudio_workbench_tab_files';
 const PACKAGE_LIST = `${PACKAGES_PANEL} [role="table"]`;
 
 interface Point {
@@ -21,6 +23,13 @@ interface Point {
 }
 
 test.describe('Packages pane package list target size (#19859)', () => {
+  // Leave the Files tab showing, as later specs expect.
+  test.afterAll(async ({ rstudioPage: page }) => {
+    await page.locator(FILES_TAB).click().catch((err) => {
+      console.warn(`[packages_list_target_size] Files tab click failed: ${(err as Error).message}`);
+    });
+  });
+
   // axe opens a page of its own to merge its results, which Desktop's CDP
   // connection to Electron refuses (Target.createTarget: Not supported).
   test('checkboxes, names, and row buttons are 24px targets', { tag: '@server_only' }, async ({
@@ -28,7 +37,8 @@ test.describe('Packages pane package list target size (#19859)', () => {
   }) => {
     await selectPackagesTab(page);
     const list = page.locator(PACKAGE_LIST);
-    await expect(list.locator('input[type="checkbox"]').nth(2)).toBeVisible();
+    await expect(list.locator('input[type="checkbox"]').nth(2))
+      .toBeVisible({ timeout: TIMEOUTS.consoleReady });
 
     const results = await new AxeBuilder({ page })
       .include(PACKAGE_LIST)
