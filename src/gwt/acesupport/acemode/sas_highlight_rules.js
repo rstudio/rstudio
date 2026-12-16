@@ -167,12 +167,14 @@ var SasHighlightRules = function() {
       // Consume embedded apostrophes and measurements before looking
       // for a string. PUT and comparison operators can directly precede
       // a literal. Its contents then use the normal SAS quoting rules.
-      var beforeLiteral = "(?:" + binary + "|put(?:log)?|(?:title|footnote)\\d*)\\b";
+      var beforeLiteral = "(?:" + binary + "|like|contains|between|put(?:log)?|(?:title|footnote)\\d*)\\b";
       return [
          { token : "string", regex : "%[%()'\"]" },
          allowUnmatched ? {
             token : "string",
-            regex : "\\b(?:\\d+['\"]|(?!" + beforeLiteral + ")" + name + "'(?=\\w))"
+            // Consume a PUT column pointer before its number can be
+            // mistaken for a measurement such as 12".
+            regex : "@\\d+|\\b(?:\\d+['\"]|(?!" + beforeLiteral + ")" + name + "')"
          } : [],
          quoted("'", "string", [], allowUnmatched),
          quoted('"', "string", masked ? [] : stringMacros, allowUnmatched),
@@ -276,7 +278,11 @@ var SasHighlightRules = function() {
          regex : "(?:%?else|otherwise)\\b"
       }, {
          onMatch : statementHead,
-         regex   : statement + "|" + macroStatement,
+         regex   : macroStatement,
+         next    : "statement"
+      }, {
+         onMatch : statementHead,
+         regex   : statement,
          next    : "afterName"
       },
       group("keyword", "when", "groupOperand"),

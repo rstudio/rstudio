@@ -73,9 +73,9 @@ Mode.prototype.blockComment = { start: "/*", end: "*/" };
 
 // A macro call can be pending inside a quoted string. Check the whole
 // tokenizer stack before changing text on the following line.
-function insideLiteral(session, row, forComment)
+function insideLiteral(state, forComment)
 {
-   return row >= 0 && [].concat(session.getState(row)).some(function(state) {
+   return [].concat(state).some(function(state) {
       return /^(data4?|string\d*|str|bquote|nrstr)$/.test(state) ||
              (forComment && /^(blockComment|commentStatement|dataHeader4?)$/.test(state));
    });
@@ -89,7 +89,8 @@ Mode.prototype.toggleCommentLines = function(state, session, start, end)
    var doc = session.getDocument();
    this.codeModel.$buildScopeTreeUpToRow(end);
    // Only wrap whole literals, inline data and comments.
-   if (insideLiteral(session, start - 1, true) || insideLiteral(session, end, true))
+   if ((start && insideLiteral(session.getState(start - 1), true)) ||
+       insideLiteral(session.getState(end), true))
       return;
 
    // Remove the delimiters of every complete block if there's only
@@ -285,8 +286,15 @@ Mode.prototype.getNextLineIndent = function(state, line, tab, row, reindent)
    if (!info)
       return this.$getIndent(line);
 
-   // Leading whitespace is significant in inline records and literals.
-   if (insideLiteral(session, row, false))
+   // Shift+Enter asks before splitting the line. The text following the
+   // cursor may close a string that is still open at the insertion point.
+   var endState = session.getState(row);
+   if (!reindent && line !== session.getLine(row))
+   {
+      var previous = row ? session.getState(row - 1) : "start";
+      endState = this.getTokenizer().getLineTokens(line, previous).state;
+   }
+   if (insideLiteral(endState, false))
       return reindent ? this.$getIndent(session.getLine(row + 1)) : "";
 
    if (info.top)
@@ -373,6 +381,7 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
    // Only suggest identifiers from preceding code. Raw document words
    // also include comments, inline records and parts of strings.
    var names = Object.create(null);
+   var current = (prefix + /^\w*/.exec(line.slice(pos.column))[0]).toLowerCase();
    for (var row = 0; row <= pos.row; row++)
    {
       var tokens = session.getTokens(row);
@@ -381,7 +390,7 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
          var t = tokens[i];
          if (row === pos.row && t.column >= column)
             break;
-         if (t.type === "identifier" && t.value !== prefix)
+         if (t.type === "identifier" && t.value.toLowerCase() !== current)
             names[t.value.toLowerCase()] = t.value;
       }
    }

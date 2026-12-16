@@ -551,6 +551,9 @@
                       "%let msg=%bquote(O'Brien typed '(');",
                       "%let code=%bquote(put ')' \"O'Brien\";);",
                       "%let col=%bquote('Right )'n);",
+                      "%let msg=%bquote(Teachers' lounge); title 'Report';",
+                      "%let code=%bquote(where name like'A(_';);",
+                      '%let code=%bquote(put @10"(";);',
                       '%let col=%nrbquote("Right )"N);',
                       '%let code=%bquote(put "Value )" x "more";);',
                       "%let code=%bquote(put ')';\n);"])
@@ -618,6 +621,17 @@
    equal(doc.getValue(), title, "preserve whitespace with a pending macro in a string");
    ed.execCommand("autoindent");
    equal(doc.getValue(), title, "bulk indent preserves whitespace in a string");
+   ed.setValue('data a;\nput "Helloworld";\nrun;', 1);
+   equal(doc.getMode().getNextLineIndent(doc.getState(1), 'put "Hello', "  ", 1), "",
+         "Shift+Enter inside a literal");
+   equal(doc.getMode().getNextLineIndent(doc.getState(1), "put ", "  ", 1), "  ",
+         "Shift+Enter in step code");
+   for (var message of ["data loaded", "datalines"])
+   {
+      ed.setValue("%put /* status */ : " + message + ";\nrun;", 1);
+      equal(model.getScopeTree().length, 0, "no scope in macro message " + message);
+      equal(doc.getTokens(1)[0].type, "keyword", "resume after macro message " + message);
+   }
 
    ed.setOptions({ enableBasicAutocompletion: true, enableLiveAutocompletion: true,
                    liveAutocompletionThreshold: 3, liveAutocompletionDelay: 0 });
@@ -630,6 +644,11 @@
    ed.execCommand("insertstring", "netP");
    ed.completer.insertMatch();
    equal(doc.getLine(1), "y=gross-netPay", "local completion after subtraction");
+   ed.setValue("x=netPay;\ny=netPay;", 1);
+   ed.moveCursorTo(1, 6);
+   ed.execCommand("startAutocomplete");
+   equal(ed.completer.activated && ed.completer.completions.filtered.some(item => item.value === "netPay"),
+         false, "do not duplicate the suffix of a local identifier");
    function popupItems(source)
    {
       ed.completer.detach();
