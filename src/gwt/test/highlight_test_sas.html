@@ -87,6 +87,9 @@
    check("%let surname=%quote(O%'Brien);\nrun;", { "run": "keyword" });
    check('%let msg=%NRQUOTE(%" %));\nrun;', { "run": "keyword" });
    check("%let surname=%bquote(O'Brien);\nrun;", { "run": "keyword" });
+   check("%let surname=%bquote(O'Brien); title 'Report';\nrun;", { "run": "keyword" });
+   check("%let first=%scan(&text,1,[);\nrun; proc print;", { "run": "keyword", "proc": "keyword" });
+   check("%let last=%scan(&text,-1,});\nrun;", { "run": "keyword" });
    check('%let msg=%nrstr(%"; &literal %( %)); run;', {
       '%"; &literal %( %)': "string", "run": "keyword"
    });
@@ -145,6 +148,12 @@
       "not": "keyword.operator", "eq": "keyword.operator", "ne": "identifier",
       "then": "keyword", "output": "keyword"
    });
+   check("if (x eq ne) then output;", {
+      "eq": "keyword.operator", "ne": "identifier", "then": "keyword", "output": "keyword"
+   });
+   check("if (x > 0 then output;\nrun; proc print;", { "run": "keyword", "proc": "keyword" });
+   check("when ((a;\nrun; proc print;", { "run": "keyword", "proc": "keyword" });
+   check("if (x = %value(a;*b)) then output;", { "*": "keyword.operator", "output": "keyword" });
    check("retry: if ready then output; done: * finished;", {
       "if": "keyword", "then": "keyword", "output": "keyword", "* finished;": "comment"
    });

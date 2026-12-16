@@ -67,7 +67,7 @@ var SasHighlightRules = function() {
       group("support.function", "%(?:str|(?:nr)?quote)", "str"),
       group("support.function", "%(?:nr)?bquote", "bquote"),
       group("support.function", "%nrstr", "nrstr"),
-      group("support.function", "%" + name, "expression")
+      group("support.function", "%" + name, "macroArguments")
    ];
    var macros = [
       {
@@ -86,11 +86,15 @@ var SasHighlightRules = function() {
    // A doubled delimiter quotes itself.
    function quoted(quote, token, references, allowUnmatched)
    {
-      // %BQUOTE allows unmatched quotes, so only open a literal there
-      // if another delimiter follows on the line.
+      // %BQUOTE allows unmatched quotes. Don't pair an apostrophe in
+      // O'Brien with a quote from a later statement on the same line.
+      var opener = quote;
+      if (allowUnmatched)
+         opener += "(?=(?:(?!\\)\\s*;)[^" + quote + "])*" + quote + ")";
+
       return {
          token : token,
-         regex : allowUnmatched ? quote + "(?=[^" + quote + "]*" + quote + ")" : quote,
+         regex : opener,
          push  : (references || []).concat([{
             token : token,
             regex : quote + quote
@@ -146,6 +150,14 @@ var SasHighlightRules = function() {
       }];
    }
 
+   // Recover at the statement boundary even when a condition is missing
+   // a closing parenthesis while the user is typing.
+   function endStatement(state, stack)
+   {
+      stack.length = 0;
+      return "start";
+   }
+
    this.$rules = {
       // A statement can span lines, and several can share a line. Only
       // at the beginning of a statement does '*' introduce a comment.
@@ -191,7 +203,7 @@ var SasHighlightRules = function() {
          regex : "(?:" + statements + ")\\b|" + macroStatement,
          next  : "statement"
       },
-      group("keyword", "when", "expression"),
+      group("keyword", "when", "operand"),
       // A standalone macro call needs no semicolon before the next statement.
       macroCalls,
       {
@@ -215,24 +227,25 @@ var SasHighlightRules = function() {
 
       "condition" : [
          { include : "comments" },
-         paren("[[({]", { push : "expression" }),
+         paren("[[({]", { push : "operand" }),
+         paren("[\\])}]", { next : "pop" }),
          { token : "keyword.operator", regex : operator, next : "operand" },
-         { token : "keyword", regex : "then\\b", next : "start" },
+         { token : "keyword", regex : "then\\b", next : endStatement },
          { include : "statement" }
       ],
 
-      // Match nested calls and array subscripts. A semicolon can be
-      // part of a macro argument without ending the surrounding statement.
-      "expression" : [
-         paren("[[({]", { push : "expression" }),
-         paren("[\\])}]", { next : "pop" }),
-         { token : "punctuation.operator", regex : ";" },
+      // Macro arguments can contain semicolons and literal brackets, as
+      // in %scan(&text,1,[). Only parentheses nest here.
+      "macroArguments" : [
+         paren("\\(", { push : "macroArguments" }),
+         paren("\\)", { next : "pop" }),
+         { token : "punctuation.operator", regex : "[;\\[\\]{}]" },
          { include : "tokens" }
       ],
 
       "statement" : [
-         { token : "punctuation.operator", regex : ";", next : "start" },
-         { token : "keyword", regex : "%then\\b", next : "start" },
+         { token : "punctuation.operator", regex : ";", next : endStatement },
+         { token : "keyword", regex : "%then\\b", next : endStatement },
          { include : "tokens" }
       ],
 
