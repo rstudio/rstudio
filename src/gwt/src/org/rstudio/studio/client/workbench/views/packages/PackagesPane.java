@@ -861,16 +861,19 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       }
      
       String widgetHeaderStyle = dataGridRes_.dataGridStyle().widgetColumnHeader();
+      String actionStyle = dataGridRes_.dataGridStyle().actionColumn();
 
       // help column is common
       packagesTable_.addColumn(helpColumn_,
             hiddenTextHeader(constants_.helpColumnHeader(), widgetHeaderStyle));
-      packagesTable_.setColumnWidth(helpColumn_, 20, Unit.PX);
+      helpColumn_.setCellStyleNames(actionStyle);
+      packagesTable_.setColumnWidth(helpColumn_, ACTION_COLUMN_WIDTH, Unit.PX);
 
       // browse column is common
       packagesTable_.addColumn(browseColumn_,
             hiddenTextHeader(constants_.browseColumnHeader(), widgetHeaderStyle));
-      packagesTable_.setColumnWidth(browseColumn_, 20, Unit.PX);
+      browseColumn_.setCellStyleNames(actionStyle);
+      packagesTable_.setColumnWidth(browseColumn_, ACTION_COLUMN_WIDTH, Unit.PX);
 
       // remove column is common (note that we allocate extra column
       // width to provide space for a scrollbar if needed)
@@ -880,7 +883,8 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       
       packagesTable_.addColumn(removeColumn_,
             hiddenTextHeader(constants_.removeColumnHeader()));
-      packagesTable_.setColumnWidth(removeColumn_, 20 + scrollWidth, Unit.PX);
+      removeColumn_.setCellStyleNames(actionStyle);
+      packagesTable_.setColumnWidth(removeColumn_, ACTION_COLUMN_WIDTH + scrollWidth, Unit.PX);
 
       packagesTable_.setTableBuilder(new PackageTableBuilder(packagesTable_));
       packagesTable_.setSkipRowHoverCheck(true);
@@ -1118,6 +1122,10 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       @Template("<input type=\"checkbox\" tabindex=\"-1\" aria-label=\"{0}\" />")
       SafeHtml checkboxUnchecked(String label);
    }
+
+   // As wide as a row is tall, so the buttons in a row are 24px apart and
+   // meet WCAG 2.5.8 Target Size (Minimum).
+   private static final int ACTION_COLUMN_WIDTH = 24;
 
    private PackagesDataGrid packagesTable_;
    private PackagesDataGrid.KeyboardPosition keyboardPosition_;

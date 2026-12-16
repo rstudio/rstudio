@@ -55,10 +55,37 @@
    text-align: center;
 }
 
-.dataGridLastColumn
+/* 24px rows put adjacent rows' checkboxes, names and buttons 24px apart, so
+   they meet WCAG 2.5.8 by spacing. border-box counts the cell's padding and
+   bottom border in the 24px. */
+.dataGridCell
 {
-   padding-top: 3px;
-   padding-left: 3px;
+   box-sizing: border-box;
+   height: 24px;
+   vertical-align: middle;
+}
+
+/* The Website, Browse and Remove columns are 24px wide and each button fills
+   its cell above the row border, so the buttons in a row are 24px apart too.
+   The last column is wider, to clear the scrollbar; its button stays at the
+   cell's left edge. */
+.actionColumn
+{
+   padding: 0;
+}
+
+.actionColumn button
+{
+   display: flex;
+   align-items: center;
+   justify-content: center;
+   width: 24px;
+   height: 23px;
+}
+
+.actionColumn img
+{
+   margin-top: 0;
 }
 
 .packageOutOfSyncRow
