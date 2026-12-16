@@ -17,6 +17,10 @@ import { PACKAGES_PANEL, selectPackagesTab } from '@utils/packages-pane';
 const FILES_TAB = '#rstudio_workbench_tab_files';
 const PACKAGE_LIST = `${PACKAGES_PANEL} [role="table"]`;
 
+// The sizes and spacings are exactly 24px by design, and at a fractional
+// display scale their measured differences can fall a hair short.
+const TOLERANCE = 0.01;
+
 interface Point {
   x: number;
   y: number;
@@ -64,8 +68,9 @@ test.describe('Packages pane package list target size (#19859)', () => {
     expectNoFindings(results);
 
     // Measure the spacing too, so the test doesn't rest on what axe treats
-    // as a target: each row's controls, and each control and the one below
-    // it, must have centers at least 24px apart.
+    // as a target. Centers must be at least 24px apart between the controls
+    // of each row that has all three buttons, and between neighboring rows'
+    // checkboxes; a row's other controls share its checkbox's row height.
     const rows: Row[] = await list.locator('tr').evaluateAll((trs) =>
       trs
         .filter((tr) => tr.querySelector('input[type="checkbox"]'))
@@ -93,17 +98,18 @@ test.describe('Packages pane package list target size (#19859)', () => {
       .toBeGreaterThanOrEqual(1);
     for (const row of fullRows) {
       const gaps = row.controls.slice(1).map((point, i) => point.x - row.controls[i].x);
-      expect(Math.min(...gaps), 'closest controls in a row (px)').toBeGreaterThanOrEqual(24);
+      expect(Math.min(...gaps), 'closest controls in a row (px)')
+        .toBeGreaterThanOrEqual(24 - TOLERANCE);
 
       // The buttons fill their cells above the 1px row border, rather than
       // only being spaced 24px apart.
       for (const action of row.actions) {
-        expect(action.width, 'row button width (px)').toBeGreaterThanOrEqual(24);
-        expect(action.height, 'row button height (px)').toBeGreaterThanOrEqual(23);
+        expect(action.width, 'row button width (px)').toBeGreaterThanOrEqual(24 - TOLERANCE);
+        expect(action.height, 'row button height (px)').toBeGreaterThanOrEqual(23 - TOLERANCE);
       }
     }
 
     const rowGaps = rows.slice(1).map((row, i) => row.controls[0].y - rows[i].controls[0].y);
-    expect(Math.min(...rowGaps), 'closest rows (px)').toBeGreaterThanOrEqual(24);
+    expect(Math.min(...rowGaps), 'closest rows (px)').toBeGreaterThanOrEqual(24 - TOLERANCE);
   });
 });
