@@ -100,10 +100,19 @@ RUN bash /tmp/install-dependencies
 # tool and the layers after it. Tools whose scripts rarely change come first and share one
 # COPY; the ones that change more often come last, each with its own COPY of just the files
 # it needs.
-# THIS LIST DUPLICATES the tools enumerated in dependencies/common/install-common, which
-# installs the same tools in one go for the other platforms. That script carries a note
+# THIS LIST DUPLICATES the tools enumerated in dependencies/common/install-common (and, in
+# rstudio-pro, dependencies/common/install-overlay and install-overlay-components), which
+# install the same tools in one go for the other platforms. Those scripts carry a note
 # pointing back here; when you change one list, change both.
 # Boost is installed above, before this section.
+#
+# This file is identical in rstudio/rstudio and rstudio-pro. Tools that exist only in
+# rstudio-pro are handled by a COPY whose source has a glob character in it, e.g.
+# install-chronicl[e]: the glob matches nothing where the file is absent, which makes the COPY
+# a no-op, and the RUN that follows is guarded by `if [ -e ... ]`. Keep it that way, so merging
+# upstream changes into rstudio-pro does not conflict here.
+# Anything that must be world-writable is chmod'd in the RUN that creates it: a chmod -R in
+# a later RUN would copy every file into a new layer.
 ARG COMMON=/opt/rstudio-tools/dependencies/common
 WORKDIR ${COMMON}
 
@@ -114,6 +123,7 @@ COPY \
     dependencies/common/gsudo-LICENSE \
     dependencies/common/install-aws-cli \
     dependencies/common/install-dictionaries \
+    dependencies/common/install-g[o] \
     dependencies/common/install-mathjax \
     dependencies/common/install-node \
     dependencies/common/install-npm-dependencies \
@@ -121,6 +131,7 @@ COPY \
     dependencies/common/install-pandoc \
     dependencies/common/install-rig \
     dependencies/common/install-rig.cmake \
+    dependencies/common/install-rus[t] \
     dependencies/common/install-sccache \
     dependencies/common/install-soci \
     dependencies/common/rig-LICENSE \
@@ -135,6 +146,16 @@ RUN ./install-rig
 RUN ./install-soci
 RUN ./install-sccache
 RUN ./install-npm-dependencies
+
+# rstudio-pro only: the overlay tools install relative to the overlay directory
+RUN if [ -e install-rust ]; then \
+        mkdir -p overlay && cd overlay && ../install-rust && chmod -R 777 rust; \
+    fi
+# Set Rust environment variables
+ENV PATH="${COMMON}/overlay/rust/bin:${PATH}"
+ENV CARGO_HOME="${COMMON}/overlay/rust"
+ENV RUSTUP_HOME="${COMMON}/overlay/rust"
+RUN if [ -e install-go ]; then cd overlay && ../install-go; fi
 
 # Tools that change more often, each with its own COPY.
 COPY dependencies/common/install-quarto ./
@@ -151,6 +172,22 @@ COPY dependencies/common/install-panmirror ./
 RUN ./install-panmirror \
     && chmod -R 777 /opt/rstudio-tools/src
 
+# rstudio-pro only, the most volatile tools last
+COPY dependencies/common/install-overlay-component[s] ./
+RUN if [ -e install-overlay-components ]; then ./install-overlay-components rhel9; fi
+
+COPY dependencies/common/install-chronicl[e] ./
+RUN if [ -e install-chronicle ]; then cd overlay && ../install-chronicle; fi
+
+COPY dependencies/common/install-posit-assistan[t] ./
+RUN if [ -e install-posit-assistant ]; then cd overlay && ../install-posit-assistant; fi
+
+COPY dependencies/common/install-code-serve[r] ./
+RUN if [ -e install-code-server ]; then cd overlay && ../install-code-server rhel9; fi
+
+COPY dependencies/common/install-launche[r] ./
+RUN if [ -e install-launcher ]; then cd overlay && ../install-launcher rhel9; fi
+
 WORKDIR /
 
 # build and install gpg1.4 which we need to sign the builds in headless mode
@@ -160,14 +197,6 @@ RUN wget https://rstudio-buildtools.s3.amazonaws.com/gnupg-1.4.23.tar.bz2
 RUN tar xvf gnupg-1.4.23.tar.bz2
 RUN cd gnupg-1.4.23 && CFLAGS="-fcommon" ./configure --prefix=/gnupg1 && make && make install
 RUN ln -s /gnupg1/bin/gpg /usr/local/bin/gpg1
-
-# Set Rust environment variables
-ENV PATH="/opt/rstudio-tools/dependencies/common/overlay/rust/bin:${PATH}"
-ENV CARGO_HOME="/opt/rstudio-tools/dependencies/common/overlay/rust"
-ENV RUSTUP_HOME="/opt/rstudio-tools/dependencies/common/overlay/rust"
-RUN if [ -d "/opt/rstudio-tools/dependencies/common/overlay/rust" ]; then \
-    chmod -R 777 /opt/rstudio-tools/dependencies/common/overlay/rust \
-    ; fi
 
 # remove any previous users with conflicting IDs
 ARG JENKINS_GID=999
