@@ -103,7 +103,7 @@ var SasCodeModel = function(session)
 
       var it = new TokenIterator(session, pos.row, pos.column + word.length);
       var arg = nextToken(it);
-      if (arg && (/^[=\[{]/.test(arg) || (arg === "(" && kind !== "select")))
+      if (arg && (/^[:=\[{]/.test(arg) || (arg === "(" && kind !== "select")))
          return null;
       // SELECT (expr) starts a group, but select(i) = ... sets an array element.
       if (arg === "(" && it.fwdToMatchingToken() && /^=/.test(nextToken(it)))

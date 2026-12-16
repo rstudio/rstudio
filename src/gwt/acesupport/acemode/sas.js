@@ -49,6 +49,32 @@ var functionCompleter = {
    onInsert: function(editor) { editor.navigateLeft(1); }
 };
 
+// Ace's document words and completion prefixes both include hyphens.
+// Split both at SAS operators so accepting netPay in gross-netP replaces
+// just netP and never inserts a second copy of gross-.
+var wordCompleter = {
+   identifierRegexps: [/\w/],
+   getCompletions: function(editor, session, pos, prefix, callback)
+   {
+      var words = Object.create(null);
+      var text = session.getValue();
+      var cursor = session.getDocument().positionToIndex(pos);
+      var pattern = /\b[a-z_]\w*/ig;
+      var match;
+      while ((match = pattern.exec(text)))
+      {
+         var word = match[0];
+         if (match.index === cursor - prefix.length || word === prefix)
+            continue;
+         var score = text.length - Math.abs(cursor - match.index);
+         words[word] = Math.max(words[word] || 0, score);
+      }
+      callback(null, Object.keys(words).map(function(word) {
+         return { value: word, meta: "local", score: words[word] };
+      }));
+   }
+};
+
 function isProc(token)
 {
    return token && token.type === "keyword" && /^proc$/i.test(token.value);
@@ -114,8 +140,10 @@ Mode.prototype.toggleCommentLines = function(state, session, start, end)
       var text = line.trim();
       if (!text)
          return true;
+      // Consume each escaped terminator as a unit. Adjacent comments
+      // otherwise create overlapping delimiter matches.
       return text.length >= 4 && text.startsWith("/*") && text.endsWith("*/") &&
-             !/\*\/(?!\/\*)/.test(text.slice(2, -2));
+             !text.slice(2, -2).replace(/\*\/\/\*/g, " ").includes("*/");
    });
 
    lines.forEach(function(line, index) {
@@ -173,18 +201,13 @@ Mode.prototype.attachToSession = function(session)
          return;
       }
 
-      // Ace's default identifier includes hyphens. Restrict it for this
-      // editor only, so completing total-sub replaces just the sub prefix.
       // Completion can be enabled after the session is attached.
       if (!editor.completers || editor.completers === local)
          return;
+      var textCompleter = require("ace/autocomplete/text_completer");
       original = editor.completers;
       local = original.map(function(completer) {
-         if (completer.id !== "keywordCompleter")
-            return completer;
-         var copy = Object.create(completer);
-         copy.identifierRegexps = [/[a-z0-9_]/i];
-         return copy;
+         return completer === textCompleter ? wordCompleter : completer;
       });
       editor.completers = local;
    }

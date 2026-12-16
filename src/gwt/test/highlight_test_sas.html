@@ -446,7 +446,8 @@
       ed.setValue("data 'First Name'n;\nrun;\ndata \"Second Name\"N;\nrun;\ndata work.'Third Name'n;\nrun;", 1);
       equal(model.getScopeTree().map(n => n.label),
             ["data 'First Name'n", 'data "Second Name"N', "data work.'Third Name'n"], "name literals");
-      for (var label of ["retry /* checkpoint */:", "retry\n:", "retry /* checkpoint\n */ :"])
+      for (var label of ["retry /* checkpoint */:", "retry\n:", "retry /* checkpoint\n */ :",
+                         "output /* checkpoint */:", "data\n:", "run /* note */:", "cards4\n:"])
       {
          ed.setValue("data a;\ndo;\n" + label + " if ready then do;\nx=1;\nend;\nend;\nrun;", 1);
          var row = doc.getLength() - 5;
@@ -517,6 +518,8 @@
       equal(ed.getValue(), source, "preserve existing comments in " + source);
    }
    checkComments("x=1; /* note */");
+   checkComments("x=1; /*a*//*b*/");
+   checkComments("x='*//*'; y='*/*/'; /*a*//*b*/");
    checkComments("data a;\n  /* test */\n  x='*/';\nrun;");
    checkComments("  /* a\n   comment */\n  y=2;");
    for (var quote of ['title "%bquote(O\'Brien)\'s report";', "%let code=%bquote(PUT'Value ); here';);",
@@ -562,6 +565,11 @@
       checkProtected(split, 2, 4);
       checkComments(split);
       var records = "data a;\n  " + header + ";\n  Alice\n    Bob\n" + term + "\nrun;";
+      ed.setValue(records.replace("run;", "options nocenter;"), 1);
+      equal(foldEnd(0), 4, "inline data ends the fold at " + term);
+      equal(model.getCurrentScope({ row: 5, column: 1 }), null, "no step after " + term);
+      doc.reindent({ start: { row: 0 }, end: { row: 5 } });
+      equal(doc.getLine(5), "options nocenter;", "global statement after " + term);
       ed.setValue(records, 1);
       ed.selectAll();
       ed.execCommand("autoindent");
@@ -587,6 +595,10 @@
    ed.execCommand("insertstring", "sub");
    ed.completer.insertMatch();
    equal(ed.getValue(), "x=total-substr()", "complete after subtraction");
+   ed.setValue("x=gross-netPay;\ny=gross-", 1);
+   ed.execCommand("insertstring", "netP");
+   ed.completer.insertMatch();
+   equal(doc.getLine(1), "y=gross-netPay", "local completion after subtraction");
    ed.setSession(ace.createEditSession(""));
    equal(ed.completers === defaultCompleters, true, "restore default completion on session change");
    ed.setSession(doc);

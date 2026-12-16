@@ -182,11 +182,15 @@ var SasHighlightRules = function() {
       ];
    }
 
-   function dataHeader(state)
+   // A colon can turn even a statement keyword into a label. Wait for
+   // the next significant token before consuming the statement body.
+   var label = { token : "entity.name.label", regex : ":", next : "start" };
+   function afterName(dataState)
    {
       return [
          { include : "comments" },
-         { token : "punctuation.operator", regex : ";", next : state },
+         label,
+         dataState ? { token : "punctuation.operator", regex : ";", next : dataState } : [],
          { token : "empty", regex : "(?=\\S)", next : "statement" }
       ];
    }
@@ -218,6 +222,7 @@ var SasHighlightRules = function() {
    {
       return [
          { include : "comments" },
+         next === "condition" ? label : [],
          negation,
          {
             token : "identifier",
@@ -233,7 +238,7 @@ var SasHighlightRules = function() {
    this.$rules = {
       // A statement can span lines, and several can share a line. Only
       // at the beginning of a statement does '*' introduce a comment.
-      "start" : [{
+      "start" : [label, {
          include : "comments"
       }, {
          token : "comment",
@@ -269,7 +274,7 @@ var SasHighlightRules = function() {
       }, {
          onMatch : statementHead,
          regex   : statement + "|" + macroStatement,
-         next    : "statement"
+         next    : "afterName"
       },
       group("keyword", "when", "groupOperand"),
       // A standalone macro call needs no semicolon before the next statement.
@@ -284,12 +289,6 @@ var SasHighlightRules = function() {
          regex : "(?=\\S)",
          next  : "statement"
       }],
-
-      "afterName" : [
-         { include : "comments" },
-         { token : "entity.name.label", regex : ":", next : "start" },
-         { token : "empty", regex : "(?=\\S)", next : "statement" }
-      ],
 
       // THEN can end an IF condition only outside brackets. A nested
       // expression uses the ordinary statement rules until its closing bracket.
@@ -397,8 +396,9 @@ var SasHighlightRules = function() {
       "str" : macroQuote("str"),
       "bquote" : macroQuote("bquote"),
       "nrstr" : macroQuote("nrstr"),
-      "dataHeader" : dataHeader("data"),
-      "dataHeader4" : dataHeader("data4"),
+      "afterName" : afterName(),
+      "dataHeader" : afterName("data"),
+      "dataHeader4" : afterName("data4"),
       "data" : dataLines(";"),
       "data4" : dataLines("^;;;;")
    };
