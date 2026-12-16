@@ -22,6 +22,7 @@
 - ([#20029](https://github.com/rstudio/rstudio/issues/20029)): Git and SVN column headers now use the same left padding and sort arrows as the Files pane. Previously, labels sat close to the column edges and the arrows were hard to see in dark themes.
 - ([#20031](https://github.com/rstudio/rstudio/issues/20031)): [Accessibility] The checked-out branch label in the Git History window, such as "HEAD -> main", now meets WCAG's 4.5:1 minimum text contrast, and the checkbox lists in the Accessibility and R Markdown panes of Global Options no longer carry an unsupported ARIA label
 - ([#19859](https://github.com/rstudio/rstudio/issues/19859)): [Accessibility] The Packages pane's package list can now be used from the keyboard, and its checkboxes and buttons are no longer too close together to click easily
+- ([#19918](https://github.com/rstudio/rstudio/issues/19918)): [Accessibility] With screen reader support off, Global Options previously saved out-of-range values and silently ignored empty fields for the typing delay and console line limit. It now prompts you to correct either field before saving.
 
 ### Dependencies
 - Copilot Language Server 1.577.0
