@@ -18,6 +18,7 @@
 define("mode/sas_code_model", ["require", "exports", "module"], function(require, exports, module) {
 
 var Range = require("ace/range").Range;
+var TokenIterator = require("ace/token_iterator").TokenIterator;
 var ScopeNode = require("mode/r_scope_tree").ScopeNode;
 
 // RUN submits a group of statements without ending these procedures.
@@ -37,8 +38,12 @@ var SasCodeModel = function(session)
    // to resume parsing after an edit, keeping the unaffected prefix intact.
    this.invalidate = function(delta)
    {
-      var row = delta.start.row;
-      if (row >= this.rows.length)
+      // A statement head can read its name or terminator across lines.
+      // Restart at the preceding statement boundary if that text changed.
+      var row = Math.min(delta.start.row, this.rows.length);
+      while (row && !this.rows[row - 1].boundary)
+         row--;
+      if (row === this.rows.length)
          return;
 
       this.rows.length = row;
@@ -65,11 +70,6 @@ var SasCodeModel = function(session)
             children.pop();
          scope = scope.parentScope;
       }
-      if (previous && previous.pending && previous.pending.node)
-      {
-         previous.pending.name = "";
-         previous.pending.node.label = previous.pending.word;
-      }
       var names = this.definitions;
       while (names.length && names[names.length - 1].pos.row >= row)
          names.pop();
@@ -83,41 +83,53 @@ var SasCodeModel = function(session)
       return last;
    };
 
-   // Names can follow a comment or a line break. Keep a two-level
-   // data set name such as work.students together in the outline.
-   this.$readName = function(header, tokens, i, pos)
+   function nextToken(it)
    {
-      var name = tokens[i].value;
-      if (!/^[\w&]/.test(name))
-         return;
+      var token;
+      do
+         token = it.stepForward();
+      while (token && (token.type === "comment" || token.synthetic || !/\S/.test(token.value)));
+      return token && token.value;
+   }
 
-      if (header.kind === "data" && tokens[i + 1] && tokens[i + 1].value === "." && tokens[i + 2])
-         name += "." + tokens[i + 2].value;
-      if (header.node)
-      {
-         header.name = name;
-         header.node.label = header.word + " " + name;
-      }
+   // Resolve a statement before acting on it. The next token can turn
+   // RUN into an assignment, name a step, or terminate a closing statement.
+   function readHead(session, pos, word)
+   {
+      var kind = word.toLowerCase();
+      if (!/^(data|proc|do|select|end|run|quit|endsas|%do|%end|%macro|%mend|%let)$/.test(kind))
+         return null;
 
-      if (header.kind === "%let" || header.kind === "%macro")
+      var it = new TokenIterator(session, pos.row, pos.column + word.length);
+      var arg = nextToken(it);
+      if (arg && (/^[=\[{]/.test(arg) || (arg === "(" && kind !== "select")))
+         return null;
+
+      var head = { kind: kind, pos: pos };
+      if (/^(end|run|quit|endsas|%end|%mend)$/.test(kind))
       {
-         var owner = header.parent;
-         while (owner && owner.kind !== "%macro")
-            owner = owner.parent;
-         this.definitions.push({
-            name: name,
-            pos: pos,
-            owner: owner && owner.node,
-            variable: header.kind === "%let"
-         });
+         if (kind === "run" && /^cancel$/i.test(arg))
+            head.cancel = true;
+         if (head.cancel || (kind === "%mend" && arg !== ";"))
+            arg = nextToken(it);
+         if (arg !== ";")
+            return null;
+         head.end = { row: it.getCurrentTokenRow(), column: it.getCurrentTokenColumn() + 1 };
       }
-   };
+      else if (arg && /^[\w&]/.test(arg))
+      {
+         head.name = arg;
+         if (kind === "data" && nextToken(it) === ".")
+            head.name += "." + (nextToken(it) || "");
+      }
+      return head;
+   }
 
    // A new DATA or PROC ends the preceding step implicitly. A macro
    // definition or conditional may contain a step of its own.
-   function closingBlock(top, kind, line, column)
+   function closingBlock(block, head)
    {
-      var block = top;
+      var kind = head.kind;
       if (kind === "end")
          return block && (block.kind === "do" || block.kind === "select") ? block : null;
 
@@ -136,7 +148,7 @@ var SasCodeModel = function(session)
          return null;
 
       if (kind === "run" && block.kind === "proc" && runGroup.test(block.name) &&
-          (!/^run\s+cancel\b/i.test(line.slice(column)) || /^sql$/i.test(block.name)))
+          (!head.cancel || /^sql$/i.test(block.name)))
          return null;
       return block;
    }
@@ -147,7 +159,6 @@ var SasCodeModel = function(session)
       var tokens = session.getTokens(row);
       var previous = this.rows[row - 1] || {};
       var top = previous.top;
-      var pending = previous.pending;
       var info = {};
       var first = true;
 
@@ -171,36 +182,39 @@ var SasCodeModel = function(session)
             continue;
 
          var pos = { row: row, column: token.column };
-         if (pending)
+         var head = token.statement && readHead(session, pos, token.value);
+         if (head)
          {
-            this.$readName(pending, tokens, i, pos);
-            pending = null;
-         }
-
-         if (token.statement)
-         {
-            var kind = token.value.toLowerCase();
-            var step = kind === "data" || kind === "proc";
-            var block = closingBlock(top, kind, session.getLine(row), pos.column);
+            var kind = head.kind;
+            var block = closingBlock(top, head);
             if (block)
-               close(block, step ? pos : statementEnd(tokens, i, row));
+               close(block, head.end || pos);
 
-            if (kind === "%let")
-               pending = { kind: kind, parent: top };
-            else if (step || kind === "%macro" || kind === "do" || kind === "%do" ||
-                     (kind === "select" && top && top.kind !== "proc"))
+            if ((kind === "%let" || kind === "%macro") && head.name && /^\w+$/.test(head.name))
             {
-               top = { kind: kind, word: token.value, pos: pos, parent: top };
-               if (step || kind === "%macro")
-               {
-                  var parent = top.parent;
-                  while (parent && !parent.node)
-                     parent = parent.parent;
-                  top.node = new ScopeNode(token.value, pos, pos, ScopeNode.TYPE_SECTION);
-                  top.node.parentScope = parent ? parent.node : this.root;
-                  top.node.parentScope.$children.push(top.node);
-                  pending = top;
-               }
+               var owner = top;
+               while (owner && owner.kind !== "%macro")
+                  owner = owner.parent;
+               this.definitions.push({ name: head.name, pos: pos, owner: owner && owner.node,
+                                       variable: kind === "%let" });
+            }
+
+            if (kind === "data" || kind === "proc" || kind === "%macro")
+            {
+               var parent = top;
+               while (parent && !parent.node)
+                  parent = parent.parent;
+               var label = token.value + (head.name ? " " + head.name : "");
+               head.node = new ScopeNode(label, pos, pos, ScopeNode.TYPE_SECTION);
+               head.node.parentScope = parent ? parent.node : this.root;
+               head.node.parentScope.$children.push(head.node);
+            }
+
+            if (head.node || kind === "do" || kind === "%do" ||
+                (kind === "select" && top && top.kind !== "proc"))
+            {
+               head.parent = top;
+               top = head;
             }
          }
          first = false;
@@ -219,16 +233,9 @@ var SasCodeModel = function(session)
       // opened here that is still open at the end of this line.
       for (var open = top; open && open.pos.row === row; open = open.parent)
          info.open = open;
-      info.pending = pending;
+      info.boundary = state === "start" || info.data;
       this.rows.push(info);
    };
-
-   function statementEnd(tokens, i, row)
-   {
-      while (i + 1 < tokens.length && tokens[i].value !== ";")
-         i++;
-      return { row: row, column: tokens[i].column + tokens[i].value.length };
-   }
 
    this.getScopeTree = function()
    {
