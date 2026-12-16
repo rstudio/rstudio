@@ -143,8 +143,7 @@ public class AccessibilityPreferencesPane extends PreferencesPane
    @Override
    public boolean validate()
    {
-      return (!chkScreenReaderEnabled_.getValue() ||
-            (typingStatusDelay_.validate() && maxOutput_.validate()));
+      return typingStatusDelay_.validate() && maxOutput_.validate();
    }
 
    private void populateAnnouncementList()
