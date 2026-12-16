@@ -88,9 +88,9 @@ export class ConnectionsPane extends PageObject {
     });
   }
 
-  /** The row's explore button (ImageButtonColumn renders a titled span). */
+  /** The row's explore button (ImageButtonColumn renders a titled button). */
   exploreButton(displayName: string): Locator {
-    return this.connectionRow(displayName).locator('span[title="Explore connection"]');
+    return this.connectionRow(displayName).locator('button[title="Explore connection"]');
   }
 
   /**

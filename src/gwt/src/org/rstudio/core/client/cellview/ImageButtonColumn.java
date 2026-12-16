@@ -16,7 +16,9 @@ package org.rstudio.core.client.cellview;
 
 import static com.google.gwt.dom.client.BrowserEvents.CLICK;
 import static com.google.gwt.dom.client.BrowserEvents.KEYDOWN;
+import static com.google.gwt.dom.client.BrowserEvents.KEYUP;
 
+import org.rstudio.core.client.command.KeyboardShortcut;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.OperationWithInput;
 
@@ -40,7 +42,11 @@ public class ImageButtonColumn<T> extends Column<T, T>
 
    public interface RenderTemplates extends SafeHtmlTemplates
    {
-      @Template("<span title=\"{1}\" style=\"cursor: pointer;\">{0}</span>")
+      // The grid decides which one control is its tab stop, so the button
+      // starts out of the Tab order.
+      @Template("<button type=\"button\" tabindex=\"-1\" title=\"{1}\" style=\"" +
+                "cursor: pointer; border: none; background: none; padding: 0; margin: 0;\">" +
+                "{0}</button>")
       SafeHtml render(SafeHtml image, String title);
    }
 
@@ -50,7 +56,7 @@ public class ImageButtonColumn<T> extends Column<T, T>
                              final TitleProvider<U> altProvider,
                              final TitleProvider<U> tooltipProvider)
       {
-         super(CLICK, KEYDOWN);
+         super(CLICK, KEYDOWN, KEYUP);
 
          image_ = image;
          altProvider_ = altProvider;
@@ -81,19 +87,36 @@ public class ImageButtonColumn<T> extends Column<T, T>
          if (value == null)
             return;
 
+         boolean isKey = KEYDOWN.equals(event.getType()) || KEYUP.equals(event.getType());
+         if (isKey && isOnButton(parent, event))
+         {
+            // The focused button acts when Enter is released on it.
+            if (enterOnRelease_.isActivation(event, parent.getFirstChildElement()))
+               onEnterKeyDown(context, parent, value, event, valueUpdater);
+            return;
+         }
+
+         // A grid that focuses the cell, not its button, acts on the key
+         // press, though not on the repeats of a held key.
+         if (isKey && KeyboardShortcut.isRepeating(event))
+            return;
+
          super.onBrowserEvent(context, parent, value, event, valueUpdater);
 
          if (CLICK.equals(event.getType()))
          {
-            EventTarget eventTarget = event.getEventTarget();
-            if (!Element.is(eventTarget))
-               return;
-
-            if (parent.getFirstChildElement().isOrHasChild(Element.as(eventTarget))) {
+            if (isOnButton(parent, event)) {
                // Ignore clicks that occur outside of the main element.
                onEnterKeyDown(context, parent, value, event, valueUpdater);
             }
          }
+      }
+
+      private boolean isOnButton(Element parent, NativeEvent event)
+      {
+         EventTarget eventTarget = event.getEventTarget();
+         return Element.is(eventTarget) &&
+               parent.getFirstChildElement().isOrHasChild(Element.as(eventTarget));
       }
 
       @Override
@@ -107,6 +130,7 @@ public class ImageButtonColumn<T> extends Column<T, T>
             valueUpdater.update(value);
       }
 
+      private final EnterOnRelease enterOnRelease_ = new EnterOnRelease();
       private final ImageResource2x image_;
       private final TitleProvider<U> altProvider_;
       private final TitleProvider<U> tooltipProvider_;
