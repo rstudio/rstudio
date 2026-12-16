@@ -65,6 +65,10 @@
    check('title "Report for &name."; put \'&name.\';', {
       "&name.": "variable", "'&name.'": "string"
    });
+   check('filename files "%dir/*.csv"; run;', {
+      "%dir": "support.function", '/*.csv"': "string", "run": "keyword"
+   });
+   check('title "%label(group)"; run;', { "%label": "support.function", "run": "keyword" });
    check('%if &flag %then %do; %put "He said ""&MSG"""; %end;', {
       "%if": "keyword", "&flag": "variable", "%then": "keyword", "%do": "keyword",
       "&MSG": "variable", "%end": "keyword"
@@ -93,6 +97,8 @@
    check("%let code=%bquote(put '(';);\nrun;", { "run": "keyword" });
    check("%let code=%bquote(put ')';);\nrun;", { "run": "keyword" });
    check("%let code=%bquote(put '(';\n);\nrun;", { "run": "keyword" });
+   check('%let code=%bquote(put"(";);\nrun;', { "run": "keyword" });
+   check("%let code=%bquote(put'(';);\nrun;", { "run": "keyword" });
    check("title \"%bquote(O'Brien)\"; footnote 'Report';\nrun;", { "run": "keyword" });
    check("%let first=%scan(&text,1,[);\nrun; proc print;", { "run": "keyword", "proc": "keyword" });
    check("%let last=%scan(&text,-1,});\nrun;", { "run": "keyword" });
@@ -172,6 +178,12 @@
    check("if x not in", { "in": "keyword.operator" });
    check("if x not in\n(1, 2) then output;", { "output": "keyword" });
    check("if not in then output;", { "in": "identifier", "output": "keyword" });
+   check("if x ^ in (1, 2) then output;", { "in": "keyword.operator", "output": "keyword" });
+   check("if x ~ in (1, 2) then output;", { "in": "keyword.operator", "output": "keyword" });
+   check("if ^in or x ^= ne or y ~= eq then output;", {
+      "in": "identifier", "^=": "keyword.operator", "ne": "identifier",
+      "~=": "keyword.operator", "eq": "identifier", "output": "keyword"
+   });
    check("ne = 3;\nresult = ne * 2;", { "ne": "identifier", "*": "keyword.operator" });
    check("result = x ne 3;", { "ne": "keyword.operator" });
    check("retry: if ready then output; done: * finished;", {

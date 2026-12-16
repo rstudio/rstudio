@@ -49,7 +49,9 @@ var SasHighlightRules = function() {
          token : token,
          regex : regex + "\\b",
          push  : [
-            { include : "comments" },
+            // After a parameterless macro, leave comment markers to the
+            // enclosing state. In "%dir/*.csv" the slash is string text.
+            token === "keyword" ? { include : "comments" } : [],
             paren("\\(", { next : contents }),
             { token : "empty", regex : "(?=\\S)", next : "pop" }
          ]
@@ -59,6 +61,7 @@ var SasHighlightRules = function() {
    // Ace applies caseInsensitive to the whole state.
    var name = "[a-z_][a-z0-9_]*";
    var binary = "and|or|in|eq|ne|lt|le|gt|ge";
+   var negation = "not\\b|[~^](?!=)";
    var operator = "(?:not|" + binary + ")\\b|" +
                   "\\*\\*|\\|\\||[<>~=^]=?|[-+*/|:$]|&(?![&a-z_])";
    var macroStatement = "%(?:do|else|end|global|goto|if|include|let|local|macro|mend|" +
@@ -86,11 +89,11 @@ var SasHighlightRules = function() {
    // A doubled delimiter quotes itself.
    function quoted(quote, token, references, allowUnmatched)
    {
-      // %BQUOTE allows unmatched quotes. Treat apostrophes inside words
-      // (O'Brien) as text, and only open a literal with a same-line match.
+      // %BQUOTE allows unmatched quotes. Only open a literal with a
+      // same-line match.
       var opener = quote;
       if (allowUnmatched)
-         opener = "\\B" + quote + "(?=[^" + quote + "]*" + quote + ")";
+         opener += "(?=[^" + quote + "]*" + quote + ")";
 
       return {
          token : token,
@@ -119,6 +122,8 @@ var SasHighlightRules = function() {
       var allowUnmatched = state === "bquote";
       return [
          { token : "string", regex : "%[%()'\"]" },
+         // An apostrophe within a word (O'Brien) isn't a delimiter.
+         allowUnmatched ? { token : "string", regex : "\\b'\\b" } : [],
          quoted("'", "string", [], allowUnmatched),
          quoted('"', "string", references, allowUnmatched),
          paren("\\(", { push : state }),
@@ -218,7 +223,7 @@ var SasHighlightRules = function() {
       // (NOT IN), even if the list starts on another line.
       "operand" : [
          { include : "comments" },
-         { token : "keyword.operator", regex : "not\\b" },
+         { token : "keyword.operator", regex : negation },
          {
             token : "identifier",
             regex : "(?:then|" + binary + ")\\b",
@@ -234,7 +239,7 @@ var SasHighlightRules = function() {
          paren("[[({]", { push : "operand" }),
          paren("[\\])}]", { next : "pop" }),
          { token : "punctuation.operator", regex : ",", next : "operand" },
-         { token : "keyword.operator", regex : "not\\b" },
+         { token : "keyword.operator", regex : negation },
          { token : "keyword.operator", regex : operator, next : "operand" },
          { token : "keyword", regex : "then\\b", next : endStatement },
          { include : "statement" }
