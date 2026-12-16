@@ -40,12 +40,15 @@
    filter: brightness(0.80);
 }
 
-.rstudio-themes-default .dataGridCell img:hover {
+/* Every image in the list is a button's icon. The button is the target, and
+   the Website, Browse and Remove buttons are larger than their icons, so the
+   icon responds to the pointer anywhere over its button. */
+.rstudio-themes-default .dataGridCell button:hover img {
    filter: brightness(0.50) !important;
 }
 
-.rstudio-themes-dark .dataGridOddRow img:hover,
-.rstudio-themes-dark .dataGridEvenRow img:hover
+.rstudio-themes-dark .dataGridOddRow button:hover img,
+.rstudio-themes-dark .dataGridEvenRow button:hover img
 {
    filter: brightness(1.20);
 }
@@ -55,10 +58,45 @@
    text-align: center;
 }
 
-.dataGridLastColumn
+/* 24px rows put adjacent rows' checkboxes, names and buttons 24px apart, so
+   they meet WCAG 2.5.8 by spacing. border-box counts the cell's padding and
+   bottom border in the 24px. */
+.dataGridCell
 {
-   padding-top: 3px;
-   padding-left: 3px;
+   box-sizing: border-box;
+   height: 24px;
+   vertical-align: middle;
+}
+
+/* The Website, Browse and Remove columns are 24px wide and each button fills
+   its cell above the row border, so the buttons in a row are 24px apart too.
+   The last column is wider, to clear the scrollbar; its button stays at the
+   cell's left edge. */
+.actionColumn
+{
+   padding: 0;
+}
+
+.actionColumn button
+{
+   display: flex;
+   align-items: center;
+   justify-content: center;
+   width: 24px;
+   height: 23px;
+}
+
+/* The cell clips its overflow and the button fills it, so the global -1px
+   outline offset would lose the focus ring's outer pixel. !important, as
+   the global rule in focus-visible.css is. */
+.actionColumn button:focus-visible
+{
+   outline-offset: -2px !important;
+}
+
+.actionColumn img
+{
+   margin-top: 0;
 }
 
 .packageOutOfSyncRow
