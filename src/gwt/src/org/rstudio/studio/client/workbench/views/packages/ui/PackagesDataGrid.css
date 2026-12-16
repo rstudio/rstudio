@@ -40,12 +40,15 @@
    filter: brightness(0.80);
 }
 
-.rstudio-themes-default .dataGridCell img:hover {
+/* Every image in the list is a button's icon. The button is the target, and
+   the Website, Browse and Remove buttons are larger than their icons, so the
+   icon responds to the pointer anywhere over its button. */
+.rstudio-themes-default .dataGridCell button:hover img {
    filter: brightness(0.50) !important;
 }
 
-.rstudio-themes-dark .dataGridOddRow img:hover,
-.rstudio-themes-dark .dataGridEvenRow img:hover
+.rstudio-themes-dark .dataGridOddRow button:hover img,
+.rstudio-themes-dark .dataGridEvenRow button:hover img
 {
    filter: brightness(1.20);
 }
