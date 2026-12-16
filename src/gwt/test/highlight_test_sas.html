@@ -112,6 +112,8 @@
    check("%let code=%bquote(put'Value ) here';);\nrun;", { "run": "keyword" });
    check("%let code=%bquote(put'Value ); here';);\nrun;", { "run": "keyword" });
    check('title "%bquote(O\'Brien)\'s report";\nrun;', { "run": "keyword" });
+   check("%let msg=%bquote(This model's output); title 'Report';\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(where name eq'A(';);\nrun;", { "run": "keyword" });
    check("%let surname=%str/* note */(O%'Brien);\nrun;", { "run": "keyword" });
    check("%let surname=%str /* note\ncontinued */ (O%'Brien);\nrun;", { "run": "keyword" });
    check("title \"%bquote(O'Brien)\"; footnote 'Report';\nrun;", { "run": "keyword" });
@@ -430,6 +432,29 @@
       ed.setValue("data a;\nselect (grade);\nwhen (1) do;\nx=1;\nend;\nend;\nrun;", 1);
       equal(foldEnd(1), 5, "DATA step SELECT group");
       equal(foldEnd(2), 4, "WHEN DO group");
+      ed.setValue("data a;\nselect(1)=-1;\nx=1;\nrun;", 1);
+      equal(foldEnd(1), null, "negative assignment to a SELECT array");
+      ed.execCommand("autoindent");
+      equal(doc.getLine(2), "  x=1;", "negative assignment does not open a group");
+      ed.setValue("proc sql;\n%if &show %then %do;\nselect * from a;\nselect * from b;\n%end;\nquit;", 1);
+      ed.execCommand("autoindent");
+      equal(foldEnd(0), 5, "SQL procedure with a macro conditional");
+      equal(foldEnd(1), 4, "macro conditional containing queries");
+      equal(foldEnd(2), null, "first query is not a SELECT group");
+      equal(foldEnd(3), null, "second query is not a SELECT group");
+      equal(doc.getLines(2, 3), ["    select * from a;", "    select * from b;"], "align SQL queries");
+      ed.setValue("data 'First Name'n;\nrun;\ndata \"Second Name\"N;\nrun;\ndata work.'Third Name'n;\nrun;", 1);
+      equal(model.getScopeTree().map(n => n.label),
+            ["data 'First Name'n", 'data "Second Name"N', "data work.'Third Name'n"], "name literals");
+      for (var label of ["retry /* checkpoint */:", "retry\n:", "retry /* checkpoint\n */ :"])
+      {
+         ed.setValue("data a;\ndo;\n" + label + " if ready then do;\nx=1;\nend;\nend;\nrun;", 1);
+         var row = doc.getLength() - 5;
+         ed.execCommand("autoindent");
+         equal(foldEnd(row), row + 2, "inner labeled DO after " + label);
+         equal(foldEnd(1), row + 3, "preserve enclosing DO after " + label);
+         equal(doc.getLine(row + 1), "      x=1;", "indent after " + label);
+      }
       for (var target of ["run[1]", "run /* count */", "run\n", "data{1}", "data /* comment */\n",
                           "select(1)", "select\n(f(i)) /* subscript */"])
       {
@@ -522,6 +547,19 @@
       checkProtected(step, 3, 3);
       checkProtected(step, 0, 1);
       checkComments(step);
+      var header = term.length === 4 ? "cards4" : "datalines";
+      var split = "data a;\n" + header + "\n /* records */ ;\n  Alice\n" + term + "\nrun;";
+      checkProtected(split, 1, 1);
+      checkProtected(split, 2, 4);
+      checkComments(split);
+      var records = "data a;\n  " + header + ";\n  Alice\n    Bob\n" + term + "\nrun;";
+      ed.setValue(records, 1);
+      ed.selectAll();
+      ed.execCommand("autoindent");
+      equal(doc.getValue(), records, "preserve inline data during bulk indentation");
+      ed.setValue("data a;\n  " + header + ";", 1);
+      ed.insert("\n");
+      equal(doc.getLine(2), "", "start a new record at column zero");
    }
    checkProtected("title 'Hello\n    world';", 1, 1);
    checkProtected('title "Hello %name\n    world";', 0, 0);
@@ -530,6 +568,8 @@
    ed.setValue(title, 1);
    doc.reindent({ start: { row: 0 }, end: { row: 1 } });
    equal(doc.getValue(), title, "preserve whitespace with a pending macro in a string");
+   ed.execCommand("autoindent");
+   equal(doc.getValue(), title, "bulk indent preserves whitespace in a string");
 
    ed.setOptions({ enableBasicAutocompletion: true, enableLiveAutocompletion: true,
                    liveAutocompletionThreshold: 3, liveAutocompletionDelay: 0 });

@@ -167,9 +167,10 @@ var SasHighlightRules = function() {
       var allowUnmatched = state === "bquote";
       return [
          { token : "string", regex : "%[%()'\"]" },
-         // Keep O'Brien together, but let PUT'...' open a quoted literal.
-         // Its contents can include any apparent macro terminator.
-         allowUnmatched ? { token : "string", regex : "\\b(?!" + statement + ")" + name + "'(?=\\w)" } : [],
+         // Between word characters, prefer an apostrophe (O'Brien,
+         // model's) unless the next quote ends a literal argument or
+         // statement, as in PUT'...'; or EQ'...').
+         allowUnmatched ? { token : "string", regex : "\\b'\\b(?![^']*'\\s*[,;)])" } : [],
          quoted("'", "string", [], allowUnmatched),
          quoted('"', "string", masked ? [] : stringMacros, allowUnmatched),
          paren("\\(", { push : state }),
@@ -272,10 +273,21 @@ var SasHighlightRules = function() {
       // A standalone macro call needs no semicolon before the next statement.
       calls,
       {
+         // A label's colon can follow a comment or start the next line.
+         token : "identifier",
+         regex : name + "(?=\\s*(?:$|/\\*|%\\*))",
+         next  : "afterName"
+      }, {
          token : "empty",
          regex : "(?=\\S)",
          next  : "statement"
       }],
+
+      "afterName" : [
+         { include : "comments" },
+         { token : "entity.name.label", regex : ":", next : "start" },
+         { token : "empty", regex : "(?=\\S)", next : "statement" }
+      ],
 
       // THEN can end an IF condition only outside brackets. A nested
       // expression uses the ordinary statement rules until its closing bracket.

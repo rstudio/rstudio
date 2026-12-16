@@ -106,7 +106,7 @@ var SasCodeModel = function(session)
       if (arg && (/^[=\[{]/.test(arg) || (arg === "(" && kind !== "select")))
          return null;
       // SELECT (expr) starts a group, but select(i) = ... sets an array element.
-      if (arg === "(" && it.fwdToMatchingToken() && nextToken(it) === "=")
+      if (arg === "(" && it.fwdToMatchingToken() && /^=/.test(nextToken(it)))
          return null;
 
       var head = { kind: kind, pos: pos };
@@ -120,7 +120,7 @@ var SasCodeModel = function(session)
             return null;
          head.end = { row: it.getCurrentTokenRow(), column: it.getCurrentTokenColumn() + 1 };
       }
-      else if (arg && /^[\w&]/.test(arg))
+      else if (arg && (/^[\w&]/.test(arg) || (kind === "data" && /^(['"]).*\1n$/i.test(arg))))
       {
          head.name = arg;
          if (kind === "data" && nextToken(it) === ".")
@@ -207,11 +207,13 @@ var SasCodeModel = function(session)
                                        variable: kind === "%let" });
             }
 
+            // Look through control blocks for the enclosing step. A
+            // SELECT inside a PROC SQL macro conditional is still SQL.
+            var parent = top;
+            while (parent && !parent.node)
+               parent = parent.parent;
             if (kind === "data" || kind === "proc" || kind === "%macro")
             {
-               var parent = top;
-               while (parent && !parent.node)
-                  parent = parent.parent;
                var label = token.value + (head.name ? " " + head.name : "");
                head.node = new ScopeNode(label, pos, pos, ScopeNode.TYPE_SECTION);
                head.node.parentScope = parent ? parent.node : this.root;
@@ -219,7 +221,7 @@ var SasCodeModel = function(session)
             }
 
             if (head.node || kind === "do" || kind === "%do" ||
-                (kind === "select" && top && top.kind !== "proc"))
+                (kind === "select" && parent && parent.kind !== "proc"))
             {
                head.parent = top;
                top = head;

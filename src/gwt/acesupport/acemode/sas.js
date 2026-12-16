@@ -73,11 +73,11 @@ Mode.prototype.blockComment = { start: "/*", end: "*/" };
 
 // A macro call can be pending inside a quoted string. Check the whole
 // tokenizer stack before changing text on the following line.
-function insideLiteral(session, row, includeComments)
+function insideLiteral(session, row, forComment)
 {
    return row >= 0 && [].concat(session.getState(row)).some(function(state) {
       return /^(data4?|string\d*|str|bquote|nrstr)$/.test(state) ||
-             (includeComments && /^(blockComment|commentStatement)$/.test(state));
+             (forComment && /^(blockComment|commentStatement|dataHeader4?)$/.test(state));
    });
 }
 
@@ -154,15 +154,29 @@ Mode.prototype.attachToSession = function(session)
    var invalidate = model.invalidate.bind(model);
    var pending = null;
 
-   // Ace's default identifier includes hyphens. Restrict it for this
-   // editor only, so completing total-sub replaces just the sub prefix.
-   // Completion can be enabled after the session is attached.
    var original;
    var local;
    function onCommand(event)
    {
       var editor = event.editor;
-      if (!editor || !editor.completers || editor.completers === local)
+      // Ace's bulk indent (also Vim '=') calls getNextLineIndent without
+      // the row, just like Enter. RStudio's reindent supplies the actual
+      // row and preserves the contents of strings and inline data.
+      if (event.command.name === "autoindent" && session.reindent)
+      {
+         event.preventDefault();
+         var selection = editor.selection;
+         if (selection.isEmpty())
+            session.reindent(new Range(0, 0, session.getLength() - 1, 0));
+         else
+            selection.getAllRanges().forEach(range => session.reindent(range));
+         return;
+      }
+
+      // Ace's default identifier includes hyphens. Restrict it for this
+      // editor only, so completing total-sub replaces just the sub prefix.
+      // Completion can be enabled after the session is attached.
+      if (!editor.completers || editor.completers === local)
          return;
       original = editor.completers;
       local = original.map(function(completer) {
