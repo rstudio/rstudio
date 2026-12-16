@@ -61,8 +61,8 @@ var SasHighlightRules = function() {
    // Ace applies caseInsensitive to the whole state.
    var name = "[a-z_][a-z0-9_]*";
    var binary = "and|or|in|eq|ne|lt|le|gt|ge";
-   var negation = "not\\b|[~^](?!=)";
-   var operator = "(?:not|" + binary + ")\\b|" +
+   var negation = { token : "keyword.operator", regex : "not\\b|[~^](?!=)" };
+   var operator = "(?:" + binary + ")\\b|" +
                   "\\*\\*|\\|\\||[<>~=^]=?|[-+*/|:$]|&(?![&a-z_])";
    var macroStatement = "%(?:do|else|end|global|goto|if|include|let|local|macro|mend|" +
                         "put|return|then|to|by|until|while)\\b";
@@ -163,6 +163,23 @@ var SasHighlightRules = function() {
       return "start";
    }
 
+   // After IF, an opening bracket or a binary operator, words such as
+   // THEN and NE can be variable names. Unary NOT still expects an operand.
+   function operand(next)
+   {
+      return [
+         { include : "comments" },
+         negation,
+         {
+            token : "identifier",
+            regex : "(?:then|" + binary + ")\\b",
+            caseInsensitive : true,
+            next  : next
+         },
+         { token : "empty", regex : "(?=\\S)", next : next }
+      ];
+   }
+
    this.$rules = {
       // A statement can span lines, and several can share a line. Only
       // at the beginning of a statement does '*' introduce a comment.
@@ -179,7 +196,7 @@ var SasHighlightRules = function() {
          token : "identifier",
          regex : name + "(?=\\s*=)",
          caseInsensitive : true,
-         next  : "expression"
+         next  : "statement"
       }, {
          token : "keyword",
          regex : "(?:datalines|cards|lines)4\\b",
@@ -199,7 +216,7 @@ var SasHighlightRules = function() {
       }, {
          token : "keyword",
          regex : "if\\b",
-         next  : "operand"
+         next  : operand("condition")
       }, {
          token : "keyword",
          regex : "(?:%?else|otherwise)\\b"
@@ -208,7 +225,7 @@ var SasHighlightRules = function() {
          regex : "(?:" + statements + ")\\b|" + macroStatement,
          next  : "statement"
       },
-      group("keyword", "when", "operand"),
+      group("keyword", "when", "groupOperand"),
       // A standalone macro call needs no semicolon before the next statement.
       macroCalls,
       {
@@ -217,33 +234,15 @@ var SasHighlightRules = function() {
          next  : "statement"
       }],
 
-      // At the start of an expression or just after an operator, THEN and
-      // binary operators like NE can be variable names. A unary NOT still
-      // expects an operand, whereas NOT after a value qualifies an operator
-      // (NOT IN), even if the list starts on another line.
-      "operand" : [
-         { include : "comments" },
-         { token : "keyword.operator", regex : negation },
-         {
-            token : "identifier",
-            regex : "(?:then|" + binary + ")\\b",
-            caseInsensitive : true,
-            next  : "expression"
-         },
-         { token : "empty", regex : "(?=\\S)", next : "expression" }
-      ],
-
-      // Conditions and assignments share the same expression syntax.
-      "expression" : [
-         { include : "comments" },
-         paren("[[({]", { push : "operand" }),
-         paren("[\\])}]", { next : "pop" }),
-         { token : "punctuation.operator", regex : ",", next : "operand" },
-         { token : "keyword.operator", regex : negation },
-         { token : "keyword.operator", regex : operator, next : "operand" },
-         { token : "keyword", regex : "then\\b", next : endStatement },
+      // THEN can end an IF condition only outside brackets. A nested
+      // expression uses the ordinary statement rules until its closing bracket.
+      "condition" : [
+         { token : "keyword", regex : "then\\b", next : "start" },
          { include : "statement" }
       ],
+
+      "groupOperand" : operand("statement"),
+      "afterOperator" : operand("pop"),
 
       // Macro arguments can contain semicolons and literal brackets, as
       // in %scan(&text,1,[). Only parentheses nest here.
@@ -255,6 +254,9 @@ var SasHighlightRules = function() {
       ],
 
       "statement" : [
+         paren("[[({]", { push : "groupOperand" }),
+         paren("[\\])}]", { next : "pop" }),
+         { token : "punctuation.operator", regex : ",", push : "afterOperator" },
          { token : "punctuation.operator", regex : ";", next : endStatement },
          { token : "keyword", regex : "%then\\b", next : endStatement },
          { include : "tokens" }
@@ -284,9 +286,12 @@ var SasHighlightRules = function() {
       }, {
          token : "keyword",
          regex : "(?:to|by|until|while|of)\\b"
-      }, {
+      },
+      negation,
+      {
          token : "keyword.operator",
-         regex : operator
+         regex : operator,
+         push  : "afterOperator"
       }, {
          token : "support.function",
          regex : name + "(?=\\s*\\()"
@@ -302,9 +307,7 @@ var SasHighlightRules = function() {
       }, {
          token : "constant.language",
          regex : "\\.[a-z_]?(?!\\w)"
-      },
-      RainbowParenHighlightRules.getParenRule(),
-      {
+      }, {
          token : "text",
          regex : "\\s+"
       }],

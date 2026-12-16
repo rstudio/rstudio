@@ -186,6 +186,17 @@
    });
    check("ne = 3;\nresult = ne * 2;", { "ne": "identifier", "*": "keyword.operator" });
    check("result = x ne 3;", { "ne": "keyword.operator" });
+   check("result = put(code, $char8.);", { "$char8.": "support.type" });
+   check("if sum(of then score) > 0 THEN output;", {
+      "then": "identifier", "THEN": "keyword", "output": "keyword"
+   });
+   check("if sum(of x then score) > 0 THEN output;", {
+      "then": "identifier", "THEN": "keyword", "output": "keyword"
+   });
+   check("values[1] = ne * 2;", { "ne": "identifier" });
+   check("values{1} = ne * 2;", { "ne": "identifier" });
+   check("result /* comment */ = ne * 2;", { "ne": "identifier" });
+   check("result\n = ne * 2;", { "ne": "identifier" });
    check("retry: if ready then output; done: * finished;", {
       "if": "keyword", "then": "keyword", "output": "keyword", "* finished;": "comment"
    });
