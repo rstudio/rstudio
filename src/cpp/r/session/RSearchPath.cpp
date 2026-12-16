@@ -67,9 +67,7 @@ const char * const kEnvDataDir = "environment_data";
 
 Error saveGlobalEnvironmentToFile(const FilePath& environmentFile)
 {
-   std::string envPath =
-            string_utils::utf8ToSystem(environmentFile.getAbsolutePath());
-   return executeSafely(boost::bind(R_SaveGlobalEnvToFile, envPath.c_str()));
+   return RFunction(".rs.saveGlobalEnvironment", environmentFile.getAbsolutePath()).call();
 }
    
 Error restoreGlobalEnvironment(const core::FilePath& environmentFile)
@@ -78,7 +76,10 @@ Error restoreGlobalEnvironment(const core::FilePath& environmentFile)
    if (!environmentFile.exists())
       return Success();
 
-   return RFunction("base:::load", environmentFile.getAbsolutePath()).call();
+   return RFunction(".rs.loadEnvironment")
+         .addParam(environmentFile.getAbsolutePath())
+         .addParam(R_GlobalEnv)
+         .call();
 }
 
 bool hasEnvironmentData(const std::string& elementName)

@@ -27,7 +27,12 @@ set(
    "${CMAKE_CURRENT_SOURCE_DIR}/build-arm64/src/cpp/session/rsession"
    CACHE INTERNAL "")
 
-# help install script find arm64 diagnostics / rpostback for universal binaries
+# help the install script find the arm64 slices of universal binaries
+set(
+   RSTUDIO_RWS_ARM64_PATH
+   "${CMAKE_CURRENT_SOURCE_DIR}/build-arm64/src/cpp/session/rstudioRws.so"
+   CACHE INTERNAL "")
+
 set(
    DIAGNOSTICS_ARM64_PATH
    "${CMAKE_CURRENT_SOURCE_DIR}/build-arm64/src/cpp/diagnostics/diagnostics"

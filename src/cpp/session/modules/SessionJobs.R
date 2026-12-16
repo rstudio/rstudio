@@ -15,6 +15,24 @@
 
 # Helpers --------------------------------------------------------------------
 
+# Use rws only when both processes can use it. Return the path for the
+# child even when the job only exports results.
+.rs.addFunction("prepareJobEnvironment", function(binDir, importFile)
+{
+   module <- file.path(binDir, paste0("rstudioRws", .Platform$dynlib.ext))
+   useRws <- nzchar(binDir) && file.exists(module) && .rs.rws.enabled()
+
+   if (nzchar(importFile))
+   {
+      if (useRws)
+         .rs.saveEnvironment(globalenv(), importFile, defaults = "save.image.defaults")
+      else
+         save.image(file = importFile, safe = FALSE)
+   }
+
+   if (useRws) module else ""
+})
+
 .rs.addFunction("scriptActions", function() {
    list(
      stop = function(id) {
