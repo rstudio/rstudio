@@ -208,7 +208,7 @@ var SasHighlightRules = function() {
       // It only introduces the consequent after a complete expression.
       "operand" : [
          { include : "comments" },
-         { token : "identifier", regex : "then\\b", next : "condition" },
+         { token : "identifier", regex : "then\\b", caseInsensitive : true, next : "condition" },
          { token : "empty", regex : "(?=\\S)", next : "condition" }
       ],
 
@@ -220,21 +220,22 @@ var SasHighlightRules = function() {
          { include : "statement" }
       ],
 
+      // A semicolon can be part of a macro argument. Only the matching
+      // parenthesis ends a parenthesized expression.
       "expression" : [
          parentheses("expression"),
-         { include : "statement" }
+         { token : "punctuation.operator", regex : ";" },
+         { include : "tokens" }
       ],
 
-      "statement" : [{
+      "statement" : [
+         { token : "punctuation.operator", regex : ";", next : "start" },
+         { token : "keyword", regex : "%then\\b", next : "start" },
+         { include : "tokens" }
+      ],
+
+      "tokens" : [{
          include : "comments"
-      }, {
-         token : "punctuation.operator",
-         regex : ";",
-         next  : "start"
-      }, {
-         token : "keyword",
-         regex : "%then\\b",
-         next  : "start"
       },
       quoted("'", "string"),
       quoted('"', "string"),

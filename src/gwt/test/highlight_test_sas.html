@@ -102,6 +102,9 @@
    check("set work.&member.;", { ".": "punctuation.operator", "&member.": "variable" });
    check("set work.'First Name'n;", { ".": "punctuation.operator", "'First Name'n": "string" });
    check("data names;\n%fields()\ndatalines;\nO'Brien\n;\nrun;", { "run": "keyword" });
+   check("%fields(input name $;)\ndatalines;\nO'Brien\n;\nrun;", { "run": "keyword" });
+   check("%fields(input name $;)\ndatalines;\nO'Brien", { "O'Brien": "string" });
+   check("x = %value(a;b) * 2;", { "*": "keyword.operator" });
    check("%fields(%upcase(name))\ndatalines;\nO'Brien", { "O'Brien": "string" });
    check("%report\nproc print;", { "proc": "keyword" });
    check("x = %value(y) * 2;", { "*": "keyword.operator" });
@@ -113,6 +116,12 @@
    });
    check("if then * 3 > 0 then output;", {
       "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("IF THEN * 3 > 0 THEN OUTPUT;", {
+      "THEN": "identifier", "*": "keyword.operator", "OUTPUT": "keyword"
+   });
+   check("if x = Then * 3 then output;", {
+      "Then": "identifier", "*": "keyword.operator", "output": "keyword"
    });
    check("if x = /* compare */\n then * 3 then output;", {
       "then": "identifier", "*": "keyword.operator", "output": "keyword"
