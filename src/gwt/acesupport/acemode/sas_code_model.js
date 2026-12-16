@@ -22,7 +22,7 @@ var TokenIterator = require("ace/token_iterator").TokenIterator;
 var ScopeNode = require("mode/r_scope_tree").ScopeNode;
 
 // RUN submits a group of statements without ending these procedures.
-var runGroup = /^(catalog|datasets|glm|iml|plot|reg|sql)$/i;
+var runGroup = /^(anova|arima|catalog|datasets|gchart|glm|gplot|iml|plot|reg|sql)$/i;
 
 var SasCodeModel = function(session)
 {
@@ -93,6 +93,32 @@ var SasCodeModel = function(session)
       return token && token.value;
    }
 
+   // Only the first name in each parameter is a declaration. Commas
+   // inside a default value's nested macro calls don't separate names.
+   function macroParameters(it)
+   {
+      var params = [];
+      var depth = 1;
+      var first = true;
+      var word;
+      while (depth && (word = nextToken(it)))
+      {
+         if (word === "(")
+            depth++;
+         else if (word === ")")
+            depth--;
+         else if (depth === 1)
+         {
+            if (word === ";")
+               break;
+            if (first && /^[a-z_]\w*$/i.test(word))
+               params.push({ name: word, pos: it.getCurrentTokenPosition(), variable: true });
+            first = word === ",";
+         }
+      }
+      return params;
+   }
+
    // Resolve a statement before acting on it. The next token can turn
    // RUN into an assignment, name a step, or terminate a closing statement.
    function readHead(session, pos, word)
@@ -125,6 +151,8 @@ var SasCodeModel = function(session)
          head.name = arg;
          if (kind === "data" && nextToken(it) === ".")
             head.name += "." + (nextToken(it) || "");
+         if (kind === "%macro" && nextToken(it) === "(")
+            head.params = macroParameters(it);
       }
       return head;
    }
@@ -227,6 +255,14 @@ var SasCodeModel = function(session)
                head.node = new ScopeNode(label, pos, pos, ScopeNode.TYPE_SECTION);
                head.node.parentScope = parent ? parent.node : this.root;
                head.node.parentScope.$children.push(head.node);
+               if (head.params)
+               {
+                  for (var param of head.params)
+                  {
+                     param.owner = head.node;
+                     this.definitions.push(param);
+                  }
+               }
             }
 
             if (head.node || kind === "do" || kind === "%do" ||

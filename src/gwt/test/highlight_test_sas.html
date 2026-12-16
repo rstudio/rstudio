@@ -293,6 +293,14 @@
    checkCompletion("%macro report(ds);\n%mend;\n%rep", "report");
    checkCompletion("%macro example;\n%let limit=10;\n&li", "limit");
    checkCompletion("%macro example;\n%let limit=10;\n%mend;\n&li", null);
+   checkCompletion("%macro report(ds);\n  set &d", "ds");
+   checkCompletion("%macro report(ds);\n%mend;\n&d", null);
+   var header = "%macro report(ds, filter=%str(a,bogus),\n /* result */ out=work.sample, label='x,y');\n";
+   checkCompletion(header + "&fi", "filter");
+   checkCompletion(header + "&ou", "out");
+   checkCompletion(header + "&la", "label");
+   checkCompletion(header + "&sam", null);
+   checkCompletion(header + "&bog", null);
 
    // A space has no identifier prefix, so exercise the live popup too.
    var editor = ace.edit(document.body.appendChild(document.createElement("div")));
@@ -429,6 +437,14 @@
       equal(foldEnd(0), 2, "fold stops before next step");
       equal(foldEnd(3), 5, "RUN group ends at QUIT");
       equal(foldEnd(6), 8, "SQL SELECT does not open a block");
+      for (var proc of ["anova", "arima", "gchart", "glm", "gplot"])
+      {
+         ed.setValue("proc " + proc + " data=a;\nclass g;\nmodel y = g;\nrun;\nmeans g;\nrun;\nquit;", 1);
+         doc.reindent({ start: { row: 0 }, end: { row: 6 } });
+         equal(foldEnd(0), 6, proc + " stays open until QUIT");
+         equal(model.getCurrentScope({ row: 4, column: 3 })?.label, "proc " + proc, proc + " scope after RUN");
+         equal(doc.getLines(3, 6), ["  run;", "  means g;", "  run;", "quit;"], proc + " run group indentation");
+      }
       ed.setValue("data a; do i=1 to 5; end;\nx=1;\nrun;", 1);
       equal(foldEnd(0), 2, "fold the outer block when a nested block fits on one line");
       ed.setValue("data a;\nproc print;\nrun;", 1);
@@ -640,6 +656,9 @@
       equal(doc.getLine(2), "", "start a new record at column zero");
    }
    checkProtected("title 'Hello\n    world';", 1, 1);
+   checkProtected("title 'first\nsecond';\nrun;", 0, 0);
+   checkProtected("* note\ncontinues here;", 0, 0);
+   checkProtected("%* note\ncontinues here;", 0, 0);
    checkProtected('title "Hello %name\n    world";', 0, 0);
    checkProtected("/* first\nmiddle\nlast */", 1, 1);
    var title = 'title "Hello %name\n    world";';
@@ -735,15 +754,30 @@
    ed.execCommand("insertstring", "sub");
    ed.completer.insertMatch();
    equal(ed.getValue(), "x = substr(name, 1)", "reuse existing parentheses");
+   for (var start of ["%let a=1;\nif x &", 'title "Up 50%'])
+   {
+      ed.setValue(start.slice(0, -1), 1);
+      ed.execCommand("insertstring", start.slice(-1));
+      equal(ed.completer.activated, false, "no completion for a bare " + start.slice(-1));
+      if (!ed.onCommandKey({}, 0, 13))
+         ed.onTextInput("\n");
+      equal(ed.getValue(), start + "\n", "Enter inserts a newline after " + start);
+   }
    ed.setValue("%let limit=1;\n%let LIMIT=2;\n", 1);
    ed.execCommand("insertstring", "&");
+   ed.execCommand("insertstring", "l");
    equal(ed.completer.completions.filtered.map(item => item.value), ["LIMIT"], "deduplicate macro variables");
    ed.completer.insertMatch();
    equal(doc.getLine(2), "&LIMIT", "preserve one ampersand");
    ed.setValue("%macro report(ds);\n%mend;\n", 1);
    ed.execCommand("insertstring", "%");
+   ed.execCommand("insertstring", "r");
    ed.completer.insertMatch();
    equal(doc.getLine(2), "%report", "insert a local macro with one percent sign");
+   ed.setValue("%macro report(ds);\n  set &", 1);
+   ed.execCommand("insertstring", "d");
+   ed.completer.insertMatch();
+   equal(doc.getLine(1), "  set &ds", "complete a macro parameter in its body");
    doc.setMode(new (require("ace/mode/text").Mode)());
    equal(ed.completers === defaultCompleters, true, "restore default completion on mode change");
    ed.destroy();

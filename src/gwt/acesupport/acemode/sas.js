@@ -259,26 +259,23 @@ Mode.prototype.attachToSession = function(session)
          });
       }
 
-      // These triggers don't have the identifier prefix Ace waits for.
-      if (event.args !== " " && event.args !== "&" && event.args !== "%")
-         return;
-
+      // A bare & can mean AND and a bare % can be ordinary text.
+      // Leave Enter alone until the user starts typing a name.
       var pos = event.editor.getCursorPosition();
-      if (event.args === " ")
+      if (event.args !== " ")
       {
-         var token = session.getTokenAt(pos.row, pos.column - 1);
-         if (!isProc(token))
-            return;
-         matches = procedureCompletions(token.value);
+         if (/^[a-z_]$/i.test(event.args) &&
+             /[&%]/.test(session.getLine(pos.row).charAt(pos.column - 2)))
+            event.editor.execCommand("startAutocomplete");
+         return;
       }
-      else
-         matches = mode.getCompletions(null, session, pos, "");
 
-      if (matches.length)
-      {
-         event.editor.execCommand("startAutocomplete", { matches: matches });
-         pending = matches;
-      }
+      var token = session.getTokenAt(pos.row, pos.column - 1);
+      if (!isProc(token))
+         return;
+      matches = procedureCompletions(token.value);
+      event.editor.execCommand("startAutocomplete", { matches: matches });
+      pending = matches;
    }
 
    session.on("change", invalidate);
