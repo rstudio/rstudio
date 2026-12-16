@@ -87,11 +87,11 @@ var SasHighlightRules = function() {
    function quoted(quote, token, references, allowUnmatched)
    {
       // %BQUOTE allows unmatched quotes. Treat quotes within words
-      // (O'Brien) as text. For a literal, look for the closing quote
-      // followed by the end of the call. The literal can itself hold ');'.
+      // (O'Brien) as text. Both the literal and the rest of the argument
+      // can contain semicolons, so look for the closing quote and ')'.
       var opener = quote;
       if (allowUnmatched)
-         opener = "\\B" + quote + "(?=[^" + quote + "]*" + quote + "[^;]*\\))";
+         opener = "\\B" + quote + "(?=[^" + quote + "]*" + quote + ".*\\))";
 
       return {
          token : token,
@@ -214,11 +214,12 @@ var SasHighlightRules = function() {
       }],
 
       // At the start of an expression or just after an operator, THEN and
-      // binary operators like NE can be variable names. NOT is still unary.
+      // binary operators like NE can be variable names. A unary NOT still
+      // expects an operand, whereas NOT after a value qualifies an operator
+      // (NOT IN), even if the list starts on another line.
       "operand" : [
          { include : "comments" },
-         // In a NOT IN comparison the list still follows the operator.
-         { token : "keyword.operator", regex : "in(?=\\s*\\()" },
+         { token : "keyword.operator", regex : "not\\b" },
          {
             token : "identifier",
             regex : "(?:then|" + binary + ")\\b",
@@ -233,6 +234,7 @@ var SasHighlightRules = function() {
          paren("[[({]", { push : "operand" }),
          paren("[\\])}]", { next : "pop" }),
          { token : "punctuation.operator", regex : ",", next : "operand" },
+         { token : "keyword.operator", regex : "not\\b" },
          { token : "keyword.operator", regex : operator, next : "operand" },
          { token : "keyword", regex : "then\\b", next : endStatement },
          { include : "statement" }
