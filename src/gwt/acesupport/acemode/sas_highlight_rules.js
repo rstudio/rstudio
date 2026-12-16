@@ -134,10 +134,12 @@ var SasHighlightRules = function() {
    // A doubled delimiter quotes itself.
    function quoted(quote, token, references, allowUnmatched)
    {
-      // %BQUOTE also accepts unmatched quotes as text.
+      // In %BQUOTE an unmatched quote is text. Only pair it with a
+      // plausible literal terminator, not the start of a later literal.
+      var close = quote + "(?:(?:dt|[bdntx])\\b)?";
       var opener = quote;
       if (allowUnmatched)
-         opener += "(?=[^" + quote + "]*" + quote + ")";
+         opener += "(?=[^" + quote + "]*" + close + "(?![\\w(]))";
 
       return {
          token : token,
@@ -149,7 +151,7 @@ var SasHighlightRules = function() {
             // Keep literal suffixes ('01jan2026'd, 'First Name'n, etc.)
             // with their strings.
             token : token,
-            regex : quote + "(?:(?:dt|[bdntx])\\b)?",
+            regex : close,
             caseInsensitive : true,
             next  : "pop"
          }, {
@@ -164,17 +166,14 @@ var SasHighlightRules = function() {
    {
       var masked = state === "nrstr";
       var allowUnmatched = state === "bquote";
-      // Consume embedded apostrophes and measurements before looking
-      // for a string. PUT and comparison operators can directly precede
-      // a literal. Its contents then use the normal SAS quoting rules.
-      var beforeLiteral = "(?:" + binary + "|like|contains|between|put(?:log)?|(?:title|footnote)\\d*)\\b";
       return [
          { token : "string", regex : "%[%()'\"]" },
+         // A following statement can have its own quoted operands.
+         // Don't borrow its opening quote to close a possessive, an
+         // abbreviated year or a measurement in the macro argument.
          allowUnmatched ? {
             token : "string",
-            // Consume a PUT column pointer before its number can be
-            // mistaken for a measurement such as 12".
-            regex : "@\\d+|\\b(?:\\d+['\"]|(?!" + beforeLiteral + ")" + name + "')"
+            regex : "['\"](?=[^'\"()]*\\)\\s*;\\s*" + name + "\\s+['\"])"
          } : [],
          quoted("'", "string", [], allowUnmatched),
          quoted('"', "string", masked ? [] : stringMacros, allowUnmatched),
@@ -251,7 +250,7 @@ var SasHighlightRules = function() {
          next  : "commentStatement"
       }, {
          token : "entity.name.label",
-         regex : "%?" + name + "\\s*:"
+         regex : "(?!" + macroStatement + ")%?" + name + "\\s*:"
       }, {
          token : "identifier",
          regex : name + "(?=\\s*=)",

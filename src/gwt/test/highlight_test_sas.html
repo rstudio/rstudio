@@ -552,6 +552,8 @@
                       "%let code=%bquote(put ')' \"O'Brien\";);",
                       "%let col=%bquote('Right )'n);",
                       "%let msg=%bquote(Teachers' lounge); title 'Report';",
+                      "%let era=%bquote('90s); title 'Report';",
+                      "%let code=%bquote(select'(' as marker from work.t;);",
                       "%let code=%bquote(where name like'A(_';);",
                       '%let code=%bquote(put @10"(";);',
                       '%let col=%nrbquote("Right )"N);',
@@ -626,9 +628,9 @@
          "Shift+Enter inside a literal");
    equal(doc.getMode().getNextLineIndent(doc.getState(1), "put ", "  ", 1), "  ",
          "Shift+Enter in step code");
-   for (var message of ["data loaded", "datalines"])
+   for (var message of [": data loaded", ": datalines", "/* status */ : data loaded", "/* status */ : datalines"])
    {
-      ed.setValue("%put /* status */ : " + message + ";\nrun;", 1);
+      ed.setValue("%put " + message + ";\nrun;", 1);
       equal(model.getScopeTree().length, 0, "no scope in macro message " + message);
       equal(doc.getTokens(1)[0].type, "keyword", "resume after macro message " + message);
    }
