@@ -14,10 +14,15 @@
  */
 package org.rstudio.studio.client.common.filetypes;
 
+import java.util.Set;
+
+import com.google.gwt.core.client.GWT;
 import com.google.gwt.junit.client.GWTTestCase;
 
+import org.rstudio.core.client.command.AppCommand;
 import org.rstudio.core.client.files.FileSystemItem;
 import org.rstudio.studio.client.application.events.EventBus;
+import org.rstudio.studio.client.workbench.commands.Commands;
 import org.rstudio.studio.client.workbench.model.Session;
 import org.rstudio.studio.client.workbench.model.SessionInfo;
 
@@ -88,6 +93,8 @@ public class FileTypeRegistryTests extends GWTTestCase
 
       assertEquals("mode/sas", type.getEditorLanguage().getParserName());
       assertTrue(type.getEditorLanguage().useAceLanguageTools());
+      assertTrue(type.canShowScopeTree());
+      assertTrue(type.canAutoIndent());
       assertSame(type, registry_.getTypeForFile(FileSystemItem.createFile("~/analysis.SAS")));
       assertSame(type, registry_.getTypeByTypeName("sas"));
       String icon = FileIconResources.INSTANCE.iconSas2x().getName();
@@ -97,6 +104,17 @@ public class FileTypeRegistryTests extends GWTTestCase
       assertFalse(type.canExecuteCode());
       assertSame(FileTypeRegistry.SASS, registry_.getTypeForExt(".sass"));
       assertNull(registry_.getTypeForExt(".sas7bdat"));
+   }
+
+   public void testSasEditingCommands()
+   {
+      Commands commands = GWT.create(Commands.class);
+      Set<AppCommand> supported = FileTypeRegistry.SAS.getSupportedCommands(commands);
+      assertTrue(supported.contains(commands.commentUncomment()));
+      assertTrue(supported.contains(commands.reindent()));
+      assertTrue(supported.contains(commands.toggleDocumentOutline()));
+      assertFalse(supported.contains(commands.executeCode()));
+      assertFalse(supported.contains(commands.showDiagnosticsActiveDocument()));
    }
 
    public void testSasIsAvailableInTheLanguageMenu()

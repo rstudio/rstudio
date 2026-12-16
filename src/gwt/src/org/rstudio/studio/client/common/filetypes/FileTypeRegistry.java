@@ -306,7 +306,7 @@ public class FileTypeRegistry
    public static final TextFileType SAS =
          new TextFileType("sas", "SAS", EditorLanguage.LANG_SAS, ".sas", new ImageResource2x(ICONS.iconSas2x()),
                WordWrap.DEFAULT, false, false, false, false,
-               false, false, false, false, false, false, false, false);
+               false, false, false, false, true, false, true, false);
 
    public static final TextFileType SCALA =
          new TextFileType("scala", "Scala", EditorLanguage.LANG_SCALA, ".scala", new ImageResource2x(ICONS.iconScala2x()),

@@ -16,9 +16,15 @@
 define("mode/sas", ["require", "exports", "module"], function(require, exports, module) {
 
 var oop = require("ace/lib/oop");
+var Range = require("ace/range").Range;
 var TextMode = require("ace/mode/text").Mode;
 var TokenIterator = require("ace/token_iterator").TokenIterator;
+var Utils = require("mode/utils");
+var SasCodeModel = require("mode/sas_code_model").SasCodeModel;
 var rules = require("mode/sas_highlight_rules");
+
+// Rank context-specific results ahead of Ace's ordinary document words.
+var contextScore = 1000000;
 
 // Put common choices first when the user hasn't typed a procedure name yet.
 var procedures = [
@@ -28,6 +34,21 @@ var procedures = [
    "glm", "lifetest", "logistic", "mixed", "options", "phreg", "printto",
    "rank", "reg", "sgpanel", "sgscatter", "surveyselect", "ttest", "univariate"
 ];
+
+var functions = [
+   "abs", "cat", "cats", "catt", "catx", "ceil", "coalesce", "coalescec",
+   "compress", "count", "countw", "date", "datepart", "datetime", "day",
+   "dif", "exp", "find", "floor", "ifc", "ifn", "index", "input", "int",
+   "intck", "intnx", "lag", "left", "length", "log", "lowcase", "max",
+   "mdy", "mean", "min", "missing", "month", "n", "nmiss", "propcase",
+   "put", "rand", "round", "scan", "sqrt", "std", "strip", "substr",
+   "sum", "timepart", "today", "tranwrd", "trim", "upcase", "year"
+];
+
+// Ace inserts the parens with the name. Leave the cursor between them.
+var functionCompleter = {
+   onInsert: function(editor) { editor.navigateLeft(1); }
+};
 
 function isProc(token)
 {
@@ -39,7 +60,7 @@ function procedureCompletions(prefix)
    var uppercase = /^[A-Z]+$/.test(prefix);
    return procedures.map(function(word, index) {
       return { value: uppercase ? word.toUpperCase() : word, meta: "procedure",
-               score: procedures.length - index };
+               score: contextScore + procedures.length - index };
    });
 }
 
@@ -51,10 +72,62 @@ oop.inherits(Mode, TextMode);
 Mode.prototype.$id = "mode/sas";
 Mode.prototype.blockComment = { start: "/*", end: "*/" };
 
-// Ace normally waits for a nonempty prefix before opening the live popup.
+// Ace's default block toggle treats a trailing comment as if the whole
+// line were commented. Wrap each selected line, reopening the comment
+// immediately after any existing terminator (even one inside a string).
+Mode.prototype.toggleCommentLines = function(state, session, start, end)
+{
+   var doc = session.getDocument();
+   this.codeModel.$buildScopeTreeUpToRow(end);
+   // A partial selection inside a longer comment can't be wrapped
+   // independently without changing the meaning of unselected lines.
+   if ((start > 0 && Utils.getPrimaryState(session, start - 1) === "blockComment") ||
+       Utils.getPrimaryState(session, end) === "blockComment")
+      return;
+
+   var lines = doc.getLines(start, end);
+   var remove = lines.every(function(line) {
+      var text = line.trim();
+      if (!text)
+         return true;
+      return text.length >= 4 && text.startsWith("/*") && text.endsWith("*/") &&
+             !/\*\/(?!\/\*)/.test(text.slice(2, -2));
+   });
+
+   lines.forEach(function(line, index) {
+      var first = line.search(/\S/);
+      if (first < 0)
+         return;
+
+      // Work right to left so the selection follows the original code.
+      var row = start + index;
+      var last = line.trimEnd().length;
+      if (remove)
+      {
+         doc.removeInLine(row, last - 2, last);
+         for (var i = last - 6; i >= first + 2; i--)
+            if (line.substr(i, 4) === "*//*")
+               doc.removeInLine(row, i + 2, i + 4);
+         doc.removeInLine(row, first, first + 2);
+      }
+      else
+      {
+         doc.insertInLine({ row: row, column: last }, "*/");
+         for (var i = last - 2; i >= first; i--)
+            if (line.substr(i, 2) === "*/")
+               doc.insertInLine({ row: row, column: i + 2 }, "/*");
+         doc.insertInLine({ row: row, column: first }, "/*");
+      }
+   });
+};
+
 Mode.prototype.attachToSession = function(session)
 {
    var mode = this;
+   var model = new SasCodeModel(session);
+   this.codeModel = model;
+   this.foldingRules = model;
+   var invalidate = model.invalidate.bind(model);
    var pending = null;
 
    function onEndOperation(event)
@@ -65,33 +138,47 @@ Mode.prototype.attachToSession = function(session)
           !event.editor.getOption("enableLiveAutocompletion"))
          return;
 
-      // Ace filters the original matches in place. Once the user starts
-      // typing a name, follow its case instead of the case of PROC.
+      // Ace filters the original matches in place. Follow the first
+      // letter typed after the trigger, preserving local spellings.
       if (matches && /^[a-z]$/i.test(event.args))
       {
          var uppercase = /^[A-Z]$/.test(event.args);
          matches.forEach(function(item) {
-            item.value = uppercase ? item.value.toUpperCase() : item.value.toLowerCase();
+            if (uppercase)
+               item.value = item.value.toUpperCase();
+            else if (item.meta === "procedure")
+               item.value = item.value.toLowerCase();
          });
       }
 
-      if (event.args !== " ")
+      // These triggers don't have the identifier prefix Ace waits for.
+      if (event.args !== " " && event.args !== "&" && event.args !== "%")
          return;
 
       var pos = event.editor.getCursorPosition();
-      var token = session.getTokenAt(pos.row, pos.column - 1);
-      if (isProc(token))
+      if (event.args === " ")
       {
+         var token = session.getTokenAt(pos.row, pos.column - 1);
+         if (!isProc(token))
+            return;
          matches = procedureCompletions(token.value);
+      }
+      else
+         matches = mode.getCompletions(null, session, pos, "");
+
+      if (matches.length)
+      {
          event.editor.execCommand("startAutocomplete", { matches: matches });
          pending = matches;
       }
    }
 
+   session.on("change", invalidate);
    session.on("endOperation", onEndOperation);
    session.on("changeMode", function detach(event) {
       if (event.oldMode === mode)
       {
+         session.off("change", invalidate);
          session.off("endOperation", onEndOperation);
          session.off("changeMode", detach);
          var editor = session.$editor;
@@ -101,8 +188,50 @@ Mode.prototype.attachToSession = function(session)
    });
 };
 
+Mode.prototype.getNextLineIndent = function(state, line, tab, row, reindent)
+{
+   var model = this.codeModel;
+   var session = model.session;
+   // On Enter, Ace has already moved the cursor to the following line.
+   if (typeof row !== "number")
+      row = session.getSelection().getCursor().row - 1;
+   model.$buildScopeTreeUpToRow(row);
+   var info = model.rows[row];
+   if (!info)
+      return this.$getIndent(line);
+
+   // Leading whitespace is significant in inline records and literals.
+   state = Utils.getPrimaryState(session, row);
+   if (info.data || /^string|^(str|bquote|nrstr)$/.test(state))
+      return reindent ? this.$getIndent(session.getLine(row + 1)) : "";
+
+   if (info.top)
+      return this.$getIndent(session.getLine(info.top.pos.row)) + tab;
+   if (info.align != null)
+      return this.$getIndent(session.getLine(info.align));
+   return reindent ? "" : this.$getIndent(line);
+};
+
+Mode.prototype.checkOutdent = function(state, line, input)
+{
+   return input === ";";
+};
+
+Mode.prototype.autoOutdent = function(state, session, row)
+{
+   this.codeModel.$buildScopeTreeUpToRow(row);
+   var opener = this.codeModel.rows[row].align;
+   if (opener == null)
+      return;
+   var indent = this.$getIndent(session.getLine(opener));
+   var current = this.$getIndent(session.getLine(row));
+   if (current !== indent)
+      session.replace(new Range(row, 0, row, current.length), indent);
+};
+
 Mode.prototype.getCompletions = function(state, session, pos, prefix)
 {
+   this.codeModel.$buildScopeTreeUpToRow(pos.row);
    var line = session.getLine(pos.row);
    var token;
    if (prefix)
@@ -116,12 +245,30 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
       token = this.getTokenizer().getLineTokens(probe, start).tokens.pop();
    }
 
-   if (token && /^(comment|string|variable)$/.test(token.type))
+   if (!token || token.type === "comment" || token.type === "string")
       return [];
+
+   // Ace replaces only the identifier, leaving the sigil in the buffer.
+   var column = pos.column - prefix.length;
+   var before = line.charAt(column - 1);
+   var uppercase = /^[A-Z]+$/.test(prefix);
+   function items(words, meta, score)
+   {
+      return words.map(function(word) {
+         return { value: uppercase ? word.toUpperCase() : word, meta: meta, score: score };
+      });
+   }
+
+   if (before === "&" && token.type === "variable")
+      return items(this.codeModel.macroNames(pos, true), "macro variable", contextScore);
+   if (before === "&" || token.type === "variable")
+      return [];
+   if (before === "%")
+      return items(this.codeModel.macroNames(pos, false), "macro", contextScore + 1)
+         .concat(items(rules.macroKeywords, "keyword", contextScore));
 
    // Look before the prefix, skipping whitespace and comments even when
    // the procedure name starts on the line after PROC.
-   var column = pos.column - prefix.length;
    var it = new TokenIterator(session, pos.row, column);
    var previous = column ? it.getCurrentToken() : it.stepBackward();
    while (previous && (previous.type === "comment" || /^\s+$/.test(previous.value)))
@@ -129,13 +276,17 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
    if (isProc(previous))
       return procedureCompletions(prefix || previous.value);
 
-   // Ace replaces just the identifier, leaving a leading '%' in the buffer.
-   var before = line.charAt(column - 1);
-   var words = before === "%" ? rules.macroKeywords : rules.keywords;
-   var uppercase = /^[A-Z]+$/.test(prefix);
-   return words.map(function(word) {
-      return { value: uppercase ? word.toUpperCase() : word, meta: "keyword", score: 0 };
+   var calls = items(functions, "function", -1);
+   var hasParen = /^\s*\(/.test(line.slice(pos.column));
+   calls.forEach(function(item) {
+      item.caption = item.value + "()";
+      if (!hasParen)
+      {
+         item.value = item.caption;
+         item.completer = functionCompleter;
+      }
    });
+   return items(rules.keywords, "keyword", 0).concat(calls);
 };
 
 exports.Mode = Mode;

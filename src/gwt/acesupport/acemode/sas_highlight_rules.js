@@ -88,6 +88,23 @@ var SasHighlightRules = function() {
    var operator = "(?:" + binary + ")\\b|" +
                   "\\*\\*|\\|\\||[<>~=^]=?|[-+*/|:$]|&(?![&a-z_])";
    var macroStatement = "%(?:" + macroStatements.join("|") + ")\\b";
+
+   // Keep statement heads distinct from options such as DATA= and END=,
+   // and from macro references inside strings. The code model uses this
+   // distinction without changing how the editor colors these tokens.
+   function statementHead(value)
+   {
+      var parts = value.split(/(\s+)/);
+      var tokens = [{ type: "keyword", value: parts[0], statement: true }];
+      if (parts.length > 1)
+      {
+         tokens.push({ type: "text", value: parts[1] });
+         var type = parts[0].charAt(0) === "%" ? "entity.name.function" : "support.function";
+         tokens.push({ type: type, value: parts[2] });
+      }
+      return tokens;
+   }
+
    var macroCalls = [
       group("support.function", "%(?:str|(?:nr)?quote)", "str"),
       group("support.function", "%(?:nr)?bquote", "bquote"),
@@ -230,13 +247,9 @@ var SasHighlightRules = function() {
          regex : dataStatement + "\\b",
          next  : "dataHeader"
       }, {
-         token : ["keyword", "text", "support.function"],
-         regex : "(proc)(\\s+)(" + name + ")",
-         next  : "statement"
-      }, {
-         token : ["keyword", "text", "entity.name.function"],
-         regex : "(%macro)(\\s+)(" + name + ")",
-         next  : "statement"
+         onMatch : statementHead,
+         regex   : "(?:proc|%macro)\\s+" + name,
+         next    : "statement"
       }, {
          token : "keyword",
          regex : "if\\b",
@@ -245,9 +258,9 @@ var SasHighlightRules = function() {
          token : "keyword",
          regex : "(?:%?else|otherwise)\\b"
       }, {
-         token : "keyword",
-         regex : statement + "|" + macroStatement,
-         next  : "statement"
+         onMatch : statementHead,
+         regex   : statement + "|" + macroStatement,
+         next    : "statement"
       },
       group("keyword", "when", "groupOperand"),
       // A standalone macro call needs no semicolon before the next statement.
