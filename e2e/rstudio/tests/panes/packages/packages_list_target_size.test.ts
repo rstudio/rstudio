@@ -12,7 +12,7 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 
 import { expectNoFindings } from '@utils/a11y';
 import { TIMEOUTS } from '@utils/constants';
-import { PACKAGES_PANEL, packageRow, selectPackagesTab } from '@utils/packages-pane';
+import { PACKAGES_PANEL, selectPackagesTab } from '@utils/packages-pane';
 
 const FILES_TAB = '#rstudio_workbench_tab_files';
 const PACKAGE_LIST = `${PACKAGES_PANEL} [role="table"]`;
@@ -20,6 +20,13 @@ const PACKAGE_LIST = `${PACKAGES_PANEL} [role="table"]`;
 interface Point {
   x: number;
   y: number;
+}
+
+interface Row {
+  // Centers of the row's checkbox and buttons, left to right.
+  controls: Point[];
+  // Sizes of the Website, Browse, and Remove buttons the row has.
+  actions: { width: number; height: number }[];
 }
 
 test.describe('Packages pane package list target size (#19859)', () => {
@@ -59,34 +66,44 @@ test.describe('Packages pane package list target size (#19859)', () => {
     // Measure the spacing too, so the test doesn't rest on what axe treats
     // as a target: each row's controls, and each control and the one below
     // it, must have centers at least 24px apart.
-    const rows: Point[][] = await list.locator('tr').evaluateAll((trs) =>
+    const rows: Row[] = await list.locator('tr').evaluateAll((trs) =>
       trs
         .filter((tr) => tr.querySelector('input[type="checkbox"]'))
-        .map((tr) =>
-          Array.from(tr.querySelectorAll('input[type="checkbox"], button')).map((el) => {
+        .map((tr) => {
+          const center = (el: Element) => {
             const rect = el.getBoundingClientRect();
             return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-          })));
+          };
+          // The Website, Browse, and Remove columns are the row's last three
+          // cells; a cell is empty when the package lacks that action.
+          const actionCells = Array.from((tr as HTMLTableRowElement).cells).slice(-3);
+          return {
+            controls: Array.from(tr.querySelectorAll('input[type="checkbox"], button')).map(center),
+            actions: actionCells.flatMap((cell) => {
+              const rect = cell.querySelector('button')?.getBoundingClientRect();
+              return rect ? [{ width: rect.width, height: rect.height }] : [];
+            }),
+          };
+        }));
 
-    const fullRows = rows.filter((row) => row.length >= 4);
+    // Any package with all three actions will do, so the test doesn't depend
+    // on which packages the session has installed.
+    const fullRows = rows.filter((row) => row.actions.length === 3);
     expect(fullRows.length, 'rows with Website, Browse, and Remove buttons')
       .toBeGreaterThanOrEqual(1);
     for (const row of fullRows) {
-      const gaps = row.slice(1).map((point, i) => point.x - row[i].x);
+      const gaps = row.controls.slice(1).map((point, i) => point.x - row.controls[i].x);
       expect(Math.min(...gaps), 'closest controls in a row (px)').toBeGreaterThanOrEqual(24);
+
+      // The buttons fill their cells above the 1px row border, rather than
+      // only being spaced 24px apart.
+      for (const action of row.actions) {
+        expect(action.width, 'row button width (px)').toBeGreaterThanOrEqual(24);
+        expect(action.height, 'row button height (px)').toBeGreaterThanOrEqual(23);
+      }
     }
 
-    // Website, Browse, and Remove fill their cells above the 1px row border,
-    // rather than only being spaced 24px apart.
-    // DBI can be installed in more than one library, each with its own row.
-    const dbiRow = packageRow(page, 'DBI').first();
-    for (const name of ['Open DBI website', 'Browse DBI', 'Remove DBI']) {
-      const box = await dbiRow.getByRole('button', { name, exact: true }).boundingBox();
-      expect(box?.width, `${name} width (px)`).toBeGreaterThanOrEqual(24);
-      expect(box?.height, `${name} height (px)`).toBeGreaterThanOrEqual(23);
-    }
-
-    const rowGaps = rows.slice(1).map((row, i) => row[0].y - rows[i][0].y);
+    const rowGaps = rows.slice(1).map((row, i) => row.controls[0].y - rows[i].controls[0].y);
     expect(Math.min(...rowGaps), 'closest rows (px)').toBeGreaterThanOrEqual(24);
   });
 });
