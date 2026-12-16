@@ -15,7 +15,7 @@ The user provides the **target Electron version** (e.g. `39.8.4`).
 
 ### 1. Verify starting branch
 
-Before doing anything else, confirm the current branch is `main`. Starting off anything other than `main` would base the work on the wrong commit.
+Before doing anything else, confirm the current branch is `main`. This skill creates a new feature branch off the current branch, so starting off anything other than `main` would base the work on the wrong commit.
 
 ```bash
 git branch --show-current
@@ -23,7 +23,16 @@ git branch --show-current
 
 If the output is not `main`, **stop immediately** and warn the user that they must switch to `main` (and pull the latest) before re-running this skill. Do not proceed with any further steps.
 
-### 2. Update `NEWS.md`
+### 2. Create a branch
+
+```bash
+git checkout -b feature/electron-<NEW_VERSION>
+```
+
+Run this as its own command. A project hook rejects any command containing `git commit` while the
+checkout is on `main`, even one that switches branches before committing.
+
+### 3. Update `NEWS.md`
 
 Find the `### Dependencies` section and set the Electron version line. The section lists only dependencies changed this release cycle, so if no such line is present, add one, keeping the list alphabetical:
 
@@ -31,7 +40,7 @@ Find the `### Dependencies` section and set the Electron version line. The secti
 - Electron <NEW_VERSION>
 ```
 
-### 3. Update `src/node/desktop/package.json` and lockfile
+### 4. Update `src/node/desktop/package.json` and lockfile
 
 Run from `src/node/desktop`:
 
@@ -49,7 +58,9 @@ After the install, verify that:
 
 The lockfile must be included in the commit — if it drifts from the manifest, `npm ci` in CI will fail.
 
-### 4. Update the `allowScripts` allowlist entry
+Also check the install output for `npm warn install-scripts` lines. They name packages whose install script npm skipped because no `allowScripts` key covers their locked version, usually a key left behind when a dependency moved to a new version. A skipped script is not cosmetic: msgpackr-extract's native build was silently skipped this way while its key named 3.0.3 and the lockfile 3.0.7. Change each stale key to the locked version (`grep -n -A1 '"node_modules/<pkg>"' package-lock.json`) in its own commit, re-run `npm install`, and confirm the warning is gone. If the package is new rather than renamed, ask the user before allowing its script.
+
+### 5. Update the `allowScripts` allowlist entry
 
 `src/node/desktop/package.json` has an `allowScripts` object whose keys are exact `package@version` strings. The Electron entry pins the old version and is **not** touched by `npm install`, so it must be updated by hand:
 
@@ -62,9 +73,9 @@ The lockfile must be included in the commit — if it drifts from the manifest, 
 
 Change the `electron@<OLD_VERSION>` key to `electron@<NEW_VERSION>` so the key tracks the Electron dependency version.
 
-This key gates nothing today. Electron no longer publishes an install script — its published `package.json` has no `scripts` field, and its `package-lock.json` entry carries no `hasInstallScript` — so npm's install-script gating has nothing to block for it. (Verified on 42.10.1 and 42.11.0; re-check with `npm view electron@<NEW_VERSION> scripts`, which prints nothing when the field is absent.) Keep the key in sync anyway: it costs nothing and matters if Electron reintroduces an install script. The binary is fetched separately — see step 5.
+This key gates nothing today. Electron no longer publishes an install script — its published `package.json` has no `scripts` field, and its `package-lock.json` entry carries no `hasInstallScript` — so npm's install-script gating has nothing to block for it. Re-check this on every bump with `npm view electron@<NEW_VERSION> scripts`, which prints nothing when the field is absent; if it prints a script, stop and tell the user, since the rest of this skill assumes there is none. Keep the key in sync anyway: it costs nothing and matters if Electron reintroduces an install script. The binary is fetched separately — see step 6.
 
-### 5. Verify the Electron binary
+### 6. Verify the Electron binary
 
 Because Electron has no install script, `npm install` does **not** download the binary; it is fetched lazily the first time something runs Electron. A successful `npm install` therefore says nothing about which binary is on disk. Check it directly, from `src/node/desktop`:
 
@@ -80,16 +91,33 @@ npx --no-install install-electron
 
 Confirm `node_modules/electron/dist/version` reports `<NEW_VERSION>` before continuing. Skipping this check risks running the next step's tests against a stale Electron.
 
-### 6. Run tests
+### 7. Run tests, lint, and typecheck
 
 Run from `src/node/desktop`:
 
 ```bash
-cd src/node/desktop && npm test
+cd src/node/desktop && npm test && npm run lint && npm run typecheck
 ```
 
-Confirm the command exits successfully. If tests fail, report the failures and stop.
+All three must exit successfully. The typecheck matters for this bump in particular: Electron ships its own TypeScript definitions, so a new version can break `tsc` while the unit tests still pass. If any fail, report the failures and stop. Lint warnings in files this skill did not touch are pre-existing; mention them, don't fix them.
 
-### 7. Done
+### 8. Commit and open a PR
 
-Report that the Electron version has been updated, that the binary on disk reports the new version, and that both `npm i` and `npm test` passed.
+Commit `NEWS.md`, `src/node/desktop/package.json`, and `src/node/desktop/package-lock.json`. Any stale `allowScripts` keys fixed in step 4 go in a separate commit.
+
+- **Branch**: `feature/electron-<NEW_VERSION>` (from step 2)
+- **Commit message and PR title**: `Update Electron to <NEW_VERSION>`
+- **Milestone**: per the repo CLAUDE.md, the release name in `version/RELEASE`, if that milestone exists.
+- **PR body**: the first paragraph below, a paragraph per extra commit giving before and after versions, then the test results with counts and the platform they ran on:
+
+  ```markdown
+  Updates Electron from <OLD_VERSION> to <NEW_VERSION>: the pinned version in `src/node/desktop/package.json`, its `allowScripts` key, `package-lock.json`, and the `NEWS.md` Dependencies entry.
+
+  `npm test` (<N> passing, <M> pending), `npm run lint`, and `npm run typecheck` pass locally against the <NEW_VERSION> binary on macOS arm64.
+  ```
+
+This is a dependency bump with no associated GitHub issue, so no issue reference is needed. Push and open the PR only if the user asked for it; otherwise stop after committing and offer to.
+
+### 9. Done
+
+Report that the Electron version has been updated, that the binary on disk reports the new version, that `npm install`, `npm test`, `npm run lint`, and `npm run typecheck` passed, and the branch and commits created.
