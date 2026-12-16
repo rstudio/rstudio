@@ -102,7 +102,7 @@
   },
   "allowScripts": {
     "electron@44.13.0": true,
-    "msgpackr-extract@3.0.3": true,
+    "msgpackr-extract@3.0.7": true,
     "unix-dgram@2.0.6": true,
     "fsevents": false
   }
