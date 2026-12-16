@@ -19,7 +19,6 @@ var oop = require("ace/lib/oop");
 var Range = require("ace/range").Range;
 var TextMode = require("ace/mode/text").Mode;
 var TokenIterator = require("ace/token_iterator").TokenIterator;
-var Utils = require("mode/utils");
 var SasCodeModel = require("mode/sas_code_model").SasCodeModel;
 var rules = require("mode/sas_highlight_rules");
 
@@ -72,6 +71,16 @@ oop.inherits(Mode, TextMode);
 Mode.prototype.$id = "mode/sas";
 Mode.prototype.blockComment = { start: "/*", end: "*/" };
 
+// A macro call can be pending inside a quoted string. Check the whole
+// tokenizer stack before changing text on the following line.
+function insideLiteral(session, row, includeComments)
+{
+   return row >= 0 && [].concat(session.getState(row)).some(function(state) {
+      return /^(data4?|string\d*|str|bquote|nrstr)$/.test(state) ||
+             (includeComments && /^(blockComment|commentStatement)$/.test(state));
+   });
+}
+
 // Ace's default block toggle treats a trailing comment as if the whole
 // line were commented. Wrap each selected line, reopening the comment
 // immediately after any existing terminator (even one inside a string).
@@ -79,10 +88,8 @@ Mode.prototype.toggleCommentLines = function(state, session, start, end)
 {
    var doc = session.getDocument();
    this.codeModel.$buildScopeTreeUpToRow(end);
-   // A partial selection inside a longer comment can't be wrapped
-   // independently without changing the meaning of unselected lines.
-   if ((start > 0 && Utils.getPrimaryState(session, start - 1) === "blockComment") ||
-       Utils.getPrimaryState(session, end) === "blockComment")
+   // Only wrap whole literals, inline data and comments.
+   if (insideLiteral(session, start - 1, true) || insideLiteral(session, end, true))
       return;
 
    var lines = doc.getLines(start, end);
@@ -201,8 +208,7 @@ Mode.prototype.getNextLineIndent = function(state, line, tab, row, reindent)
       return this.$getIndent(line);
 
    // Leading whitespace is significant in inline records and literals.
-   state = Utils.getPrimaryState(session, row);
-   if (info.data || /^string|^(str|bquote|nrstr)$/.test(state))
+   if (insideLiteral(session, row, false))
       return reindent ? this.$getIndent(session.getLine(row + 1)) : "";
 
    if (info.top)

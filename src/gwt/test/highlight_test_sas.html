@@ -451,6 +451,29 @@
    checkComments("data a;\n  /* test */\n  x='*/';\nrun;");
    checkComments("  /* a\n   comment */\n  y=2;");
 
+   function checkProtected(source, start, end)
+   {
+      ed.setValue(source, 1);
+      doc.getMode().toggleCommentLines(null, doc, start, end);
+      equal(doc.getValue(), source, "leave partial selection inside " + source);
+   }
+   for (var term of [";", ";;;;"])
+   {
+      var step = "data a;\ndatalines" + (term.length === 4 ? "4" : "") +
+                 ";\nAlice\n" + term + "\nrun;";
+      checkProtected(step, 2, 2);
+      checkProtected(step, 3, 3);
+      checkProtected(step, 0, 1);
+      checkComments(step);
+   }
+   checkProtected("title 'Hello\n    world';", 1, 1);
+   checkProtected('title "Hello %name\n    world";', 0, 0);
+   checkProtected("/* first\nmiddle\nlast */", 1, 1);
+   var title = 'title "Hello %name\n    world";';
+   ed.setValue(title, 1);
+   doc.reindent({ start: { row: 0 }, end: { row: 1 } });
+   equal(doc.getValue(), title, "preserve whitespace with a pending macro in a string");
+
    ed.setOptions({ enableBasicAutocompletion: true, enableLiveAutocompletion: true,
                    liveAutocompletionThreshold: 3, liveAutocompletionDelay: 0 });
    ed.setValue("x = ", 1);
