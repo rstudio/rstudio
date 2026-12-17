@@ -27,6 +27,7 @@
 ### Dependencies
 - Copilot Language Server 1.577.0
 - Electron 44.13.0
+- Microsoft Visual C++ Runtime 14.52.37029.0 (Windows)
 - Node.js 24.24.0 (GitHub Copilot, Posit Assistant)
 - OpenSSL 3.5.10 (macOS and Windows)
 - rig 0.11.1
