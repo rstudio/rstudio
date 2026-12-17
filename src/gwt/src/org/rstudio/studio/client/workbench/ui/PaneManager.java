@@ -825,6 +825,11 @@ public class PaneManager
     * tracked: endZoomIfActive still hunts down MAXIMIZE-state quadrants and
     * restores them, while this is a strict no-op.
     */
+   private boolean isZoomTracked()
+   {
+      return maximizedWindow_ != null || maximizedTab_ != null || widgetSizePriorToZoom_ >= 0;
+   }
+
    private void endZoomBeforeRelayout()
    {
       endZoomBeforeRelayout(null);
@@ -836,9 +841,7 @@ public class PaneManager
     */
    private void endZoomBeforeRelayout(Command onComplete)
    {
-      if (maximizedWindow_ != null ||
-          maximizedTab_ != null ||
-          widgetSizePriorToZoom_ >= 0)
+      if (isZoomTracked())
       {
          restoreLayout(onComplete);
       }
@@ -2231,6 +2234,12 @@ public class PaneManager
          return true;
 
       if (!focusIsThere || !panes_.contains(window))
+         return false;
+
+      // A quadrant toggleMinimized() leaves alone, with no zoom to end, keeps
+      // the shortcut's usual activation.
+      WindowState state = window.getState();
+      if (!isZoomTracked() && (state == WindowState.HIDE || state == WindowState.EXCLUSIVE))
          return false;
 
       toggleMinimized(window);

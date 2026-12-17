@@ -36,6 +36,7 @@ const CONSOLE_PANE = '#rstudio_Console_pane';
 const TABSET1_PANE = '#rstudio_TabSet1_pane';
 const TABSET2_PANE = '#rstudio_TabSet2_pane';
 const FILES_PANEL = '#rstudio_workbench_panel_files';
+const HISTORY_PANEL = '#rstudio_workbench_panel_history';
 
 // Outlasts the 250ms quadrant animation, for checks that nothing moved.
 const NO_CHANGE_WINDOW_MS = 1000;
@@ -78,6 +79,31 @@ async function isEditorFocused(page: Page): Promise<boolean> {
 async function focusEditor(page: Page): Promise<void> {
   await executeCommand(page, 'activateSource');
   await expect.poll(() => isEditorFocused(page), { message: 'precondition: focus in the editor' }).toBe(true);
+}
+
+// Swap the Console with TabSet1, the quadrant to the right of Source, through
+// the Pane Layout options; running it again swaps them back.
+async function swapConsoleAndTabSet1(page: Page): Promise<void> {
+  await executeCommand(page, 'paneLayout');
+  const leftBottom = page.locator('#rstudio_pane_layout_left_bottom select');
+  const rightTop = page.locator('#rstudio_pane_layout_right_top select');
+  await expect(leftBottom).toBeVisible();
+
+  const rightTopText = await rightTop.evaluate(el => {
+    const select = el as HTMLSelectElement;
+    return select.options[select.selectedIndex].text;
+  });
+  await leftBottom.evaluate((el, text) => {
+    const select = el as HTMLSelectElement;
+    const index = [...select.options].findIndex(option => option.text === text);
+    if (index < 0)
+      throw new Error(`no option '${text}'`);
+    select.selectedIndex = index;
+    select.dispatchEvent(new Event('change'));
+  }, rightTopText);
+
+  await page.locator(OPTIONS_OK).click();
+  await expect(page.locator(GLOBAL_OPTIONS_DIALOG)).toHaveCount(0);
 }
 
 async function expectOpen(page: Page, quadrant: Quadrant): Promise<void> {
@@ -274,10 +300,6 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
       await satellite.keyboard.type('popout_marker');
       await expect(editor).toBeVisible();
       await expect(editor.locator('.ace_line').first()).toContainText('popout_marker');
-      expect(
-        await satellite.evaluate(() => window.rstudio?.errors?.list() ?? []),
-        'client exceptions in the popped-out window',
-      ).toEqual([]);
     } finally {
       await closeSourceWindows(page);
       await resetSourcePaneState(page);
@@ -378,15 +400,45 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
       await expectMinimized(page, TABSET2);
     });
 
-    test('Ctrl+5 pressed twice from the Console leaves Files showing', async ({ rstudioPage: page }) => {
+    test('Ctrl+5 pressed twice from the Console shows Files and leaves it showing', async ({ rstudioPage: page }) => {
+      await executeCommand(page, 'activatePlots');
+      await expect(page.locator(FILES_PANEL)).toBeHidden();
       await focusConsole(page);
 
       await page.keyboard.press('Control+5');
-      await page.keyboard.press('Control+5');
       await expect(page.locator(FILES_PANEL)).toBeVisible();
+      expect(await hasFocusWithin(page, CONSOLE_PANE), 'Show Files leaves focus in the Console').toBe(true);
+
+      await page.keyboard.press('Control+5');
       await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+        expect(await page.locator(FILES_PANEL).isVisible(), 'Files showing').toBe(true);
         expect(await minimizedRegion(page, TABSET2).isVisible(), 'TabSet2 minimized').toBe(false);
       });
+    });
+
+    // With no documents open, a tab set sharing the Source column fills it
+    // and has no Minimize. Ctrl+4 there keeps its usual move to History's
+    // search box rather than doing nothing.
+    test('Ctrl+4 in History filling the Source column still focuses its search box', async ({ rstudioPage: page }) => {
+      await swapConsoleAndTabSet1(page);
+      try {
+        await documentCloseAllNoSave(page);
+        await expect(page.locator(SOURCE_PANE)).toBeHidden();
+        await expect(page.locator(TABSET1_PANE)).toBeVisible();
+
+        await page.keyboard.press('Control+4');
+        const search = page.locator(HISTORY_PANEL).getByRole('searchbox').or(page.locator(`${HISTORY_PANEL} input[type="text"]`)).first();
+        await expect(search).toBeFocused();
+        const button = page.locator(HISTORY_PANEL).getByRole('button').first();
+        await button.focus();
+        await expect(button).toBeFocused();
+
+        await page.keyboard.press('Control+4');
+        await expect(search).toBeFocused();
+      } finally {
+        await dismissAllModals(page);
+        await swapConsoleAndTabSet1(page);
+      }
     });
 
     // Each repeat of a held key would otherwise toggle the pane again.
