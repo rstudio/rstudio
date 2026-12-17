@@ -281,10 +281,16 @@ public class ToolbarButton extends FocusWidget
    public void setText(boolean visible, String text)
    {
       hiddenLabel_ = visible ? null : text;
-      setText(visible ? text : "");
+      showLabel(visible ? text : "");
    }
 
    public void setText(String label)
+   {
+      hiddenLabel_ = null;
+      showLabel(label);
+   }
+
+   private void showLabel(String label)
    {
       if (!StringUtil.isNullOrEmpty(label))
       {
@@ -320,7 +326,7 @@ public class ToolbarButton extends FocusWidget
    
    public String getText()
    {
-      return StringUtil.notNull(label_.getInnerText());
+      return hiddenLabel_ != null ? hiddenLabel_ : StringUtil.notNull(label_.getInnerText());
    }
    
    public void setTitle(String title)
@@ -357,8 +363,8 @@ public class ToolbarButton extends FocusWidget
    // set in the constructor, but this can be updated to be more specific.
    private String displayClassId_;
 
-   // Label text hidden by setText(false, text), which names the button instead
-   // of its title.
+   // Label text hidden by setText(false, text). It names the button instead of
+   // its title, and getText returns it so the label can be shown again.
    private String hiddenLabel_;
 
    private boolean down_;

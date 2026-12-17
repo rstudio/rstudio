@@ -117,6 +117,32 @@ public class ToolbarButtonTests extends GWTTestCase
       assertEquals("Import a dataset", ariaLabel(button));
    }
 
+   // The Environment pane's List/Grid button changes view while narrow, then
+   // restores its label from getText() when widened.
+   public void testLabelChangedWhileHiddenIsShownWhenRestored()
+   {
+      ToolbarButton button = button("List", "Change view");
+      button.setText(false, "List");
+
+      button.setText(false, "Grid");
+      assertEquals("Grid", button.getText());
+
+      button.setText(true, button.getText());
+      assertEquals("Grid", button.getText());
+      assertNoAriaLabel(button);
+   }
+
+   public void testPlainLabelReplacesAHiddenOne()
+   {
+      ToolbarButton button = button("Import Dataset", "Import a dataset");
+      button.setText(false, "Import Dataset");
+
+      button.setText("Import");
+
+      assertEquals("Import", button.getText());
+      assertNoAriaLabel(button);
+   }
+
    public void testPopupMenuButtonIsNamedByItsTitle()
    {
       // ToolbarPopupMenuButton overrides setText to show no label.
