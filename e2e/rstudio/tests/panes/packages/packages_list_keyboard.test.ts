@@ -85,13 +85,15 @@ async function startFocusLog(page: Page): Promise<void> {
     };
     const start = performance.now();
     const entries: string[] = [];
-    let last = '';
+    // Compared by element, since a rebuilt list's button reads the same as
+    // the one it replaced.
+    let last: Element | null | undefined;
     const record = (source: string) => {
-      const now = describe(document.activeElement);
-      if (now === last)
+      const active = document.activeElement;
+      if (active === last && source === 'poll')
         return;
-      last = now;
-      entries.push(`+${Math.round(performance.now() - start)}ms [${source}] ${now}`);
+      last = active;
+      entries.push(`+${Math.round(performance.now() - start)}ms [${source}] ${describe(active)}`);
     };
     const onFocusIn = () => record('focusin');
     document.addEventListener('focusin', onFocusIn, true);
@@ -445,14 +447,14 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
       const row = await focusedRow(page);
 
       await startFocusLog(page);
-      await page.keyboard.press('Enter');
-      await page.locator(YES_BTN).click();
-      await expect(rowOfPackage(page, LOCAL_PKG)).toHaveCount(0, { timeout: TIMEOUTS.consoleReady });
-
-      // The package in the removed one's row, or the last one if it was last.
-      const rows = await page.locator(
-        `${PACKAGES_PANEL} [role="table"] tr[__gwt_row]:not([data-library-header])`).count();
       try {
+        await page.keyboard.press('Enter');
+        await page.locator(YES_BTN).click();
+        await expect(rowOfPackage(page, LOCAL_PKG)).toHaveCount(0, { timeout: TIMEOUTS.consoleReady });
+
+        // The package in the removed one's row, or the last one if it was last.
+        const rows = await page.locator(
+          `${PACKAGES_PANEL} [role="table"] tr[__gwt_row]:not([data-library-header])`).count();
         await expect.poll(() => focusedRow(page), { timeout: TIMEOUTS.consoleReady })
           .toBe(Math.min(row, rows - 1));
       } finally {
