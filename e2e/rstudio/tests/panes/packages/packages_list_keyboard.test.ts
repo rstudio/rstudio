@@ -68,6 +68,55 @@ async function tabStopCount(page: Page): Promise<number> {
   }, PACKAGES_PANEL);
 }
 
+// Diagnostics for a Fedora-only failure of the removal test, where something
+// other than the list holds focus after the rebuilds. Records each change of
+// document.activeElement, with its time, until stopFocusLog reads it back.
+async function startFocusLog(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const describe = (el: Element | null): string => {
+      if (!el)
+        return 'null';
+      const attr = (name: string) => el.hasAttribute(name) ? ` ${name}="${el.getAttribute(name)}"` : '';
+      const owner = el.parentElement?.closest('[id]');
+      return `<${el.tagName.toLowerCase()}${attr('id')}${attr('role')}${attr('aria-label')}` +
+        `${attr('tabindex')} class="${el.className.toString().slice(0, 80)}">` +
+        ` in #${owner?.id ?? '(none)'}, row ${el.closest('tr')?.getAttribute('__gwt_row') ?? '-'}` +
+        `, window focused: ${document.hasFocus()}`;
+    };
+    const start = performance.now();
+    const entries: string[] = [];
+    let last = '';
+    const record = (source: string) => {
+      const now = describe(document.activeElement);
+      if (now === last)
+        return;
+      last = now;
+      entries.push(`+${Math.round(performance.now() - start)}ms [${source}] ${now}`);
+    };
+    const onFocusIn = () => record('focusin');
+    document.addEventListener('focusin', onFocusIn, true);
+    // Removing the focused element moves focus to <body> with no event.
+    const timer = window.setInterval(() => record('poll'), 20);
+    record('start');
+    (window as any).__pwFocusLog = {
+      stop: () => {
+        window.clearInterval(timer);
+        document.removeEventListener('focusin', onFocusIn, true);
+        record('stop');
+        return entries;
+      },
+    };
+  });
+}
+
+async function stopFocusLog(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const log = (window as any).__pwFocusLog;
+    delete (window as any).__pwFocusLog;
+    return log ? log.stop() as string[] : [];
+  });
+}
+
 // The test package's row. A package installed in two libraries has two rows,
 // so this takes the first.
 function packageRow(page: Page): Locator {
@@ -395,6 +444,7 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
         .toEqual({ kind: 'button', name: `Remove ${LOCAL_PKG}` });
       const row = await focusedRow(page);
 
+      await startFocusLog(page);
       await page.keyboard.press('Enter');
       await page.locator(YES_BTN).click();
       await expect(rowOfPackage(page, LOCAL_PKG)).toHaveCount(0, { timeout: TIMEOUTS.consoleReady });
@@ -402,8 +452,14 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
       // The package in the removed one's row, or the last one if it was last.
       const rows = await page.locator(
         `${PACKAGES_PANEL} [role="table"] tr[__gwt_row]:not([data-library-header])`).count();
-      await expect.poll(() => focusedRow(page), { timeout: TIMEOUTS.consoleReady })
-        .toBe(Math.min(row, rows - 1));
+      try {
+        await expect.poll(() => focusedRow(page), { timeout: TIMEOUTS.consoleReady })
+          .toBe(Math.min(row, rows - 1));
+      } finally {
+        const focusLog = (await stopFocusLog(page)).join('\n');
+        console.log(`[focus-log] focus changes from Enter on Remove:\n${focusLog}`);
+        await test.info().attach('focus-log', { body: focusLog, contentType: 'text/plain' });
+      }
       expect((await focusedControl(page))?.kind).not.toBe('other');
       expect(await tabStopCount(page)).toBe(1);
 
