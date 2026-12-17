@@ -247,6 +247,17 @@ public class Console
    @Handler
    void onActivateConsole()
    {
+      // Ahead of the Terminal redirect: minimizing can move focus into a
+      // script, and a held key's next repeat must not open the Terminal.
+      PaneManager paneManager = pPaneManager_.get();
+      if (paneManager.minimizeFromFocusShortcut(
+            commands_.activateConsole(),
+            paneManager.getConsoleLogicalWindow(),
+            view_.isInputFocused()))
+      {
+         return;
+      }
+
       // A script's code runs in the terminal, so from its editor that is the
       // console the shortcut means. Only the shortcut is redirected: the menu
       // names the console, and code that executes this command wants it too.
@@ -255,15 +266,6 @@ public class Console
           pSourceColumnManager_.get().isScriptEditorFocused())
       {
          commands_.activateTerminal().execute();
-         return;
-      }
-
-      PaneManager paneManager = pPaneManager_.get();
-      if (paneManager.minimizeFromFocusShortcut(
-            commands_.activateConsole(),
-            paneManager.getConsoleLogicalWindow(),
-            view_.isInputFocused()))
-      {
          return;
       }
 

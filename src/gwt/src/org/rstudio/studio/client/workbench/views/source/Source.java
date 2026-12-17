@@ -1539,21 +1539,29 @@ public class Source implements InsertSourceEvent.Handler,
          editorFocused = target.isEditorContentFocused();
       }
 
-      // Only the main column is the Source quadrant; additional columns have
-      // no minimized state.
+      if (minimizeFromFocusShortcut(editorFocused))
+         return;
+
+      onActivateSource(columnManager_.getActive().getName(), null);
+   }
+
+   // PaneManager.minimizeFromFocusShortcut() for activateSource. Only the main
+   // window has panes: resolving PaneManager in a source window builds a second
+   // workbench around its editor. And only the main column is the Source
+   // quadrant; additional columns have no minimized state.
+   private boolean minimizeFromFocusShortcut(boolean editorFocused)
+   {
+      if (!SourceWindowManager.isMainSourceWindow())
+         return false;
+
       PaneManager paneManager = pPaneManager_.get();
       boolean mainColumn = StringUtil.equals(
             columnManager_.getActive().getName(),
             SourceColumnManager.MAIN_SOURCE_NAME);
-      if (paneManager.minimizeFromFocusShortcut(
+      return paneManager.minimizeFromFocusShortcut(
             commands_.activateSource(),
             mainColumn ? paneManager.getSourceLogicalWindow() : null,
-            editorFocused))
-      {
-         return;
-      }
-
-      onActivateSource(columnManager_.getActive().getName(), null);
+            editorFocused);
    }
 
    public void onActivateSource(String columnName, final Command afterActivation)

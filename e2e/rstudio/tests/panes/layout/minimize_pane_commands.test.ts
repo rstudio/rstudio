@@ -6,7 +6,10 @@
 // document, so every test starts with all four quadrants open.
 
 import { test, expect } from '@fixtures/rstudio.fixture';
-import { documentCloseAllNoSave, executeCommand, getPref, isCommandChecked, setPref } from '@utils/commands';
+import { documentCloseAllNoSave, executeCommand, getPref, isCommandChecked, resetSourcePaneState, setPref } from '@utils/commands';
+import { writeAndOpenFile } from '@utils/files';
+import { useSuiteSandbox } from '@utils/sandbox';
+import { SOURCE_WINDOW_URL, closeSourceWindows } from '@utils/source-windows';
 import { expectHoldsFor } from '@utils/expect-holds';
 import { focusConsole } from '@pages/console_pane.page';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
@@ -17,6 +20,7 @@ const SOURCE_PANE = '#rstudio_Source_pane';
 const CONSOLE_PANE = '#rstudio_Console_pane';
 const TABSET1_PANE = '#rstudio_TabSet1_pane';
 const TABSET2_PANE = '#rstudio_TabSet2_pane';
+const FILES_PANEL = '#rstudio_workbench_panel_files';
 
 // Outlasts the 250ms quadrant animation, for checks that nothing moved.
 const NO_CHANGE_WINDOW_MS = 1000;
@@ -68,6 +72,8 @@ async function expectOpen(page: Page, quadrant: Quadrant): Promise<void> {
 }
 
 test.describe('Toggle Minimize pane commands (#6073)', () => {
+  const sandbox = useSuiteSandbox();
+
   for (const quadrant of [SOURCE, CONSOLE, TABSET1, TABSET2]) {
     test(`${quadrant.command} minimizes ${quadrant.name}, and again restores it`, async ({ rstudioPage: page }) => {
       await expectOpen(page, quadrant);
@@ -215,6 +221,33 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
     });
   });
 
+  // A popped-out document's window has no panes. Ctrl+1 there must not reach
+  // PaneManager, which would build a second workbench around the editor.
+  test('Ctrl+1 in a popped-out document leaves its editor usable', async ({ rstudioPage: page }) => {
+    try {
+      const detached = page.context().waitForEvent('page');
+      await executeCommand(page, 'popoutDoc');
+      const satellite = await detached;
+      await satellite.waitForURL(SOURCE_WINDOW_URL);
+      const editor = satellite.locator('.ace_editor').first();
+      await expect(editor).toBeVisible();
+      await editor.click();
+      await expect(satellite.locator('.ace_text-input').first()).toBeFocused();
+
+      await satellite.keyboard.press('Control+1');
+      await satellite.keyboard.type('popout_marker');
+      await expect(editor).toBeVisible();
+      await expect(editor.locator('.ace_line').first()).toContainText('popout_marker');
+      expect(
+        await satellite.evaluate(() => window.rstudio?.errors?.list() ?? []),
+        'client exceptions in the popped-out window',
+      ).toEqual([]);
+    } finally {
+      await closeSourceWindows(page);
+      await resetSourcePaneState(page);
+    }
+  });
+
   test.describe('with focus_shortcut_minimizes_pane on', () => {
     let fixtureValue: boolean;
 
@@ -297,6 +330,29 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
       await expectMinimized(page, TABSET1);
     });
 
+    // Show Files leaves focus where it is, so its second press minimizes only
+    // once focus has been moved into the tab.
+    test('Ctrl+5 with focus in Files minimizes the pane holding Files', async ({ rstudioPage: page }) => {
+      await page.keyboard.press('Control+5');
+      const filesButton = page.locator(FILES_PANEL).getByRole('button').first();
+      await filesButton.focus();
+      await expect(filesButton).toBeFocused();
+
+      await page.keyboard.press('Control+5');
+      await expectMinimized(page, TABSET2);
+    });
+
+    test('Ctrl+5 pressed twice from the Console leaves Files showing', async ({ rstudioPage: page }) => {
+      await focusConsole(page);
+
+      await page.keyboard.press('Control+5');
+      await page.keyboard.press('Control+5');
+      await expect(page.locator(FILES_PANEL)).toBeVisible();
+      await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+        expect(await minimizedRegion(page, TABSET2).isVisible(), 'TabSet2 minimized').toBe(false);
+      });
+    });
+
     // Each repeat of a held key would otherwise toggle the pane again.
     test('holding Ctrl+2 in the Console minimizes it once', async ({ rstudioPage: page }) => {
       await focusConsole(page);
@@ -311,6 +367,26 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
       await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
         expect(await minimizedRegion(page, CONSOLE).isVisible(), 'Console minimized').toBe(true);
       });
+    });
+
+    // Minimizing the Console moves focus into the script, where a fresh Ctrl+2
+    // means the Terminal; a repeat must not get that far.
+    test('holding Ctrl+2 in the Console, with a shell script open, minimizes it once', async ({ rstudioPage: page }) => {
+      await writeAndOpenFile(page, sandbox.dir, 'minimize_held_key.sh', 'echo hello\n');
+      await focusConsole(page);
+
+      await page.keyboard.down('Control');
+      await page.keyboard.down('2');
+      await expectMinimized(page, CONSOLE);
+      await expect.poll(() => hasFocusWithin(page, SOURCE_PANE), { message: 'focus should move to the script' }).toBe(true);
+      await page.keyboard.down('2');
+      await page.keyboard.up('2');
+      await page.keyboard.up('Control');
+
+      await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+        expect(await minimizedRegion(page, CONSOLE).isVisible(), 'Console minimized').toBe(true);
+      });
+      await documentCloseAllNoSave(page);
     });
 
     // Code that runs the command wants the Console shown, wherever focus is.
