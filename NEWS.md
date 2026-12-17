@@ -24,6 +24,7 @@
 - ([#20031](https://github.com/rstudio/rstudio/issues/20031)): [Accessibility] The checked-out branch label in the Git History window, such as "HEAD -> main", now meets WCAG's 4.5:1 minimum text contrast, and the checkbox lists in the Accessibility and R Markdown panes of Global Options no longer carry an unsupported ARIA label
 - ([#19859](https://github.com/rstudio/rstudio/issues/19859)): [Accessibility] The Packages pane's package list can now be used from the keyboard, and its checkboxes and buttons are no longer too close together to click easily
 - ([#19918](https://github.com/rstudio/rstudio/issues/19918)): [Accessibility] With screen reader support off, Global Options previously saved out-of-range values and silently ignored empty fields for the typing delay and console line limit. It now prompts you to correct either field before saving.
+- ([#11030](https://github.com/rstudio/rstudio/issues/11030)): RStudio Server now reads the `Forwarded` header set by a reverse proxy as RFC 7239 describes. Previously a host name containing a hyphen was cut off at the hyphen, so redirects went to the wrong server (`my-host.example.com` became `my`), and a quoted value (as a host with a port requires), upper-case parameter names, or a header without `host` made RStudio ignore the header's `proto=https`. A parameter the header lacks is now taken from `X-Forwarded-Host` or `X-Forwarded-Proto`, or else from the request itself
 
 ### Dependencies
 - Copilot Language Server 1.577.0
