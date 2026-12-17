@@ -5496,7 +5496,9 @@ public class TextEditingTarget implements
 
    void commentUncomment(DocDisplay display)
    {
-      if (isCursorInTexMode(display))
+      if (fileType_.isSas())
+         display.toggleCommentLines();
+      else if (isCursorInTexMode(display))
          doCommentUncomment(display, "%", null);
       else if (isCursorInRMode(display) || isCursorInYamlMode(display))
          doCommentUncomment(display, "#", null);
