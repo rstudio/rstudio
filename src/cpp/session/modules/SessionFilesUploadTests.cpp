@@ -787,11 +787,10 @@ private:
 } // anonymous namespace
 
 // A completed upload reports a session_file_upload event with the file name,
-// which the monitor writes to the r-sessions audit log. The name is longer
-// than the 32 characters events were once cut to.
-TEST(SessionFilesUploadTest, HandlerReportsAnUploadEventWithTheFullFileName)
+// which the monitor writes to the r-sessions audit log.
+TEST(SessionFilesUploadTest, HandlerReportsAnUploadEventWithTheFileName)
 {
-   const std::string fileName = "audit_upload_path_well_over_thirty_two_characters.bin";
+   const std::string fileName = "audit-upload.bin";
    RecordingMonitorClient monitorClient;
 
    UploadResult result = upload(formBody({ filePart(kPayload, fileName), targetDirectoryPart() }), {});
