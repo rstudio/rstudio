@@ -1573,6 +1573,12 @@
             "title": "Show focus outline around focused panel",
             "description": "Show which panel contains keyboard focus."
         },
+        "focus_shortcut_minimizes_pane": {
+            "type": "boolean",
+            "default": false,
+            "title": "Pressing a pane's shortcut again minimizes the pane",
+            "description": "Pressing a pane's shortcut, such as Ctrl+2 for the Console, while focus is already in that pane minimizes the pane."
+        },
         "auto_save_on_idle": {
             "type": "string",
             "enum": ["commit", "backup", "none"],

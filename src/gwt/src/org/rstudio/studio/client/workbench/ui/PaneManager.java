@@ -29,6 +29,7 @@ import org.rstudio.core.client.a11y.A11y;
 import org.rstudio.core.client.command.AppCommand;
 import org.rstudio.core.client.command.CommandBinder;
 import org.rstudio.core.client.command.Handler;
+import org.rstudio.core.client.command.ShortcutManager;
 import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.events.EnsureVisibleEvent;
 import org.rstudio.core.client.events.ManageLayoutCommandsEvent;
@@ -2204,6 +2205,56 @@ public class PaneManager
          if (frameHadFocus && window.getState() == WindowState.MINIMIZE)
             focusPane(getQuadrantSibling(window));
       });
+   }
+
+   /**
+    * With the focus_shortcut_minimizes_pane pref on, a pane's shortcut pressed
+    * while focus is already where it puts focus minimizes the pane, as Toggle
+    * Minimize does. Returns true when the caller should skip its usual
+    * activation: after that press, and on a held key's repeats, which would
+    * otherwise restore the pane and minimize it again in turn.
+    *
+    * @param command The pane's command. Only its shortcut counts: code and
+    *    menus that run the command want the pane shown.
+    * @param window The quadrant to minimize. Anything else, such as the
+    *    sidebar or an additional source column, has no minimized state.
+    * @param focusIsThere Whether focus is already where the command puts it.
+    */
+   public boolean minimizeFromFocusShortcut(AppCommand command,
+                                            LogicalWindow window,
+                                            boolean focusIsThere)
+   {
+      if (!userPrefs_.focusShortcutMinimizesPane().getValue() || !command.getExecutedFromShortcut())
+         return false;
+
+      if (ShortcutManager.INSTANCE.isDispatchingKeyRepeat())
+         return true;
+
+      if (!focusIsThere || !panes_.contains(window))
+         return false;
+
+      toggleMinimized(window);
+      return true;
+   }
+
+   /**
+    * minimizeFromFocusShortcut() for a tab's Show command, which leaves focus
+    * where it is (Help and History move it into the tab): focus is there when
+    * it is anywhere in the tab.
+    */
+   public boolean minimizeTabFromFocusShortcut(AppCommand command, Tab tab)
+   {
+      WorkbenchTabPanel panel = getOwnerTabPanel(tab);
+      WorkbenchTab wbTab = getTab(tab);
+      if (panel == null || wbTab == null)
+         return false;
+
+      boolean focusIsThere =
+            panel.getSelectedIndex() >= 0 &&
+            panel.getSelectedTab() == wbTab &&
+            DomUtils.contains(wbTab.asWidget().getElement(), DomUtils.getActiveElement());
+
+      return minimizeFromFocusShortcut(command, panel.getParentWindow(), focusIsThere);
    }
 
    /**

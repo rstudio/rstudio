@@ -630,7 +630,17 @@ public class ShortcutManager implements NativePreviewHandler,
 
             event.stopPropagation();
             if (!reportShortcutBinding(binding.getId()))
-               binding.execute();
+            {
+               dispatchingKeyRepeat_ = KeyboardShortcut.isRepeating(event);
+               try
+               {
+                  binding.execute();
+               }
+               finally
+               {
+                  dispatchingKeyRepeat_ = false;
+               }
+            }
 
             return true;
          }
@@ -849,6 +859,16 @@ public class ShortcutManager implements NativePreviewHandler,
       events_.fireEvent(new ReportShortcutBindingEvent(constants_.reportShortCutMessage(), true));
    }
 
+   /**
+    * Whether the shortcut whose command is running is a held-down key's
+    * repeat. Valid only while the command runs: commands executed
+    * asynchronously, or in another window, see false.
+    */
+   public boolean isDispatchingKeyRepeat()
+   {
+      return dispatchingKeyRepeat_;
+   }
+
    @Override
    public void onWarningBarClosed(WarningBarClosedEvent event)
    {
@@ -909,6 +929,7 @@ public class ShortcutManager implements NativePreviewHandler,
    private final List<Pair<KeySequence, AppCommandBinding>> defaultBindings_;
    private boolean reportShortcutBinding_ = false;
    private boolean reportedPending_ = false;
+   private boolean dispatchingKeyRepeat_ = false;
 
    // Injected ----
    private UserCommandManager userCommands_;

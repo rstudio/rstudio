@@ -63,6 +63,7 @@ public class Console
    {
       void bringToFront();
       void focus();
+      boolean isInputFocused();
       void ensureCursorVisible();
       IsWidget getConsoleInterruptButton();
       IsWidget getConsoleClearButton();
@@ -254,6 +255,15 @@ public class Console
           pSourceColumnManager_.get().isScriptEditorFocused())
       {
          commands_.activateTerminal().execute();
+         return;
+      }
+
+      PaneManager paneManager = pPaneManager_.get();
+      if (paneManager.minimizeFromFocusShortcut(
+            commands_.activateConsole(),
+            paneManager.getConsoleLogicalWindow(),
+            view_.isInputFocused()))
+      {
          return;
       }
 

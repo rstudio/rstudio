@@ -294,6 +294,24 @@ public class VisualMode implements VisualModeEditorSync,
    {
       return view_.editorContainer().isWidgetActive(panmirror_);
    }
+
+   // Whether focus is in the document's editing root (ProseMirror's
+   // contenteditable), code chunks included; the outline and find UI are
+   // outside it.
+   public boolean isContentFocused()
+   {
+      Element focused = DomUtils.getActiveElement();
+      if (panmirror_ == null || focused == null)
+         return false;
+
+      for (Element root : DomUtils.getElementsByClassName(panmirror_.getElement(), "ProseMirror"))
+      {
+         if (root.isOrHasChild(focused))
+            return true;
+      }
+
+      return false;
+   }
    
    public void activate(ScheduledCommand completed)
    {

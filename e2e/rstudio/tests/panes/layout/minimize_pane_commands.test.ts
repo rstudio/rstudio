@@ -9,6 +9,8 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 import { documentCloseAllNoSave, executeCommand, getPref, isCommandChecked, setPref } from '@utils/commands';
 import { expectHoldsFor } from '@utils/expect-holds';
 import { focusConsole } from '@pages/console_pane.page';
+import { ConsolePaneActions } from '@actions/console_pane.actions';
+import { SourcePaneActions } from '@actions/source_pane.actions';
 import type { Locator, Page } from 'playwright';
 
 const SOURCE_PANE = '#rstudio_Source_pane';
@@ -45,6 +47,18 @@ async function expectMinimized(page: Page, quadrant: Quadrant): Promise<void> {
 
 async function hasFocusWithin(page: Page, pane: string): Promise<boolean> {
   return page.locator(pane).evaluate(el => el.contains(document.activeElement));
+}
+
+async function isEditorFocused(page: Page): Promise<boolean> {
+  return page.locator(SOURCE_PANE).evaluate(el => {
+    const focused = document.activeElement;
+    return focused !== null && el.contains(focused) && focused.classList.contains('ace_text-input');
+  });
+}
+
+async function focusEditor(page: Page): Promise<void> {
+  await executeCommand(page, 'activateSource');
+  await expect.poll(() => isEditorFocused(page), { message: 'precondition: focus in the editor' }).toBe(true);
 }
 
 async function expectOpen(page: Page, quadrant: Quadrant): Promise<void> {
@@ -186,5 +200,127 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
         expect(await minimizedRegion(page, SOURCE).isVisible(), `Source minimized after ${quadrant.command}`).toBe(false);
       });
     }
+  });
+
+  // focus_shortcut_minimizes_pane: a pane's own shortcut, pressed while focus
+  // is already where it puts focus, minimizes the pane. These tests press the
+  // keys, since running the command any other way doesn't count.
+  test('by default, Ctrl+2 in the Console leaves it open', async ({ rstudioPage: page }) => {
+    await focusConsole(page);
+
+    await page.keyboard.press('Control+2');
+    await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+      expect(await minimizedRegion(page, CONSOLE).isVisible(), 'Console minimized').toBe(false);
+      expect(await hasFocusWithin(page, CONSOLE_PANE), 'focus in the Console').toBe(true);
+    });
+  });
+
+  test.describe('with focus_shortcut_minimizes_pane on', () => {
+    let fixtureValue: boolean;
+
+    test.beforeEach(async ({ rstudioPage: page }) => {
+      fixtureValue = await getPref(page, 'focus_shortcut_minimizes_pane') as boolean;
+      await setPref(page, 'focus_shortcut_minimizes_pane', true);
+    });
+
+    test.afterEach(async ({ rstudioPage: page }) => {
+      await setPref(page, 'focus_shortcut_minimizes_pane', fixtureValue);
+    });
+
+    test('Ctrl+2 in the Console minimizes it, and Ctrl+2 again brings it back', async ({ rstudioPage: page }) => {
+      await focusConsole(page);
+
+      await page.keyboard.press('Control+2');
+      await expectMinimized(page, CONSOLE);
+      await expect.poll(() => hasFocusWithin(page, SOURCE_PANE), { message: 'focus should move to Source' }).toBe(true);
+
+      await page.keyboard.press('Control+2');
+      await expectOpen(page, CONSOLE);
+      await expect.poll(() => hasFocusWithin(page, CONSOLE_PANE), { message: 'focus should be in the Console' }).toBe(true);
+    });
+
+    test('Ctrl+2 from Source moves focus to the Console and leaves it open', async ({ rstudioPage: page }) => {
+      await focusEditor(page);
+
+      await page.keyboard.press('Control+2');
+      await expect.poll(() => hasFocusWithin(page, CONSOLE_PANE)).toBe(true);
+      await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+        expect(await minimizedRegion(page, CONSOLE).isVisible(), 'Console minimized').toBe(false);
+      });
+    });
+
+    test('Ctrl+1 in the editor minimizes Source', async ({ rstudioPage: page }) => {
+      await focusEditor(page);
+
+      await page.keyboard.press('Control+1');
+      await expectMinimized(page, SOURCE);
+      await expect.poll(() => hasFocusWithin(page, CONSOLE_PANE), { message: 'focus should move to the Console' }).toBe(true);
+    });
+
+    // The find bar is in the Source pane, but Ctrl+1 is how people get from it
+    // back to the text.
+    test('Ctrl+1 in the find bar returns to the editor and leaves Source open', async ({ rstudioPage: page }) => {
+      await focusEditor(page);
+      await executeCommand(page, 'findReplace');
+      const findInput = page.locator(SOURCE_PANE).getByRole('textbox', { name: 'Find', exact: true });
+      await expect(findInput).toBeFocused();
+
+      await page.keyboard.press('Control+1');
+      await expect.poll(() => isEditorFocused(page), { message: 'focus should return to the editor' }).toBe(true);
+      await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+        expect(await minimizedRegion(page, SOURCE).isVisible(), 'Source minimized').toBe(false);
+      });
+    });
+
+    test('Ctrl+1 in the visual editor minimizes Source', async ({ rstudioPage: page }) => {
+      const sourceActions = new SourcePaneActions(page, new ConsolePaneActions(page));
+      await sourceActions.newDocument('newMarkdownDoc');
+      await sourceActions.ensureVisualMode();
+      const content = page.locator(`${SOURCE_PANE} .ProseMirror`).first();
+      await content.click();
+      await expect.poll(
+        () => content.evaluate(el => el.contains(document.activeElement)),
+        { message: 'precondition: focus in the visual editor' },
+      ).toBe(true);
+
+      await page.keyboard.press('Control+1');
+      await expectMinimized(page, SOURCE);
+    });
+
+    // Show History puts focus in the History tab, so a second press finds it
+    // there.
+    test('Ctrl+4 pressed twice minimizes the pane holding History', async ({ rstudioPage: page }) => {
+      await page.keyboard.press('Control+4');
+      await expect.poll(() => hasFocusWithin(page, TABSET1_PANE), { message: 'precondition: focus in History' }).toBe(true);
+
+      await page.keyboard.press('Control+4');
+      await expectMinimized(page, TABSET1);
+    });
+
+    // Each repeat of a held key would otherwise toggle the pane again.
+    test('holding Ctrl+2 in the Console minimizes it once', async ({ rstudioPage: page }) => {
+      await focusConsole(page);
+
+      await page.keyboard.down('Control');
+      for (let i = 0; i < 4; i++)
+        await page.keyboard.down('2');
+      await page.keyboard.up('2');
+      await page.keyboard.up('Control');
+
+      await expectMinimized(page, CONSOLE);
+      await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+        expect(await minimizedRegion(page, CONSOLE).isVisible(), 'Console minimized').toBe(true);
+      });
+    });
+
+    // Code that runs the command wants the Console shown, wherever focus is.
+    test('running Move Focus to Console from code leaves the Console open', async ({ rstudioPage: page }) => {
+      await focusConsole(page);
+
+      await executeCommand(page, 'activateConsole');
+      await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+        expect(await minimizedRegion(page, CONSOLE).isVisible(), 'Console minimized').toBe(false);
+      });
+    });
   });
 });
