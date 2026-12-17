@@ -37,8 +37,9 @@ var macroStatements = [
    "macro", "mend", "put", "return", "then", "to", "by", "until", "while"
 ];
 
-var dataStatements = ["datalines", "cards", "lines"];
+var dataStatements = ["datalines", "cards", "lines", "parmcards"];
 var binary = "and|or|in|eq|ne|lt|le|gt|ge";
+var datasetOptions = "in|keep|drop|rename|where|firstobs|obs";
 
 exports.keywords = statements.concat(
    ["if", "then", "else", "when", "otherwise", "to", "until", "while", "of",
@@ -84,9 +85,11 @@ var SasHighlightRules = function() {
 
    // Ace applies caseInsensitive to the whole state.
    var name = "[a-z_][a-z0-9_]*";
-   var negation = { token : "keyword.operator", regex : "not\\b|[~^](?!=)" };
+   // SAS also spells NOT as U+00AC, OR as ! or U+00A6, and concatenation
+   // as !! or two U+00A6.
+   var negation = { token : "keyword.operator", regex : "not\\b|[~^\\u00ac](?!=)" };
    var operator = "(?:" + binary + ")\\b|" +
-                  "\\*\\*|\\|\\||[<>~=^]=?|[-+*/|:$]|&(?![&a-z_])";
+                  "\\*\\*|\\|\\||!!|\\u00a6\\u00a6|[<>~=^\\u00ac]=?|[-+*/|!\\u00a6:$]|&(?![&a-z_])";
    var macroStatement = "%(?:" + macroStatements.join("|") + ")\\b";
 
    // Keep statement heads distinct from options such as DATA= and END=,
@@ -342,11 +345,12 @@ var SasHighlightRules = function() {
          token : "punctuation.operator",
          regex : "\\.(?=[&'\"])"
       }, {
+         // A character format can be only a width, as in $10.
          token : "support.type",
-         regex : "\\$?" + name + "\\.\\d*(?![\\w&'\"])"
+         regex : "(?:\\$\\d+|\\$?" + name + ")\\.\\d*(?![\\w&'\"])"
       }, {
          token : "keyword",
-         regex : "(?:data|out|in|keep|drop|rename|where|firstobs|obs|end)(?=\\s*=)"
+         regex : "(?:data|out|end|" + datasetOptions + ")(?=\\s*=)"
       }, {
          token : "keyword",
          regex : "(?:to|by|until|while|of)\\b"
@@ -357,11 +361,15 @@ var SasHighlightRules = function() {
          regex : operator,
          push  : "afterOperator"
       }, {
+         token : "constant.language",
+         regex : "_(?:n|error|null|all|numeric|character|temporary)_\\b"
+      }, {
+         // Unlike a function call, a data set's options begin with a name and '='.
+         token : "identifier",
+         regex : name + "(?=\\s*\\(\\s*(?:" + datasetOptions + ")\\s*=)"
+      }, {
          token : "support.function",
          regex : name + "(?=\\s*\\()"
-      }, {
-         token : "constant.language",
-         regex : "_(?:n|error|null|all|numeric|character)_\\b"
       }, {
          token : "identifier",
          regex : name

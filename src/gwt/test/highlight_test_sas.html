@@ -48,7 +48,22 @@
    check("set work.x(keep=height); format height best12.2 name $char8.;", {
       "x": "identifier", "keep": "keyword", "best12.2": "support.type", "$char8.": "support.type"
    });
-   check("merge a(in=left) b(IN = right);", { "in": "keyword", "IN": "keyword" });
+   check("input @1 name $10. @12 age 3.;", { "$10.": "support.type", "3.": "constant.numeric" });
+   check("input name $ 1-10;", { "$": "keyword.operator", "1": "constant.numeric" });
+   check("merge a(in=left) b (IN = right);", {
+      "a": "identifier", "in": "keyword", "b": "identifier", "IN": "keyword"
+   });
+   check("proc sort data=a(obs=5) out=b(keep=x);", { "a": "identifier", "b": "identifier" });
+   check("set c(where=(substr(x, 1, 1) = 'A'));", { "c": "identifier", "substr": "support.function" });
+   check("x = ifn(flag=1, 2, 3);", { "ifn": "support.function" });
+   check("array s{3} _temporary_ (1 2 3);", { "_temporary_": "constant.language" });
+   check("v = a !! b; w = a ! b; t = a \u00a6\u00a6 b; u = a \u00a6 b;", {
+      "!!": "keyword.operator", "!": "keyword.operator",
+      "\u00a6\u00a6": "keyword.operator", "\u00a6": "keyword.operator"
+   });
+   check("if \u00acx and y \u00ac= 1 then output;", {
+      "\u00ac": "keyword.operator", "\u00ac=": "keyword.operator", "output": "keyword"
+   });
    check("proc print data=ne.x;", { "ne": "identifier", "x": "identifier" });
    check("if _N_ = 1 then output; else if missing(x) then delete;", {
       "_N_": "constant.language", "output": "keyword", "else": "keyword",
@@ -89,6 +104,8 @@
    check("x = 2 /* ;\n */ * 3;", { " */": "comment", "*": "keyword.operator" });
    check("input name $; datalines;\nO'Brien", { "O'Brien": "string" });
    check("cards;\n'abc\n;\nrun;", { "run": "keyword" });
+   check("parmcards;\nit's\n;\nrun;", { "run": "keyword" });
+   check("PARMCARDS4;\nit's\n;\n;;;;\nrun;", { "run": "keyword" });
    check("DATA sample; DATALINES4;\na;b\nrun;", { "run;": "string" });
    check("lines4;\n/*\n;;;;\nrun;", { "run": "keyword" });
    check("datalines /* names */;\nO'Brien\n;\nrun;", { "run": "keyword" });
