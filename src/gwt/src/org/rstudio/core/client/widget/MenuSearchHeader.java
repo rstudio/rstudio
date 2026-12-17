@@ -110,9 +110,9 @@ public class MenuSearchHeader
    }
 
    // Names the menu after its button, as in the menu button pattern. A button
-   // whose label shows its current value, like the branch button, gives its
-   // purpose in its title, so that names the menu instead. Owners may assign
-   // the button's id after constructing it, so read it as the menu opens.
+   // with a title names the menu by it, so one that shows its current value,
+   // like the branch button, gives the menu its purpose rather than that value.
+   // Owners may assign the button's id after constructing it, so read it on open.
    private void nameMenuOnOpen()
    {
       menu_.addAttachHandler(event ->

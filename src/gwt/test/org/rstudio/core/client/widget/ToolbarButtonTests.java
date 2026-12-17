@@ -143,6 +143,34 @@ public class ToolbarButtonTests extends GWTTestCase
       assertNoAriaLabel(button);
    }
 
+   public void testHidingWithNoTextKeepsTheLabelToRestore()
+   {
+      ToolbarButton button = button("List", "Change view");
+
+      button.setText(false, "");
+      assertEquals("List", button.getText());
+      assertEquals("Change view", ariaLabel(button));
+
+      button.setText(true, button.getText());
+      assertEquals("List", button.getText());
+      assertNoAriaLabel(button);
+   }
+
+   // ToolbarPopupMenuButton's setText records a value instead of showing it,
+   // and both setText forms must reach that override.
+   public void testPopupMenuButtonRecordsTextSetAsVisible()
+   {
+      ToolbarPopupMenuButton button = new ToolbarPopupMenuButton("Sort by", false);
+      String[] changed = { null };
+      button.addValueChangeHandler(event -> changed[0] = event.getValue());
+
+      button.setText(true, "date");
+
+      assertEquals("date", changed[0]);
+      assertFalse("shows no label", button.hasLabel());
+      assertEquals("Sort by", ariaLabel(button));
+   }
+
    public void testPopupMenuButtonIsNamedByItsTitle()
    {
       // ToolbarPopupMenuButton overrides setText to show no label.

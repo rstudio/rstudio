@@ -278,20 +278,24 @@ public class ToolbarButton extends FocusWidget
       ClassIds.assignClassId(getElement(), displayClassId_);
    }
 
+   // Both cases go through setText(String), which subclasses may override.
    public void setText(boolean visible, String text)
    {
-      hiddenLabel_ = visible ? null : text;
-      showLabel(visible ? text : "");
+      if (visible)
+      {
+         setText(text);
+         return;
+      }
+
+      // setText(String) forgets any hidden label, so record this one after it
+      setText("");
+      hiddenLabel_ = StringUtil.isNullOrEmpty(text) ? null : text;
+      updateAriaLabel();
    }
 
    public void setText(String label)
    {
       hiddenLabel_ = null;
-      showLabel(label);
-   }
-
-   private void showLabel(String label)
-   {
       if (!StringUtil.isNullOrEmpty(label))
       {
          label_.setInnerText(label);
