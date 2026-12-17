@@ -6,7 +6,22 @@
 // document, so every test starts with all four quadrants open.
 
 import { test, expect } from '@fixtures/rstudio.fixture';
-import { documentCloseAllNoSave, executeCommand, getPref, isCommandChecked, resetSourcePaneState, setPref } from '@utils/commands';
+import {
+  dismissAllModals,
+  documentCloseAllNoSave,
+  executeCommand,
+  getPref,
+  isCommandChecked,
+  resetSourcePaneState,
+  setPref,
+} from '@utils/commands';
+import {
+  ACCESSIBILITY_PANEL,
+  ACCESSIBILITY_TAB,
+  GLOBAL_OPTIONS_DIALOG,
+  OPTIONS_OK,
+  openGlobalOptions,
+} from '@pages/global_options.page';
 import { writeAndOpenFile } from '@utils/files';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { SOURCE_WINDOW_URL, closeSourceWindows } from '@utils/source-windows';
@@ -219,6 +234,27 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
       expect(await minimizedRegion(page, CONSOLE).isVisible(), 'Console minimized').toBe(false);
       expect(await hasFocusWithin(page, CONSOLE_PANE), 'focus in the Console').toBe(true);
     });
+  });
+
+  test('the Keyboard section of the Accessibility options turns the setting on', async ({ rstudioPage: page }) => {
+    const fixtureValue = await getPref(page, 'focus_shortcut_minimizes_pane') as boolean;
+    try {
+      await setPref(page, 'focus_shortcut_minimizes_pane', false);
+      await openGlobalOptions(page);
+      await page.locator(ACCESSIBILITY_TAB).click();
+      const panel = page.locator(ACCESSIBILITY_PANEL);
+      await expect(panel.getByText('Keyboard', { exact: true })).toBeVisible();
+      const checkbox = panel.getByRole('checkbox', { name: "Pressing a pane's shortcut again minimizes the pane" });
+      await expect(checkbox).not.toBeChecked();
+
+      await checkbox.check();
+      await page.locator(OPTIONS_OK).click();
+      await expect(page.locator(GLOBAL_OPTIONS_DIALOG)).toHaveCount(0);
+      await expect.poll(() => getPref(page, 'focus_shortcut_minimizes_pane')).toBe(true);
+    } finally {
+      await dismissAllModals(page);
+      await setPref(page, 'focus_shortcut_minimizes_pane', fixtureValue);
+    }
   });
 
   // A popped-out document's window has no panes. Ctrl+1 there must not reach

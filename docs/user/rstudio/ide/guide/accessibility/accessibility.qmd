@@ -85,7 +85,7 @@ The keyboard shortcut for zooming a pane is often the same as for moving to the 
 
 For mouse users, there are also widgets in the upper-right corner of each quadrant which can be used to maximize and minimize that particular quadrant. Keyboard users can do the same with the Toggle Maximize and Toggle Minimize commands for each quadrant, such as Toggle Minimize Console Pane. They have no keyboard shortcuts by default; assign them in Tools / Modify Keyboard Shortcuts, and press the same shortcut again to restore the quadrant.
 
-A pane's own shortcut can also minimize it. Turn on the setting *Pressing a pane's shortcut again minimizes the pane* in the Command Palette (Tools / Show Command Palette). Then, while you type in the Console, Ctrl+2 minimizes the Console and moves focus to the Source pane, and Ctrl+2 again brings the Console back. Ctrl+1 works the same way in a document's editor, though not in its find bar or in an editor split into two views, where it still moves between them. Ctrl+3 to Ctrl+9, which show tabs such as Help and History, minimize the tab's pane when focus is already in that tab.
+A pane's own shortcut can also minimize it. Check **Tools** > **Global Options** > **Accessibility** > **Pressing a pane's shortcut again minimizes the pane**. Then, while you type in the Console, Ctrl+2 minimizes the Console and moves focus to the Source pane, and Ctrl+2 again brings the Console back. Ctrl+1 works the same way in a document's editor, though not in its find bar or in an editor split into two views, where it still moves between them. Ctrl+3 to Ctrl+9, which show tabs such as Help and History, minimize the tab's pane when focus is already in that tab.
 
 Another strategy to employ is zooming a single column of the user interface. For example, in the default layout the Source Editor is in the top-left (assuming you have some files open) and the Console is below it. If you then use View / Panes / Zoom Left / Center Column, those two panes will expand to fill the entire main window.
 
@@ -97,7 +97,7 @@ The Source and Console quadrants are currently fixed in terms of what tab-types 
 
 ## Accessibility options
 
-The Global Options dialog contains a section dedicated to accessibility options. The option for reducing motion in the user interface was mentioned earlier in this article. The Tab Key Always Moves Focus option makes the Tab key move focus to the next element, even in a text editing control, instead of inserting a tab. The rest of the options are specific to screen reader usage, and are discussed in the [section on RStudio Screen Reader support](screen-reader.html).
+The Global Options dialog contains a section dedicated to accessibility options. The option for reducing motion in the user interface was mentioned earlier in this article. Under Keyboard, the Tab Key Always Moves Focus option makes the Tab key move focus to the next element, even in a text editing control, instead of inserting a tab, and the option for minimizing a pane with its own shortcut was described above. The rest of the options are specific to screen reader usage, and are discussed in the [section on RStudio Screen Reader support](screen-reader.html).
 
 ## Resources
 
