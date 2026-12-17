@@ -2170,9 +2170,10 @@ public class PaneManager
    }
 
    /**
-    * Minimize a quadrant, or restore it when it is already minimized, as the
-    * Minimize and Restore buttons on its frame do (LogicalWindow maps MINIMIZE
-    * on MINIMIZE to NORMAL).
+    * Minimize a quadrant, or restore it when it is already minimized, through
+    * whichever frame is on screen, as its Minimize and Restore buttons do
+    * (LogicalWindow maps MINIMIZE on MINIMIZE to NORMAL). The minimized frame's
+    * handlers move focus off the strip as it hides (hookMinimizedFocus).
     *
     * A zoom hides those buttons, and a state change fired at the zoomed pane or
     * at the sibling the zoom hid leaves the zoom bookkeeping behind (#18444),
@@ -2190,7 +2191,7 @@ public class PaneManager
          if (state == WindowState.HIDE || state == WindowState.EXCLUSIVE)
             return;
 
-         window.onWindowStateChange(new WindowStateChangeEvent(WindowState.MINIMIZE));
+         window.getActiveWidget().fireEvent(new WindowStateChangeEvent(WindowState.MINIMIZE));
       });
    }
 

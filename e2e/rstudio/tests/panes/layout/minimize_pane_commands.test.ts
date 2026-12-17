@@ -80,7 +80,9 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
         await setPref(page, 'reduced_motion', fixtureReducedMotion);
       });
 
-      for (const quadrant of [CONSOLE, TABSET2]) {
+      // The zoomed pane, the sibling the zoom hid, and a pane in the column
+      // the zoom collapsed.
+      for (const quadrant of [CONSOLE, SOURCE, TABSET2]) {
         test(`${quadrant.command} ends a Console zoom, then minimizes ${quadrant.name}`, async ({ rstudioPage: page }) => {
           await executeCommand(page, 'layoutZoomConsole');
           await expect(page.locator(TABSET1_PANE)).toBeHidden();
@@ -96,6 +98,23 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
             await expect(page.locator(pane), `${pane} after the zoom ends`).toBeVisible();
         });
       }
+
+      // Restoring hides the minimized strip, and with it a focused tab there,
+      // so focus has to move into the pane rather than drop to the page body.
+      test('restoring from a focused minimized strip moves focus into the pane', async ({ rstudioPage: page }) => {
+        await executeCommand(page, TABSET1.command);
+        const region = minimizedRegion(page, TABSET1);
+        const selectedTab = region.getByRole('tab', { selected: true });
+        await selectedTab.focus();
+        await expect(selectedTab).toBeFocused();
+
+        await executeCommand(page, TABSET1.command);
+        await expectOpen(page, TABSET1);
+        await expect.poll(
+          () => page.locator(TABSET1_PANE).evaluate(el => el.contains(document.activeElement)),
+          { message: 'focus should be in the restored TabSet1' },
+        ).toBe(true);
+      });
     });
   }
 
