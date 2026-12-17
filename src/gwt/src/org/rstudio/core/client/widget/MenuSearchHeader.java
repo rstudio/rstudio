@@ -109,8 +109,10 @@ public class MenuSearchHeader
       menu_.setWidget(panel);
    }
 
-   // Names the menu after its button, as in the menu button pattern. Owners may
-   // assign the button's id after constructing it, so read it as the menu opens.
+   // Names the menu after its button, as in the menu button pattern. A button
+   // whose label shows its current value, like the branch button, gives its
+   // purpose in its title, so that names the menu instead. Owners may assign
+   // the button's id after constructing it, so read it as the menu opens.
    private void nameMenuOnOpen()
    {
       menu_.addAttachHandler(event ->
@@ -118,11 +120,20 @@ public class MenuSearchHeader
          if (!event.isAttached())
             return;
 
+         Element menuEl = menu_.getMenuBarElement();
+         String title = button_.getTitle();
+         if (!StringUtil.isNullOrEmpty(title))
+         {
+            Roles.getMenuRole().removeAriaLabelledbyProperty(menuEl);
+            Roles.getMenuRole().setAriaLabelProperty(menuEl, title);
+            return;
+         }
+
+         Roles.getMenuRole().removeAriaLabelProperty(menuEl);
          Element buttonEl = button_.getElement();
          if (StringUtil.isNullOrEmpty(buttonEl.getId()))
             buttonEl.setId(DOM.createUniqueId());
-         Roles.getMenuRole().setAriaLabelledbyProperty(menu_.getMenuBarElement(),
-               Id.of(buttonEl));
+         Roles.getMenuRole().setAriaLabelledbyProperty(menuEl, Id.of(buttonEl));
       });
    }
 

@@ -280,16 +280,8 @@ public class ToolbarButton extends FocusWidget
 
    public void setText(boolean visible, String text)
    {
-      if (visible)
-      {
-         setText(text);
-         Roles.getButtonRole().setAriaLabelProperty(getElement(), "");
-      }
-      else
-      {
-         setText("");
-         Roles.getButtonRole().setAriaLabelProperty(getElement(), text);
-      }
+      hiddenLabel_ = visible ? null : text;
+      setText(visible ? text : "");
    }
 
    public void setText(String label)
@@ -305,6 +297,7 @@ public class ToolbarButton extends FocusWidget
          label_.getStyle().setDisplay(Display.NONE);
          addStyleName(styles_.noLabel());
       }
+      updateAriaLabel();
    }
 
    public boolean hasLabel()
@@ -333,8 +326,22 @@ public class ToolbarButton extends FocusWidget
    public void setTitle(String title)
    {
       super.setTitle(title);
-      if (!StringUtil.isNullOrEmpty(title))
-         Roles.getButtonRole().setAriaLabelProperty(getElement(), title);
+      updateAriaLabel();
+   }
+
+   // A visible label must be the button's name (WCAG 2.5.3 Label in Name), so
+   // only a button without one gets an aria-label. The title stays as the
+   // accessible description either way.
+   private void updateAriaLabel()
+   {
+      String name = hasLabel() ? null
+                  : !StringUtil.isNullOrEmpty(hiddenLabel_) ? hiddenLabel_
+                  : getTitle();
+
+      if (StringUtil.isNullOrEmpty(name))
+         Roles.getButtonRole().removeAriaLabelProperty(getElement());
+      else
+         Roles.getButtonRole().setAriaLabelProperty(getElement(), name);
    }
 
    /**
@@ -349,6 +356,10 @@ public class ToolbarButton extends FocusWidget
    // Class name displayed by Help / Diagnostics / Show DOM Elements command. A default value is
    // set in the constructor, but this can be updated to be more specific.
    private String displayClassId_;
+
+   // Label text hidden by setText(false, text), which names the button instead
+   // of its title.
+   private String hiddenLabel_;
 
    private boolean down_;
    
