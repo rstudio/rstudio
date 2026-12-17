@@ -4044,6 +4044,18 @@ See `/src/gwt/tools/i18n-helpers/README.md`.
    <cmd id="maximizeTabSet2"
         label="Toggle Maximize Tab Group Two"/>
 
+   <cmd id="minimizeConsole"
+        label="Toggle Minimize Console Pane"/>
+
+   <cmd id="minimizeSource"
+        label="Toggle Minimize Source Pane"/>
+
+   <cmd id="minimizeTabSet1"
+        label="Toggle Minimize Tab Group One"/>
+
+   <cmd id="minimizeTabSet2"
+        label="Toggle Minimize Tab Group Two"/>
+
    <cmd id="debugBreakpoint"
         label="Toggle Breakpoint on Current Line"
         menuLabel="Toggle _Breakpoint"

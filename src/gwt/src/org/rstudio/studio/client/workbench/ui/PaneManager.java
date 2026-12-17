@@ -29,6 +29,7 @@ import org.rstudio.core.client.a11y.A11y;
 import org.rstudio.core.client.command.AppCommand;
 import org.rstudio.core.client.command.CommandBinder;
 import org.rstudio.core.client.command.Handler;
+import org.rstudio.core.client.command.ShortcutManager;
 import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.events.EnsureVisibleEvent;
 import org.rstudio.core.client.events.ManageLayoutCommandsEvent;
@@ -824,13 +825,29 @@ public class PaneManager
     * tracked: endZoomIfActive still hunts down MAXIMIZE-state quadrants and
     * restores them, while this is a strict no-op.
     */
+   private boolean isZoomTracked()
+   {
+      return maximizedWindow_ != null || maximizedTab_ != null || widgetSizePriorToZoom_ >= 0;
+   }
+
    private void endZoomBeforeRelayout()
    {
-      if (maximizedWindow_ != null ||
-          maximizedTab_ != null ||
-          widgetSizePriorToZoom_ >= 0)
+      endZoomBeforeRelayout(null);
+   }
+
+   /**
+    * As endZoomBeforeRelayout(), then run onComplete: once the restored layout
+    * has settled, or at once when no zoom is tracked.
+    */
+   private void endZoomBeforeRelayout(Command onComplete)
+   {
+      if (isZoomTracked())
       {
-         restoreLayout();
+         restoreLayout(onComplete);
+      }
+      else if (onComplete != null)
+      {
+         onComplete.execute();
       }
    }
 
@@ -2130,6 +2147,136 @@ public class PaneManager
       // acts as a toggle (maximize/restore)
       LogicalWindow tabSet2 = panesByName_.get(UserPrefsAccessor.Panes.QUADRANTS_TABSET2);
       tabSet2.onWindowStateChange(new WindowStateChangeEvent(WindowState.MAXIMIZE));
+   }
+
+   @Handler
+   public void onMinimizeConsole()
+   {
+      toggleMinimized(getConsoleLogicalWindow());
+   }
+
+   @Handler
+   public void onMinimizeSource()
+   {
+      toggleMinimized(getSourceLogicalWindow());
+   }
+
+   @Handler
+   public void onMinimizeTabSet1()
+   {
+      toggleMinimized(panesByName_.get(UserPrefsAccessor.Panes.QUADRANTS_TABSET1));
+   }
+
+   @Handler
+   public void onMinimizeTabSet2()
+   {
+      toggleMinimized(panesByName_.get(UserPrefsAccessor.Panes.QUADRANTS_TABSET2));
+   }
+
+   /**
+    * Minimize a quadrant, or restore it when it is already minimized, through
+    * whichever frame is on screen, as its Minimize and Restore buttons do
+    * (LogicalWindow maps MINIMIZE on MINIMIZE to NORMAL).
+    *
+    * Focus stays where it is unless the frame that hides held it. A restored
+    * pane takes it from its strip through hookMinimizedFocus; a minimized one
+    * hands it to the sibling that expands. AnimationHelper's own focus change
+    * is skipped: it would take focus from elsewhere, and reaches only panes
+    * that implement CanFocus.
+    *
+    * A zoom hides the frame buttons, and a state change fired at the zoomed
+    * pane or at the sibling the zoom hid leaves the zoom bookkeeping behind
+    * (#18444), so the zoom ends first.
+    */
+   private void toggleMinimized(final LogicalWindow window)
+   {
+      endZoomBeforeRelayout(() ->
+      {
+         // With no zoom, these states mean the Source quadrant has no
+         // documents: it is HIDE and the Console EXCLUSIVE. Neither frame shows
+         // Minimize then, and minimizing the Console would raise the empty
+         // Source pane in its place.
+         WindowState state = window.getState();
+         if (state == WindowState.HIDE || state == WindowState.EXCLUSIVE)
+            return;
+
+         Widget frame = window.getActiveWidget();
+         boolean frameHadFocus = DomUtils.contains(frame.getElement(), DomUtils.getActiveElement());
+
+         frame.fireEvent(new WindowStateChangeEvent(WindowState.MINIMIZE, true));
+
+         if (frameHadFocus && window.getState() == WindowState.MINIMIZE)
+            focusPane(getQuadrantSibling(window));
+      });
+   }
+
+   /**
+    * With the focus_shortcut_minimizes_pane pref on, a pane's shortcut pressed
+    * while focus is already where it puts focus minimizes the pane, as Toggle
+    * Minimize does. Returns true when the caller should skip its usual
+    * activation: after that press, and on a held key's repeats, which would
+    * otherwise restore the pane and minimize it again in turn.
+    *
+    * @param command The pane's command. Only its shortcut counts: code and
+    *    menus that run the command want the pane shown.
+    * @param window The quadrant to minimize. Anything else, such as the
+    *    sidebar or an additional source column, has no minimized state.
+    * @param focusIsThere Whether focus is already where the command puts it.
+    */
+   public boolean minimizeFromFocusShortcut(AppCommand command,
+                                            LogicalWindow window,
+                                            boolean focusIsThere)
+   {
+      if (!userPrefs_.focusShortcutMinimizesPane().getValue() || !command.getExecutedFromShortcut())
+         return false;
+
+      if (ShortcutManager.INSTANCE.isDispatchingKeyRepeat())
+         return true;
+
+      if (!focusIsThere || !panes_.contains(window))
+         return false;
+
+      // A quadrant toggleMinimized() leaves alone, with no zoom to end, keeps
+      // the shortcut's usual activation.
+      WindowState state = window.getState();
+      if (!isZoomTracked() && (state == WindowState.HIDE || state == WindowState.EXCLUSIVE))
+         return false;
+
+      toggleMinimized(window);
+      return true;
+   }
+
+   /**
+    * minimizeFromFocusShortcut() for a tab's Show command, which leaves focus
+    * where it is (Help and History move it into the tab): focus is there when
+    * it is anywhere in the tab.
+    */
+   public boolean minimizeTabFromFocusShortcut(AppCommand command, Tab tab)
+   {
+      WorkbenchTabPanel panel = getOwnerTabPanel(tab);
+      WorkbenchTab wbTab = getTab(tab);
+      if (panel == null || wbTab == null)
+         return false;
+
+      boolean focusIsThere =
+            panel.getSelectedIndex() >= 0 &&
+            panel.getSelectedTab() == wbTab &&
+            DomUtils.contains(wbTab.asWidget().getElement(), DomUtils.getActiveElement());
+
+      return minimizeFromFocusShortcut(command, panel.getParentWindow(), focusIsThere);
+   }
+
+   /**
+    * The other quadrant in the same column: createSplitWindow pairs panes_ 0
+    * and 1 in center_, and 2 and 3 in right_.
+    */
+   private LogicalWindow getQuadrantSibling(LogicalWindow window)
+   {
+      int index = panes_.indexOf(window);
+      if (index < 0)
+         return null;
+
+      return panes_.get(index % 2 == 0 ? index + 1 : index - 1);
    }
 
    private ArrayList<LogicalWindow> createPanes(PaneConfig config)

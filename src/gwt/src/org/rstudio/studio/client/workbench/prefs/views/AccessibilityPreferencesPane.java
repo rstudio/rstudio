@@ -67,12 +67,17 @@ public class AccessibilityPreferencesPane extends PreferencesPane
       assistiveTools.add(constants_.maxOutputLabel(), maxOutput_);
       generalPanel.add(assistiveTools.get());
 
+      Label keyboardLabel = headerLabel(constants_.keyboardLabel());
+      generalPanel.add(keyboardLabel);
+      keyboardLabel.getElement().getStyle().setMarginTop(8, Style.Unit.PX);
+      chkTabMovesFocus_ = new CheckBox(constants_.chkTabMovesFocusLabel());
+      generalPanel.add(lessSpaced(chkTabMovesFocus_));
+      generalPanel.add(checkboxPref(prefs.focusShortcutMinimizesPane()));
+
       Label displayLabel = headerLabel(constants_.displayLabel());
       generalPanel.add(displayLabel);
       displayLabel.getElement().getStyle().setMarginTop(8, Style.Unit.PX);
       generalPanel.add(checkboxPref(constants_.reducedMotionLabel(), prefs.reducedMotion()));
-      chkTabMovesFocus_ = new CheckBox(constants_.chkTabMovesFocusLabel());
-      generalPanel.add(lessSpaced(chkTabMovesFocus_));
       generalPanel.add(checkboxPref(constants_.generalPanelLabel(), prefs.showPanelFocusRectangle()));
 
       HelpLink helpLink = new HelpLink(constants_.helpLinkLabel(), "rstudio_a11y", false);
