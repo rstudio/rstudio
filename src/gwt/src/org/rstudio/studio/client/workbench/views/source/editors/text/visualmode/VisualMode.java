@@ -295,9 +295,9 @@ public class VisualMode implements VisualModeEditorSync,
       return view_.editorContainer().isWidgetActive(panmirror_);
    }
 
-   // Whether focus is in the document's editing root (ProseMirror's
-   // contenteditable), code chunks included; the outline and find UI are
-   // outside it.
+   // Whether focus is in the document's text: ProseMirror's contenteditable
+   // root, or a code chunk's editor inside it. Chunk output and the outline
+   // and find UI don't count.
    public boolean isContentFocused()
    {
       Element focused = DomUtils.getActiveElement();
@@ -306,7 +306,10 @@ public class VisualMode implements VisualModeEditorSync,
 
       for (Element root : DomUtils.getElementsByClassName(panmirror_.getElement(), "ProseMirror"))
       {
-         if (root.isOrHasChild(focused))
+         if (root == focused)
+            return true;
+
+         if (root.isOrHasChild(focused) && focused.hasClassName("ace_text-input"))
             return true;
       }
 

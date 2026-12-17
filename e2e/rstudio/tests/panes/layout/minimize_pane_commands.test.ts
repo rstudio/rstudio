@@ -7,6 +7,7 @@
 
 import { test, expect } from '@fixtures/rstudio.fixture';
 import {
+  clearPref,
   dismissAllModals,
   documentCloseAllNoSave,
   executeCommand,
@@ -253,13 +254,19 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
   // is already where it puts focus, minimizes the pane. These tests press the
   // keys, since running the command any other way doesn't count.
   test('by default, Ctrl+2 in the Console leaves it open', async ({ rstudioPage: page }) => {
-    await focusConsole(page);
+    const fixtureValue = await getPref(page, 'focus_shortcut_minimizes_pane') as boolean;
+    try {
+      await clearPref(page, 'focus_shortcut_minimizes_pane');
+      await focusConsole(page);
 
-    await page.keyboard.press('Control+2');
-    await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
-      expect(await minimizedRegion(page, CONSOLE).isVisible(), 'Console minimized').toBe(false);
-      expect(await hasFocusWithin(page, CONSOLE_PANE), 'focus in the Console').toBe(true);
-    });
+      await page.keyboard.press('Control+2');
+      await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+        expect(await minimizedRegion(page, CONSOLE).isVisible(), 'Console minimized').toBe(false);
+        expect(await hasFocusWithin(page, CONSOLE_PANE), 'focus in the Console').toBe(true);
+      });
+    } finally {
+      await setPref(page, 'focus_shortcut_minimizes_pane', fixtureValue);
+    }
   });
 
   test('the Keyboard section of the Accessibility options turns the setting on', async ({ rstudioPage: page }) => {
@@ -373,6 +380,18 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
         () => content.evaluate(el => el.contains(document.activeElement)),
         { message: 'precondition: focus in the visual editor' },
       ).toBe(true);
+
+      await page.keyboard.press('Control+1');
+      await expectMinimized(page, SOURCE);
+    });
+
+    test('Ctrl+1 in a visual editor code chunk minimizes Source', async ({ rstudioPage: page }) => {
+      const sourceActions = new SourcePaneActions(page, new ConsolePaneActions(page));
+      await writeAndOpenFile(page, sandbox.dir, 'minimize_visual_chunk.Rmd', '---\ntitle: chunk\n---\n\n```{r}\n1 + 1\n```\n');
+      await sourceActions.ensureVisualMode();
+      const chunk = page.locator(`${SOURCE_PANE} .ProseMirror .ace_editor`).first();
+      await chunk.click();
+      await expect(chunk.locator('.ace_text-input')).toBeFocused();
 
       await page.keyboard.press('Control+1');
       await expectMinimized(page, SOURCE);
