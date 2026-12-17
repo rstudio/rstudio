@@ -182,6 +182,16 @@ TEST(RequestTest, ForwardedParameterNamesAreCaseInsensitive)
    EXPECT_EQ("https://example.com/path", req.proxiedUri());
 }
 
+TEST(RequestTest, ForwardedParameterNamesMatchExactly)
+{
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", "x-host=internal.example;x-proto=http;host=example.com;proto=\"https\"");
+
+   EXPECT_EQ("https://example.com/path", req.proxiedUri());
+   EXPECT_TRUE(req.isSecure());
+}
+
 TEST(RequestTest, ForwardedUsesFirstElement)
 {
    Request req;
