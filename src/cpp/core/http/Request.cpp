@@ -104,7 +104,7 @@ std::string firstInList(const std::string& input)
       res = input.substr(0, pos);
    else
       res = input;
-   return res;
+   return string_utils::trimWhitespace(res);
 }
 
 namespace {
@@ -230,6 +230,7 @@ std::string Request::proxiedUri() const
    std::string protocol = forwarded.proto;
    if (protocol.empty())
       protocol = firstInList(headerValue("X-Forwarded-Proto"));
+   protocol = string_utils::toLower(protocol);
    if (protocol.empty())
       protocol = "http";
 

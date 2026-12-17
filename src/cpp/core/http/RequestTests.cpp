@@ -239,10 +239,26 @@ TEST(RequestTest, ForwardedWithoutProtoFallsBackToXForwardedProto)
    Request req;
    initForwardedRequest(&req,
        "localhost:8787", "/path",
-       "", "", "https");
+       "", "", "https , http");
    req.setHeader("Forwarded", "for=192.0.2.60;host=example.com");
 
    EXPECT_EQ("https://example.com/path", req.proxiedUri());
+   EXPECT_TRUE(req.isSecure());
+}
+
+TEST(RequestTest, ForwardedProtoIsCaseInsensitive)
+{
+   Request http;
+   initForwardedRequest(&http, "localhost:8787", "/path");
+   http.setHeader("Forwarded", "host=example.com;proto=\"HTTP\"");
+   EXPECT_EQ("http://example.com/path", http.proxiedUri());
+   EXPECT_FALSE(http.isSecure());
+
+   Request https;
+   initForwardedRequest(&https, "localhost:8787", "/path");
+   https.setHeader("Forwarded", ", host=example.com;proto=\"HTTPS\", proto=http");
+   EXPECT_EQ("https://example.com/path", https.proxiedUri());
+   EXPECT_TRUE(https.isSecure());
 }
 
 TEST(RequestTest, MoveAssignTransfersFields)
