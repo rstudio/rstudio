@@ -30,6 +30,9 @@
 #include <core/http/Response.hpp>
 #include <core/json/JsonRpc.hpp>
 
+#include <monitor/MonitorClient.hpp>
+#include <monitor/events/Event.hpp>
+
 #include <session/SessionModuleContext.hpp>
 
 #include "SessionFiles.hpp"
@@ -744,6 +747,76 @@ TEST(SessionFilesUploadTest, RejectsAFileOverTheSizeLimit)
    ASSERT_TRUE(value.isObject());
    core::json::Object errorJson;
    EXPECT_FALSE(core::json::readObject(value.getObject(), "error", errorJson));
+}
+
+namespace {
+
+// Stands in for the session's monitor client while it is in scope and keeps
+// the events sent to it, so a test can check what an upload reports for the
+// audit log. Puts the session's own client back when it goes out of scope.
+class RecordingMonitorClient : public monitor::Client
+{
+public:
+   RecordingMonitorClient()
+      : monitor::Client(std::string(), std::string(), false),
+        pPrevious_(monitor::setClientForTests(this))
+   {
+   }
+
+   ~RecordingMonitorClient() override
+   {
+      monitor::setClientForTests(pPrevious_);
+   }
+
+   void logMessage(const std::string&, core::log::LogLevel, const std::string&) override {}
+   void sendMetrics(const std::vector<monitor::metrics::Metric>&) override {}
+   void sendMultiMetrics(const std::vector<monitor::metrics::MultiMetric>&) override {}
+   void logConsoleAction(const monitor::audit::ConsoleAction&) override {}
+
+   void logEvent(const monitor::Event& event) override
+   {
+      events.push_back(event);
+   }
+
+   std::vector<monitor::Event> events;
+
+private:
+   monitor::Client* pPrevious_;
+};
+
+} // anonymous namespace
+
+// A completed upload reports a session_file_upload event with the file name,
+// which the monitor writes to the r-sessions audit log. The name is longer
+// than the 32 characters events were once cut to.
+TEST(SessionFilesUploadTest, HandlerReportsAnUploadEventWithTheFullFileName)
+{
+   const std::string fileName = "audit_upload_path_well_over_thirty_two_characters.bin";
+   RecordingMonitorClient monitorClient;
+
+   UploadResult result = upload(formBody({ filePart(kPayload, fileName), targetDirectoryPart() }), {});
+   ASSERT_EQ(0, result.errorCode);
+
+   ASSERT_EQ(1u, monitorClient.events.size());
+   const monitor::Event& event = monitorClient.events.front();
+   EXPECT_EQ(monitor::kSessionScope, event.scope());
+   EXPECT_EQ(kSessionUploadEvent, event.id());
+   EXPECT_EQ(fileName, event.data());
+
+   std::string tmpFilePath;
+   if (!core::json::readObject(result.token, "uploadedTempFile", tmpFilePath))
+      FilePath(tmpFilePath).removeIfExists();
+}
+
+// A rejected upload stores nothing, so it reports no upload event.
+TEST(SessionFilesUploadTest, HandlerReportsNoEventForARejectedUpload)
+{
+   RecordingMonitorClient monitorClient;
+
+   UploadResult result = upload(formBody({ filePart("", ""), targetDirectoryPart() }), {});
+   EXPECT_EQ(static_cast<int>(core::json::errc::ParamInvalid), result.errorCode);
+
+   EXPECT_TRUE(monitorClient.events.empty());
 }
 
 } // namespace tests
