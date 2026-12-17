@@ -85,15 +85,19 @@ async function startFocusLog(page: Page): Promise<void> {
     };
     const start = performance.now();
     const entries: string[] = [];
-    // Compared by element, since a rebuilt list's button reads the same as
-    // the one it replaced.
+    // Compared by element as well as description: a rebuilt list's button
+    // reads the same as the one it replaced, and the window can lose focus
+    // while the element keeps it.
     let last: Element | null | undefined;
+    let lastDescription = '';
     const record = (source: string) => {
       const active = document.activeElement;
-      if (active === last && source === 'poll')
+      const description = describe(active);
+      if (source === 'poll' && active === last && description === lastDescription)
         return;
       last = active;
-      entries.push(`+${Math.round(performance.now() - start)}ms [${source}] ${describe(active)}`);
+      lastDescription = description;
+      entries.push(`+${Math.round(performance.now() - start)}ms [${source}] ${description}`);
     };
     const onFocusIn = () => record('focusin');
     document.addEventListener('focusin', onFocusIn, true);
