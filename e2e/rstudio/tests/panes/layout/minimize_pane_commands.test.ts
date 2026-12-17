@@ -8,6 +8,7 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { documentCloseAllNoSave, executeCommand, getPref, isCommandChecked, setPref } from '@utils/commands';
 import { expectHoldsFor } from '@utils/expect-holds';
+import { focusConsole } from '@pages/console_pane.page';
 import type { Locator, Page } from 'playwright';
 
 const SOURCE_PANE = '#rstudio_Source_pane';
@@ -40,6 +41,10 @@ async function expectMinimized(page: Page, quadrant: Quadrant): Promise<void> {
   await expect(minimizedRegion(page, quadrant)).toBeVisible();
   await expect(page.locator(quadrant.pane)).toBeHidden();
   await expect(page.locator(quadrant.sibling)).toBeVisible();
+}
+
+async function hasFocusWithin(page: Page, pane: string): Promise<boolean> {
+  return page.locator(pane).evaluate(el => el.contains(document.activeElement));
 }
 
 async function expectOpen(page: Page, quadrant: Quadrant): Promise<void> {
@@ -99,6 +104,52 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
         });
       }
 
+      // A column zoom leaves the quadrants' states alone; only the zoom
+      // bookkeeping says the other column is collapsed.
+      test('minimizeTabSet2 ends a left column zoom, then minimizes TabSet2', async ({ rstudioPage: page }) => {
+        await executeCommand(page, 'layoutZoomLeftColumn');
+        await expect(page.locator(TABSET1_PANE)).toBeHidden();
+
+        await executeCommand(page, TABSET2.command);
+        await expectMinimized(page, TABSET2);
+        for (const pane of [SOURCE_PANE, CONSOLE_PANE, TABSET1_PANE])
+          await expect(page.locator(pane), `${pane} after the zoom ends`).toBeVisible();
+      });
+
+      // Minimizing hides the focused element with its pane, so focus moves to
+      // the sibling that expands rather than dropping to the page body.
+      for (const quadrant of [TABSET1, CONSOLE]) {
+        test(`minimizing a focused ${quadrant.name} moves focus to its sibling`, async ({ rstudioPage: page }) => {
+          if (quadrant === CONSOLE)
+            await focusConsole(page);
+          else
+            await page.locator(`${quadrant.pane} [role="tab"][aria-selected="true"]`).first().focus();
+          expect(await hasFocusWithin(page, quadrant.pane), 'precondition: focus in the pane').toBe(true);
+
+          await executeCommand(page, quadrant.command);
+          await expectMinimized(page, quadrant);
+          await expect.poll(
+            () => hasFocusWithin(page, quadrant.sibling),
+            { message: `focus should move to ${quadrant.sibling}` },
+          ).toBe(true);
+        });
+      }
+
+      // A toggle leaves focus that is elsewhere alone, including once the
+      // restore animation ends, when the layout would focus the Console.
+      test('restoring Console leaves focus in Source', async ({ rstudioPage: page }) => {
+        await executeCommand(page, CONSOLE.command);
+        await expectMinimized(page, CONSOLE);
+        await executeCommand(page, 'activateSource');
+        await expect.poll(() => hasFocusWithin(page, SOURCE_PANE)).toBe(true);
+
+        await executeCommand(page, CONSOLE.command);
+        await expectOpen(page, CONSOLE);
+        await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+          expect(await hasFocusWithin(page, SOURCE_PANE), 'focus in Source').toBe(true);
+        });
+      });
+
       // Restoring hides the minimized strip, and with it a focused tab there,
       // so focus has to move into the pane rather than drop to the page body.
       test('restoring from a focused minimized strip moves focus into the pane', async ({ rstudioPage: page }) => {
@@ -111,7 +162,7 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
         await executeCommand(page, TABSET1.command);
         await expectOpen(page, TABSET1);
         await expect.poll(
-          () => page.locator(TABSET1_PANE).evaluate(el => el.contains(document.activeElement)),
+          () => hasFocusWithin(page, TABSET1_PANE),
           { message: 'focus should be in the restored TabSet1' },
         ).toBe(true);
       });

@@ -2172,12 +2172,17 @@ public class PaneManager
    /**
     * Minimize a quadrant, or restore it when it is already minimized, through
     * whichever frame is on screen, as its Minimize and Restore buttons do
-    * (LogicalWindow maps MINIMIZE on MINIMIZE to NORMAL). The minimized frame's
-    * handlers move focus off the strip as it hides (hookMinimizedFocus).
+    * (LogicalWindow maps MINIMIZE on MINIMIZE to NORMAL).
     *
-    * A zoom hides those buttons, and a state change fired at the zoomed pane or
-    * at the sibling the zoom hid leaves the zoom bookkeeping behind (#18444),
-    * so the zoom ends first.
+    * Focus stays where it is unless the frame that hides held it. A restored
+    * pane takes it from its strip through hookMinimizedFocus; a minimized one
+    * hands it to the sibling that expands. AnimationHelper's own focus change
+    * is skipped: it would take focus from elsewhere, and reaches only panes
+    * that implement CanFocus.
+    *
+    * A zoom hides the frame buttons, and a state change fired at the zoomed
+    * pane or at the sibling the zoom hid leaves the zoom bookkeeping behind
+    * (#18444), so the zoom ends first.
     */
    private void toggleMinimized(final LogicalWindow window)
    {
@@ -2191,8 +2196,27 @@ public class PaneManager
          if (state == WindowState.HIDE || state == WindowState.EXCLUSIVE)
             return;
 
-         window.getActiveWidget().fireEvent(new WindowStateChangeEvent(WindowState.MINIMIZE));
+         Widget frame = window.getActiveWidget();
+         boolean frameHadFocus = DomUtils.contains(frame.getElement(), DomUtils.getActiveElement());
+
+         frame.fireEvent(new WindowStateChangeEvent(WindowState.MINIMIZE, true));
+
+         if (frameHadFocus && window.getState() == WindowState.MINIMIZE)
+            focusPane(getQuadrantSibling(window));
       });
+   }
+
+   /**
+    * The other quadrant in the same column: createSplitWindow pairs panes_ 0
+    * and 1 in center_, and 2 and 3 in right_.
+    */
+   private LogicalWindow getQuadrantSibling(LogicalWindow window)
+   {
+      int index = panes_.indexOf(window);
+      if (index < 0)
+         return null;
+
+      return panes_.get(index % 2 == 0 ? index + 1 : index - 1);
    }
 
    private ArrayList<LogicalWindow> createPanes(PaneConfig config)
