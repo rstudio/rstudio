@@ -826,11 +826,24 @@ public class PaneManager
     */
    private void endZoomBeforeRelayout()
    {
+      endZoomBeforeRelayout(null);
+   }
+
+   /**
+    * As endZoomBeforeRelayout(), then run onComplete: once the restored layout
+    * has settled, or at once when no zoom is tracked.
+    */
+   private void endZoomBeforeRelayout(Command onComplete)
+   {
       if (maximizedWindow_ != null ||
           maximizedTab_ != null ||
           widgetSizePriorToZoom_ >= 0)
       {
-         restoreLayout();
+         restoreLayout(onComplete);
+      }
+      else if (onComplete != null)
+      {
+         onComplete.execute();
       }
    }
 
@@ -2130,6 +2143,55 @@ public class PaneManager
       // acts as a toggle (maximize/restore)
       LogicalWindow tabSet2 = panesByName_.get(UserPrefsAccessor.Panes.QUADRANTS_TABSET2);
       tabSet2.onWindowStateChange(new WindowStateChangeEvent(WindowState.MAXIMIZE));
+   }
+
+   @Handler
+   public void onMinimizeConsole()
+   {
+      toggleMinimized(getConsoleLogicalWindow());
+   }
+
+   @Handler
+   public void onMinimizeSource()
+   {
+      toggleMinimized(getSourceLogicalWindow());
+   }
+
+   @Handler
+   public void onMinimizeTabSet1()
+   {
+      toggleMinimized(panesByName_.get(UserPrefsAccessor.Panes.QUADRANTS_TABSET1));
+   }
+
+   @Handler
+   public void onMinimizeTabSet2()
+   {
+      toggleMinimized(panesByName_.get(UserPrefsAccessor.Panes.QUADRANTS_TABSET2));
+   }
+
+   /**
+    * Minimize a quadrant, or restore it when it is already minimized, as the
+    * Minimize and Restore buttons on its frame do (LogicalWindow maps MINIMIZE
+    * on MINIMIZE to NORMAL).
+    *
+    * A zoom hides those buttons, and a state change fired at the zoomed pane or
+    * at the sibling the zoom hid leaves the zoom bookkeeping behind (#18444),
+    * so the zoom ends first.
+    */
+   private void toggleMinimized(final LogicalWindow window)
+   {
+      endZoomBeforeRelayout(() ->
+      {
+         // With no zoom, these states mean the Source quadrant has no
+         // documents: it is HIDE and the Console EXCLUSIVE. Neither frame shows
+         // Minimize then, and minimizing the Console would raise the empty
+         // Source pane in its place.
+         WindowState state = window.getState();
+         if (state == WindowState.HIDE || state == WindowState.EXCLUSIVE)
+            return;
+
+         window.onWindowStateChange(new WindowStateChangeEvent(WindowState.MINIMIZE));
+      });
    }
 
    private ArrayList<LogicalWindow> createPanes(PaneConfig config)
