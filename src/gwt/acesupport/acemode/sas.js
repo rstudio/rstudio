@@ -69,6 +69,17 @@ function isProc(token)
    return token && token.type === "keyword" && /^proc$/i.test(token.value);
 }
 
+// Look before a name, skipping whitespace and comments even when the
+// procedure name starts on the line after PROC.
+function tokenBefore(session, row, column)
+{
+   var it = new TokenIterator(session, row, column);
+   var previous = column ? it.getCurrentToken() : it.stepBackward();
+   while (previous && (previous.type === "comment" || /^\s+$/.test(previous.value)))
+      previous = it.stepBackward();
+   return previous;
+}
+
 function procedureCompletions(prefix)
 {
    var uppercase = /^[A-Z]+$/.test(prefix);
@@ -172,7 +183,6 @@ Mode.prototype.attachToSession = function(session)
    this.codeModel = model;
    this.foldingRules = model;
    var invalidate = model.invalidate.bind(model);
-   var pending = null;
 
    var original;
    var local;
@@ -240,42 +250,20 @@ Mode.prototype.attachToSession = function(session)
 
    function onEndOperation(event)
    {
-      var matches = pending;
-      pending = null;
       if (!event || !event.command || event.command.name !== "insertstring" ||
-          !event.editor.getOption("enableLiveAutocompletion"))
+          !event.editor.getOption("enableLiveAutocompletion") ||
+          !/^[a-z_]$/i.test(event.args))
          return;
 
-      // Ace filters the original matches in place. Follow the first
-      // letter typed after the trigger, preserving local spellings.
-      if (matches && /^[a-z]$/i.test(event.args))
-      {
-         var uppercase = /^[A-Z]$/.test(event.args);
-         matches.forEach(function(item) {
-            if (uppercase)
-               item.value = item.value.toUpperCase();
-            else if (item.meta === "procedure")
-               item.value = item.value.toLowerCase();
-         });
-      }
-
-      // A bare & can mean AND and a bare % can be ordinary text.
-      // Leave Enter alone until the user starts typing a name.
+      // Open the popup at the first letter of a macro reference or a
+      // procedure name, whatever the live threshold. Until then Enter
+      // stays a line break: a bare & can mean AND, a bare % can be
+      // ordinary text, and a procedure name can start on the next line.
       var pos = event.editor.getCursorPosition();
-      if (event.args !== " ")
-      {
-         if (/^[a-z_]$/i.test(event.args) &&
-             /[&%]/.test(session.getLine(pos.row).charAt(pos.column - 2)))
-            event.editor.execCommand("startAutocomplete");
-         return;
-      }
-
-      var token = session.getTokenAt(pos.row, pos.column - 1);
-      if (!isProc(token))
-         return;
-      matches = procedureCompletions(token.value);
-      event.editor.execCommand("startAutocomplete", { matches: matches });
-      pending = matches;
+      var before = session.getLine(pos.row).charAt(pos.column - 2);
+      if (/[&%]/.test(before) ||
+          (!/\w/.test(before) && isProc(tokenBefore(session, pos.row, pos.column - 1))))
+         event.editor.execCommand("startAutocomplete");
    }
 
    session.on("change", invalidate);
@@ -370,13 +358,19 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
 
    var column = pos.column - prefix.length;
    var before = line.charAt(column - 1);
-   var uppercase = /^[A-Z]+$/.test(prefix);
    function items(words, meta, score)
    {
       return words.map(function(word) {
-         return { value: uppercase ? word.toUpperCase() : word, meta: meta, score: score,
-                  completer: sasCompleter };
+         return { value: word, meta: meta, score: score, completer: sasCompleter };
       });
+   }
+
+   // SAS's own words follow the case of the prefix. Names declared in
+   // the document keep their spelling.
+   var uppercase = /^[A-Z]+$/.test(prefix);
+   function cased(words)
+   {
+      return uppercase ? words.map(word => word.toUpperCase()) : words;
    }
 
    if (before === "&" && token.type === "variable")
@@ -385,18 +379,13 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
       return [];
    if (before === "%")
       return items(this.codeModel.macroNames(pos, false), "macro", contextScore + 1)
-         .concat(items(rules.macroKeywords, "keyword", contextScore));
+         .concat(items(cased(rules.macroKeywords), "keyword", contextScore));
 
-   // Look before the prefix, skipping whitespace and comments even when
-   // the procedure name starts on the line after PROC.
-   var it = new TokenIterator(session, pos.row, column);
-   var previous = column ? it.getCurrentToken() : it.stepBackward();
-   while (previous && (previous.type === "comment" || /^\s+$/.test(previous.value)))
-      previous = it.stepBackward();
+   var previous = tokenBefore(session, pos.row, column);
    if (isProc(previous))
       return procedureCompletions(prefix || previous.value);
 
-   var calls = items(functions, "function", -1);
+   var calls = items(cased(functions), "function", -1);
    calls.forEach(function(item) {
       item.value += "()";
    });
@@ -415,7 +404,7 @@ Mode.prototype.getCompletions = function(state, session, pos, prefix)
             names[t.value.toLowerCase()] = t.value;
       }
    }
-   return items(rules.keywords, "keyword", 0).concat(calls, items(Object.values(names), "local", 1));
+   return items(cased(rules.keywords), "keyword", 0).concat(calls, items(Object.values(names), "local", 1));
 };
 
 exports.Mode = Mode;

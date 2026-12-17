@@ -262,6 +262,9 @@
    checkCompletion("pr", "proc");
    checkCompletion("DaT", "data");
    checkCompletion("LIB", "LIBNAME");
+   checkCompletion("studentName = 1;\nx = S", "studentName");
+   checkCompletion("%let cutoff=14;\nif age > &CU", "cutoff");
+   checkCompletion("%macro report(ds);\n%mend;\n%REP", "report");
    checkCompletion("if x th", "then");
    checkCompletion("data sample;\n   datal", "datalines4");
    checkCompletion("tit", "title");
@@ -319,49 +322,51 @@
    checkCompletion(header + "&sam", null);
    checkCompletion(header + "&bog", null);
 
-   // A space has no identifier prefix, so exercise the live popup too.
+   // The live popup opens at the first letter of a procedure name, below
+   // the live threshold.
    var editor = ace.edit(document.body.appendChild(document.createElement("div")));
    editor.setOptions({ enableBasicAutocompletion: true, liveAutocompletionThreshold: 3 });
    editor.session.setMode(new SasMode());
 
-   function checkSpace(source, live, expected)
+   function checkLive(source, typed, live, expected)
    {
       editor.setOption("enableLiveAutocompletion", live);
       editor.setValue(source, 1);
-      editor.execCommand("insertstring", " ");
+      for (var text of typed)
+         editor.execCommand("insertstring", text);
       var popup = editor.completer;
       var words = popup && popup.activated
          ? popup.completions.filtered.map(item => item.value) : [];
-      if (expected ? words.includes(expected) && !words.includes("data") : words.length === 0)
+      if (expected ? words[0] === expected : words.length === 0)
          passed++;
       else
-         failures.push("[FAIL] space after " + JSON.stringify(source) +
+         failures.push("[FAIL] " + JSON.stringify(typed) + " after " + JSON.stringify(source) +
             " with live=" + live + ", got " + JSON.stringify(words));
       if (popup)
          popup.detach();
    }
 
-   checkSpace("proc", true, "print");
-   checkSpace("run; PROC", true, "MEANS");
-   checkSpace("proc", false, null);
-   checkSpace("var proc", true, null);
-   checkSpace("/* proc", true, null);
-   checkSpace("proc sort", true, null);
+   checkLive("proc", " ", true, null);
+   checkLive("proc", " m", true, "means");
+   checkLive("proc", " p", true, "print");
+   checkLive("run; PROC", " M", true, "MEANS");
+   checkLive("PROC", " s", true, "sort");
+   checkLive("proc", "\nf", true, "freq");
+   checkLive("proc /* summary */", " s", true, "sort");
+   checkLive("proc", " p", false, null);
+   checkLive("var proc", " p", true, null);
+   checkLive("/* proc", " p", true, null);
+   checkLive("proc sort", " d", true, null);
 
    editor.setValue("proc", 1);
    editor.execCommand("insertstring", " ");
    editor.execCommand("insertstring", "P");
-   if (editor.completer.activated && editor.completer.completions.filtered[0].value === "PRINT")
-      passed++;
-   else
-      failures.push("[FAIL] proc P should offer PRINT");
-
    editor.session.setMode(new (require("ace/mode/text").Mode)());
    if (!editor.completer.activated)
       passed++;
    else
       failures.push("[FAIL] procedure popup stayed open after leaving SAS mode");
-   checkSpace("proc", true, null);
+   checkLive("proc", " p", true, null);
    editor.destroy();
 
    function equal(actual, expected, description)
@@ -780,6 +785,12 @@
          ed.onTextInput("\n");
       equal(ed.getValue(), start + "\n", "Enter inserts a newline after " + start);
    }
+   ed.setValue("proc", 1);
+   ed.execCommand("insertstring", " ");
+   equal(ed.completer.activated, false, "no completion before a procedure name");
+   if (!ed.onCommandKey({}, 0, 13))
+      ed.onTextInput("\n");
+   equal([doc.getLength(), doc.getLine(0)], [2, "proc "], "Enter inserts a newline after proc");
    ed.setValue("%let limit=1;\n%let LIMIT=2;\n", 1);
    ed.execCommand("insertstring", "&");
    ed.execCommand("insertstring", "l");
