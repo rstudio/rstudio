@@ -151,6 +151,9 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
             packagesTable_ == null ? null : packagesTable_.getKeyboardPosition();
       if (position != null)
          keyboardPosition_ = position;
+      // TEMPORARY diagnostics for the Fedora focus-restore failure.
+      PackagesDataGrid.diag("setPackageState: packages=" + packages.size() +
+            " captured=" + (position != null) + " saved=" + (keyboardPosition_ != null));
 
       packagesDataProvider_.setList(packages);
       createPackagesTable();
@@ -218,12 +221,16 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
 
    private void restoreKeyboardPosition()
    {
+      PackagesDataGrid.diag("pane restore: saved=" + (keyboardPosition_ != null) +
+            " table=" + (packagesTable_ != null));
       if (keyboardPosition_ == null || packagesTable_ == null)
          return;
 
       // The position is forgotten once focus arrives (see initPackagesTable),
       // or now, if something else has focus, which the list doesn't take back.
-      if (!packagesTable_.restoreKeyboardPosition(keyboardPosition_))
+      boolean asked = packagesTable_.restoreKeyboardPosition(keyboardPosition_);
+      PackagesDataGrid.diag("pane restore: focus asked=" + asked);
+      if (!asked)
          keyboardPosition_ = null;
    }
    
@@ -625,7 +632,11 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       // Focus reaching the list ends the wait to restore a rebuilt list's
       // keyboard position. Left waiting, it would pull focus into the list on
       // some later rebuild.
-      packagesTable_.setKeyboardFocusHandler(() -> keyboardPosition_ = null);
+      packagesTable_.setKeyboardFocusHandler(() ->
+      {
+         PackagesDataGrid.diag("focus arrived in list; saved=" + (keyboardPosition_ != null));
+         keyboardPosition_ = null;
+      });
       packagesTable_.getElement().setAttribute("aria-label", constants_.packagesTitle());
       packagesTable_.addCellPreviewHandler(new CellPreviewEvent.Handler<PackageInfo>()
       {

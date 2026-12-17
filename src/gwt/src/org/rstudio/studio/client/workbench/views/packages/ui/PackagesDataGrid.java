@@ -14,6 +14,8 @@
  */
 package org.rstudio.studio.client.workbench.views.packages.ui;
 
+import com.google.gwt.core.client.Duration;
+import org.rstudio.core.client.Debug;
 import org.rstudio.core.client.StringUtil;
 import org.rstudio.core.client.command.KeyboardShortcut;
 import org.rstudio.core.client.dom.DomUtils;
@@ -160,6 +162,9 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
    public boolean restoreKeyboardPosition(KeyboardPosition position)
    {
       int count = getVisibleItemCount();
+      // TEMPORARY diagnostics for the Fedora focus-restore failure.
+      PackagesDataGrid.diag("grid restore: count=" + count + " savedRow=" + position.row_ +
+            " attached=" + isAttached());
       if (count == 0)
          return false;
 
@@ -178,9 +183,14 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
 
       Element active = DomUtils.getActiveElement();
       boolean focusIsFree = active == null || active.hasTagName("body");
+      PackagesDataGrid.diag("grid restore: row=" + row + " active=" +
+            (active == null ? "null" : active.getTagName()) + " focusIsFree=" + focusIsFree +
+            " column=" + position.column_);
       preferredColumn_ = position.column_;
       preferredOffset_ = position.offset_;
       moveToRow(row, focusIsFree);
+      PackagesDataGrid.diag("grid restore: after moveToRow selectedRow=" +
+            getKeyboardSelectedRow() + " selectedColumn=" + getKeyboardSelectedColumn());
 
       if (position.preferredColumn_ >= 0)
       {
@@ -246,6 +256,13 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
    private TableRowElement packageRow(int row)
    {
       return getSubRowElement(row + getPageStart(), 0);
+   }
+
+   // TEMPORARY diagnostics for the Fedora focus-restore failure. The time
+   // lets the test order these among the focus changes it records.
+   public static void diag(String message)
+   {
+      Debug.logToConsole("[pkgfocus] t=" + (long) Duration.currentTimeMillis() + " " + message);
    }
 
    private static boolean isControl(Element el)
@@ -339,6 +356,9 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
    {
       row = Math.max(0, Math.min(row, getVisibleItemCount() - 1));
       TableRowElement tr = packageRow(row);
+      PackagesDataGrid.diag("moveToRow: row=" + row + " stealFocus=" + stealFocus +
+            " tr=" + (tr != null) + " bodyRows=" + getTableBodyElement().getRows().getLength() +
+            " preferredColumn=" + preferredColumn_);
       if (tr == null)
          return;
 
@@ -353,11 +373,14 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
          Element control = controlIn(cells.getItem(column), offset);
          if (control != null)
          {
+            PackagesDataGrid.diag("moveToRow: selecting control <" + control.getTagName() +
+                  "> in column " + column);
             selectControl(row, control, stealFocus);
             return;
          }
          offset = 0;
       }
+      PackagesDataGrid.diag("moveToRow: no control found in row " + row);
    }
 
    private int rowsPerPage()

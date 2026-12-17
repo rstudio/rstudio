@@ -83,8 +83,8 @@ async function startFocusLog(page: Page): Promise<void> {
         ` in #${owner?.id ?? '(none)'}, row ${el.closest('tr')?.getAttribute('__gwt_row') ?? '-'}` +
         `, window focused: ${document.hasFocus()}`;
     };
-    const start = performance.now();
-    const entries: string[] = [];
+    const start = Date.now();
+    const entries: Array<[number, string]> = [];
     // Compared by element as well as description: a rebuilt list's button
     // reads the same as the one it replaced, and the window can lose focus
     // while the element keeps it.
@@ -97,7 +97,7 @@ async function startFocusLog(page: Page): Promise<void> {
         return;
       last = active;
       lastDescription = description;
-      entries.push(`+${Math.round(performance.now() - start)}ms [${source}] ${description}`);
+      entries.push([Date.now(), `[${source}] ${description}`]);
     };
     const onFocusIn = () => record('focusin');
     document.addEventListener('focusin', onFocusIn, true);
@@ -115,12 +115,22 @@ async function startFocusLog(page: Page): Promise<void> {
   });
 }
 
-async function stopFocusLog(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
+// Merges in the product's temporary [pkgfocus] console diagnostics, which
+// carry their own time. GWT logs from its own frame, so they are read here.
+async function stopFocusLog(page: Page, productLog: string[]): Promise<string[]> {
+  const entries = await page.evaluate(() => {
     const log = (window as any).__pwFocusLog;
     delete (window as any).__pwFocusLog;
-    return log ? log.stop() as string[] : [];
+    return log ? log.stop() as Array<[number, string]> : [];
   });
+  for (const line of productLog) {
+    const time = /^\[pkgfocus\] t=(\d+) /.exec(line);
+    if (time)
+      entries.push([Number(time[1]), line.replace(/ t=\d+/, '')]);
+  }
+  entries.sort((a, b) => a[0] - b[0]);
+  const start = entries[0]?.[0] ?? 0;
+  return entries.map(([time, text]) => `+${time - start}ms ${text}`);
 }
 
 // The test package's row. A package installed in two libraries has two rows,
@@ -450,6 +460,12 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
         .toEqual({ kind: 'button', name: `Remove ${LOCAL_PKG}` });
       const row = await focusedRow(page);
 
+      const productLog: string[] = [];
+      const onConsole = (message: { text(): string }) => {
+        if (message.text().startsWith('[pkgfocus]'))
+          productLog.push(message.text());
+      };
+      page.on('console', onConsole);
       await startFocusLog(page);
       try {
         await page.keyboard.press('Enter');
@@ -462,7 +478,8 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
         await expect.poll(() => focusedRow(page), { timeout: TIMEOUTS.consoleReady })
           .toBe(Math.min(row, rows - 1));
       } finally {
-        const focusLog = (await stopFocusLog(page)).join('\n');
+        page.off('console', onConsole);
+        const focusLog = (await stopFocusLog(page, productLog)).join('\n');
         console.log(`[focus-log] focus changes from Enter on Remove:\n${focusLog}`);
         await test.info().attach('focus-log', { body: focusLog, contentType: 'text/plain' });
       }
