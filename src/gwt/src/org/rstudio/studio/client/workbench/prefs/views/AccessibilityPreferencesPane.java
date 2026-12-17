@@ -72,9 +72,7 @@ public class AccessibilityPreferencesPane extends PreferencesPane
       keyboardLabel.getElement().getStyle().setMarginTop(8, Style.Unit.PX);
       chkTabMovesFocus_ = new CheckBox(constants_.chkTabMovesFocusLabel());
       generalPanel.add(lessSpaced(chkTabMovesFocus_));
-      generalPanel.add(checkboxPref(
-            constants_.focusShortcutMinimizesPaneLabel(),
-            prefs.focusShortcutMinimizesPane()));
+      generalPanel.add(checkboxPref(prefs.focusShortcutMinimizesPane()));
 
       Label displayLabel = headerLabel(constants_.displayLabel());
       generalPanel.add(displayLabel);
