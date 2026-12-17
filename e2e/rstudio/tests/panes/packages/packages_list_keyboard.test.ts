@@ -70,7 +70,9 @@ async function tabStopCount(page: Page): Promise<number> {
   }, PACKAGES_PANEL);
 }
 
-// Whether the tests are running on Fedora, going by /etc/os-release.
+// Whether the tests are running on Fedora, going by /etc/os-release. That is
+// the machine showing RStudio's UI (the browser or Electron window), which is
+// not the session's machine when the tests drive an external server.
 function isFedora(): boolean {
   if (process.platform !== 'linux' || !fs.existsSync('/etc/os-release'))
     return false;
