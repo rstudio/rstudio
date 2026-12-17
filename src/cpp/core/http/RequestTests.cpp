@@ -133,11 +133,42 @@ TEST(RequestTest, ForwardedQuotedHostWithPort)
    EXPECT_TRUE(req.isSecure());
 }
 
+TEST(RequestTest, ForwardedQuotedPairIsUnescaped)
+{
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", "proto=https;host=\"rstudio.example.com\\:8443\"");
+
+   EXPECT_EQ("https://rstudio.example.com:8443/path", req.proxiedUri());
+}
+
 TEST(RequestTest, ForwardedQuotedSeparatorsDoNotSplit)
 {
    Request req;
    initForwardedRequest(&req, "localhost:8787", "/path");
-   req.setHeader("Forwarded", "for=\"[2001:db8:cafe::17]:4711\";by=\"_a;b,c\";host=example.com;proto=https");
+   req.setHeader("Forwarded", "for=\"[2001:db8:cafe::17]:4711\";by=\"_a\\\";host=decoy.example,proto=http\";host=example.com;proto=https");
+
+   EXPECT_EQ("https://example.com/path", req.proxiedUri());
+}
+
+TEST(RequestTest, ForwardedSkipsEmptyListElements)
+{
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", ", ,for=192.0.2.60;host=example.com;proto=https");
+
+   EXPECT_EQ("https://example.com/path", req.proxiedUri());
+}
+
+TEST(RequestTest, ForwardedIgnoresLaterElements)
+{
+   // a later element describes a hop between proxies, so its host isn't the
+   // one the browser used, even when the first element has no host
+   Request req;
+   initForwardedRequest(&req,
+       "localhost:8787", "/path",
+       "example.com");
+   req.setHeader("Forwarded", "for=192.0.2.60;proto=https, for=10.0.0.1;host=internal.example.com;proto=http");
 
    EXPECT_EQ("https://example.com/path", req.proxiedUri());
 }

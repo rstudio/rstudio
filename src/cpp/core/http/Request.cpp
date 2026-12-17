@@ -147,8 +147,19 @@ ForwardedElement parseForwarded(const std::string& header)
    bool escaped = false;
    for (char ch : header)
    {
+      // skip empty list elements, such as the leading one a proxy config
+      // like "$http_forwarded, for=..." writes when the client sent none
       if (!quoted && ch == ',')
-         break;
+      {
+         bool empty = std::all_of(pairs.begin(), pairs.end(), [](const std::string& pair) {
+            return string_utils::trimWhitespace(pair).empty();
+         });
+         if (!empty)
+            break;
+
+         pairs.assign(1, std::string());
+         continue;
+      }
 
       if (!quoted && ch == ';')
       {
