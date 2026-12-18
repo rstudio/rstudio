@@ -339,12 +339,22 @@ public class ToolbarButton extends FocusWidget
       updateAriaLabel();
    }
 
-   // A visible label must be the button's name (WCAG 2.5.3 Label in Name), so
-   // only a button without one gets an aria-label. The title stays as the
-   // accessible description either way.
+   // Names the button in place of its label, for a label that needs context:
+   // "View: Grid" on a button showing "Grid". The name must contain the label
+   // (WCAG 2.5.3 Label in Name), so set it again whenever the label changes.
+   public void setAccessibleName(String name)
+   {
+      accessibleName_ = name;
+      updateAriaLabel();
+   }
+
+   // A visible label must be in the button's name (WCAG 2.5.3 Label in Name),
+   // so only a button without one, or with an accessible name of its own, gets
+   // an aria-label. The title stays as the accessible description either way.
    private void updateAriaLabel()
    {
-      String name = hasLabel() ? null
+      String name = !StringUtil.isNullOrEmpty(accessibleName_) ? accessibleName_
+                  : hasLabel() ? null
                   : !StringUtil.isNullOrEmpty(hiddenLabel_) ? hiddenLabel_
                   : getTitle();
 
@@ -370,6 +380,9 @@ public class ToolbarButton extends FocusWidget
    // Label text hidden by setText(false, text). It names the button instead of
    // its title, and getText returns it so the label can be shown again.
    private String hiddenLabel_;
+
+   // Set by setAccessibleName; names the button whether or not its label shows.
+   private String accessibleName_;
 
    private boolean down_;
    

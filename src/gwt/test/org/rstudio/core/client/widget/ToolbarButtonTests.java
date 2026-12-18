@@ -156,6 +156,39 @@ public class ToolbarButtonTests extends GWTTestCase
       assertNoAriaLabel(button);
    }
 
+   // The Environment pane's View button shows "Grid" and is named "View: Grid".
+   public void testAccessibleNameNamesALabeledButton()
+   {
+      ToolbarButton button = button("Grid", ToolbarButton.NoTitle);
+
+      button.setAccessibleName("View: Grid");
+
+      assertEquals("View: Grid", ariaLabel(button));
+      assertEquals("Grid", button.getText());
+   }
+
+   public void testAccessibleNameSurvivesHidingAndShowingTheLabel()
+   {
+      ToolbarButton button = button("Grid", "Change view");
+      button.setAccessibleName("View: Grid");
+
+      button.setText(false, button.getText());
+      assertEquals("View: Grid", ariaLabel(button));
+
+      button.setText(true, button.getText());
+      assertEquals("View: Grid", ariaLabel(button));
+   }
+
+   public void testClearingTheAccessibleNameRestoresTheLabelAsName()
+   {
+      ToolbarButton button = button("Grid", ToolbarButton.NoTitle);
+      button.setAccessibleName("View: Grid");
+
+      button.setAccessibleName(null);
+
+      assertNoAriaLabel(button);
+   }
+
    // ToolbarPopupMenuButton's setText records a value instead of showing it,
    // and both setText forms must reach that override.
    public void testPopupMenuButtonRecordsTextSetAsVisible()

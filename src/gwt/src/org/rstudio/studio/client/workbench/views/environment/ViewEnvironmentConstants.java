@@ -24,6 +24,11 @@ public interface ViewEnvironmentConstants extends com.google.gwt.i18n.client.Mes
     String includeHiddenObjects();
     String showHiddenObjects();
     String showLastDotValue();
+    String listView();
+    String gridView();
+    String viewButtonName(String view);
+    String languageButtonName(String language);
+    String environmentButtonName(String environment);
     String environmentCapitalized();
     String environmentTab();
     String refreshNow();

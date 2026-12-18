@@ -27,6 +27,7 @@ import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeStyles;
 import org.rstudio.core.client.widget.MonitoringMenuItem;
 import org.rstudio.core.client.widget.Operation;
+import org.rstudio.core.client.widget.RadioMenuItem;
 import org.rstudio.core.client.widget.SearchWidget;
 import org.rstudio.core.client.widget.SecondaryToolbar;
 import org.rstudio.core.client.widget.Toolbar;
@@ -39,7 +40,6 @@ import org.rstudio.studio.client.application.events.SessionSerializationEvent;
 import org.rstudio.studio.client.application.events.SuspendAndRestartEvent;
 import org.rstudio.studio.client.application.model.SessionSerializationAction;
 import org.rstudio.studio.client.common.GlobalDisplay;
-import org.rstudio.studio.client.common.ImageMenuItem;
 import org.rstudio.studio.client.common.SimpleRequestCallback;
 import org.rstudio.studio.client.common.Value;
 import org.rstudio.studio.client.common.dependencies.DependencyManager;
@@ -80,6 +80,7 @@ import com.google.gwt.event.logical.shared.ResizeHandler;
 import com.google.gwt.event.logical.shared.ValueChangeEvent;
 import com.google.gwt.event.logical.shared.ValueChangeHandler;
 import com.google.gwt.resources.client.ImageResource;
+import com.google.gwt.user.client.Command;
 import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.ui.MenuItem;
 import com.google.gwt.user.client.ui.Widget;
@@ -165,8 +166,10 @@ public class EnvironmentPane extends WorkbenchPane
       toolbar.addLeftWidget(commands_.clearWorkspace().createToolbarButton());
 
       ToolbarPopupMenu menu = new ToolbarPopupMenu();
-      menu.addItem(createViewMenuItem(EnvironmentObjects.OBJECT_LIST_VIEW));
-      menu.addItem(createViewMenuItem(EnvironmentObjects.OBJECT_GRID_VIEW));
+      viewMenuItems_.add(createViewMenuItem(EnvironmentObjects.OBJECT_LIST_VIEW));
+      viewMenuItems_.add(createViewMenuItem(EnvironmentObjects.OBJECT_GRID_VIEW));
+      for (RadioMenuItem item : viewMenuItems_)
+         menu.addItem(item);
       menu.addSeparator();
       menu.addItem(new UserPrefMenuItem<>(
             prefs_.showHiddenObjects(), true, constants_.showHiddenObjects(), prefs_));
@@ -177,6 +180,8 @@ public class EnvironmentPane extends WorkbenchPane
             ToolbarButton.NoTitle,
             imageOfViewType(EnvironmentObjects.OBJECT_LIST_VIEW),
             menu);
+      viewButton_.setAccessibleName(
+            constants_.viewButtonName(nameOfViewType(EnvironmentObjects.OBJECT_LIST_VIEW)));
       ElementIds.assignElementId(viewButton_, ElementIds.MB_OBJECT_LIST_VIEW);
       toolbar.addRightWidget(viewButton_);
 
@@ -224,23 +229,24 @@ public class EnvironmentPane extends WorkbenchPane
          }
       }, ResizeEvent.getType());
 
-      MenuItem rMenuItem = new MenuItem("R", () -> setActiveLanguage("R", true));
-      languageMenu_.addItem(rMenuItem);
-
-      MenuItem pyMenuItem = new MenuItem("Python", () ->
-      {
-         dependencyManager_.withReticulate(
-               constants_.viewingPythonObjectsCapitalized(),
-               constants_.viewingPythonObjects(),
-               () -> setActiveLanguage("Python", true));
-      });
-      languageMenu_.addItem(pyMenuItem);
+      languageMenuItems_.add(createLanguageMenuItem(
+            "R",
+            () -> setActiveLanguage("R", true)));
+      languageMenuItems_.add(createLanguageMenuItem(
+            "Python",
+            () -> dependencyManager_.withReticulate(
+                  constants_.viewingPythonObjectsCapitalized(),
+                  constants_.viewingPythonObjects(),
+                  () -> setActiveLanguage("Python", true))));
+      for (RadioMenuItem item : languageMenuItems_)
+         languageMenu_.addItem(item);
 
       languageButton_ = new ToolbarMenuButton(
-            "R",
+            activeLanguage_,
             ToolbarButton.NoTitle,
             (ImageResource) null,
             languageMenu_);
+      languageButton_.setAccessibleName(constants_.languageButtonName(activeLanguage_));
       ElementIds.assignElementId(languageButton_, ElementIds.MB_ENV_LANGUAGE);
 
       toolbar.addLeftWidget(languageButton_);
@@ -252,6 +258,8 @@ public class EnvironmentPane extends WorkbenchPane
             ToolbarButton.NoTitle,
             imageOfEnvironment(environmentName_, environmentIsLocal_),
             environmentMenu_);
+      environmentButton_.setAccessibleName(
+            constants_.environmentButtonName(friendlyEnvironmentName()));
       ElementIds.assignElementId(environmentButton_, ElementIds.MB_ENVIRONMENT_LIST);
       toolbar.addLeftWidget(environmentButton_);
 
@@ -334,10 +342,15 @@ public class EnvironmentPane extends WorkbenchPane
    public void setEnvironmentName(String environmentName, boolean local)
    {
       environmentName_ = environmentName;
-      environmentButton_.setText(friendlyEnvironmentName());
+      String friendlyName = friendlyEnvironmentName();
+      environmentButton_.setText(friendlyName);
+      environmentButton_.setAccessibleName(constants_.environmentButtonName(friendlyName));
       environmentButton_.setLeftImage(imageOfEnvironment(environmentName, local));
 
-      String friendlyName = friendlyEnvironmentName();
+      // The menu is only refreshed from the server when it opens, and that
+      // can fail, so move its check mark here too.
+      rebuildEnvironmentMenu();
+
       objects_.setEnvironmentName(friendlyName);
       if (friendlyName.equals(GLOBAL_ENVIRONMENT_NAME))
          commands_.clearWorkspace().setEnabled(true);
@@ -442,8 +455,13 @@ public class EnvironmentPane extends WorkbenchPane
       // Adjust the List/Grid text label, but only if that text label is shown (it can be hidden
       // when the Environment pane is very narrow)
       viewButton_.setText(viewButton_.hasLabel(), nameOfViewType(type));
+      viewButton_.setAccessibleName(constants_.viewButtonName(nameOfViewType(type)));
       viewButton_.setLeftImage(imageOfViewType(type));
       objects_.setObjectDisplay(type);
+
+      objectDisplayType_ = type;
+      for (RadioMenuItem item : viewMenuItems_)
+         item.onStateChanged();
    }
 
    @Override
@@ -646,18 +664,11 @@ public class EnvironmentPane extends WorkbenchPane
       for (int i = 0; i < environments_.length(); i++)
       {
          final EnvironmentFrame frame = environments_.get(i);
-         ImageResource img = imageOfEnvironment(frame.getName(),
-                                                frame.isLocal());
-         environmentMenu_.addItem(ImageMenuItem.create(img,
-                  friendlyNameOfEnvironment(frame.getName()),
-                  new Scheduler.ScheduledCommand()
-                  {
-                     @Override
-                     public void execute()
-                     {
-                        loadEnvironmentFrame(frame);
-                     }
-                  }, 2));
+         final String name = friendlyNameOfEnvironment(frame.getName());
+         environmentMenu_.addItem(new RadioMenuItem(
+               name,
+               () -> StringUtil.equals(name, friendlyEnvironmentName()),
+               () -> loadEnvironmentFrame(frame)));
       }
    }
 
@@ -695,9 +706,9 @@ public class EnvironmentPane extends WorkbenchPane
    private String nameOfViewType(int type)
    {
       if (type == EnvironmentObjects.OBJECT_LIST_VIEW)
-         return "List";
+         return constants_.listView();
       else if (type == EnvironmentObjects.OBJECT_GRID_VIEW)
-         return "Grid";
+         return constants_.gridView();
       return "";
    }
 
@@ -710,19 +721,20 @@ public class EnvironmentPane extends WorkbenchPane
       return null;
    }
 
-   private MenuItem createViewMenuItem(final int type)
+   private RadioMenuItem createViewMenuItem(final int type)
    {
-      return ImageMenuItem.create(
-            imageOfViewType(type),
+      return new RadioMenuItem(
             nameOfViewType(type),
-            new Scheduler.ScheduledCommand()
-            {
-               @Override
-               public void execute()
-               {
-                  setObjectDisplayType(type);
-               }
-            }, -1);
+            () -> objectDisplayType_ == type,
+            () -> setObjectDisplayType(type));
+   }
+
+   private RadioMenuItem createLanguageMenuItem(String language, Command onInvoked)
+   {
+      return new RadioMenuItem(
+            language,
+            () -> StringUtil.equals(activeLanguage_, language),
+            onInvoked);
    }
 
    @Override
@@ -874,7 +886,10 @@ public class EnvironmentPane extends WorkbenchPane
    private void setActiveLanguageImpl(String language)
    {
       languageButton_.setText(language);
+      languageButton_.setAccessibleName(constants_.languageButtonName(language));
       activeLanguage_ = language;
+      for (RadioMenuItem item : languageMenuItems_)
+         item.onStateChanged();
 
       if (StringUtil.equals(language, "R"))
       {
@@ -963,6 +978,12 @@ public class EnvironmentPane extends WorkbenchPane
    private ToolbarPopupMenu environmentMenu_;
    private ToolbarMenuButton environmentButton_;
    private ToolbarMenuButton viewButton_;
+   private final List<RadioMenuItem> viewMenuItems_ = new ArrayList<>();
+   private final List<RadioMenuItem> languageMenuItems_ = new ArrayList<>();
+
+   // What the View button and its menu show. The object display itself
+   // switches a little later (see EnvironmentObjects.setObjectDisplay).
+   private int objectDisplayType_ = EnvironmentObjects.OBJECT_LIST_VIEW;
    private ToolbarButton refreshButton_;
    private EnvironmentObjects objects_;
    private MemUsageWidget memUsage_;
