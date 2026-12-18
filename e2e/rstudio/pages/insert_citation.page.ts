@@ -72,7 +72,7 @@ export class InsertCitationDialog extends PageObject {
 
   /** Open Insert > Citation from the visual editor's Insert menu. */
   async open(): Promise<void> {
-    await this.page.locator('[aria-label="Insert"]').click();
+    await this.page.getByRole('button', { name: 'Insert', exact: true }).click();
     await this.page.locator('#rstudio_label_citation_command').click();
     await this.dialog.waitFor({ state: 'visible', timeout: 15000 });
   }

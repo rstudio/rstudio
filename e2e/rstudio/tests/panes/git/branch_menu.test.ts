@@ -369,8 +369,9 @@ test.describe.serial('Git branch menu (#19555)', () => {
       // document, so wait for the satellite URL rather than its first load
       await satellite.waitForURL(/view=review_changes/);
 
-      // The Changes view's branch button shares the name; it is hidden here
-      const button = satellite.getByRole('button', { name: 'Switch branch' }).locator('visible=true');
+      // The button is named by the branch it shows, so find it by its title. The
+      // Changes view's branch button shares the title; it is hidden here
+      const button = satellite.getByTitle('Switch branch', { exact: true }).locator('visible=true');
       await expect(button).toContainText('alpha-two', { timeout: 60000 });
       await button.click();
       const popup = branchPopup(satellite);
