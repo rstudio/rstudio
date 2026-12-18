@@ -219,7 +219,7 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
     const row = await page.evaluate((panel) => {
       const rows = Array.from(document.querySelectorAll(
         `${panel} [role="table"] tr[__gwt_row]:not([data-library-header])`));
-      const hasRemove = (tr: Element) => tr.querySelector('button img[alt^="Remove "]') !== null;
+      const hasRemove = (tr: Element) => tr.querySelector('button[aria-label^="Remove "]') !== null;
       const index = rows.findIndex((tr, i) => i + 1 < rows.length && hasRemove(tr) && !hasRemove(rows[i + 1]));
       return index < 0 ? -1 : Number(rows[index].getAttribute('__gwt_row'));
     }, PACKAGES_PANEL);
@@ -247,8 +247,8 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
   // The column Up and Down stay in is remembered as a cell index, which a
   // column shown or hidden to its left shifts.
   test('Up and Down keep their column when the Source column is hidden or shown', async ({ rstudioPage: page }) => {
-    const WEBSITE = 'button img[alt$=" website"]';
-    const BROWSE = 'button img[alt^="Browse "]';
+    const WEBSITE = 'button[aria-label$=" website"]';
+    const BROWSE = 'button[aria-label^="Browse "]';
     // The first row with a Website button whose next row has one too. The
     // next row needs a Browse button as well: it is where a stale index
     // lands, and a row without one would fall back to Website regardless.

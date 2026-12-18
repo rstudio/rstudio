@@ -108,12 +108,12 @@ test.describe('Packages pane', () => {
     // DBI can have a row in more than one library; any one row will do.
     const helpButton = page
       .locator(PACKAGES_PANEL)
-      .getByRole('img', { name: 'Open DBI website', exact: true })
+      .getByRole('button', { name: 'Open DBI website', exact: true })
       .first();
     await expect(helpButton).toBeAttached({ timeout: TIMEOUTS.consoleReady });
 
     // The URL stays available to sighted users as the tooltip.
-    await expect(helpButton.locator('xpath=..')).toHaveAttribute('title', /^https?:\/\//);
+    await expect(helpButton).toHaveAttribute('title', /^https?:\/\//);
   });
 
   // https://github.com/rstudio/rstudio/issues/19470: the Browse and Remove
@@ -127,12 +127,12 @@ test.describe('Packages pane', () => {
 
     // DBI can have a row in more than one library; any one row will do. The
     // name leaves out the source, which can be a repository URL.
-    const browseButton = panel.getByRole('img', { name: 'Browse DBI', exact: true }).first();
+    const browseButton = panel.getByRole('button', { name: 'Browse DBI', exact: true }).first();
     await expect(browseButton).toBeAttached({ timeout: TIMEOUTS.consoleReady });
-    await expect(browseButton.locator('xpath=..')).toHaveAttribute('title', /^https?:\/\//);
+    await expect(browseButton).toHaveAttribute('title', /^https?:\/\//);
 
     await expect(
-      panel.getByRole('img', { name: 'Remove DBI', exact: true }).first(),
+      panel.getByRole('button', { name: 'Remove DBI', exact: true }).first(),
     ).toBeAttached();
   });
 
@@ -144,10 +144,10 @@ test.describe('Packages pane', () => {
       await installLocalPackage(page, consoleActions, pkg);
 
       // The package has no URL field, so Remove is the row's only button. The
-      // broken build also rendered the Browse image, with an empty alt.
+      // broken build also rendered an unnamed Browse button.
       const row = packageRow(page, pkg);
-      await expect(row.locator('img')).toHaveCount(1);
-      await expect(row.locator('img')).toHaveAttribute('alt', `Remove ${pkg}`);
+      await expect(row.locator('button')).toHaveCount(1);
+      await expect(row.locator('button')).toHaveAccessibleName(`Remove ${pkg}`);
     } finally {
       await restoreLibPaths(page, consoleActions);
     }
@@ -169,6 +169,6 @@ test.describe('Packages pane', () => {
     // The row's buttons render with the row, so once it exists they would too.
     const row = packageRow(page, 'stats');
     await expect(row).toHaveCount(1, { timeout: TIMEOUTS.consoleReady });
-    await expect(row.getByRole('img', { name: /^(Browse|Remove) / })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: /^(Browse|Remove) / })).toHaveCount(0);
   });
 });
