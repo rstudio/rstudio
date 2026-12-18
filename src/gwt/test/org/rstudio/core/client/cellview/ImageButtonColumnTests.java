@@ -43,8 +43,8 @@ public class ImageButtonColumnTests extends GWTTestCase
    }
 
    // One ImageResource2x serves every row of a column, so each render must
-   // carry its own row's alt text rather than the first row's.
-   public void testEachRowGetsItsOwnAltText()
+   // carry its own row's label rather than the first row's.
+   public void testEachRowGetsItsOwnLabel()
    {
       ImageButtonColumn<String> column = new ImageButtonColumn<>(
             new ImageResource2x(ThemeResources.INSTANCE.helpSmall2x()),
@@ -54,13 +54,13 @@ public class ImageButtonColumnTests extends GWTTestCase
       String first = render(column, "dplyr");
       String second = render(column, "ggplot2");
 
-      assertTrue(first, first.contains("alt=\"Help for dplyr\""));
+      assertTrue(first, first.contains("aria-label=\"Help for dplyr\""));
       assertTrue(first, first.contains("title=\"Help for dplyr\""));
-      assertTrue(second, second.contains("alt=\"Help for ggplot2\""));
+      assertTrue(second, second.contains("aria-label=\"Help for ggplot2\""));
       assertFalse(second, second.contains("dplyr"));
    }
 
-   public void testTooltipCanDifferFromAltText()
+   public void testTooltipCanDifferFromLabel()
    {
       ImageButtonColumn<String> column = new ImageButtonColumn<>(
             new ImageResource2x(ThemeResources.INSTANCE.helpSmall2x()),
@@ -70,9 +70,9 @@ public class ImageButtonColumnTests extends GWTTestCase
 
       String html = render(column, "dplyr");
 
-      assertTrue(html, html.contains("alt=\"Open dplyr website\""));
+      assertTrue(html, html.contains("aria-label=\"Open dplyr website\""));
       assertTrue(html, html.contains("title=\"https://dplyr.org\""));
-      assertFalse(html, html.contains("alt=\"https://"));
+      assertFalse(html, html.contains("aria-label=\"https://"));
    }
 
    // Dispatching sets the event's target, which the cell reads.
