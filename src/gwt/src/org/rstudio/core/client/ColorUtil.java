@@ -85,6 +85,11 @@ public class ColorUtil
          return blue_;
       }
 
+      public double alpha()
+      {
+         return alpha_;
+      }
+
       public RGBColor mixedWith(RGBColor other, double ratio, double mode)
       {
          ratio = clamp(ratio, 0, 1);

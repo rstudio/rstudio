@@ -63,6 +63,7 @@ import { GwtWindow } from './gwt-window';
 import { MainWindow } from './main-window';
 import { AuthorizationCancelledError, frameworkVersion, makeOrthogonal } from './r-framework';
 import { openMinimalWindow } from './minimal-window';
+import { hexColorFromRgb } from './theme-background';
 import { electronUpdaterHost, Updater } from './updater';
 import { kProjectNone } from '../core/r-user-data';
 import {
@@ -973,8 +974,19 @@ export class GwtCallback extends EventEmitter {
       this.getSender('desktop_zoom_actual_size', event.processId, event.frameId).zoomActualSize();
     });
 
-    ipcMain.on('desktop_set_background_color', (_event, _rgbColor) => {
-      /**/
+    ipcMain.on('desktop_set_background_color', (event, rgbColor: unknown) => {
+      const color = hexColorFromRgb(rgbColor);
+      if (!color) {
+        logger().logDebug(`Ignoring invalid background color: ${JSON.stringify(rgbColor)}`);
+        return;
+      }
+
+      ElectronDesktopOptions().setBackgroundColor(color);
+      BrowserWindow.fromWebContents(event.sender)?.setBackgroundColor(color);
+    });
+
+    ipcMain.on('desktop_get_background_color', (event) => {
+      event.returnValue = ElectronDesktopOptions().backgroundColor();
     });
 
     ipcMain.on('desktop_change_title_bar_color', (_event, _red, _green, _blue) => {

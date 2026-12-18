@@ -24,6 +24,17 @@
   <link rel="server-homepage" href="#server_homepage#" />
   <link rel="shortcut icon" href="images/Posit-Product_rst-server-favicon.svg" />
   <title>RStudio</title>
+  <script>
+    // Paint the background of the theme last applied while the app loads, rather
+    // than white; LoadingBackground.java keeps it under this key.
+    try {
+      var color = localStorage.getItem("rstudio-loading-background");
+      if (/^#[0-9a-f]{6}$/i.test(color))
+        document.documentElement.style.backgroundColor = color;
+    } catch (e) {
+      // localStorage may be unavailable (private mode / blocked)
+    }
+  </script>
   #!head_tags#
   <link type="text/css" rel="stylesheet" href="css/icons.css" />
   <script src="js/js-yaml.min.js"></script>
