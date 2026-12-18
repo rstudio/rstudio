@@ -15,7 +15,6 @@
                      styleName='{res.themeStyles.searchMagGlass}' />
             <div ui:field='textBoxDiv_' 
                  class="{res.themeStyles.searchBoxContainer2}">
-               <label ui:field='hiddenLabel_' class="{res.themeStyles.visuallyHidden}"/>
                <g:TextBox ui:field='textBox_'
                           styleName='{res.themeStyles.searchBox}'/>
             </div>
