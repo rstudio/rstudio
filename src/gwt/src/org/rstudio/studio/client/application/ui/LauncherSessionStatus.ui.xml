@@ -3,7 +3,7 @@
    ui:generateFormat='com.google.gwt.i18n.server.PropertyCatalogFactory'
    ui:generateKeys="com.google.gwt.i18n.server.keygen.MD5KeyGenerator"
    ui:generateLocales="default">
-   <ui:style>
+   <ui:style type="org.rstudio.studio.client.application.ui.LauncherSessionStatus.Styles">
    @eval THEME_MUTED_GRAY org.rstudio.core.client.theme.ThemeColors.mutedGray;
 
    .host
@@ -31,6 +31,17 @@
       padding: 15px;
       font-family: monospace;
         white-space: pre-wrap;
+   }
+
+   /* on the background of a dark theme (see RStudio.showProgress) */
+   .dark a
+   {
+      color: #a8c7fa;
+   }
+
+   .dark .status
+   {
+      background-color: rgba(255, 255, 255, 0.08);
    }
    </ui:style>
    <g:HTMLPanel styleName="{style.host}">

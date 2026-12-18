@@ -23,7 +23,9 @@ export abstract class GwtWindow extends DesktopBrowserWindow {
   zoomLevels = [0.25, 0.5, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0];
 
   constructor(options: WindowConstructorOptions) {
-    super(options);
+    // only GWT windows take the theme's background: the window's color also shows
+    // behind a page that sets none, and other windows show external pages
+    super({ backgroundColor: ElectronDesktopOptions().backgroundColor(), ...options });
     this.window.on('focus', this.onActivated.bind(this));
 
     // when a GWT window is navigated (for example, because we opened a new project),
