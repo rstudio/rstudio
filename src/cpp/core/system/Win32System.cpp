@@ -902,8 +902,9 @@ Error useDefaultSignalHandler(SignalType signal)
    return Success();
 }
 
-void sendSignalToSelf(SignalType signal)
+Error sendSignalToSelf(SignalType signal)
 {
+   return Success();
 }
 
 class ClipboardScope : boost::noncopyable
