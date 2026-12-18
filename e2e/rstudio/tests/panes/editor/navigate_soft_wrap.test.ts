@@ -1,0 +1,228 @@
+// Opening a file at a line (Go to File/Function, Find in Files, a debugger
+// step) scrolls the line to a few rows below the top of the editor. With soft
+// wrap on, that scroll is only right for the width the editor had at the time:
+// Ace keeps its scroll offset in pixels while lines re-wrap, so when the editor
+// narrowed afterwards -- the document's outline laid out a moment after the
+// file opened, say -- the line slid down the view, often out of it (#20057).
+// The editor now scrolls to the line again when the wrapping changes, for as
+// long as the cursor and the scroll offset are still where the navigation left
+// them. It also keeps the line in the upper half of a view too short for the
+// usual offset, where the line used to land below the bottom edge.
+
+import type { Page } from 'playwright';
+import { test, expect } from '@fixtures/rstudio.fixture';
+import { closeAndDeleteSandboxFiles, seedSandboxFile } from '@utils/files';
+import { useSuiteSandbox } from '@utils/sandbox';
+import {
+  clearPref,
+  documentOpen,
+  executeCommand,
+  resetSourcePaneState,
+  setPref,
+} from '@utils/commands';
+
+// AceEditor.NEAR_TOP_ROWS
+const NEAR_TOP_ROWS = 7;
+
+const LINE_COUNT = 300;
+const MIDDLE_LINE = 200;
+
+// Every line is several times wider than the editor, so each one wraps, and
+// wraps into more rows when the editor narrows.
+const CONTENT = Array.from({ length: LINE_COUNT }, (_, i) => {
+  const words = Array.from({ length: 40 }, (_, j) => `"w${j + 1}"`).join(', ');
+  return `value_${i + 1} <- c(${words})`;
+}).join('\n') + '\n';
+
+interface View {
+  wrapLimit: number;
+  cursorLine: number;
+  scrollTop: number;
+  maxScrollTop: number;
+  lineHeight: number;
+  scrollerHeight: number;
+  // pixel offset of the line's first screen row from the top of the document
+  lineTop: number;
+}
+
+async function readView(page: Page, line: number): Promise<View> {
+  return page.evaluate((row) => {
+    const editor = window.rstudio!.documents.activeEditor()!;
+    const { renderer, session } = editor;
+    return {
+      wrapLimit: session.getWrapLimit(),
+      cursorLine: editor.getCursorPosition().row + 1,
+      scrollTop: renderer.scrollTop,
+      maxScrollTop: session.getScreenLength() * renderer.lineHeight - renderer.$size.scrollerHeight,
+      lineHeight: renderer.lineHeight,
+      scrollerHeight: renderer.$size.scrollerHeight,
+      lineTop: session.documentToScreenRow(row, 0) * renderer.lineHeight,
+    };
+  }, line - 1);
+}
+
+// Screen rows between the top of the view and the line.
+function rowsFromTop(view: View): number {
+  return (view.lineTop - view.scrollTop) / view.lineHeight;
+}
+
+function visibleRows(view: View): number {
+  return Math.floor(view.scrollerHeight / view.lineHeight);
+}
+
+// Where a navigation leaves its line; see AceEditor.scrollPositionNearTop.
+function nearTopOffset(view: View): number {
+  return Math.min(NEAR_TOP_ROWS, Math.floor((visibleRows(view) - 1) / 2));
+}
+
+async function expectLineNearTop(page: Page, line: number): Promise<void> {
+  await expect.poll(async () => {
+    const view = await readView(page, line);
+    return { cursorLine: view.cursorLine, rowsFromTop: rowsFromTop(view) - nearTopOffset(view) };
+  }).toEqual({ cursorLine: line, rowsFromTop: 0 });
+}
+
+// Shows or hides the active document's outline, which takes its width from
+// the editor's, and waits until the editor has re-wrapped. Returns the view
+// after the change.
+//
+// The toggle animates unless reduced motion is on, which the fixture turns on
+// for every test; the document property it saves when done is awaited too, so
+// that a document closed right after reopens with the outline as left.
+async function toggleOutline(page: Page, line: number): Promise<View> {
+  const before = await readView(page, line);
+  const saved = page.waitForResponse((response) =>
+    response.url().includes('modify_document_properties') &&
+    (response.request().postData() ?? '').includes('docOutlineVisible'));
+  await executeCommand(page, 'toggleDocumentOutline');
+  await saved;
+
+  await expect.poll(async () => (await readView(page, line)).wrapLimit).not.toBe(before.wrapLimit);
+  return readView(page, line);
+}
+
+test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
+  const sandbox = useSuiteSandbox();
+
+  const stamp = Date.now();
+  const files: string[] = [];
+  let fileCount = 0;
+
+  // A file the IDE has not seen: a document's outline visibility, cursor and
+  // scroll position are all remembered by path.
+  async function seedFile(page: Page): Promise<string> {
+    const name = `navigate_wrap_${stamp}_${++fileCount}.R`;
+    files.push(name);
+    return seedSandboxFile(page, sandbox.dir, name, CONTENT);
+  }
+
+  test.beforeAll(async ({ rstudioPage: page }) => {
+    await setPref(page, 'soft_wrap_r_files', true);
+  });
+
+  test.afterAll(async ({ rstudioPage: page }) => {
+    await closeAndDeleteSandboxFiles(page, sandbox.dir, files);
+    await clearPref(page, 'soft_wrap_r_files');
+  });
+
+  test.beforeEach(async ({ rstudioPage: page }) => {
+    await resetSourcePaneState(page);
+  });
+
+  test('the line stays near the top when the outline narrows the editor as the file opens', async ({
+    rstudioPage: page,
+  }) => {
+    const file = await seedFile(page);
+
+    // Leave the file closed with its outline shown, and note the width the
+    // editor wraps at beside it.
+    await documentOpen(page, file);
+    const wide = await readView(page, MIDDLE_LINE);
+    const narrow = await toggleOutline(page, MIDDLE_LINE);
+    expect(narrow.wrapLimit).toBeLessThan(wide.wrapLimit);
+    await resetSourcePaneState(page);
+
+    // The outline is laid out after the navigation has scrolled.
+    await documentOpen(page, file, { line: MIDDLE_LINE });
+    await expect.poll(async () => (await readView(page, MIDDLE_LINE)).wrapLimit).toBe(narrow.wrapLimit);
+    await expectLineNearTop(page, MIDDLE_LINE);
+  });
+
+  test('the line stays near the top when the editor narrows later', async ({ rstudioPage: page }) => {
+    const file = await seedFile(page);
+    await documentOpen(page, file, { line: MIDDLE_LINE });
+    await expectLineNearTop(page, MIDDLE_LINE);
+
+    await toggleOutline(page, MIDDLE_LINE);
+    await expectLineNearTop(page, MIDDLE_LINE);
+
+    // and when it widens again
+    await toggleOutline(page, MIDDLE_LINE);
+    await expectLineNearTop(page, MIDDLE_LINE);
+  });
+
+  test('a line at the end of the document stays in view when the editor narrows', async ({
+    rstudioPage: page,
+  }) => {
+    // The last line can't be scrolled up to the usual offset: the view stops
+    // at the document's end, short of the offset the navigation asked for.
+    const file = await seedFile(page);
+    await documentOpen(page, file, { line: LINE_COUNT });
+
+    const atEnd = async () => {
+      const view = await readView(page, LINE_COUNT);
+      return { cursorLine: view.cursorLine, fromEnd: view.maxScrollTop - view.scrollTop };
+    };
+    await expect.poll(atEnd).toEqual({ cursorLine: LINE_COUNT, fromEnd: 0 });
+
+    await toggleOutline(page, LINE_COUNT);
+    await expect.poll(atEnd).toEqual({ cursorLine: LINE_COUNT, fromEnd: 0 });
+  });
+
+  test('a view scrolled since the navigation is left where it is', async ({ rstudioPage: page }) => {
+    const file = await seedFile(page);
+    await documentOpen(page, file, { line: MIDDLE_LINE });
+    await expectLineNearTop(page, MIDDLE_LINE);
+
+    // Scroll up until the line is well below the view. Narrowing the editor
+    // only moves it further down, unless the editor scrolls back to it.
+    const editor = page.locator("[class*='rstudio_source_panel'] .ace_editor:visible").first();
+    await editor.hover();
+    const placed = await readView(page, MIDDLE_LINE);
+    await page.mouse.wheel(0, -4 * placed.scrollerHeight);
+    await expect.poll(async () => {
+      const view = await readView(page, MIDDLE_LINE);
+      return rowsFromTop(view) - visibleRows(view);
+    }).toBeGreaterThan(0);
+
+    // the editor scrolls back, if it does, as part of re-wrapping
+    const narrow = await toggleOutline(page, MIDDLE_LINE);
+    expect(rowsFromTop(narrow)).toBeGreaterThan(visibleRows(narrow));
+  });
+
+  test('the line lands inside a view shorter than the usual offset', async ({ rstudioPage: page }) => {
+    const file = await seedFile(page);
+    const originalSize = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+
+    // Shrink the window until the editor shows fewer rows than the offset.
+    await documentOpen(page, file);
+    let rows = visibleRows(await readView(page, MIDDLE_LINE));
+    try {
+      for (let height = originalSize.height; rows > NEAR_TOP_ROWS && height > 250; height -= 40) {
+        await page.setViewportSize({ width: originalSize.width, height });
+        rows = visibleRows(await readView(page, MIDDLE_LINE));
+      }
+      expect(rows).toBeLessThanOrEqual(NEAR_TOP_ROWS);
+      expect(rows).toBeGreaterThanOrEqual(3);
+
+      await resetSourcePaneState(page);
+      await documentOpen(page, file, { line: MIDDLE_LINE });
+      await expectLineNearTop(page, MIDDLE_LINE);
+
+      const view = await readView(page, MIDDLE_LINE);
+      expect(rowsFromTop(view)).toBeLessThan(visibleRows(view));
+    } finally {
+      await page.setViewportSize(originalSize);
+    }
+  });
+});

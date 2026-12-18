@@ -184,6 +184,19 @@ public class AceEditorNative extends JavaScriptObject
            }));
    }-*/;
 
+   // Calls back when soft wrapping is turned on or off, or the column that
+   // lines wrap at moves: either one changes the screen rows of the lines
+   // below a wrapped line.
+   public native final void onChangeWrap(Command command) /*-{
+      var callback = $entry(function () {
+         command.@com.google.gwt.user.client.Command::execute()();
+      });
+
+      var session = this.getSession();
+      session.on("changeWrapMode", callback);
+      session.on("changeWrapLimit", callback);
+   }-*/;
+
    public native final JavaScriptObject addTokenizerUpdateHandler(CommandWithArg<AceBackgroundTokenizerUpdateEvent> command) /*-{
        var callback = $entry(function (e) {
            command.@org.rstudio.core.client.CommandWithArg::execute(Ljava/lang/Object;)(e.data);

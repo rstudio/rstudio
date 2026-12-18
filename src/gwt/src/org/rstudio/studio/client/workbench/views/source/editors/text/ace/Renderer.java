@@ -111,6 +111,35 @@ public class Renderer extends JavaScriptObject
       return this.lineHeight;
    }-*/;
 
+   // The number of whole rows that fit in the view, or 0 for an editor that
+   // has not been measured yet.
+   public native final int getVisibleRowCount() /*-{
+      if (!(this.lineHeight > 0))
+         return 0;
+
+      return Math.floor(this.$size.scrollerHeight / this.lineHeight);
+   }-*/;
+
+   // The offset the next render would leave the given scroll offset at.
+   // Mirrors the bounds $computeLayerConfig() applies, which keep the last
+   // row from scrolling above the bottom of the view (unless scrolling past
+   // the end is enabled).
+   public native final double clampScrollTop(double scrollTop) /*-{
+      var size = this.$size;
+      var margin = this.scrollMargin;
+
+      var maxHeight = this.session.getScreenLength() * this.lineHeight;
+      if (!this.$maxLines && this.$scrollPastEnd)
+         maxHeight += (size.scrollerHeight - this.lineHeight) * this.$scrollPastEnd;
+
+      var maxScrollTop = maxHeight - size.scrollerHeight + margin.bottom;
+      return Math.max(-margin.top, Math.min(scrollTop, maxScrollTop));
+   }-*/;
+
+   public native final boolean isScrollAnimating() /*-{
+      return !!this.$scrollAnimation;
+   }-*/;
+
    public native final double getCharacterWidth() /*-{
       return this.characterWidth;
    }-*/;

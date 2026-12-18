@@ -25,6 +25,7 @@
 - ([#19859](https://github.com/rstudio/rstudio/issues/19859)): [Accessibility] The Packages pane's package list can now be used from the keyboard, and its checkboxes and buttons are no longer too close together to click easily
 - ([#19918](https://github.com/rstudio/rstudio/issues/19918)): [Accessibility] With screen reader support off, Global Options previously saved out-of-range values and silently ignored empty fields for the typing delay and console line limit. It now prompts you to correct either field before saving.
 - ([#20050](https://github.com/rstudio/rstudio/issues/20050)): [Accessibility] Toolbar buttons with a visible label, such as Update in the Packages pane, now take their accessible name from that label instead of their tooltip, so voice-control users can activate them by what they show; the tooltip is announced as the description
+- ([#20057](https://github.com/rstudio/rstudio/issues/20057)): With soft wrap on, jumping to a line in a file that wasn't open yet (e.g. with Go to File/Function) no longer leaves that line below the visible part of the editor when the editor's width changes as the file opens, such as when its document outline is shown. In an editor only a few lines tall, the line is now placed in the upper half of the view instead of below its bottom edge
 
 ### Dependencies
 - Copilot Language Server 1.577.0
