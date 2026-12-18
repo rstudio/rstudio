@@ -16,8 +16,11 @@
 package org.rstudio.studio.client.application.ui;
 
 import org.rstudio.core.client.ColorUtil.RGBColor;
+import org.rstudio.core.client.StringUtil;
 import org.rstudio.studio.client.application.Desktop;
 import org.rstudio.studio.client.application.DesktopInfo;
+import org.rstudio.studio.client.plumber.PlumberAPISatellite;
+import org.rstudio.studio.client.shiny.ShinyApplicationSatellite;
 
 import com.google.gwt.core.client.JsArrayInteger;
 
@@ -32,8 +35,15 @@ import com.google.gwt.core.client.JsArrayInteger;
  */
 public class LoadingBackground
 {
-   public static RGBColor get()
+   /**
+    * The background for the window showing `view`: the satellite view, or null for
+    * the main window.
+    */
+   public static RGBColor get(String view)
    {
+      if (!isThemedView(view))
+         return RGBColor.fromHex(DEFAULT_COLOR);
+
       String color = Desktop.hasDesktopFrame()
          ? DesktopInfo.getBackgroundColor()
          : getStoredColor(STORAGE_KEY);
@@ -55,6 +65,18 @@ public class LoadingBackground
       {
          setStoredColor(STORAGE_KEY, color.asHex());
       }
+   }
+
+   // Shiny and Plumber windows don't take the theme (their SatelliteWindow keeps the
+   // default supportsThemes()), so they load on the color their toolbar then shows.
+   // index.htm makes the same test.
+   private static boolean isThemedView(String view)
+   {
+      if (StringUtil.isNullOrEmpty(view))
+         return true;
+
+      return !view.startsWith(ShinyApplicationSatellite.NAME_PREFIX) &&
+             !PlumberAPISatellite.NAME.equals(view);
    }
 
    private static boolean isHexColor(String color)

@@ -150,7 +150,7 @@ public class RStudio implements EntryPoint
 
       // the theme isn't known until the session answers, so paint the background
       // of the theme applied last
-      RGBColor backgroundColor = LoadingBackground.get();
+      RGBColor backgroundColor = LoadingBackground.get(getSatelliteView());
       boolean isDark = backgroundColor.isDark();
 
       background.getElement().getStyle().setZIndex(1000);
