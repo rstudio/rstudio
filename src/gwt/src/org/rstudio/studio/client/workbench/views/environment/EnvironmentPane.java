@@ -683,7 +683,7 @@ public class EnvironmentPane extends WorkbenchPane
       // The server lists a namespace by its bare name ("stats") but reports
       // it as "namespace:stats" once it is the environment being shown.
       return StringUtil.equals(name, current) ||
-             StringUtil.equals("namespace:" + name, current);
+             StringUtil.equals("namespace:" + frame.getName(), environmentName_);
    }
 
    // Called to load a new environment into the environment pane.
