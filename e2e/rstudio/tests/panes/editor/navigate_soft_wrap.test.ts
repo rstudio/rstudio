@@ -138,6 +138,19 @@ async function toggleOutline(
   return readView(page, line);
 }
 
+// Scrolls up with the mouse wheel until the line is well below the view. The
+// cursor stays where it is.
+async function wheelLineOutOfView(page: Page, line: number): Promise<void> {
+  const editor = page.locator("[class*='rstudio_source_panel'] .ace_editor:visible").first();
+  await editor.hover();
+  const placed = await readView(page, line);
+  await page.mouse.wheel(0, -4 * placed.scrollerHeight);
+  await expect.poll(async () => {
+    const view = await readView(page, line);
+    return rowsFromTop(view) - visibleRows(view);
+  }).toBeGreaterThan(0);
+}
+
 // Turns soft wrap on or off for the active document, and waits until its
 // lines have been laid out again. Returns the view after the change.
 async function toggleSoftWrap(page: Page, line: number): Promise<View> {
@@ -411,16 +424,9 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
     await documentOpen(page, file, { line: MIDDLE_LINE });
     await expectLineNearTop(page, MIDDLE_LINE);
 
-    // Scroll up until the line is well below the view. Narrowing the editor
-    // only moves it further down, unless the editor scrolls back to it.
-    const editor = page.locator("[class*='rstudio_source_panel'] .ace_editor:visible").first();
-    await editor.hover();
-    const placed = await readView(page, MIDDLE_LINE);
-    await page.mouse.wheel(0, -4 * placed.scrollerHeight);
-    await expect.poll(async () => {
-      const view = await readView(page, MIDDLE_LINE);
-      return rowsFromTop(view) - visibleRows(view);
-    }).toBeGreaterThan(0);
+    // Narrowing the editor only moves the line further down, unless the
+    // editor scrolls back to it.
+    await wheelLineOutOfView(page, MIDDLE_LINE);
 
     // the editor scrolls back, if it does, as part of re-wrapping
     const narrow = await toggleOutline(page, MIDDLE_LINE);
@@ -446,6 +452,21 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
     // out of view)
     const narrow = await toggleOutline(page, MIDDLE_LINE);
     expect(rowsFromTop(narrow)).toBeGreaterThan(visibleRows(narrow));
+  });
+
+  test('a navigation to the line the cursor is on brings it back near the top', async ({
+    rstudioPage: page,
+  }) => {
+    const file = await seedFile(page);
+    await documentOpen(page, file, { line: MIDDLE_LINE });
+    await expectLineNearTop(page, MIDDLE_LINE);
+
+    await wheelLineOutOfView(page, MIDDLE_LINE);
+    await documentOpen(page, file, { line: MIDDLE_LINE });
+    await expectLineNearTop(page, MIDDLE_LINE);
+
+    await toggleOutline(page, MIDDLE_LINE);
+    await expectLineNearTop(page, MIDDLE_LINE);
   });
 
   test('the line lands inside a view shorter than the usual offset', async ({ rstudioPage: page }) => {
@@ -534,6 +555,11 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
         startedAnimation: false,
         rowsFromTop: nearTopOffset(rewrap.view),
       });
+
+      // and the line is still followed once Ace has
+      await expect.poll(async () => (await readView(page, MIDDLE_LINE)).animating).toBe(false);
+      await toggleOutline(page, MIDDLE_LINE);
+      await expectLineNearTop(page, MIDDLE_LINE);
     });
 
     test('an animated scroll under way since the navigation is left to finish', async ({
