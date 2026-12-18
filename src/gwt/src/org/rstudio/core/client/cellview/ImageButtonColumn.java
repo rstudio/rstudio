@@ -31,6 +31,7 @@ import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.safehtml.client.SafeHtmlTemplates;
 import com.google.gwt.safehtml.shared.SafeHtml;
 import com.google.gwt.safehtml.shared.SafeHtmlBuilder;
+import com.google.gwt.safehtml.shared.SafeUri;
 import com.google.gwt.user.cellview.client.Column;
 
 public class ImageButtonColumn<T> extends Column<T, T>
@@ -46,10 +47,11 @@ public class ImageButtonColumn<T> extends Column<T, T>
       // starts out of the Tab order. The button carries the name and the image
       // is hidden: Electron's Chromium exposes a named image in a button as a
       // group, which VoiceOver announces after the button's name.
-      @Template("<button type=\"button\" tabindex=\"-1\" title=\"{1}\" aria-label=\"{2}\" " +
+      @Template("<button type=\"button\" tabindex=\"-1\" title=\"{3}\" aria-label=\"{4}\" " +
                 "style=\"cursor: pointer; border: none; background: none; padding: 0; margin: 0;\">" +
-                "<span aria-hidden=\"true\">{0}</span></button>")
-      SafeHtml render(SafeHtml image, String title, String label);
+                "<img src=\"{0}\" width=\"{1}\" height=\"{2}\" alt=\"\" aria-hidden=\"true\">" +
+                "</button>")
+      SafeHtml render(SafeUri image, int width, int height, String title, String label);
    }
 
    private static class ImageButtonCell<U> extends AbstractCell<U>
@@ -74,7 +76,8 @@ public class ImageButtonColumn<T> extends Column<T, T>
          {
             String label = labelProvider_.get(value);
             String tooltip = tooltipProvider_ == labelProvider_ ? label : tooltipProvider_.get(value);
-            sb.append(TEMPLATES.render(image_.getSafeHtml(), tooltip, label));
+            sb.append(TEMPLATES.render(image_.getSafeUri(), image_.getWidth(),
+                  image_.getHeight(), tooltip, label));
          }
       }
 
