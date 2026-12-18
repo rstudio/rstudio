@@ -3422,7 +3422,7 @@ THE SOFTWARE.
 
 Ajax.org Code Editor
 --------------------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/gwt/acesupport
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/gwt/acesupport
 
 Copyright (C) 2010 Ajax.org B.V.
 Distributed under the GNU Affero General Public License version 3.0
@@ -5780,12 +5780,12 @@ faye-websocket
 --------------
 Source: https://github.com/faye/faye-websocket-node
 
-Copyright 2010-2026 James Coglan
+Copyright 2010-2021 James Coglan
 Distributed under the Apache License version 2.0
 
 Apache License version 2.0 text:
 
-Copyright 2010-2026 James Coglan
+Copyright 2010-2021 James Coglan
 
 Licensed under the Apache License, Version 2.0 (the "License"); you may not use
 this file except in compliance with the License. You may obtain a copy of the
@@ -6528,7 +6528,7 @@ SOFTWARE.
 
 gwt-websockets
 --------------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/gwt/src/com/sksamuel/gwt
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/gwt/src/com/sksamuel/gwt
 
 Copyright 2013 Stephen Samuel
 Distributed under the Apache License version 2.0
@@ -8281,8 +8281,11 @@ Copyright (C) 1995-2022 Jean-loup Gailly and Mark Adler
 Copyright (C) 2007 Francois Gouget
 Copyright (C) 2008 The Android Open Source Project
 Copyright 1995-2021 The OpenSSL Project Authors.
+Copyright 1997-2007 University of Cambridge
 Copyright 2001-2004 Unicode, Inc.
 Copyright 2003-2016 University of Illinois at Urbana-Champaign.
+Copyright 2007-2024 Philip Hazel
+Copyright 2009-2024 Zoltan Herczeg
 Copyright 2011 IETF Trust and the persons identified as authors of the code.
 Copyright 2011-2015 Vicent Marti
 Copyright 2017: Marc Stevens Cryptology Group Centrum Wiskunde & Informatica P.O. Box 94079, 1090 GB Amsterdam, Netherlands marc@marc-stevens.nl
@@ -8705,23 +8708,95 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ----------------------------------------------------------------------
 
-The bundled PCRE implementation (deps/pcre/) is licensed under the BSD
-license.
+The bundled PCRE implementation (deps/pcre2/) is licensed under the
+PCRE2 Licence.
+
+PCRE2 is a library of functions to support regular expressions whose syntax
+and semantics are as close as possible to those of the Perl 5 language.
+
+Releases 10.00 and above of PCRE2 are distributed under the terms of the "BSD"
+licence, as specified below, with one exemption for certain binary
+redistributions. The documentation for PCRE2, supplied in the "doc" directory,
+is distributed under the same terms as the software itself. The data in the
+testdata directory is not copyrighted and is in the public domain.
+
+The basic library functions are written in C and are freestanding. Also
+included in the distribution is a just-in-time compiler that can be used to
+optimize pattern matching. This is an optional feature that can be omitted when
+the library is built. The just-in-time compiler is separately licensed under the
+"2-clause BSD" licence.
+
+COPYRIGHT
+
+---------
+
+### The basic library functions
+
+Written by:       Philip Hazel
+
+Email local part: Philip.Hazel
+
+Email domain:     gmail.com
+
+Retired from University of Cambridge Computing Service,
+Cambridge, England.
+
+Copyright (c) 1997-2007 University of Cambridge
+
+Copyright (c) 2007-2024 Philip Hazel
+
+All rights reserved.
+
+### PCRE2 Just-In-Time compilation support
+
+Written by:       Zoltan Herczeg
+
+Email local part: hzmester
+
+Email domain:     freemail.hu
+
+Copyright (c) 2010-2024 Zoltan Herczeg
+
+All rights reserved.
+
+### Stack-less Just-In-Time compiler
+
+Written by:       Zoltan Herczeg
+
+Email local part: hzmester
+
+Email domain:     freemail.hu
+
+Copyright (c) 2009-2024 Zoltan Herczeg
+
+All rights reserved.
+
+The code in the `deps/sljit` directory has its own LICENSE file.
+
+### All other contributions
+
+Many other contributors have participated in the authorship of PCRE2. As PCRE2
+has never required a Contributor Licensing Agreement, or other copyright
+assignment agreement, all contributions have copyright retained by each
+original contributor or their employer.
+
+THE "BSD" LICENCE
+
+-----------------
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
 
-* Redistributions of source code must retain the above copyright notice,
+* Redistributions of source code must retain the above copyright notices,
   this list of conditions and the following disclaimer.
 
 * Redistributions in binary form must reproduce the above copyright
-  notice, this list of conditions and the following disclaimer in the
+  notices, this list of conditions and the following disclaimer in the
   documentation and/or other materials provided with the distribution.
 
-* Neither the name of the University of Cambridge nor the name of Google
-  Inc. nor the names of their contributors may be used to endorse or
-  promote products derived from this software without specific prior
-  written permission.
+* Neither the name of the University of Cambridge nor the names of any
+  contributors may be used to endorse or promote products derived from this
+  software without specific prior written permission.
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
 AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
@@ -8734,6 +8809,15 @@ INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
+
+EXEMPTION FOR BINARY LIBRARY-LIKE PACKAGES
+------------------------------------------
+
+The second condition in the BSD licence (covering binary redistributions) does
+not apply all the way down a chain of software. If binary package A includes
+PCRE2, it must respect the condition, but if package B is software that
+includes package A, the condition is not imposed on package B unless it uses
+PCRE2 independently.
 
 ----------------------------------------------------------------------
 
@@ -11661,9 +11745,9 @@ The externally maintained libraries used by Node.js are:
   same "printed page" as the copyright notice for easier
   identification within third-party archives.
 
-  Copyright 2017 - 2025 R. Thomas
+  Copyright 2017 - 2026 R. Thomas
 
-  Copyright 2017 - 2025 Quarkslab
+  Copyright 2017 - 2026 Quarkslab
 
   Licensed under the Apache License, Version 2.0 (the "License");
   you may not use this file except in compliance with the License.
@@ -11739,8 +11823,7 @@ The externally maintained libraries used by Node.js are:
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 
-- postject, located at test/fixtures/postject-copy and used as a basis for
-  src/node_sea_bin.cc, is licensed as follows:
+- postject, located at test/fixtures/postject-copy, is licensed as follows:
 
 
   Postject is licensed for use as follows:
@@ -12271,9 +12354,9 @@ The externally maintained libraries used by Node.js are:
 
 
   zlib.h -- interface of the 'zlib' general purpose compression library
-  version 1.3.1, January 22nd, 2024
+  version 1.3.2.1, February xxth, 2026
 
-  Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler
+  Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler
 
   This software is provided 'as-is', without any express or implied
   warranty.  In no event will the authors be held liable for any damages
@@ -12546,80 +12629,6 @@ The externally maintained libraries used by Node.js are:
   COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
   IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-- minimatch, located at deps/minimatch, is licensed as follows:
-
-  >
-    Blue Oak Model License
-  >
-
-  Version 1.0.0
-
-  >
-    # Purpose
-  >
-
-  This license gives everyone as much permission to work with
-  this software as possible, while protecting contributors
-  from liability.
-
-  >
-    # Acceptance
-  >
-
-  In order to receive this license, you must agree to its
-  rules. The rules of this license are both obligations
-  under that agreement and conditions to your license.
-  You must not do anything with this software that triggers
-  a rule that you cannot or will not follow.
-
-  >
-    # Copyright
-  >
-
-  Each contributor licenses you to do everything with this
-  software that would otherwise infringe that contributor's
-  copyright in it.
-
-  >
-    # Notices
-  >
-
-  You must ensure that everyone who gets a copy of
-  any part of this software from you, with or without
-  changes, also gets the text of this license or a link to
-  <https://blueoakcouncil.org/license/1.0.0>.
-
-    # Excuse
-  >
-
-  If anyone notifies you in writing that you have not
-  complied with Notices, you can keep your
-  license by taking all practical steps to comply within 30
-  days after the notice. If you do not do so, your license
-  ends immediately.
-
-    # Patent
-  >
-
-  Each contributor licenses you to do everything with this
-  software that would otherwise infringe any patent claims
-  they can license or become able to license.
-
-  >
-    # Reliability
-  >
-
-  No contributor can revoke this license.
-
-  >
-    # No Liability
-  >
-
-  **_As far as the law allows, this software comes as is,
-  without any warranty or condition, and no contributor
-  will be liable to anyone for any damages related to this
-  software or this license, under any kind of legal claim._**
 
 - npm, located at deps/npm, is licensed as follows:
 
@@ -13123,29 +13132,6 @@ The externally maintained libraries used by Node.js are:
   LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
   OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
   WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-- large_pages, located at src/large_pages, is licensed as follows:
-
-
-  Copyright (C) 2018 Intel Corporation
-
-  Permission is hereby granted, free of charge, to any person obtaining a copy
-  of this software and associated documentation files (the "Software"),
-  to deal in the Software without restriction, including without limitation
-  the rights to use, copy, modify, merge, publish, distribute, sublicense,
-  and/or sell copies of the Software, and to permit persons to whom
-  the Software is furnished to do so, subject to the following conditions:
-
-  The above copyright notice and this permission notice shall be included
-  in all copies or substantial portions of the Software.
-
-  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
-  OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
-  THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
-  OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
-  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
-  OR OTHER DEALINGS IN THE SOFTWARE.
 
 - caja, located at lib/internal/freeze_intrinsics.js, is licensed as follows:
 
@@ -14582,7 +14568,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 Prometheus Client Library for Modern C++
 ----------------------------------------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/cpp/ext/prometheus-cpp
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/cpp/ext/prometheus-cpp
 
 Copyright 2016-2021 Jupp Mueller
 Copyright 2017-2022 Gregor Jasny
@@ -15395,7 +15381,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 RapidXML
 --------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/cpp/core/include/core/rapidxml
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/cpp/core/include/core/rapidxml
 
 Copyright (C) 2006, 2009 Marcin Kalicinski
 
@@ -16109,14 +16095,14 @@ Showdown
 --------
 Source: https://github.com/showdownjs/showdown
 
-Copyright 2018,2021 ShowdownJS
+Copyright 2018-2026 ShowdownJS
 Distributed under the MIT License
 
 MIT License text:
 
 MIT License
 
-Copyright (c) 2018,2021 ShowdownJS
+Copyright (c) 2018-2026 ShowdownJS
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -16348,7 +16334,7 @@ THE SOFTWARE.
 
 Stan Highlight Rules
 --------------------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/gwt/acesupport/acemode/stan_highlight_rules.js
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/gwt/acesupport/acemode/stan_highlight_rules.js
 
 Copyright (C) 2014 Jeffrey Arnold
 Distributed under the GNU Lesser General Public License version 2.1 or later
@@ -17589,7 +17575,7 @@ Distributed under the GNU General Public License version 3.0
 
 Sundown
 -------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/cpp/core/markdown/sundown
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/cpp/core/markdown/sundown
 
 Copyright 2011, Vicent Marti
 Distributed under the ISC License
@@ -17895,7 +17881,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 tree.hh
 -------
-Source: https://github.com/rstudio/rstudio/tree/rel-montauk-daisy/src/cpp/core/include/core/collection/Tree.hpp
+Source: https://github.com/rstudio/rstudio/tree/rel-parrot-balsam/src/cpp/core/include/core/collection/Tree.hpp
 
 Derived from tree.hh, copyright (C) 2001-2024 Kasper Peeters
 Distributed under the GNU General Public License version 3.0
@@ -18666,12 +18652,12 @@ websocket-extensions
 --------------------
 Source: https://github.com/faye/websocket-extensions-node
 
-Copyright 2014-2026 James Coglan
+Copyright 2014-2020 James Coglan
 Distributed under the Apache License version 2.0
 
 Apache License version 2.0 text:
 
-Copyright 2014-2026 James Coglan
+Copyright 2014-2020 James Coglan
 
 Licensed under the Apache License, Version 2.0 (the "License"); you may not use
 this file except in compliance with the License. You may obtain a copy of the
