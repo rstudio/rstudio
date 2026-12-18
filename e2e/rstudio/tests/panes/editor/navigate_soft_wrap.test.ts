@@ -30,9 +30,13 @@ const MIDDLE_LINE = 200;
 // far enough along a line to be on a later row of it at any width
 const LATE_COLUMN = 250;
 
-// Every line is several times wider than the editor, so each one wraps, and
-// wraps into more rows when the editor narrows.
+// Every line but the last is several times wider than the editor, so each one
+// wraps, and wraps into more rows when the editor narrows. The last line is
+// short, so that only a row or two follow it whatever the editor's width.
 const CONTENT = Array.from({ length: LINE_COUNT }, (_, i) => {
+  if (i === LINE_COUNT - 1)
+    return `value_${i + 1} <- NULL`;
+
   const words = Array.from({ length: 40 }, (_, j) => `"w${j + 1}"`).join(', ');
   return `value_${i + 1} <- c(${words})`;
 }).join('\n') + '\n';
@@ -390,6 +394,9 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
     };
     await expect.poll(atEnd).toEqual({ cursorLine: LINE_COUNT, fromEnd: 0 });
 
+    const wide = await readView(page, LINE_COUNT);
+    expect(wide.lineTop - nearTopOffset(wide) * wide.lineHeight).toBeGreaterThan(wide.maxScrollTop);
+
     await toggleOutline(page, LINE_COUNT);
     await expect.poll(atEnd).toEqual({ cursorLine: LINE_COUNT, fromEnd: 0 });
   });
@@ -538,7 +545,7 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
       });
     });
 
-    test('a navigation at the end of its animation is corrected without animating', async ({
+    test('a navigation at the end of its animation follows the line when the editor narrows', async ({
       rstudioPage: page,
     }) => {
       const file = await seedFile(page);
@@ -551,10 +558,7 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
 
       // (Ace had yet to clear the finished animation away)
       expect(rewrap.destination).not.toBeNull();
-      expect(rewrap).toMatchObject({
-        startedAnimation: false,
-        rowsFromTop: nearTopOffset(rewrap.view),
-      });
+      await expectLineNearTop(page, MIDDLE_LINE);
 
       // and the line is still followed once Ace has
       await expect.poll(async () => (await readView(page, MIDDLE_LINE)).animating).toBe(false);

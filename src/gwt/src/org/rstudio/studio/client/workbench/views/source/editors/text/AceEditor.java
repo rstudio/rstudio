@@ -4075,8 +4075,9 @@ public class AceEditor implements DocDisplay
 
       // Without animating, so that the position stays where it is on screen:
       // an animation would run on for some frames and override a scroll the
-      // user makes in the meantime. A navigation still animating has to be
-      // sent on to the new offset, or it would carry on to the old one.
+      // user makes in the meantime. While Ace has an animation of the
+      // navigation's, though, only another one replaces it: left alone, it
+      // would carry on to the old offset.
       boolean animate = widget_.getEditor().getRenderer().isScrollAnimating();
       scrollPositionNearTop(anchor.target_, NEAR_TOP_ROWS, animate);
       anchor.recordScroll();
