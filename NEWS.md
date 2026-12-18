@@ -25,6 +25,7 @@
 - ([#19859](https://github.com/rstudio/rstudio/issues/19859)): [Accessibility] The Packages pane's package list can now be used from the keyboard, and its checkboxes and buttons are no longer too close together to click easily
 - ([#19918](https://github.com/rstudio/rstudio/issues/19918)): [Accessibility] With screen reader support off, Global Options previously saved out-of-range values and silently ignored empty fields for the typing delay and console line limit. It now prompts you to correct either field before saving.
 - ([#11030](https://github.com/rstudio/rstudio/issues/11030)): RStudio Server now reads the `Forwarded` header set by a reverse proxy as RFC 7239 describes. Previously a host name containing a hyphen was cut off at the hyphen, so redirects went to the wrong server (`my-host.example.com` became `my`), and a quoted value (as a host with a port requires), upper-case parameter names, or a header without `host` made RStudio ignore the header's `proto=https`. A parameter the header lacks is now taken from `X-Forwarded-Host` or `X-Forwarded-Proto`, or else from the request itself
+- ([#20050](https://github.com/rstudio/rstudio/issues/20050)): [Accessibility] Toolbar buttons with a visible label, such as Update in the Packages pane, now take their accessible name from that label instead of their tooltip, so voice-control users can activate them by what they show; the tooltip is announced as the description
 
 ### Dependencies
 - Copilot Language Server 1.577.0
