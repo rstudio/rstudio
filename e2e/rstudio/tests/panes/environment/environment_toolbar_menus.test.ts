@@ -105,13 +105,50 @@ test.describe('Environment pane toolbar menus (#20047)', () => {
       await radio('package:base').last().click();
       await expect(envPane.envListMenu).toHaveAccessibleName('Environment: package:base');
       await envPane.envListMenu.click();
-      await expect(checked).toHaveCount(1);
-      await expect(checked).toHaveAccessibleName('package:base');
+      // The session finds "base" by name, so the two can't be told apart
+      // and the first is the checked one.
+      await expect(radio('package:base').first()).toHaveAttribute('aria-checked', 'true');
+      await expect(radio('package:base').last()).toHaveAttribute('aria-checked', 'false');
       await page.keyboard.press('Escape');
     } finally {
       await debuggerActions.stopDebug();
+      // The session remembers an environment chosen by name, so choose the
+      // global one again for later specs in this worker.
+      await envPane.envListMenu.click();
+      await radio('Global Environment').click();
     }
     await expect(envPane.envListMenu).toHaveAccessibleName('Environment: Global Environment');
+  });
+
+  // Call frames with one name have different frame numbers, so the chosen
+  // one is the checked one.
+  test('the environment menu checks the chosen frame of two with one name', async ({
+    rstudioPage: page,
+  }) => {
+    const consoleActions = new ConsolePaneActions(page);
+    const debuggerActions = new DebuggerActions(page, consoleActions);
+    const frames = radio('nested_fn()');
+
+    await consoleActions.executeInConsole(
+      'nested_fn <- function() { nested_fn <- function() browser(); nested_fn() }; nested_fn()',
+    );
+    await debuggerActions.waitForDebugMode();
+    try {
+      await envPane.envListMenu.click();
+      await expect(frames).toHaveCount(2);
+      await expect(frames.first()).toHaveAttribute('aria-checked', 'true');
+      await expect(frames.last()).toHaveAttribute('aria-checked', 'false');
+
+      await frames.last().click();
+      await expect(envPane.panel).toContainText('nested_fn');
+      await envPane.envListMenu.click();
+      await expect(frames.last()).toHaveAttribute('aria-checked', 'true');
+      await expect(frames.first()).toHaveAttribute('aria-checked', 'false');
+      await page.keyboard.press('Escape');
+    } finally {
+      await debuggerActions.stopDebug();
+      await consoleActions.executeInConsole('rm(nested_fn)');
+    }
   });
 
   // The language button only shows once Python is initialized. Entering and

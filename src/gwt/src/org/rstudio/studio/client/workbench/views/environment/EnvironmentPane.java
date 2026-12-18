@@ -341,16 +341,18 @@ public class EnvironmentPane extends WorkbenchPane
    @Override
    public void setEnvironmentName(String environmentName, boolean local)
    {
+      // A call frame chosen from the menu stays the checked one until
+      // another environment is shown.
+      if (!StringUtil.equals(environmentName, environmentName_))
+         selectedFrame_ = 0;
+
       environmentName_ = environmentName;
       String friendlyName = friendlyEnvironmentName();
       environmentButton_.setText(friendlyName);
       environmentButton_.setAccessibleName(constants_.environmentButtonName(friendlyName));
       environmentButton_.setLeftImage(imageOfEnvironment(environmentName, local));
 
-      // The menu's items are only rebuilt when it opens, so move the check
-      // mark on the ones it has.
-      for (RadioMenuItem item : environmentMenuItems_)
-         item.onStateChanged();
+      updateEnvironmentMenuChecks();
 
       objects_.setEnvironmentName(friendlyName);
       if (friendlyName.equals(GLOBAL_ENVIRONMENT_NAME))
@@ -663,30 +665,47 @@ public class EnvironmentPane extends WorkbenchPane
       {
          return;
       }
+      checkedEnvironmentIndex_ = currentEnvironmentIndex();
       for (int i = 0; i < environments_.length(); i++)
       {
          final EnvironmentFrame frame = environments_.get(i);
          final int index = i;
          RadioMenuItem item = new RadioMenuItem(
                friendlyNameOfEnvironment(frame.getName()),
-               () -> currentEnvironmentIndex() == index,
+               () -> checkedEnvironmentIndex_ == index,
                () -> loadEnvironmentFrame(frame));
          environmentMenuItems_.add(item);
          environmentMenu_.addItem(item);
       }
    }
 
-   // The list can hold one name twice: under a package function, "base" is
-   // both the base namespace and the base package. The session finds an
-   // environment by name, so those can't be told apart; check the first.
+   // The menu's items are only rebuilt when it opens, so this moves the check
+   // mark on the ones it has.
+   private void updateEnvironmentMenuChecks()
+   {
+      checkedEnvironmentIndex_ = currentEnvironmentIndex();
+      for (RadioMenuItem item : environmentMenuItems_)
+         item.onStateChanged();
+   }
+
+   // The list can hold one name twice. Call frames (a function nested in one
+   // of the same name) are told apart by the frame chosen from the menu. The
+   // base namespace and base package, both "base", can't be: the session
+   // finds those by name, so the first is checked.
    private int currentEnvironmentIndex()
    {
-      for (int i = 0; i < environments_.length(); i++)
+      int first = -1;
+      for (int i = 0; environments_ != null && i < environments_.length(); i++)
       {
-         if (isCurrentEnvironment(environments_.get(i)))
+         EnvironmentFrame frame = environments_.get(i);
+         if (!isCurrentEnvironment(frame))
+            continue;
+         if (selectedFrame_ > 0 && frame.getFrame() == selectedFrame_)
             return i;
+         if (first < 0)
+            first = i;
       }
-      return -1;
+      return first;
    }
 
    private boolean isCurrentEnvironment(EnvironmentFrame frame)
@@ -709,6 +728,8 @@ public class EnvironmentPane extends WorkbenchPane
          public void onResponseReceived(VoidResponse v)
          {
             setEnvironmentName(frame.getName(), frame.isLocal());
+            selectedFrame_ = frame.getFrame();
+            updateEnvironmentMenuChecks();
          }
 
          @Override
@@ -1009,6 +1030,10 @@ public class EnvironmentPane extends WorkbenchPane
    private final List<RadioMenuItem> viewMenuItems_ = new ArrayList<>();
    private final List<RadioMenuItem> languageMenuItems_ = new ArrayList<>();
    private final List<RadioMenuItem> environmentMenuItems_ = new ArrayList<>();
+   private int checkedEnvironmentIndex_ = -1;
+
+   // Number of the call frame chosen from the environment menu, or 0.
+   private int selectedFrame_ = 0;
 
    // What the View button and its menu show. The object display itself
    // switches a little later (see EnvironmentObjects.setObjectDisplay).
