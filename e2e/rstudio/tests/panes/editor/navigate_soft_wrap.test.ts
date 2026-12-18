@@ -80,11 +80,12 @@ function nearTopOffset(view: View): number {
   return Math.min(NEAR_TOP_ROWS, Math.floor((visibleRows(view) - 1) / 2));
 }
 
-async function expectLineNearTop(page: Page, line: number): Promise<void> {
+// The cursor is on the line too, unless the navigation left it where it was.
+async function expectLineNearTop(page: Page, line: number, cursorLine = line): Promise<void> {
   await expect.poll(async () => {
     const view = await readView(page, line);
     return { cursorLine: view.cursorLine, rowsFromTop: rowsFromTop(view) - nearTopOffset(view) };
-  }).toEqual({ cursorLine: line, rowsFromTop: 0 });
+  }).toEqual({ cursorLine, rowsFromTop: 0 });
 }
 
 // Shows or hides the active document's outline, which takes its width from
@@ -114,6 +115,81 @@ async function toggleOutline(
     return view.wrapLimit !== before.wrapLimit && !view.animating;
   }).toBe(true);
   return readView(page, line);
+}
+
+// A scroll that animates when smooth scrolling is on: a navigation within the
+// active document, or one of Ace's own commands.
+type AnimatedScroll =
+  | { navigateTo: { path: string; line: number } }
+  | { aceCommand: string };
+
+// Starts the scroll, and toggles the outline as soon as its animation is under
+// way. Returns the view once settled, and the offset the animation was heading
+// for when the editor re-wrapped. Fails unless the re-wrap landed mid-animation:
+// a test of what it does to a scroll in progress would otherwise pass on a
+// scroll that had finished, or never started.
+async function toggleOutlineMidScroll(
+  page: Page,
+  line: number,
+  scroll: AnimatedScroll,
+): Promise<{ view: View; destination: number }> {
+  let destination = NaN;
+  const view = await toggleOutline(page, line, async () => {
+    destination = await page.evaluate((scroll) => new Promise<number>((resolve, reject) => {
+      const rstudio = window.rstudio!;
+      const editor = rstudio.documents.activeEditor()!;
+      const { renderer, session } = editor;
+      let toggled = false;
+
+      const onScroll = () => {
+        if (!renderer.$scrollAnimation)
+          return;
+
+        // Not from in here: Ace reports the animation's first step part-way
+        // through setting the animation up, and a re-wrap that starts another
+        // at that point leaves both running.
+        session.off('changeScrollTop', onScroll);
+        setTimeout(() => {
+          toggled = true;
+          rstudio.commands.toggleDocumentOutline();
+        }, 0);
+      };
+
+      const onWrap = () => {
+        const animation = renderer.$scrollAnimation;
+        stop();
+
+        if (animation)
+          resolve(animation.to);
+        else
+          reject(new Error('the editor re-wrapped after the scroll animation had ended'));
+      };
+
+      const stop = () => {
+        clearTimeout(timer);
+        session.off('changeScrollTop', onScroll);
+        session.off('changeWrapLimit', onWrap);
+      };
+
+      const timer = setTimeout(() => {
+        stop();
+        reject(new Error(toggled
+          ? 'the editor did not re-wrap when the outline was toggled'
+          : 'no scroll animation started'));
+      }, 5000);
+
+      // (capturing: read the animation before the editor reacts to the re-wrap)
+      session.on('changeScrollTop', onScroll);
+      session.on('changeWrapLimit', onWrap, true);
+
+      if ('navigateTo' in scroll)
+        rstudio.documents.open(scroll.navigateTo.path, { line: scroll.navigateTo.line });
+      else
+        editor.execCommand(scroll.aceCommand);
+    }), scroll);
+  });
+
+  return { view, destination };
 }
 
 test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
@@ -174,6 +250,17 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
     // and when it widens again
     await toggleOutline(page, MIDDLE_LINE);
     await expectLineNearTop(page, MIDDLE_LINE);
+  });
+
+  test('the line stays near the top when the navigation leaves the cursor behind', async ({
+    rstudioPage: page,
+  }) => {
+    const file = await seedFile(page);
+    await documentOpen(page, file, { line: MIDDLE_LINE, moveCursor: false });
+    await expectLineNearTop(page, MIDDLE_LINE, 1);
+
+    await toggleOutline(page, MIDDLE_LINE);
+    await expectLineNearTop(page, MIDDLE_LINE, 1);
   });
 
   test('a line at the end of the document stays in view when the editor narrows', async ({
@@ -261,6 +348,7 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
       await page.setViewportSize(originalSize);
     }
   });
+
   // With smooth scrolling, a scroll is still on its way to its destination
   // for a few frames, during which the session reports offsets along the way.
   test.describe('with smooth scrolling', () => {
@@ -278,22 +366,9 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
       const file = await seedFile(page);
       await documentOpen(page, file);
 
-      // Navigate within the open document, and narrow the editor in the first
-      // frame that finds the scroll animating.
-      await toggleOutline(page, MIDDLE_LINE, () => page.evaluate(({ path, line }) => {
-        const rstudio = window.rstudio!;
-        const editor = rstudio.documents.activeEditor()!;
-        rstudio.documents.open(path, { line });
-
-        const whenAnimating = () => {
-          if (editor.renderer.$scrollAnimation)
-            rstudio.commands.toggleDocumentOutline();
-          else
-            requestAnimationFrame(whenAnimating);
-        };
-        requestAnimationFrame(whenAnimating);
-      }, { path: file, line: MIDDLE_LINE }));
-
+      await toggleOutlineMidScroll(page, MIDDLE_LINE, {
+        navigateTo: { path: file, line: MIDDLE_LINE },
+      });
       await expectLineNearTop(page, MIDDLE_LINE);
     });
 
@@ -305,20 +380,14 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
       await expectLineNearTop(page, MIDDLE_LINE);
       await expect.poll(async () => (await readView(page, MIDDLE_LINE)).animating).toBe(false);
 
-      // Start an animated scroll that leaves the cursor alone, as paging the
-      // view does, to well above the line, and narrow the editor while it runs.
-      const narrow = await toggleOutline(page, MIDDLE_LINE, () => page.evaluate(() => {
-        const rstudio = window.rstudio!;
-        const editor = rstudio.documents.activeEditor()!;
-        const renderer = editor.renderer;
+      // Paging the view scrolls it and leaves the cursor alone.
+      const placed = await readView(page, MIDDLE_LINE);
+      const { view, destination } = await toggleOutlineMidScroll(page, MIDDLE_LINE, {
+        aceCommand: 'pageup',
+      });
 
-        const from = renderer.scrollTop;
-        editor.session.setScrollTop(from - 4 * renderer.$size.scrollerHeight);
-        renderer.animateScrolling(from);
-        rstudio.commands.toggleDocumentOutline();
-      }));
-
-      expect(rowsFromTop(narrow)).toBeGreaterThan(visibleRows(narrow));
+      expect(destination).toBeLessThan(placed.scrollTop);
+      expect(view.scrollTop).toBe(destination);
     });
   });
 });
