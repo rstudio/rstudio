@@ -44,6 +44,7 @@ import org.rstudio.core.client.widget.ModalDialogTrackerTests;
 import org.rstudio.core.client.widget.RowTableTests;
 import org.rstudio.core.client.widget.SearchWidgetTests;
 import org.rstudio.core.client.widget.SlideLabelTests;
+import org.rstudio.core.client.widget.ToolbarButtonTests;
 import org.rstudio.core.client.widget.ToolbarKeyboardNavigationTests;
 import org.rstudio.core.client.widget.ToolbarMenuButtonTests;
 import org.rstudio.core.client.widget.WidgetListBoxTests;
@@ -134,6 +135,7 @@ public class RStudioUnitTestSuite extends GWTTestSuite
       suite.addTestSuite(QualifiedNameTests.class);
       suite.addTestSuite(ModalDialogTrackerTests.class);
       suite.addTestSuite(SearchWidgetTests.class);
+      suite.addTestSuite(ToolbarButtonTests.class);
       suite.addTestSuite(ToolbarKeyboardNavigationTests.class);
       suite.addTestSuite(ToolbarMenuButtonTests.class);
       suite.addTestSuite(LayoutGridTests.class);

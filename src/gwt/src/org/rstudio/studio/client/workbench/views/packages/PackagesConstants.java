@@ -44,6 +44,7 @@ public interface PackagesConstants extends com.google.gwt.i18n.client.Messages {
     String browsePackageLabel(String packageName);
     String removePackageLabel(String packageName);
     String openPackageWebsiteLabel(String packageName);
+    String showPackageVulnerabilitiesLabel(String packageName);
     String nameText();
     String descriptionText();
     String versionText();

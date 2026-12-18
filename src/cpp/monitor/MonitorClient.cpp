@@ -115,6 +115,13 @@ Client& client()
    return *s_pClient;
 }
 
+Client* setClientForTests(Client* pClient)
+{
+   Client* pPrevious = s_pClient;
+   s_pClient = pClient;
+   return pPrevious;
+}
+
 } // namespace monitor
 } // namespace rstudio
 

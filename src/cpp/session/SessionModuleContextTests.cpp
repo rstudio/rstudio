@@ -252,11 +252,17 @@ TEST(ShouldAuditFileDownloadTest, IframeFetchDestForRenderableSkips)
 class FileDownloadGrantTest : public ::testing::Test
 {
 protected:
+   void SetUp() override
+   {
+      previousAuthMinimumUserId_ = session::options().authMinimumUserId();
+   }
+
    void TearDown() override
    {
       // options() is a process-wide singleton; make sure an opt-in enabled by
       // one test doesn't leak into the next.
       session::options().setTrackResourceDownloads(false);
+      session::options().setAuthMinimumUserId(previousAuthMinimumUserId_);
       for (core::FilePath& file : tempFiles_)
          file.removeIfExists();
    }
@@ -279,6 +285,7 @@ protected:
    }
 
    std::vector<core::FilePath> tempFiles_;
+   unsigned int previousAuthMinimumUserId_ = 0;
 };
 
 TEST_F(FileDownloadGrantTest, RegisteredPreviewSkipsAudit)
@@ -373,6 +380,29 @@ TEST_F(FileDownloadGrantTest, TrackingEnabledAuditsRenderableType)
    enableResourceTracking();
    EXPECT_TRUE(shouldAuditFileDownload(request, file));
 }
+
+#ifndef _WIN32
+TEST_F(FileDownloadGrantTest, SystemOwnedFileSkipsAudit)
+{
+   // A file owned by an account below auth-minimum-user-id (e.g. a root-owned
+   // installed R package file) is provisioned by the administrator, not user
+   // data, so it isn't audited. A non-renderable .zip with no grant, so
+   // nothing else would skip it. The minimum is set relative to the file's
+   // real owner, so the test holds whether it runs as root or not.
+   core::FilePath file = makeTempFile(".zip", "payload");
+   uid_t owner;
+   core::Error error = file.getFileOwner(owner);
+   ASSERT_FALSE(error) << error.asString();
+
+   core::http::Request request;
+
+   session::options().setAuthMinimumUserId(static_cast<unsigned int>(owner) + 1);
+   EXPECT_FALSE(shouldAuditFileDownload(request, file));
+
+   session::options().setAuthMinimumUserId(static_cast<unsigned int>(owner));
+   EXPECT_TRUE(shouldAuditFileDownload(request, file));
+}
+#endif
 
 // --- Supervisor-only pumping during shutdown (#18394) ------------------------
 //

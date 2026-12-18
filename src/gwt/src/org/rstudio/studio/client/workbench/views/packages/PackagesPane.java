@@ -28,7 +28,6 @@ import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
 import org.rstudio.core.client.theme.res.ThemeStyles;
 import org.rstudio.core.client.widget.OperationWithInput;
-import org.rstudio.core.client.widget.RStudioDataGrid;
 import org.rstudio.core.client.widget.SearchWidget;
 import org.rstudio.core.client.widget.Toolbar;
 import org.rstudio.core.client.widget.ToolbarButton;
@@ -64,6 +63,7 @@ import org.rstudio.studio.client.workbench.views.packages.ui.InstallPackageDialo
 import org.rstudio.studio.client.workbench.views.packages.ui.PackageLinkColumn;
 import org.rstudio.studio.client.workbench.views.packages.ui.PackageManagerSelectRepositoryModalDialog;
 import org.rstudio.studio.client.workbench.views.packages.ui.PackagesCellTableResources;
+import org.rstudio.studio.client.workbench.views.packages.ui.PackagesDataGrid;
 import org.rstudio.studio.client.workbench.views.packages.ui.PackagesDataGridResources;
 
 import com.google.gwt.cell.client.AbstractCell;
@@ -91,7 +91,6 @@ import com.google.gwt.user.cellview.client.AbstractCellTable;
 import com.google.gwt.user.cellview.client.Column;
 import com.google.gwt.user.cellview.client.DataGrid;
 import com.google.gwt.user.cellview.client.DefaultCellTableBuilder;
-import com.google.gwt.user.cellview.client.HasKeyboardSelectionPolicy.KeyboardSelectionPolicy;
 import com.google.gwt.user.cellview.client.SafeHtmlHeader;
 import com.google.gwt.user.cellview.client.TextHeader;
 import com.google.gwt.user.client.Timer;
@@ -142,6 +141,16 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       projectContext_ = projectContext;
       activeRepository_ = activeRepository;
       vulns_ = vulns;
+
+      // The list is rebuilt, which would drop keyboard focus from it and put
+      // its tab stop back on the first package, so the focused position is
+      // carried over. Rebuilds can come back to back (removing a package
+      // causes several), the next one before focus has reached the list just
+      // built, so a position is kept until focus has arrived.
+      PackagesDataGrid.KeyboardPosition position =
+            packagesTable_ == null ? null : packagesTable_.getKeyboardPosition();
+      if (position != null)
+         keyboardPosition_ = position;
 
       packagesDataProvider_.setList(packages);
       createPackagesTable();
@@ -201,6 +210,21 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
          helpButton_.setVisible(true);
          helpSeparator_.setVisible(true);
       }
+
+      // The new list has its data once the current event has been handled.
+      if (keyboardPosition_ != null)
+         Scheduler.get().scheduleDeferred(() -> restoreKeyboardPosition());
+   }
+
+   private void restoreKeyboardPosition()
+   {
+      if (keyboardPosition_ == null || packagesTable_ == null)
+         return;
+
+      // The position is forgotten once focus arrives (see initPackagesTable),
+      // or now, if something else has focus, which the list doesn't take back.
+      if (!packagesTable_.restoreKeyboardPosition(keyboardPosition_))
+         keyboardPosition_ = null;
    }
    
    @Override
@@ -555,7 +579,7 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       try
       {
          packagesTableContainer_.clear();
-         packagesTable_ = new RStudioDataGrid<>(
+         packagesTable_ = new PackagesDataGrid(
             packagesDataProvider_.getList().size(),
             dataGridRes_);
       }
@@ -596,8 +620,13 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
    
    private void initPackagesTable()
    {
-      packagesTable_.setKeyboardSelectionPolicy(KeyboardSelectionPolicy.DISABLED);
       packagesTable_.setSelectionModel(new NoSelectionModel<>());
+
+      // Focus reaching the list ends the wait to restore a rebuilt list's
+      // keyboard position. Left waiting, it would pull focus into the list on
+      // some later rebuild.
+      packagesTable_.setKeyboardFocusHandler(() -> keyboardPosition_ = null);
+      packagesTable_.getElement().setAttribute("aria-label", constants_.packagesTitle());
       packagesTable_.addCellPreviewHandler(new CellPreviewEvent.Handler<PackageInfo>()
       {
          @Override
@@ -832,16 +861,19 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       }
      
       String widgetHeaderStyle = dataGridRes_.dataGridStyle().widgetColumnHeader();
+      String actionStyle = dataGridRes_.dataGridStyle().actionColumn();
 
       // help column is common
       packagesTable_.addColumn(helpColumn_,
             hiddenTextHeader(constants_.helpColumnHeader(), widgetHeaderStyle));
-      packagesTable_.setColumnWidth(helpColumn_, 20, Unit.PX);
+      helpColumn_.setCellStyleNames(actionStyle);
+      packagesTable_.setColumnWidth(helpColumn_, ACTION_COLUMN_WIDTH, Unit.PX);
 
       // browse column is common
       packagesTable_.addColumn(browseColumn_,
             hiddenTextHeader(constants_.browseColumnHeader(), widgetHeaderStyle));
-      packagesTable_.setColumnWidth(browseColumn_, 20, Unit.PX);
+      browseColumn_.setCellStyleNames(actionStyle);
+      packagesTable_.setColumnWidth(browseColumn_, ACTION_COLUMN_WIDTH, Unit.PX);
 
       // remove column is common (note that we allocate extra column
       // width to provide space for a scrollbar if needed)
@@ -851,7 +883,8 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       
       packagesTable_.addColumn(removeColumn_,
             hiddenTextHeader(constants_.removeColumnHeader()));
-      packagesTable_.setColumnWidth(removeColumn_, 20 + scrollWidth, Unit.PX);
+      removeColumn_.setCellStyleNames(actionStyle);
+      packagesTable_.setColumnWidth(removeColumn_, ACTION_COLUMN_WIDTH + scrollWidth, Unit.PX);
 
       packagesTable_.setTableBuilder(new PackageTableBuilder(packagesTable_));
       packagesTable_.setSkipRowHoverCheck(true);
@@ -929,13 +962,10 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       @Override
       public void render(Context context, PackageInfo value, SafeHtmlBuilder sb)
       {
-         // Keyboard selection is disabled, so without one tab stop nothing in
-         // the list could take focus. The scroller can't take it instead: it
-         // sits between the grid's role="table" and its rowgroups.
-         int tabIndex = context.getIndex() == 0 ? 0 : -1;
+         // The grid makes the keyboard selected control its one tab stop.
          SafeHtml checkbox = value.isAttached()
-            ? TEMPLATES.checkboxChecked(value.getName(), tabIndex)
-            : TEMPLATES.checkboxUnchecked(value.getName(), tabIndex);
+            ? TEMPLATES.checkboxChecked(value.getName())
+            : TEMPLATES.checkboxUnchecked(value.getName());
 
          sb.append(checkbox);
       }
@@ -1003,6 +1033,7 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
          if (pkg.isFirstInLibrary())
          {
            TableRowBuilder row = startRow();
+           row.attribute(PackagesDataGrid.LIBRARY_HEADER_ATTRIBUTE, "true");
            TableCellBuilder cell = row.startTD();
            cell.colSpan(5).className(
                  PackagesCellTableResources.INSTANCE.cellTableStyle()
@@ -1085,14 +1116,19 @@ public class PackagesPane extends WorkbenchPane implements Packages.Display
       @Template("<div class=\"{0}\" title=\"{1}\">{1}</div>")
       SafeHtml description(String className, String packageDescription);
 
-      @Template("<input type=\"checkbox\" tabindex=\"{1}\" aria-label=\"{0}\" checked />")
-      SafeHtml checkboxChecked(String label, int tabIndex);
+      @Template("<input type=\"checkbox\" tabindex=\"-1\" aria-label=\"{0}\" checked />")
+      SafeHtml checkboxChecked(String label);
 
-      @Template("<input type=\"checkbox\" tabindex=\"{1}\" aria-label=\"{0}\" />")
-      SafeHtml checkboxUnchecked(String label, int tabIndex);
+      @Template("<input type=\"checkbox\" tabindex=\"-1\" aria-label=\"{0}\" />")
+      SafeHtml checkboxUnchecked(String label);
    }
 
-   private RStudioDataGrid<PackageInfo> packagesTable_;
+   // As wide as a row is tall, so the buttons in a row are 24px apart and
+   // meet WCAG 2.5.8 Target Size (Minimum).
+   private static final int ACTION_COLUMN_WIDTH = 24;
+
+   private PackagesDataGrid packagesTable_;
+   private PackagesDataGrid.KeyboardPosition keyboardPosition_;
    private ListDataProvider<PackageInfo> packagesDataProvider_;
    private ToolbarButton repositoryButton_;
    private SearchWidget searchWidget_;

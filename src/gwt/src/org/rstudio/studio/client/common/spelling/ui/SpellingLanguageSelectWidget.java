@@ -52,7 +52,7 @@ public class SpellingLanguageSelectWidget extends SelectWidget
       includeDefaultOption_ = includeDefaultOption;
       languageOffset_ = includeDefaultOption_ ? 1 : 0;
       
-      HelpButton.addHelpButton(this, "spelling_dictionaries", constants_.addHelpButtonLabel(), 0);
+      HelpButton.addHelpButton(this, "spelling_dictionaries", constants_.addHelpButtonLabel());
       
       getListBox().addChangeHandler(new ChangeHandler() {
 

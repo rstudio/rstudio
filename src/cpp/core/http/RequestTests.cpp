@@ -103,6 +103,174 @@ TEST(RequestTest, ProxiedUriFallsBackToHost)
    EXPECT_EQ("http://localhost:8787/path", req.proxiedUri());
 }
 
+TEST(RequestTest, ForwardedHostWithHyphen)
+{
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/auth-sign-in");
+   req.setRootPath("/rstudio");
+   req.setHeader("Forwarded", "for=192.0.2.60;proto=https;host=my-host.example.com");
+
+   EXPECT_EQ("https://my-host.example.com/rstudio/auth-sign-in", req.proxiedUri());
+   EXPECT_EQ("https://my-host.example.com/rstudio/auth-sign-in", req.baseUri());
+}
+
+TEST(RequestTest, ForwardedWhitespaceAfterSemicolons)
+{
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", "for=_hidden; proto=http; by=unused; host=test-test.example.com");
+
+   EXPECT_EQ("http://test-test.example.com/path", req.proxiedUri());
+}
+
+TEST(RequestTest, ForwardedQuotedHostWithPort)
+{
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", "for=192.0.2.60;proto=https;host=\"rstudio.example.com:8443\"");
+
+   EXPECT_EQ("https://rstudio.example.com:8443/path", req.proxiedUri());
+   EXPECT_TRUE(req.isSecure());
+}
+
+TEST(RequestTest, ForwardedQuotedPairIsUnescaped)
+{
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", "proto=https;host=\"rstudio.example.com\\:8443\"");
+
+   EXPECT_EQ("https://rstudio.example.com:8443/path", req.proxiedUri());
+}
+
+TEST(RequestTest, ForwardedQuotedSeparatorsDoNotSplit)
+{
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", "for=\"[2001:db8:cafe::17]:4711\";by=\"_a\\\";host=decoy.example,proto=http\";host=example.com;proto=https");
+
+   EXPECT_EQ("https://example.com/path", req.proxiedUri());
+}
+
+TEST(RequestTest, ForwardedSkipsEmptyListElements)
+{
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", ", ,for=192.0.2.60;host=example.com;proto=https");
+
+   EXPECT_EQ("https://example.com/path", req.proxiedUri());
+}
+
+TEST(RequestTest, ForwardedFallsBackToLaterElements)
+{
+   // the proxy in front of RStudio may append its element to one with only
+   // for=, written by an earlier hop or by the client
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", "for=203.0.113.5, for=10.0.0.1;host=rstudio.example.com;proto=https");
+
+   EXPECT_EQ("https://rstudio.example.com/path", req.proxiedUri());
+   EXPECT_TRUE(req.isSecure());
+}
+
+TEST(RequestTest, LaterForwardedElementTakesPrecedenceOverXForwardedHost)
+{
+   Request req;
+   initForwardedRequest(&req,
+       "localhost:8787", "/path",
+       "example.com");
+   req.setHeader("Forwarded", "for=192.0.2.60;proto=https, for=10.0.0.1;host=internal.example.com;proto=http");
+
+   EXPECT_EQ("https://internal.example.com/path", req.proxiedUri());
+}
+
+TEST(RequestTest, ForwardedParameterNamesAreCaseInsensitive)
+{
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", "For=192.0.2.60;Proto=https;HOST=example.com");
+
+   EXPECT_EQ("https://example.com/path", req.proxiedUri());
+}
+
+TEST(RequestTest, ForwardedParameterNamesMatchExactly)
+{
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", "x-host=internal.example;x-proto=http;host=example.com;proto=\"https\"");
+
+   EXPECT_EQ("https://example.com/path", req.proxiedUri());
+   EXPECT_TRUE(req.isSecure());
+}
+
+TEST(RequestTest, ForwardedUsesFirstElement)
+{
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", "for=192.0.2.60;host=first.example.com;proto=https, for=10.0.0.1;host=second.example.com;proto=http");
+
+   EXPECT_EQ("https://first.example.com/path", req.proxiedUri());
+}
+
+TEST(RequestTest, ForwardedHostTakesPrecedenceOverXForwardedHost)
+{
+   Request req;
+   initForwardedRequest(&req,
+       "localhost:8787", "/path",
+       "other.example.com", "9999", "http");
+   req.setHeader("Forwarded", "host=example.com;proto=https");
+
+   EXPECT_EQ("https://example.com/path", req.proxiedUri());
+}
+
+TEST(RequestTest, ForwardedWithoutHostFallsBackToXForwardedHost)
+{
+   Request req;
+   initForwardedRequest(&req,
+       "localhost:8787", "/path",
+       "example.com", "8443");
+   req.setHeader("Forwarded", "for=192.0.2.60;proto=https");
+
+   EXPECT_EQ("https://example.com:8443/path", req.proxiedUri());
+   EXPECT_TRUE(req.isSecure());
+}
+
+TEST(RequestTest, ForwardedWithoutHostFallsBackToHost)
+{
+   Request req;
+   initForwardedRequest(&req, "rstudio.example.com", "/path");
+   req.setHeader("Forwarded", "for=192.0.2.60;proto=https");
+
+   EXPECT_EQ("https://rstudio.example.com/path", req.proxiedUri());
+   EXPECT_TRUE(req.isSecure());
+}
+
+TEST(RequestTest, ForwardedWithoutProtoFallsBackToXForwardedProto)
+{
+   Request req;
+   initForwardedRequest(&req,
+       "localhost:8787", "/path",
+       "", "", "https , http");
+   req.setHeader("Forwarded", "for=192.0.2.60;host=example.com");
+
+   EXPECT_EQ("https://example.com/path", req.proxiedUri());
+   EXPECT_TRUE(req.isSecure());
+}
+
+TEST(RequestTest, ForwardedProtoIsCaseInsensitive)
+{
+   Request http;
+   initForwardedRequest(&http, "localhost:8787", "/path");
+   http.setHeader("Forwarded", "host=example.com;proto=\"HTTP\"");
+   EXPECT_EQ("http://example.com/path", http.proxiedUri());
+   EXPECT_FALSE(http.isSecure());
+
+   Request https;
+   initForwardedRequest(&https, "localhost:8787", "/path");
+   https.setHeader("Forwarded", ", host=example.com;proto=\"HTTPS\", proto=http");
+   EXPECT_EQ("https://example.com/path", https.proxiedUri());
+   EXPECT_TRUE(https.isSecure());
+}
+
 TEST(RequestTest, MoveAssignTransfersFields)
 {
    Request src;

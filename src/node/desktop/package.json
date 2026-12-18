@@ -61,7 +61,7 @@
     "chai": "6.3.0",
     "copy-webpack-plugin": "14.0.0",
     "css-loader": "7.1.5",
-    "electron": "44.12.1",
+    "electron": "44.13.0",
     "electron-mocha": "13.1.0",
     "eslint": "10.16.0",
     "fork-ts-checker-webpack-plugin": "9.2.4",
@@ -101,8 +101,8 @@
     "winston-syslog": "2.7.1"
   },
   "allowScripts": {
-    "electron@44.12.1": true,
-    "msgpackr-extract@3.0.3": true,
+    "electron@44.13.0": true,
+    "msgpackr-extract@3.0.7": true,
     "unix-dgram@2.0.6": true,
     "fsevents": false
   }

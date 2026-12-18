@@ -104,15 +104,61 @@ RUN bash /tmp/install-boost || bash /tmp/install-boost
 COPY package/linux/install-dependencies /tmp/
 RUN /bin/bash /tmp/install-dependencies
 
-# copy common dependency installation scripts
-RUN mkdir -p /opt/rstudio-tools/dependencies/common
-COPY dependencies/common/ /opt/rstudio-tools/dependencies/common/
+# Common dependencies: one layer per tool, so a version bump of one tool rebuilds only that
+# tool and the layers after it. Tools whose scripts rarely change come first and share one
+# COPY; the ones that change more often come last, each with its own COPY of just the files
+# it needs.
+# THIS LIST DUPLICATES the tools enumerated in dependencies/common/install-common, which
+# installs the same tools in one go for the other platforms. That script carries a note
+# pointing back here; when you change one list, change both.
+# Boost is installed above, before this section.
+WORKDIR /opt/rstudio-tools/dependencies/common
 
-# install common dependencies
-RUN cd /opt/rstudio-tools/dependencies/common && /bin/bash ./install-common bionic
+# Rarely-changing tools. An edit to any of these scripts rebuilds everything below.
+COPY dependencies/tools/build-mathjax4 /opt/rstudio-tools/dependencies/tools/
+COPY dependencies/common/lockfiles lockfiles
+COPY \
+    dependencies/common/gsudo-LICENSE \
+    dependencies/common/install-aws-cli \
+    dependencies/common/install-dictionaries \
+    dependencies/common/install-mathjax \
+    dependencies/common/install-node \
+    dependencies/common/install-npm-dependencies \
+    dependencies/common/install-packages \
+    dependencies/common/install-pandoc \
+    dependencies/common/install-rig \
+    dependencies/common/install-rig.cmake \
+    dependencies/common/install-sccache \
+    dependencies/common/install-soci \
+    dependencies/common/rig-LICENSE \
+    dependencies/common/rig.cmake \
+    ./
+RUN ./install-packages bionic
+RUN ./install-aws-cli
+RUN ./install-dictionaries
+RUN ./install-mathjax
+RUN ./install-pandoc
+RUN ./install-rig
+RUN ./install-soci
+RUN ./install-sccache
+RUN ./install-npm-dependencies
+
+# Tools that change more often, each with its own COPY.
+COPY dependencies/common/install-quarto ./
+RUN ./install-quarto
+
+COPY dependencies/common/install-gwt ./
+RUN ./install-gwt
+
+COPY dependencies/common/install-copilot-language-server ./
+RUN ./install-copilot-language-server
 
 # panmirror needs to be able to build in this location
-RUN chmod -R 777 /opt/rstudio-tools/src
+COPY dependencies/common/install-panmirror ./
+RUN ./install-panmirror \
+    && chmod -R 777 /opt/rstudio-tools/src
+
+WORKDIR /
 
 # Set Rust environment variables
 ENV PATH="/opt/rstudio-tools/dependencies/common/overlay/rust/bin:${PATH}"

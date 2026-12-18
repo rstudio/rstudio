@@ -151,7 +151,14 @@ public class CommitListTable extends MultiSelectCellTable<CommitInfo>
          for (String ref : JsUtil.asIterable(commit.getRefs()))
          {
             String style = styles_.ref();
-            if (ref.startsWith("refs/heads/"))
+            if (ref.startsWith(CHECKED_OUT_BRANCH_PREFIX))
+            {
+               // git decorates the checked-out branch as a single ref
+               ref = "HEAD -> " +
+                     StringUtil.substring(ref, CHECKED_OUT_BRANCH_PREFIX.length());
+               style += " " + styles_.head();
+            }
+            else if (ref.startsWith("refs/heads/"))
             {
                ref = StringUtil.substring(ref, "refs/heads/".length());
                style += " " + styles_.branch();
@@ -324,5 +331,6 @@ public class CommitListTable extends MultiSelectCellTable<CommitInfo>
    private GraphTheme graphTheme_;
    private boolean autoSelectFirstRow_ = true;
    private static final ViewVcsConstants constants_ = GWT.create(ViewVcsConstants.class);
+   private static final String CHECKED_OUT_BRANCH_PREFIX = "HEAD -> refs/heads/";
    private static final DateTimeFormat yearMonthDayFormat = DateTimeFormat.getFormat("yyyy-MM-dd");
 }

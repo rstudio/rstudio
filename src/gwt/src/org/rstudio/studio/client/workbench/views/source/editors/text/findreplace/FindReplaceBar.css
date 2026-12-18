@@ -67,9 +67,15 @@
 }
 }
 
+/* A 24px box around the 9px icon meets the WCAG 2.5.8 minimum target size. */
 .closeButton {
    position: relative;
    top: 1px;
+   display: flex;
+   align-items: center;
+   justify-content: center;
+   width: 24px;
+   height: 24px;
    background-color: transparent;
    border: 0;
    padding: 0 !important;

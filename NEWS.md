@@ -1,6 +1,7 @@
 ## RStudio 2027.01.0 "Pleated Snowdrop" Release Notes
 
 ### New
+- ([#20038](https://github.com/rstudio/rstudio/issues/20038)): SAS programs (`*.sas`) now open directly in the editor with syntax highlighting, code completion, automatic indentation, folding, comment toggling and a document outline
 - ([#19960](https://github.com/rstudio/rstudio/issues/19960)): Ctrl+2 (Move Focus to Console) pressed in a shell script now focuses the Terminal
 - ([#19963](https://github.com/rstudio/rstudio/pull/19963)): The editor now supports CMake: `CMakeLists.txt` and `*.cmake` files open with syntax highlighting, automatic indentation, code folding and comment toggling, and the Source button of a `*.cmake` script (now Run Script) runs it with `cmake -P` in the Terminal.
 - ([#19711](https://github.com/rstudio/rstudio/issues/19711)): Added Explain with Posit Assistant, which asks Posit Assistant to explain code, console output, an R error, or an object in the Environment pane. It is available from the Code menu, the Command Palette, a new button on the traceback shown with an error in the console or in chunk output, and the menu opened by right-clicking code in the source editor, output in the console, or an object in the Environment pane. In a browser, where the browser's own menu can't be added to, RStudio shows a menu of its own there with Cut, Copy, Paste and Select All; hold Shift while right-clicking for the browser's menu. The request is placed in the chat input, where it can be edited before it is sent.
@@ -17,11 +18,20 @@
 - ([#19996](https://github.com/rstudio/rstudio/issues/19996)): The recent projects list in the Project menu now shows a project in a git worktree that has no display name set in Project Options as `<project> [<worktree>]`, as the project toolbar button does, rather than `<worktree> (<project>)`. Entries recorded by an earlier version change once the project is opened again.
 - ([#19997](https://github.com/rstudio/rstudio/pull/19997)): Clearing a project's display name in Project Options now shows the project's default name (its folder name, or `<project> [<worktree>]` in a git worktree) on the project toolbar button and browser tab right away. Previously they kept the cleared name, or showed the folder name with its parent folder appended, until the project was reopened.
 - ([#20018](https://github.com/rstudio/rstudio/issues/20018)): [Accessibility] Text now meets WCAG's 4.5:1 minimum contrast in these places: comments, operators, `TRUE`/`FALSE`/`NULL` and other tokens in the default Textmate editor theme, including in R Markdown chunks; the package names and other hints in the code completion list; "(None)" in the SSH key box in Global Options; and placeholder text in read-only boxes such as Project Options' scratch path
+- ([#20026](https://github.com/rstudio/rstudio/issues/20026)): [Accessibility] Enlarged controls that were too small, or too close to their neighbors, to click easily: the small buttons in Global Options and Project Options (such as Add, Remove, Up and Down beside the secondary repositories list), the Next, Prev and close (x) buttons in find bars, and the help (?) buttons beside options
 - ([#19920](https://github.com/rstudio/rstudio/issues/19920)): [Accessibility] Section titles in Global Options and Project Options, such as "Assistive Tools" and "Other" in the Accessibility pane, are now marked up as headings, so screen readers announce them as headings and can move between them
+- ([#20029](https://github.com/rstudio/rstudio/issues/20029)): Git and SVN column headers now use the same left padding and sort arrows as the Files pane. Previously, labels sat close to the column edges and the arrows were hard to see in dark themes.
+- ([#20031](https://github.com/rstudio/rstudio/issues/20031)): [Accessibility] The checked-out branch label in the Git History window, such as "HEAD -> main", now meets WCAG's 4.5:1 minimum text contrast, and the checkbox lists in the Accessibility and R Markdown panes of Global Options no longer carry an unsupported ARIA label
+- ([#19859](https://github.com/rstudio/rstudio/issues/19859)): [Accessibility] The Packages pane's package list can now be used from the keyboard, and its checkboxes and buttons are no longer too close together to click easily
+- ([#19918](https://github.com/rstudio/rstudio/issues/19918)): [Accessibility] With screen reader support off, Global Options previously saved out-of-range values and silently ignored empty fields for the typing delay and console line limit. It now prompts you to correct either field before saving.
+- ([#11030](https://github.com/rstudio/rstudio/issues/11030)): RStudio Server now reads the `Forwarded` header set by a reverse proxy as RFC 7239 describes. Previously a host name containing a hyphen was cut off at the hyphen, so redirects went to the wrong server (`my-host.example.com` became `my`), and a quoted value (as a host with a port requires), upper-case parameter names, or a header without `host` made RStudio ignore the header's `proto=https`. A parameter the header lacks is now taken from `X-Forwarded-Host` or `X-Forwarded-Proto`, or else from the request itself
+- ([#20050](https://github.com/rstudio/rstudio/issues/20050)): [Accessibility] Toolbar buttons with a visible label, such as Update in the Packages pane, now take their accessible name from that label instead of their tooltip, so voice-control users can activate them by what they show; the tooltip is announced as the description
 
 ### Dependencies
+- Copilot Language Server 1.577.0
+- Electron 44.13.0
+- Microsoft Visual C++ Runtime 14.52.37029.0 (Windows)
+- Node.js 24.24.0 (GitHub Copilot, Posit Assistant)
 - OpenSSL 3.5.10 (macOS and Windows)
 - rig 0.11.1
-- Copilot Language Server 1.577.0
-- Node.js 24.23.0 (GitHub Copilot, Posit Assistant)
 

@@ -19,7 +19,7 @@ on:
         type: boolean
         default: false
       include_experimental:
-        description: "Also run axe's experimental WCAG rules (e.g. label-content-name-mismatch)."
+        description: "Also run axe's experimental WCAG rules (e.g. p-as-heading)."
         type: boolean
         default: false
       level:
