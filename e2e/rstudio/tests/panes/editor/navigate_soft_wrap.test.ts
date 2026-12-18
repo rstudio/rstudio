@@ -153,73 +153,111 @@ type AnimatedScroll =
   | { navigateTo: { path: string; line: number } }
   | { aceCommand: string };
 
-// Starts the scroll, and toggles the outline as soon as its animation is under
-// way. Returns the view once settled, and the offset the animation was heading
-// for when the editor re-wrapped. Fails unless the re-wrap landed mid-animation:
-// a test of what it does to a scroll in progress would otherwise pass on a
-// scroll that had finished, or never started.
-async function toggleOutlineMidScroll(
+// A scroll to start, and the point in its animation to toggle the outline at:
+// as soon as it is under way, or once it has put the view at its destination.
+// Ace keeps the animation around for one more tick of its timer after that.
+interface DuringScroll {
+  start: AnimatedScroll;
+  toggle: 'underWay' | 'atDestination';
+}
+
+// What the editor did when toggling the outline re-wrapped it.
+interface Rewrap {
+  // the view once everything has settled
+  view: View;
+  // where the scroll animation running at the time was heading, if one was
+  destination: number | null;
+  // whether the editor started a scroll animation in response
+  startedAnimation: boolean;
+  // screen rows between the top of the view and the line, as drawn once the
+  // editor had responded
+  rowsFromTop: number;
+}
+
+// Toggles the outline, during a scroll if one is given, and reports what the
+// editor did about the re-wrap from inside the page: a scroll's animation is
+// over in a few frames, so a test of what a re-wrap does to it has to see
+// whether one was running at that moment.
+async function toggleOutlineObserved(
   page: Page,
   line: number,
-  scroll: AnimatedScroll,
-): Promise<{ view: View; destination: number }> {
-  let destination = NaN;
+  during: DuringScroll | null = null,
+): Promise<Rewrap> {
+  let observed = { destination: null as number | null, startedAnimation: false, rowsFromTop: NaN };
   const view = await toggleOutline(page, line, async () => {
-    destination = await page.evaluate((scroll) => new Promise<number>((resolve, reject) => {
+    observed = await page.evaluate(({ row, during }) => new Promise<typeof observed>((resolve, reject) => {
       const rstudio = window.rstudio!;
       const editor = rstudio.documents.activeEditor()!;
       const { renderer, session } = editor;
       let toggled = false;
+      let animation: typeof renderer.$scrollAnimation = null;
 
-      const onScroll = () => {
-        if (!renderer.$scrollAnimation)
+      const toggle = () => {
+        toggled = true;
+        rstudio.commands.toggleDocumentOutline();
+      };
+
+      const onScroll = (scrollTop: number) => {
+        const running = renderer.$scrollAnimation;
+        if (!running)
+          return;
+
+        if (during!.toggle === 'atDestination' && scrollTop !== running.to)
           return;
 
         // Not from in here: Ace reports the animation's first step part-way
         // through setting the animation up, and a re-wrap that starts another
         // at that point leaves both running.
         session.off('changeScrollTop', onScroll);
-        setTimeout(() => {
-          toggled = true;
-          rstudio.commands.toggleDocumentOutline();
-        }, 0);
+        setTimeout(toggle, 0);
       };
 
-      const onWrap = () => {
-        const animation = renderer.$scrollAnimation;
-        stop();
+      // The editor's own listener runs between these two.
+      const beforeEditor = () => {
+        animation = renderer.$scrollAnimation ?? null;
+      };
 
-        if (animation)
-          resolve(animation.to);
-        else
-          reject(new Error('the editor re-wrapped after the scroll animation had ended'));
+      const afterEditor = () => {
+        const now = renderer.$scrollAnimation ?? null;
+        stop();
+        resolve({
+          destination: animation ? animation.to : null,
+          startedAnimation: now !== null && now !== animation,
+          rowsFromTop: session.documentToScreenRow(row, 0) - renderer.scrollTop / renderer.lineHeight,
+        });
       };
 
       const stop = () => {
         clearTimeout(timer);
         session.off('changeScrollTop', onScroll);
-        session.off('changeWrapLimit', onWrap);
+        session.off('changeWrapLimit', beforeEditor);
+        session.off('changeWrapLimit', afterEditor);
       };
 
       const timer = setTimeout(() => {
         stop();
         reject(new Error(toggled
           ? 'the editor did not re-wrap when the outline was toggled'
-          : 'no scroll animation started'));
+          : 'the scroll did not animate as far as the point to toggle the outline at'));
       }, 5000);
 
-      // (capturing: read the animation before the editor reacts to the re-wrap)
-      session.on('changeScrollTop', onScroll);
-      session.on('changeWrapLimit', onWrap, true);
+      session.on('changeWrapLimit', beforeEditor, true);
+      session.on('changeWrapLimit', afterEditor);
 
-      if ('navigateTo' in scroll)
-        rstudio.documents.open(scroll.navigateTo.path, { line: scroll.navigateTo.line });
+      if (during === null) {
+        toggle();
+        return;
+      }
+
+      session.on('changeScrollTop', onScroll);
+      if ('navigateTo' in during.start)
+        rstudio.documents.open(during.start.navigateTo.path, { line: during.start.navigateTo.line });
       else
-        editor.execCommand(scroll.aceCommand);
-    }), scroll);
+        editor.execCommand(during.start.aceCommand);
+    }), { row: line - 1, during });
   });
 
-  return { view, destination };
+  return { view, ...observed };
 }
 
 test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
@@ -343,6 +381,31 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
     await expect.poll(atEnd).toEqual({ cursorLine: LINE_COUNT, fromEnd: 0 });
   });
 
+  // With scrolling past the end allowed, the last line can be scrolled to as
+  // any other, and the offset a view ends at without it is one like any other.
+  test('a view scrolled back to the end of the document is left where it is', async ({
+    rstudioPage: page,
+  }) => {
+    const file = await seedFile(page);
+    await setPref(page, 'scroll_past_end_of_document', true);
+    try {
+      await documentOpen(page, file, { line: LINE_COUNT });
+      await expectLineNearTop(page, LINE_COUNT);
+
+      const placed = await readView(page, LINE_COUNT);
+      expect(placed.scrollTop).toBeGreaterThan(placed.maxScrollTop);
+      await page.evaluate((scrollTop) => {
+        window.rstudio!.documents.activeEditor()!.session.setScrollTop(scrollTop);
+      }, placed.maxScrollTop);
+      await expect.poll(async () => (await readView(page, LINE_COUNT)).scrollTop).toBe(placed.maxScrollTop);
+
+      const narrow = await toggleOutline(page, LINE_COUNT);
+      expect(rowsFromTop(narrow)).toBeGreaterThan(visibleRows(narrow));
+    } finally {
+      await clearPref(page, 'scroll_past_end_of_document');
+    }
+  });
+
   test('a view scrolled since the navigation is left where it is', async ({ rstudioPage: page }) => {
     const file = await seedFile(page);
     await documentOpen(page, file, { line: MIDDLE_LINE });
@@ -428,9 +491,11 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
       const file = await seedFile(page);
       await documentOpen(page, file);
 
-      await toggleOutlineMidScroll(page, MIDDLE_LINE, {
-        navigateTo: { path: file, line: MIDDLE_LINE },
+      const rewrap = await toggleOutlineObserved(page, MIDDLE_LINE, {
+        start: { navigateTo: { path: file, line: MIDDLE_LINE } },
+        toggle: 'underWay',
       });
+      expect(rewrap.destination).not.toBeNull();
       await expectLineNearTop(page, MIDDLE_LINE);
     });
 
@@ -444,34 +509,31 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
       await expectLineNearTop(page, MIDDLE_LINE);
       await expect.poll(async () => (await readView(page, MIDDLE_LINE)).animating).toBe(false);
 
-      // what the editor has done about the re-wrap by the time its own
-      // listener, registered first, has run
-      let corrected = { animating: true, rowsFromTop: NaN };
-      const narrow = await toggleOutline(page, MIDDLE_LINE, async () => {
-        corrected = await page.evaluate((row) => new Promise<typeof corrected>((resolve, reject) => {
-          const rstudio = window.rstudio!;
-          const { renderer, session } = rstudio.documents.activeEditor()!;
+      const rewrap = await toggleOutlineObserved(page, MIDDLE_LINE);
+      expect(rewrap).toMatchObject({
+        destination: null,
+        startedAnimation: false,
+        rowsFromTop: nearTopOffset(rewrap.view),
+      });
+    });
 
-          const onWrap = () => {
-            clearTimeout(timer);
-            session.off('changeWrapLimit', onWrap);
-            resolve({
-              animating: !!renderer.$scrollAnimation,
-              rowsFromTop: session.documentToScreenRow(row, 0) - session.getScrollTop() / renderer.lineHeight,
-            });
-          };
+    test('a navigation at the end of its animation is corrected without animating', async ({
+      rstudioPage: page,
+    }) => {
+      const file = await seedFile(page);
+      await documentOpen(page, file);
 
-          const timer = setTimeout(() => {
-            session.off('changeWrapLimit', onWrap);
-            reject(new Error('the editor did not re-wrap when the outline was toggled'));
-          }, 5000);
-
-          session.on('changeWrapLimit', onWrap);
-          rstudio.commands.toggleDocumentOutline();
-        }), MIDDLE_LINE - 1);
+      const rewrap = await toggleOutlineObserved(page, MIDDLE_LINE, {
+        start: { navigateTo: { path: file, line: MIDDLE_LINE } },
+        toggle: 'atDestination',
       });
 
-      expect(corrected).toEqual({ animating: false, rowsFromTop: nearTopOffset(narrow) });
+      // (Ace had yet to clear the finished animation away)
+      expect(rewrap.destination).not.toBeNull();
+      expect(rewrap).toMatchObject({
+        startedAnimation: false,
+        rowsFromTop: nearTopOffset(rewrap.view),
+      });
     });
 
     test('an animated scroll under way since the navigation is left to finish', async ({
@@ -484,12 +546,14 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
 
       // Paging the view scrolls it and leaves the cursor alone.
       const placed = await readView(page, MIDDLE_LINE);
-      const { view, destination } = await toggleOutlineMidScroll(page, MIDDLE_LINE, {
-        aceCommand: 'pageup',
+      const rewrap = await toggleOutlineObserved(page, MIDDLE_LINE, {
+        start: { aceCommand: 'pageup' },
+        toggle: 'underWay',
       });
 
-      expect(destination).toBeLessThan(placed.scrollTop);
-      expect(view.scrollTop).toBe(destination);
+      expect(rewrap.destination).not.toBeNull();
+      expect(rewrap.destination).toBeLessThan(placed.scrollTop);
+      expect(rewrap.view.scrollTop).toBe(rewrap.destination);
     });
   });
 });

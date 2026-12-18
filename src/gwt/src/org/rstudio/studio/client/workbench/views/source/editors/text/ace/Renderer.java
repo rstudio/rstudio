@@ -136,16 +136,19 @@ public class Renderer extends JavaScriptObject
       return Math.max(-margin.top, Math.min(scrollTop, maxScrollTop));
    }-*/;
 
+   // Whether a scroll animation has yet to bring the view to its destination.
+   // Ace keeps a finished animation around for one more tick of its timer,
+   // with the view already there.
    public native final boolean isScrollAnimating() /*-{
-      return !!this.$scrollAnimation;
+      var animation = this.$scrollAnimation;
+      return !!animation && this.scrollTop !== animation.to;
    }-*/;
 
    // The offset the view is scrolling to. While a scroll animates, the
    // session reports offsets along the way instead.
    public native final double getScrollDestination() /*-{
-      var animation = this.$scrollAnimation;
-      if (animation)
-         return animation.to;
+      if (this.@org.rstudio.studio.client.workbench.views.source.editors.text.ace.Renderer::isScrollAnimating()())
+         return this.$scrollAnimation.to;
 
       return this.session.getScrollTop();
    }-*/;
