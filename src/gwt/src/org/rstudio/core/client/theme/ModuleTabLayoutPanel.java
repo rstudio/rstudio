@@ -28,6 +28,7 @@ import org.rstudio.studio.client.RStudioGinjector;
 import org.rstudio.studio.client.workbench.events.BusyEvent;
 
 import com.google.gwt.animation.client.Animation;
+import com.google.gwt.aria.client.Roles;
 import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
@@ -77,6 +78,9 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
          HorizontalPanel center = new HorizontalPanel();
          center.setStylePrimaryName(styles.rstheme_tabLayoutCenter());
          Label label = new Label(title, false);
+         // Electron's Chromium exposes a plain div in a tab as a group, which
+         // VoiceOver announces after the tab's name
+         Roles.getPresentationRole().set(label.getElement());
          center.add(label);
          if (canClose)
          {
