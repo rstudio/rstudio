@@ -221,8 +221,9 @@ public class EnvironmentPresenter extends BasePresenter
          @Override
          public void onContextDepthChanged(ContextDepthChangedEvent event)
          {
-            // The session has moved to the frame being debugged, which can
-            // have the same name as one chosen from the environment menu.
+            // The session has changed frame, to the one being debugged or to
+            // one clicked in the Call Stack. Either can have the same name as
+            // a frame chosen from the environment menu, so forget that one.
             if (event.isServerInitiated())
                view_.clearChosenCallFrame();
 

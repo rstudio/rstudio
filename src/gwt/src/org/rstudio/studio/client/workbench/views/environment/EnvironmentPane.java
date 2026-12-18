@@ -695,12 +695,13 @@ public class EnvironmentPane extends WorkbenchPane
    }
 
    // The list can hold one name twice. Call frames (a function nested in one
-   // of the same name) are told apart by the frame chosen from the menu. The
-   // base namespace and base package, both "base", can't be: the session
-   // finds those by name, so the first is checked.
+   // of the same name) are told apart by the frame chosen from the menu.
+   // Under a package function "base" is both the base namespace and, last,
+   // the base package, and the session only ever shows the package.
    private int currentEnvironmentIndex()
    {
       int first = -1;
+      int last = -1;
       for (int i = 0; environments_ != null && i < environments_.length(); i++)
       {
          EnvironmentFrame frame = environments_.get(i);
@@ -710,8 +711,11 @@ public class EnvironmentPane extends WorkbenchPane
             return i;
          if (first < 0)
             first = i;
+         last = i;
       }
-      return first;
+
+      boolean isBase = last >= 0 && StringUtil.equals(environments_.get(last).getName(), "base");
+      return isBase ? last : first;
    }
 
    private boolean isCurrentEnvironment(EnvironmentFrame frame)

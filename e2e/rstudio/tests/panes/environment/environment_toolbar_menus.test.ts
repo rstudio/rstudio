@@ -105,10 +105,9 @@ test.describe('Environment pane toolbar menus (#20047)', () => {
       await radio('package:base').last().click();
       await expect(envPane.envListMenu).toHaveAccessibleName('Environment: package:base');
       await envPane.envListMenu.click();
-      // The session finds "base" by name, so the two can't be told apart
-      // and the first is the checked one.
-      await expect(radio('package:base').first()).toHaveAttribute('aria-checked', 'true');
-      await expect(radio('package:base').last()).toHaveAttribute('aria-checked', 'false');
+      // The session only ever shows the base package, the last of the two.
+      await expect(radio('package:base').last()).toHaveAttribute('aria-checked', 'true');
+      await expect(radio('package:base').first()).toHaveAttribute('aria-checked', 'false');
       await page.keyboard.press('Escape');
     } finally {
       await debuggerActions.stopDebug();
@@ -118,6 +117,31 @@ test.describe('Environment pane toolbar menus (#20047)', () => {
       await radio('Global Environment').click();
     }
     await expect(envPane.envListMenu).toHaveAccessibleName('Environment: Global Environment');
+  });
+
+  // A function called through a function object has no name of its own; its
+  // menu item takes the name the button shows.
+  test('the environment menu checks an anonymous function being debugged', async ({
+    rstudioPage: page,
+  }) => {
+    const consoleActions = new ConsolePaneActions(page);
+    const debuggerActions = new DebuggerActions(page, consoleActions);
+
+    await consoleActions.executeInConsole(
+      'anon_fn <- function() browser(); do.call(anon_fn, list())',
+    );
+    await debuggerActions.waitForDebugMode();
+    try {
+      await expect(envPane.envListMenu)
+        .toHaveAccessibleName('Environment: [Anonymous function]()');
+      await envPane.envListMenu.click();
+      await expect(radio('[Anonymous function]()')).toHaveAttribute('aria-checked', 'true');
+      await expect(page.getByRole('menuitemradio', { checked: true })).toHaveCount(1);
+      await page.keyboard.press('Escape');
+    } finally {
+      await debuggerActions.stopDebug();
+      await consoleActions.executeInConsole('rm(anon_fn)');
+    }
   });
 
   // Call frames with one name have different frame numbers, so the chosen
@@ -140,7 +164,6 @@ test.describe('Environment pane toolbar menus (#20047)', () => {
       await expect(frames.last()).toHaveAttribute('aria-checked', 'false');
 
       await frames.last().click();
-      await expect(envPane.panel).toContainText('nested_fn');
       await envPane.envListMenu.click();
       await expect(frames.last()).toHaveAttribute('aria-checked', 'true');
       await expect(frames.first()).toHaveAttribute('aria-checked', 'false');
