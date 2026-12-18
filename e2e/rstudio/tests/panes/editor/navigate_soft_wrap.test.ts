@@ -41,6 +41,8 @@ interface View {
   // a smooth-scrolling animation is under way
   animating: boolean;
   scrollTop: number;
+  // rows as rendered: a wrapped line counts once per row it takes up
+  screenRows: number;
   maxScrollTop: number;
   lineHeight: number;
   scrollerHeight: number;
@@ -58,6 +60,7 @@ async function readView(page: Page, line: number): Promise<View> {
       cursorColumn: editor.getCursorPosition().column,
       animating: !!renderer.$scrollAnimation,
       scrollTop: renderer.scrollTop,
+      screenRows: session.getScreenLength(),
       maxScrollTop: session.getScreenLength() * renderer.lineHeight - renderer.$size.scrollerHeight,
       lineHeight: renderer.lineHeight,
       scrollerHeight: renderer.$size.scrollerHeight,
@@ -114,6 +117,15 @@ async function toggleOutline(
     const view = await readView(page, line);
     return view.wrapLimit !== before.wrapLimit && !view.animating;
   }).toBe(true);
+  return readView(page, line);
+}
+
+// Turns soft wrap on or off for the active document, and waits until its
+// lines have been laid out again. Returns the view after the change.
+async function toggleSoftWrap(page: Page, line: number): Promise<View> {
+  const before = await readView(page, line);
+  await executeCommand(page, 'toggleSoftWrapMode');
+  await expect.poll(async () => (await readView(page, line)).screenRows).not.toBe(before.screenRows);
   return readView(page, line);
 }
 
@@ -249,6 +261,25 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
 
     // and when it widens again
     await toggleOutline(page, MIDDLE_LINE);
+    await expectLineNearTop(page, MIDDLE_LINE);
+  });
+
+  test('the line stays near the top when soft wrap is turned on', async ({ rstudioPage: page }) => {
+    const file = await seedFile(page);
+    await documentOpen(page, file);
+    const wrapped = await readView(page, MIDDLE_LINE);
+
+    const unwrapped = await toggleSoftWrap(page, MIDDLE_LINE);
+    // (one row a line, and the empty line that ends the file)
+    expect(unwrapped.screenRows).toBe(LINE_COUNT + 1);
+    await documentOpen(page, file, { line: MIDDLE_LINE });
+    await expectLineNearTop(page, MIDDLE_LINE);
+
+    // The editor is as wide as before, so lines wrap at the same column as
+    // before: only the wrap mode changes.
+    const rewrapped = await toggleSoftWrap(page, MIDDLE_LINE);
+    expect(rewrapped.wrapLimit).toBe(wrapped.wrapLimit);
+    expect(rewrapped.lineTop).toBeGreaterThan(unwrapped.lineTop);
     await expectLineNearTop(page, MIDDLE_LINE);
   });
 
