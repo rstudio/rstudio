@@ -153,11 +153,10 @@ async function launchOnce(index: number, options: LaunchOptions): Promise<Run> {
     }
     env.RSTUDIO_CPP_BUILD_OUTPUT = buildOutput;
 
-    // electron-forge's webpack dev server and logger default to fixed ports
-    // (3000 / 9000); pick free ones so a developer's own dev instance, or
-    // an e2e run, can coexist with the measurement (forge.config.js reads these)
+    // electron-forge's webpack dev server defaults to a fixed port (3000);
+    // pick a free one so a developer's own dev instance, or an e2e run, can
+    // coexist with the measurement (forge.config.js reads it)
     env.RSTUDIO_DESKTOP_DEV_PORT = String(await findFreePort(TAG, 3100, '0.0.0.0'));
-    env.RSTUDIO_DESKTOP_LOGGER_PORT = String(await findFreePort(TAG, 9100, '0.0.0.0'));
     child = spawn('npm', ['run', 'start', '--', ...args], {
       cwd: path.join(options.checkout, 'src', 'node', 'desktop'),
       env,
