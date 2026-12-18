@@ -160,17 +160,27 @@ TEST(RequestTest, ForwardedSkipsEmptyListElements)
    EXPECT_EQ("https://example.com/path", req.proxiedUri());
 }
 
-TEST(RequestTest, ForwardedIgnoresLaterElements)
+TEST(RequestTest, ForwardedFallsBackToLaterElements)
 {
-   // a later element describes a hop between proxies, so its host isn't the
-   // one the browser used, even when the first element has no host
+   // the proxy in front of RStudio may append its element to one with only
+   // for=, written by an earlier hop or by the client
+   Request req;
+   initForwardedRequest(&req, "localhost:8787", "/path");
+   req.setHeader("Forwarded", "for=203.0.113.5, for=10.0.0.1;host=rstudio.example.com;proto=https");
+
+   EXPECT_EQ("https://rstudio.example.com/path", req.proxiedUri());
+   EXPECT_TRUE(req.isSecure());
+}
+
+TEST(RequestTest, LaterForwardedElementTakesPrecedenceOverXForwardedHost)
+{
    Request req;
    initForwardedRequest(&req,
        "localhost:8787", "/path",
        "example.com");
    req.setHeader("Forwarded", "for=192.0.2.60;proto=https, for=10.0.0.1;host=internal.example.com;proto=http");
 
-   EXPECT_EQ("https://example.com/path", req.proxiedUri());
+   EXPECT_EQ("https://internal.example.com/path", req.proxiedUri());
 }
 
 TEST(RequestTest, ForwardedParameterNamesAreCaseInsensitive)

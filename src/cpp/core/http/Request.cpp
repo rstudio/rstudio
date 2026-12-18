@@ -109,7 +109,7 @@ std::string firstInList(const std::string& input)
 
 namespace {
 
-struct ForwardedElement
+struct ForwardedParams
 {
    std::string host;
    std::string proto;
@@ -136,32 +136,21 @@ std::string unquote(const std::string& value)
    return result;
 }
 
-// Parse the first element of an RFC 7239 Forwarded header: the one written by
-// the proxy nearest the client, whose host is the one the browser used.
-ForwardedElement parseForwarded(const std::string& header)
+// Parse host and proto from an RFC 7239 Forwarded header, taking each from the
+// first list element that has it. Elements are in the order proxies added
+// them, so this prefers the proxy nearest the client -- but only if that proxy
+// replaces a Forwarded header sent by the client. If it appends its own
+// element instead, the client chooses both values.
+ForwardedParams parseForwarded(const std::string& header)
 {
-   // split the element into its name=value pairs; a quoted value may itself
-   // contain ';' or ','
+   // split the header into its name=value pairs, across list elements; a
+   // quoted value may itself contain ';' or ','
    std::vector<std::string> pairs(1);
    bool quoted = false;
    bool escaped = false;
    for (char ch : header)
    {
-      // skip empty list elements, such as the leading one a proxy config
-      // like "$http_forwarded, for=..." writes when the client sent none
-      if (!quoted && ch == ',')
-      {
-         bool empty = std::all_of(pairs.begin(), pairs.end(), [](const std::string& pair) {
-            return string_utils::trimWhitespace(pair).empty();
-         });
-         if (!empty)
-            break;
-
-         pairs.assign(1, std::string());
-         continue;
-      }
-
-      if (!quoted && ch == ';')
+      if (!quoted && (ch == ';' || ch == ','))
       {
          pairs.emplace_back();
          continue;
@@ -179,7 +168,7 @@ ForwardedElement parseForwarded(const std::string& header)
 
    // parameter names are case-insensitive; proxies commonly put a space after
    // each ';' even though the RFC's grammar has none
-   ForwardedElement element;
+   ForwardedParams params;
    for (const std::string& pair : pairs)
    {
       std::size_t pos = pair.find('=');
@@ -189,13 +178,13 @@ ForwardedElement parseForwarded(const std::string& header)
       std::string name = string_utils::toLower(string_utils::trimWhitespace(pair.substr(0, pos)));
       std::string value = unquote(string_utils::trimWhitespace(pair.substr(pos + 1)));
 
-      if (name == "host" && element.host.empty())
-         element.host = value;
-      else if (name == "proto" && element.proto.empty())
-         element.proto = value;
+      if (name == "host" && params.host.empty())
+         params.host = value;
+      else if (name == "proto" && params.proto.empty())
+         params.proto = value;
    }
 
-   return element;
+   return params;
 }
 
 } // anonymous namespace
@@ -223,7 +212,7 @@ std::string Request::proxiedUri() const
 
    // might be using new Forwarded header; a parameter it lacks falls back
    // to the legacy X-Forwarded headers, then to the request itself
-   ForwardedElement forwarded = parseForwarded(headerValue("Forwarded"));
+   ForwardedParams forwarded = parseForwarded(headerValue("Forwarded"));
 
    // get the protocol that was specified in the request
    // it might have been specified by rserver-http w/ ssl-enabled=1
