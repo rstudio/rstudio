@@ -362,6 +362,12 @@ public class EnvironmentPane extends WorkbenchPane
    }
 
    @Override
+   public void clearChosenCallFrame()
+   {
+      selectedFrame_ = 0;
+   }
+
+   @Override
    public void setEnvironmentMonitoring(boolean monitoring)
    {
       if (monitoring == environmentMonitoring_.getValue())

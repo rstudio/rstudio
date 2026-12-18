@@ -145,6 +145,14 @@ test.describe('Environment pane toolbar menus (#20047)', () => {
       await expect(frames.last()).toHaveAttribute('aria-checked', 'true');
       await expect(frames.first()).toHaveAttribute('aria-checked', 'false');
       await page.keyboard.press('Escape');
+
+      // Evaluating at the browser prompt returns the session to the frame
+      // being debugged.
+      await consoleActions.executeInConsole('1 + 1');
+      await envPane.envListMenu.click();
+      await expect(frames.first()).toHaveAttribute('aria-checked', 'true');
+      await expect(frames.last()).toHaveAttribute('aria-checked', 'false');
+      await page.keyboard.press('Escape');
     } finally {
       await debuggerActions.stopDebug();
       await consoleActions.executeInConsole('rm(nested_fn)');

@@ -123,6 +123,7 @@ public class EnvironmentPresenter extends BasePresenter
       void setContextDepth(int contextDepth, int browseFrameDepth);
       void removeObject(String object);
       void setEnvironmentName(String name, boolean local);
+      void clearChosenCallFrame();
       void setEnvironmentMonitoring(boolean monitoring);
       boolean environmentMonitoring();
       void setCallFrames(JsArray<CallFrame> frames, boolean autoSize);
@@ -220,6 +221,11 @@ public class EnvironmentPresenter extends BasePresenter
          @Override
          public void onContextDepthChanged(ContextDepthChangedEvent event)
          {
+            // The session has moved to the frame being debugged, which can
+            // have the same name as one chosen from the environment menu.
+            if (event.isServerInitiated())
+               view_.clearChosenCallFrame();
+
             loadNewContextState(event.getContextDepth(),
                   event.getBrowseFrameDepth(),
                   event.getEnvironmentName(),
