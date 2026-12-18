@@ -172,6 +172,7 @@ namespace prefs {
 #define kScrollPastEndOfDocument "scroll_past_end_of_document"
 #define kSmoothScrolling "smooth_scrolling"
 #define kHighlightRFunctionCalls "highlight_r_function_calls"
+#define kIncreaseCommentContrast "increase_comment_contrast"
 #define kColorPreview "color_preview"
 #define kRainbowParentheses "rainbow_parentheses"
 #define kRainbowFencedDivs "rainbow_fenced_divs"
@@ -1048,6 +1049,12 @@ public:
     */
    bool highlightRFunctionCalls();
    core::Error setHighlightRFunctionCalls(bool val);
+
+   /**
+    * Whether to draw comments with more contrast against the editor background when the editor theme's comment color is faint.
+    */
+   bool increaseCommentContrast();
+   core::Error setIncreaseCommentContrast(bool val);
 
    /**
     * Whether to show preview for named and hexadecimal colors.

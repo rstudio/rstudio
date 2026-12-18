@@ -681,6 +681,13 @@ See `/src/gwt/tools/i18n-helpers/README.md`.
          <shortcut refid="blockOutdent" value="Meta+[" if="org.rstudio.core.client.BrowseCap.isMacintosh()" disableModes="default,vim,emacs"/>
          <shortcut refid="blockIndent" value="Meta+]" if="org.rstudio.core.client.BrowseCap.isMacintosh()" disableModes="default,vim,emacs"/>
          <shortcut refid="reindent" value="Cmd+I"/>
+         <!-- Declared after 'reindent', which has the same shortcut: the last
+              binding declared for a key is the first one tried. This command
+              is enabled only while comment text is selected (see AceEditor),
+              and the key is 'reindent's the rest of the time. -->
+         <shortcut refid="toggleCommentItalic" value="Cmd+I"/>
+         <shortcut refid="toggleCommentBold" value="Cmd+B" if="org.rstudio.core.client.BrowseCap.isMacintosh()"/>
+         <shortcut refid="toggleCommentBold" value="Cmd+B" if="!org.rstudio.core.client.BrowseCap.isMacintosh()" disableModes="vim,emacs"/>
          <shortcut refid="reflowComment" value="Ctrl+Shift+/" if="org.rstudio.core.client.BrowseCap.isMacintosh()"/>
          <shortcut refid="reflowComment" value="Cmd+Shift+/" if="!org.rstudio.core.client.BrowseCap.isMacintosh()"/>
          <shortcut refid="reformatCode" value="Cmd+Shift+A"/>
@@ -2363,6 +2370,18 @@ See `/src/gwt/tools/i18n-helpers/README.md`.
         menuLabel="Reflow Co_mment"
         desc="Reflow selected comment lines so they wrap evenly"
         context="editor"/>
+
+   <cmd id="toggleCommentBold"
+        label="Toggle Bold in Comment"
+        desc="Make the selected comment text bold, or no longer bold, using Markdown"
+        context="editor"
+        enabled="false"/>
+
+   <cmd id="toggleCommentItalic"
+        label="Toggle Italic in Comment"
+        desc="Make the selected comment text italic, or no longer italic, using Markdown"
+        context="editor"
+        enabled="false"/>
 
    <cmd id="renameInScope"
         label="Rename Symbol in Scope"

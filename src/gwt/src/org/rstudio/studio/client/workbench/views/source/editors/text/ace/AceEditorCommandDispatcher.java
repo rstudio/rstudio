@@ -225,6 +225,22 @@ public class AceEditorCommandDispatcher
             AceEditorCommandEvent.EXECUTION_POLICY_FOCUSED);
    }
 
+   @Handler
+   public void onToggleCommentBold()
+   {
+      fireEvent(
+            AceEditorCommandEvent.TOGGLE_COMMENT_BOLD,
+            AceEditorCommandEvent.EXECUTION_POLICY_FOCUSED);
+   }
+
+   @Handler
+   public void onToggleCommentItalic()
+   {
+      fireEvent(
+            AceEditorCommandEvent.TOGGLE_COMMENT_ITALIC,
+            AceEditorCommandEvent.EXECUTION_POLICY_FOCUSED);
+   }
+
    // Private methods ----
    
    private void fireEvent(int type, int policy)

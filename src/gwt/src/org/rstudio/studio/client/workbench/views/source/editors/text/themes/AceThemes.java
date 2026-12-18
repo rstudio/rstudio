@@ -67,6 +67,7 @@ public class AceThemes
       themes_ = new HashMap<>();
 
       state.get().theme().bind(theme -> applyTheme((AceTheme)theme.cast()));
+      prefs.get().increaseCommentContrast().bind(value -> applyCommentContrast(Document.get()));
    }
    
    public AceTheme getCurrentTheme()
@@ -74,12 +75,24 @@ public class AceThemes
       return currentTheme_;
    }
    
+   // The rules that draw comments with more contrast (themeStyles.css) apply
+   // under this class.
+   private void applyCommentContrast(Document document)
+   {
+      if (prefs_.get().increaseCommentContrast().getValue())
+         document.getBody().addClassName(INCREASE_COMMENT_CONTRAST_CLASS);
+      else
+         document.getBody().removeClassName(INCREASE_COMMENT_CONTRAST_CLASS);
+   }
+
    private void applyTheme(Document document, final AceTheme theme)
    {
       if (Document.get() == document)
       {
          currentTheme_ = theme;
       }
+
+      applyCommentContrast(document);
       
       final String linkId = "rstudio-acethemes-linkelement";
 
@@ -458,6 +471,7 @@ public class AceThemes
    private HashMap<String, AceTheme> themes_;
 
    private static final String RSTUDIO_FONTELEMENT_ID = "rstudio-fontelement";
+   private static final String INCREASE_COMMENT_CONTRAST_CLASS = "editor_comment_contrast";
    private static final ViewsSourceConstants constants_ = GWT.create(ViewsSourceConstants.class);
    public static final Resources RES = GWT.create(Resources.class);
    
