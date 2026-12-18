@@ -57,19 +57,24 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
 
       HeaderPanel panel = (HeaderPanel) getWidget();
       CustomScrollPanel scroller = (CustomScrollPanel) panel.getContentWidget();
-      removeFromTabOrder(scroller.getHorizontalScrollbar());
-      removeFromTabOrder(scroller.getVerticalScrollbar());
+      hideFromKeyboardAndScreenReaders(scroller.getHorizontalScrollbar());
+      hideFromKeyboardAndScreenReaders(scroller.getVerticalScrollbar());
    }
 
    // Browsers make a scrolling element with nothing focusable inside it a tab
    // stop, which a scrollbar that's always shown is. The list scrolls to
    // whichever control has focus, so its scrollbars needn't be tab stops.
-   private static void removeFromTabOrder(IsWidget scrollbar)
+   // A focusable element can't sit in the list's role="table" among its rows,
+   // so the scrollbar, which only mirrors the list's scrolling, is hidden from
+   // assistive technology too.
+   private static void hideFromKeyboardAndScreenReaders(IsWidget scrollbar)
    {
       if (scrollbar == null)
          return;
 
-      Element scrollable = scrollbar.asWidget().getElement().getFirstChildElement();
+      Element root = scrollbar.asWidget().getElement();
+      Element scrollable = root.getFirstChildElement();
+      root.setAttribute("aria-hidden", "true");
       if (scrollable != null)
          scrollable.setTabIndex(-1);
    }
