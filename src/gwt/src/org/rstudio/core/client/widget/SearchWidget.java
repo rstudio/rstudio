@@ -19,7 +19,6 @@ import java.util.Collection;
 
 import org.rstudio.core.client.CoreClientConstants;
 import org.rstudio.core.client.StringUtil;
-import org.rstudio.core.client.a11y.A11y;
 import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.events.SelectionCommitEvent;
 import org.rstudio.core.client.theme.res.ThemeResources;
@@ -34,7 +33,6 @@ import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
 import com.google.gwt.dom.client.Element;
-import com.google.gwt.dom.client.LabelElement;
 import com.google.gwt.dom.client.NodeList;
 import com.google.gwt.event.dom.client.BlurEvent;
 import com.google.gwt.event.dom.client.BlurHandler;
@@ -202,15 +200,10 @@ public class SearchWidget extends Composite implements SearchDisplay
       initWidget(uiBinder.createAndBindUi(this));
       clearFilter_.setVisible(false);
       clearFilter_.setDescription(constants_.searchWidgetClearText());
+      // An aria-label rather than a visually hidden <label>: VoiceOver stops on
+      // the label's text before the field, then reads it again as the field's name
       if (!StringUtil.isNullOrEmpty(label))
-      {
-         hiddenLabel_.setInnerText(label);
-         hiddenLabel_.setHtmlFor(DomUtils.ensureHasId(textBox.getElement()));
-      }
-      else
-      {
-         A11y.setARIAHidden(hiddenLabel_);
-      }
+         Roles.getTextboxRole().setAriaLabelProperty(textBox.getElement(), label);
       ThemeStyles styles = ThemeResources.INSTANCE.themeStyles();
 
       suggestBox_.setStylePrimaryName(styles.searchBox());
@@ -478,7 +471,6 @@ public class SearchWidget extends Composite implements SearchDisplay
    @UiField(provided=true) FocusSuggestBox suggestBox_;
    @UiField ImageButton clearFilter_;
    @UiField DecorativeImage icon_;
-   @UiField LabelElement hiddenLabel_;
 
    private String lastValueSent_ = null;
    private HandlerRegistration focusHandler_;

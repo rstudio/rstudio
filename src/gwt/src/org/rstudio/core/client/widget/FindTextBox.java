@@ -16,9 +16,9 @@ package org.rstudio.core.client.widget;
 
 import org.rstudio.core.client.dom.DomUtils;
 
+import com.google.gwt.aria.client.Roles;
 import com.google.gwt.core.client.GWT;
 import com.google.gwt.dom.client.DivElement;
-import com.google.gwt.dom.client.LabelElement;
 import com.google.gwt.dom.client.Style;
 import com.google.gwt.dom.client.Style.Position;
 import com.google.gwt.dom.client.Style.Unit;
@@ -49,8 +49,9 @@ public class FindTextBox extends Composite implements HasValue<String>,
       
       setIconVisible(false);
 
-      hiddenLabel_.setInnerText(cueText);
-      hiddenLabel_.setHtmlFor(DomUtils.ensureHasId(textBox_.getElement()));
+      // An aria-label rather than a visually hidden <label>: VoiceOver stops on
+      // the label's text before the field, then reads it again as the field's name
+      Roles.getTextboxRole().setAriaLabelProperty(textBox_.getElement(), cueText);
 
       Style style = getElement().getStyle();
       style.setPosition(Position.RELATIVE);
@@ -124,7 +125,6 @@ public class FindTextBox extends Composite implements HasValue<String>,
       textBox_.selectAll();
    }
 
-   @UiField LabelElement hiddenLabel_;
    @UiField(provided=true) TextBox textBox_;
    @UiField DivElement searchDiv_;
    @UiField Image icon_;
