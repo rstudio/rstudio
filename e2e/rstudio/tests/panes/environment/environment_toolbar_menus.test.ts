@@ -1,11 +1,11 @@
-// Environment pane toolbar (#20047): the View and environment menus mark the
-// current choice as a checked menuitemradio, and the buttons that open them
-// say what they select. The Language menu uses the same items but only shows
-// once Python is initialized, so it isn't covered here.
+// Environment pane toolbar (#20047): the View, language and environment menus
+// mark the current choice as a checked menuitemradio, and the buttons that
+// open them say what they select.
 
 import type { Locator } from '@playwright/test';
 
 import { test, expect } from '@fixtures/rstudio.fixture';
+import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { EnvironmentPane } from '@pages/environment_pane.page';
 import { executeCommand } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
@@ -73,6 +73,41 @@ test.describe('Environment pane toolbar menus (#20047)', () => {
       await radio('Global Environment').click();
       await expect(envPane.envListMenu).toHaveAccessibleName('Environment: Global Environment');
     }
+  });
+
+  // The language button only shows once Python is initialized. Entering and
+  // leaving the Python REPL switches the language without using the menu.
+  test('the language menu checks the language being shown', async ({ rstudioPage: page }) => {
+    const consoleActions = new ConsolePaneActions(page);
+    const missing = await consoleActions.ensurePackages(['reticulate']);
+    test.skip(missing.length > 0, `Missing: ${missing.join(', ')}`);
+    const pyAvailable = await consoleActions.evalRLogical(
+      'reticulate::py_available(initialize = TRUE)',
+    );
+    test.skip(pyAvailable === false, 'No Python interpreter available');
+
+    const languageMenu = page.locator('#rstudio_mb_env_language');
+    await consoleActions.executeInConsole('reticulate::repl_python()');
+    try {
+      await expect(languageMenu).toHaveAccessibleName('Language: Python', {
+        timeout: TIMEOUTS.consoleReady,
+      });
+      await expect(envPane.envListMenu).toHaveAccessibleName('Environment: Main Module');
+      await languageMenu.click();
+      await expect(radio('Python')).toHaveAttribute('aria-checked', 'true');
+      await expect(radio('R')).toHaveAttribute('aria-checked', 'false');
+      await page.keyboard.press('Escape');
+    } finally {
+      await consoleActions.executeInConsole('exit');
+    }
+
+    await expect(languageMenu).toHaveAccessibleName('Language: R', {
+      timeout: TIMEOUTS.consoleReady,
+    });
+    await languageMenu.click();
+    await expect(radio('R')).toHaveAttribute('aria-checked', 'true');
+    await expect(radio('Python')).toHaveAttribute('aria-checked', 'false');
+    await page.keyboard.press('Escape');
   });
 
   // WCAG 2.5.3: the button shows a figure such as "213 MiB", so that is its

@@ -347,9 +347,10 @@ public class EnvironmentPane extends WorkbenchPane
       environmentButton_.setAccessibleName(constants_.environmentButtonName(friendlyName));
       environmentButton_.setLeftImage(imageOfEnvironment(environmentName, local));
 
-      // The menu is only refreshed from the server when it opens, and that
-      // can fail, so move its check mark here too.
-      rebuildEnvironmentMenu();
+      // The menu's items are only rebuilt when it opens, so move the check
+      // mark on the ones it has.
+      for (RadioMenuItem item : environmentMenuItems_)
+         item.onStateChanged();
 
       objects_.setEnvironmentName(friendlyName);
       if (friendlyName.equals(GLOBAL_ENVIRONMENT_NAME))
@@ -657,6 +658,7 @@ public class EnvironmentPane extends WorkbenchPane
    private void rebuildEnvironmentMenu()
    {
       environmentMenu_.clearItems();
+      environmentMenuItems_.clear();
       if (environments_ == null)
       {
          return;
@@ -664,12 +666,24 @@ public class EnvironmentPane extends WorkbenchPane
       for (int i = 0; i < environments_.length(); i++)
       {
          final EnvironmentFrame frame = environments_.get(i);
-         final String name = friendlyNameOfEnvironment(frame.getName());
-         environmentMenu_.addItem(new RadioMenuItem(
-               name,
-               () -> StringUtil.equals(name, friendlyEnvironmentName()),
-               () -> loadEnvironmentFrame(frame)));
+         RadioMenuItem item = new RadioMenuItem(
+               friendlyNameOfEnvironment(frame.getName()),
+               () -> isCurrentEnvironment(frame),
+               () -> loadEnvironmentFrame(frame));
+         environmentMenuItems_.add(item);
+         environmentMenu_.addItem(item);
       }
+   }
+
+   private boolean isCurrentEnvironment(EnvironmentFrame frame)
+   {
+      String name = friendlyNameOfEnvironment(frame.getName());
+      String current = friendlyEnvironmentName();
+
+      // The server lists a namespace by its bare name ("stats") but reports
+      // it as "namespace:stats" once it is the environment being shown.
+      return StringUtil.equals(name, current) ||
+             StringUtil.equals("namespace:" + name, current);
    }
 
    // Called to load a new environment into the environment pane.
@@ -980,6 +994,7 @@ public class EnvironmentPane extends WorkbenchPane
    private ToolbarMenuButton viewButton_;
    private final List<RadioMenuItem> viewMenuItems_ = new ArrayList<>();
    private final List<RadioMenuItem> languageMenuItems_ = new ArrayList<>();
+   private final List<RadioMenuItem> environmentMenuItems_ = new ArrayList<>();
 
    // What the View button and its menu show. The object display itself
    // switches a little later (see EnvironmentObjects.setObjectDisplay).
