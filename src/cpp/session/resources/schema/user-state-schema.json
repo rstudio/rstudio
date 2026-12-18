@@ -63,6 +63,10 @@
                 "disableRendererAccessibility": {
                     "type": "boolean",
                     "description": "Disable Electron accessibility support"
+                },
+                "backgroundColor": {
+                    "type": "string",
+                    "description": "Background color (#rrggbb) of the theme last applied, painted while a window loads"
                 }
              },
             "default": {

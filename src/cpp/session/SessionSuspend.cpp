@@ -13,6 +13,7 @@
  *
  */
 
+#include <atomic>
 #include <cstdlib>
 #include <signal.h>
 #include <unordered_set>
@@ -47,9 +48,14 @@ namespace suspend {
 namespace {
 
 // request suspends (cooperative and forced) using interrupts
-volatile sig_atomic_t s_suspendRequested = 0;
-volatile sig_atomic_t s_forceSuspend = 0;
-volatile sig_atomic_t s_forceSuspendInterruptedR = 0;
+// These are set from signal handlers and, in server mode, from the listener
+// thread (see checkForSuspend), and read by the main thread. Lock-free atomics
+// are safe in both contexts.
+std::atomic<int> s_suspendRequested{0};
+std::atomic<int> s_forceSuspend{0};
+std::atomic<int> s_forceSuspendInterruptedR{0};
+static_assert(ATOMIC_INT_LOCK_FREE == 2,
+              "suspend flags must be lock-free to be set from a signal handler");
 bool s_suspendedFromTimeout = false;
 
 // set once we begin a forced suspend (e.g. SIGTERM/SIGUSR2 from a server
