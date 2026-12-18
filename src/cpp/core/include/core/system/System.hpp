@@ -277,7 +277,7 @@ core::Error handleSignal(SignalType signal, void (*handler)(int));
 core::Error ignoreSignal(SignalType signal);
 core::Error useDefaultSignalHandler(SignalType signal);
 
-void sendSignalToSelf(SignalType signal);
+core::Error sendSignalToSelf(SignalType signal);
 
 // user info
 std::string username();
