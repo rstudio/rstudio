@@ -427,8 +427,6 @@ public class AceEditor implements DocDisplay
          }
       });
 
-      widget_.getEditor().onChangeWrap(() -> onWrapChanged());
-
       lastCursorChangedTime_ = 0;
       addCursorChangedHandler(event ->
       {
@@ -3567,19 +3565,14 @@ public class AceEditor implements DocDisplay
    @Override
    public void moveCursorNearTop(int rowOffset)
    {
-      scrollPositionNearTop(getCursorPosition(), rowOffset, true);
-   }
-
-   private void scrollPositionNearTop(Position position, int rowOffset, boolean animate)
-   {
-      // a view shorter than the offset would put the position below its
-      // bottom edge; keep it in the upper half instead
+      // a view shorter than the offset would put the cursor below its bottom
+      // edge; keep it in the upper half instead
       int visibleRows = widget_.getEditor().getRenderer().getVisibleRowCount();
       if (visibleRows > 0)
          rowOffset = Math.min(rowOffset, (visibleRows - 1) / 2);
 
-      int screenRow = getSession().documentToScreenRow(position);
-      widget_.getEditor().scrollToRow(Math.max(0, screenRow - rowOffset), animate);
+      int screenRow = getSession().documentToScreenRow(getCursorPosition());
+      widget_.getEditor().scrollToRow(Math.max(0, screenRow - rowOffset), true);
    }
 
    @Override
@@ -3609,7 +3602,7 @@ public class AceEditor implements DocDisplay
    @Override
    public void moveCursorNearTop()
    {
-      moveCursorNearTop(NEAR_TOP_ROWS);
+      moveCursorNearTop(7);
    }
 
    @Override
@@ -4055,68 +4048,6 @@ public class AceEditor implements DocDisplay
       navigate(srcPosition, addToHistory, false, false);
    }
 
-   // Ace holds its scroll offset in pixels while lines re-wrap, so a position
-   // navigate() scrolled to drifts down the view, or out of it, when the
-   // editor narrows afterwards -- as it does while a newly opened document
-   // settles its layout (#20057). Scroll to the position again, unless the
-   // cursor or the scroll offset has moved since: then the view is no longer
-   // the one navigate() chose.
-   private void onWrapChanged()
-   {
-      NavigationAnchor anchor = navigationAnchor_;
-      if (anchor == null)
-         return;
-
-      if (!anchor.isCurrent())
-      {
-         navigationAnchor_ = null;
-         return;
-      }
-
-      // Without animating, so that the position stays where it is on screen:
-      // an animation would run on for some frames and override a scroll the
-      // user makes in the meantime. While Ace has an animation of the
-      // navigation's, though, only another one replaces it: left alone, it
-      // would carry on to the old offset.
-      boolean animate = widget_.getEditor().getRenderer().isScrollAnimating();
-      scrollPositionNearTop(anchor.target_, NEAR_TOP_ROWS, animate);
-      anchor.recordScroll();
-   }
-
-   // A position navigate() scrolled to, and the state the editor was left in.
-   private class NavigationAnchor
-   {
-      NavigationAnchor(Position target, Position cursor)
-      {
-         target_ = target;
-         cursor_ = cursor;
-         recordScroll();
-      }
-
-      // Call after scrolling to the target. The session reports the offset
-      // asked for until a render bounds it to the document's end.
-      void recordScroll()
-      {
-         Renderer renderer = widget_.getEditor().getRenderer();
-         requestedScrollTop_ = renderer.getScrollDestination();
-         boundedScrollTop_ = renderer.clampScrollTop(requestedScrollTop_);
-      }
-
-      boolean isCurrent()
-      {
-         if (getCursorPosition().compareTo(cursor_) != 0)
-            return false;
-
-         double scrollTop = widget_.getEditor().getRenderer().getScrollDestination();
-         return scrollTop == requestedScrollTop_ || scrollTop == boundedScrollTop_;
-      }
-
-      private final Position target_;
-      private final Position cursor_;
-      private double requestedScrollTop_;
-      private double boundedScrollTop_;
-   }
-
    private void navigate(SourcePosition srcPosition,
                          boolean addToHistory,
                          boolean highlightLine,
@@ -4141,28 +4072,18 @@ public class AceEditor implements DocDisplay
       }
 
       // scroll as necessary
-      navigationAnchor_ = null;
-      Position target = getCursorPosition();
-      boolean nearTop = false;
       if (srcPosition.getScrollPosition() != -1)
-      {
          scrollToY(srcPosition.getScrollPosition(), 0);
-      }
-      else if (target.getRow() != previousCursorPos.getRow() ||
-               !widget_.getEditor().isRowFullyVisible(target.getRow()))
-      {
-         scrollPositionNearTop(target, NEAR_TOP_ROWS, true);
-         nearTop = true;
-      }
+      else if (position.getRow() != previousCursorPos.getRow())
+         moveCursorNearTop();
+      else
+         ensureCursorVisible();
 
       // restore original cursor position or set focus
       if (restoreCursorPosition)
          setCursorPosition(previousCursorPos);
       else
          focus();
-
-      if (nearTop)
-         navigationAnchor_ = new NavigationAnchor(target, getCursorPosition());
 
       if (highlightLine)
          applyLineHighlight(position.getRow());
@@ -5701,7 +5622,6 @@ public class AceEditor implements DocDisplay
    }
 
    private static final int DEBUG_CONTEXT_LINES = 2;
-   private static final int NEAR_TOP_ROWS = 7;
    private static final String MAGRITTR_PIPE = "%>%";
    private static final String NATIVE_R_PIPE = "|>";
    private static final Set<String> PIPE_OPERATORS = new HashSet<>(Arrays.asList(
@@ -5717,7 +5637,6 @@ public class AceEditor implements DocDisplay
    private final SnippetHelper snippets_;
    private final AceEditorMonitor monitor_;
    private ScrollAnimator scrollAnimator_;
-   private NavigationAnchor navigationAnchor_;
    private CompletionManager completionManager_;
    private ScopeTreeManager scopes_;
    private CodeToolsServerOperations server_;

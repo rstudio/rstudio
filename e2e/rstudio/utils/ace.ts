@@ -87,14 +87,7 @@ export namespace Ace {
   export interface Session {
     on(event: 'changeScrollTop', fn: (scrollTop: number) => void): void;
     off(event: 'changeScrollTop', fn: (scrollTop: number) => void): void;
-    /**
-     * Fires once lines have re-wrapped at a new column. A `capturing`
-     * listener runs ahead of the ones already registered.
-     */
-    on(event: 'changeWrapLimit', fn: () => void, capturing?: boolean): void;
-    off(event: 'changeWrapLimit', fn: () => void): void;
     getLength(): number;
-    getScrollTop(): number;
     setScrollTop(scrollTop: number): void;
     /** The column soft-wrapped lines wrap at. */
     getWrapLimit(): number;

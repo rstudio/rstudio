@@ -120,38 +120,6 @@ public class Renderer extends JavaScriptObject
       return Math.floor(this.$size.scrollerHeight / this.lineHeight);
    }-*/;
 
-   // The offset the next render would leave the given scroll offset at.
-   // Mirrors the bounds $computeLayerConfig() applies, which keep the last
-   // row from scrolling above the bottom of the view (unless scrolling past
-   // the end is enabled).
-   public native final double clampScrollTop(double scrollTop) /*-{
-      var size = this.$size;
-      var margin = this.scrollMargin;
-
-      var maxHeight = this.session.getScreenLength() * this.lineHeight;
-      if (!this.$maxLines && this.$scrollPastEnd)
-         maxHeight += (size.scrollerHeight - this.lineHeight) * this.$scrollPastEnd;
-
-      var maxScrollTop = maxHeight - size.scrollerHeight + margin.bottom;
-      return Math.max(-margin.top, Math.min(scrollTop, maxScrollTop));
-   }-*/;
-
-   // (for one tick of its timer after an animation has arrived, too: Ace
-   // clears it away on the next)
-   public native final boolean isScrollAnimating() /*-{
-      return !!this.$scrollAnimation;
-   }-*/;
-
-   // The offset the view is scrolling to. While a scroll animates, the
-   // session reports offsets along the way instead.
-   public native final double getScrollDestination() /*-{
-      var animation = this.$scrollAnimation;
-      if (animation)
-         return animation.to;
-
-      return this.session.getScrollTop();
-   }-*/;
-
    public native final double getCharacterWidth() /*-{
       return this.characterWidth;
    }-*/;
