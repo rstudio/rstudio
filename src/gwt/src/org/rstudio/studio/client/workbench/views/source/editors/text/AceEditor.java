@@ -3567,10 +3567,10 @@ public class AceEditor implements DocDisplay
    @Override
    public void moveCursorNearTop(int rowOffset)
    {
-      scrollPositionNearTop(getCursorPosition(), rowOffset);
+      scrollPositionNearTop(getCursorPosition(), rowOffset, true);
    }
 
-   private void scrollPositionNearTop(Position position, int rowOffset)
+   private void scrollPositionNearTop(Position position, int rowOffset, boolean animate)
    {
       // a view shorter than the offset would put the position below its
       // bottom edge; keep it in the upper half instead
@@ -3579,7 +3579,7 @@ public class AceEditor implements DocDisplay
          rowOffset = Math.min(rowOffset, (visibleRows - 1) / 2);
 
       int screenRow = getSession().documentToScreenRow(position);
-      widget_.getEditor().scrollToRow(Math.max(0, screenRow - rowOffset), true);
+      widget_.getEditor().scrollToRow(Math.max(0, screenRow - rowOffset), animate);
    }
 
    @Override
@@ -4073,7 +4073,12 @@ public class AceEditor implements DocDisplay
          return;
       }
 
-      scrollPositionNearTop(anchor.target_, NEAR_TOP_ROWS);
+      // Without animating, so that the position stays where it is on screen:
+      // an animation would run on for some frames and override a scroll the
+      // user makes in the meantime. A navigation still animating has to be
+      // sent on to the new offset, or it would carry on to the old one.
+      boolean animate = widget_.getEditor().getRenderer().isScrollAnimating();
+      scrollPositionNearTop(anchor.target_, NEAR_TOP_ROWS, animate);
       anchor.recordScroll();
    }
 
@@ -4145,7 +4150,7 @@ public class AceEditor implements DocDisplay
       else if (target.getRow() != previousCursorPos.getRow() ||
                !widget_.getEditor().isRowFullyVisible(target.getRow()))
       {
-         scrollPositionNearTop(target, NEAR_TOP_ROWS);
+         scrollPositionNearTop(target, NEAR_TOP_ROWS, true);
          nearTop = true;
       }
 

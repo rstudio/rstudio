@@ -94,6 +94,7 @@ export namespace Ace {
     on(event: 'changeWrapLimit', fn: () => void, capturing?: boolean): void;
     off(event: 'changeWrapLimit', fn: () => void): void;
     getLength(): number;
+    getScrollTop(): number;
     setScrollTop(scrollTop: number): void;
     /** The column soft-wrapped lines wrap at. */
     getWrapLimit(): number;

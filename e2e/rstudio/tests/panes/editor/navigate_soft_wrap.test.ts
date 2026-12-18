@@ -1,5 +1,5 @@
-// Opening a file at a line (Go to File/Function, Find in Files, a debugger
-// step) scrolls the line to a few rows below the top of the editor. With soft
+// Opening a file at a line (Go to File/Function, Find in Files) scrolls the
+// line to a few rows below the top of the editor. With soft
 // wrap on, that scroll is only right for the width the editor had at the time:
 // Ace keeps its scroll offset in pixels while lines re-wrap, so when the editor
 // narrowed afterwards -- the document's outline laid out a moment after the
@@ -27,6 +27,9 @@ const NEAR_TOP_ROWS = 7;
 const LINE_COUNT = 300;
 const MIDDLE_LINE = 200;
 
+// far enough along a line to be on a later row of it at any width
+const LATE_COLUMN = 250;
+
 // Every line is several times wider than the editor, so each one wraps, and
 // wraps into more rows when the editor narrows.
 const CONTENT = Array.from({ length: LINE_COUNT }, (_, i) => {
@@ -46,12 +49,14 @@ interface View {
   maxScrollTop: number;
   lineHeight: number;
   scrollerHeight: number;
-  // pixel offset of the line's first screen row from the top of the document
+  // pixel offset, from the top of the document, of the screen row the
+  // position is on
   lineTop: number;
 }
 
-async function readView(page: Page, line: number): Promise<View> {
-  return page.evaluate((row) => {
+// `line` and `column` (both 1-based) are the position `lineTop` is measured at.
+async function readView(page: Page, line: number, column = 1): Promise<View> {
+  return page.evaluate(({ row, column }) => {
     const editor = window.rstudio!.documents.activeEditor()!;
     const { renderer, session } = editor;
     return {
@@ -64,12 +69,12 @@ async function readView(page: Page, line: number): Promise<View> {
       maxScrollTop: session.getScreenLength() * renderer.lineHeight - renderer.$size.scrollerHeight,
       lineHeight: renderer.lineHeight,
       scrollerHeight: renderer.$size.scrollerHeight,
-      lineTop: session.documentToScreenRow(row, 0) * renderer.lineHeight,
+      lineTop: session.documentToScreenRow(row, column) * renderer.lineHeight,
     };
-  }, line - 1);
+  }, { row: line - 1, column: column - 1 });
 }
 
-// Screen rows between the top of the view and the line.
+// Screen rows between the top of the view and the position.
 function rowsFromTop(view: View): number {
   return (view.lineTop - view.scrollTop) / view.lineHeight;
 }
@@ -83,12 +88,25 @@ function nearTopOffset(view: View): number {
   return Math.min(NEAR_TOP_ROWS, Math.floor((visibleRows(view) - 1) / 2));
 }
 
-// The cursor is on the line too, unless the navigation left it where it was.
-async function expectLineNearTop(page: Page, line: number, cursorLine = line): Promise<void> {
+// Expects the position near the top of the view. The cursor is on it too,
+// unless the navigation left the cursor on `cursorLine`.
+async function expectLineNearTop(
+  page: Page,
+  line: number,
+  { column = 1, cursorLine = line }: { column?: number; cursorLine?: number } = {},
+): Promise<void> {
   await expect.poll(async () => {
-    const view = await readView(page, line);
-    return { cursorLine: view.cursorLine, rowsFromTop: rowsFromTop(view) - nearTopOffset(view) };
-  }).toEqual({ cursorLine, rowsFromTop: 0 });
+    const view = await readView(page, line, column);
+    return {
+      cursorLine: view.cursorLine,
+      cursorColumn: view.cursorColumn + 1,
+      rowsFromTop: rowsFromTop(view) - nearTopOffset(view),
+    };
+  }).toEqual({
+    cursorLine,
+    cursorColumn: cursorLine === line ? column : 1,
+    rowsFromTop: 0,
+  });
 }
 
 // Shows or hides the active document's outline, which takes its width from
@@ -288,10 +306,23 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
   }) => {
     const file = await seedFile(page);
     await documentOpen(page, file, { line: MIDDLE_LINE, moveCursor: false });
-    await expectLineNearTop(page, MIDDLE_LINE, 1);
+    await expectLineNearTop(page, MIDDLE_LINE, { cursorLine: 1 });
 
     await toggleOutline(page, MIDDLE_LINE);
-    await expectLineNearTop(page, MIDDLE_LINE, 1);
+    await expectLineNearTop(page, MIDDLE_LINE, { cursorLine: 1 });
+  });
+
+  test('a column on a later row of a wrapped line stays near the top', async ({ rstudioPage: page }) => {
+    const file = await seedFile(page);
+    await documentOpen(page, file, { line: MIDDLE_LINE, col: LATE_COLUMN });
+    await expectLineNearTop(page, MIDDLE_LINE, { column: LATE_COLUMN });
+
+    const atColumn = await readView(page, MIDDLE_LINE, LATE_COLUMN);
+    const atLineStart = await readView(page, MIDDLE_LINE);
+    expect(atColumn.lineTop).toBeGreaterThan(atLineStart.lineTop);
+
+    await toggleOutline(page, MIDDLE_LINE);
+    await expectLineNearTop(page, MIDDLE_LINE, { column: LATE_COLUMN });
   });
 
   test('a line at the end of the document stays in view when the editor narrows', async ({
@@ -401,6 +432,46 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
         navigateTo: { path: file, line: MIDDLE_LINE },
       });
       await expectLineNearTop(page, MIDDLE_LINE);
+    });
+
+    // An animation would run on for some frames, overriding a scroll the user
+    // makes in the meantime.
+    test('a navigation that has settled is corrected without animating', async ({
+      rstudioPage: page,
+    }) => {
+      const file = await seedFile(page);
+      await documentOpen(page, file, { line: MIDDLE_LINE });
+      await expectLineNearTop(page, MIDDLE_LINE);
+      await expect.poll(async () => (await readView(page, MIDDLE_LINE)).animating).toBe(false);
+
+      // what the editor has done about the re-wrap by the time its own
+      // listener, registered first, has run
+      let corrected = { animating: true, rowsFromTop: NaN };
+      const narrow = await toggleOutline(page, MIDDLE_LINE, async () => {
+        corrected = await page.evaluate((row) => new Promise<typeof corrected>((resolve, reject) => {
+          const rstudio = window.rstudio!;
+          const { renderer, session } = rstudio.documents.activeEditor()!;
+
+          const onWrap = () => {
+            clearTimeout(timer);
+            session.off('changeWrapLimit', onWrap);
+            resolve({
+              animating: !!renderer.$scrollAnimation,
+              rowsFromTop: session.documentToScreenRow(row, 0) - session.getScrollTop() / renderer.lineHeight,
+            });
+          };
+
+          const timer = setTimeout(() => {
+            session.off('changeWrapLimit', onWrap);
+            reject(new Error('the editor did not re-wrap when the outline was toggled'));
+          }, 5000);
+
+          session.on('changeWrapLimit', onWrap);
+          rstudio.commands.toggleDocumentOutline();
+        }), MIDDLE_LINE - 1);
+      });
+
+      expect(corrected).toEqual({ animating: false, rowsFromTop: nearTopOffset(narrow) });
     });
 
     test('an animated scroll under way since the navigation is left to finish', async ({
