@@ -666,13 +666,27 @@ public class EnvironmentPane extends WorkbenchPane
       for (int i = 0; i < environments_.length(); i++)
       {
          final EnvironmentFrame frame = environments_.get(i);
+         final int index = i;
          RadioMenuItem item = new RadioMenuItem(
                friendlyNameOfEnvironment(frame.getName()),
-               () -> isCurrentEnvironment(frame),
+               () -> currentEnvironmentIndex() == index,
                () -> loadEnvironmentFrame(frame));
          environmentMenuItems_.add(item);
          environmentMenu_.addItem(item);
       }
+   }
+
+   // The list can hold one name twice: under a package function, "base" is
+   // both the base namespace and the base package. The session finds an
+   // environment by name, so those can't be told apart; check the first.
+   private int currentEnvironmentIndex()
+   {
+      for (int i = 0; i < environments_.length(); i++)
+      {
+         if (isCurrentEnvironment(environments_.get(i)))
+            return i;
+      }
+      return -1;
    }
 
    private boolean isCurrentEnvironment(EnvironmentFrame frame)

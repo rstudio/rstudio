@@ -6,6 +6,7 @@ import type { Locator } from '@playwright/test';
 
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
+import { DebuggerActions } from '@actions/debugger.actions';
 import { EnvironmentPane } from '@pages/environment_pane.page';
 import { executeCommand } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
@@ -73,6 +74,44 @@ test.describe('Environment pane toolbar menus (#20047)', () => {
       await radio('Global Environment').click();
       await expect(envPane.envListMenu).toHaveAccessibleName('Environment: Global Environment');
     }
+  });
+
+  // Under a package function the menu lists the function, then its namespace
+  // by its bare name ("stats"), and "package:base" twice: the base namespace
+  // and the base package.
+  test('the environment menu checks one item while debugging a package function', async ({
+    rstudioPage: page,
+  }) => {
+    const consoleActions = new ConsolePaneActions(page);
+    const debuggerActions = new DebuggerActions(page, consoleActions);
+    const checked = page.getByRole('menuitemradio', { checked: true });
+
+    await consoleActions.executeInConsole('debugonce(lm); lm(mpg ~ wt, data = mtcars)');
+    await debuggerActions.waitForDebugMode();
+    try {
+      await expect(envPane.envListMenu).toHaveAccessibleName('Environment: lm()');
+      await envPane.envListMenu.click();
+      await expect(checked).toHaveCount(1);
+      await expect(checked).toHaveAccessibleName('lm()');
+
+      // The session reports the namespace as "namespace:stats" once shown.
+      await radio('stats').click();
+      await expect(envPane.envListMenu).toHaveAccessibleName('Environment: namespace:stats');
+      await envPane.envListMenu.click();
+      await expect(checked).toHaveCount(1);
+      await expect(checked).toHaveAccessibleName('stats');
+
+      await expect(radio('package:base')).toHaveCount(2);
+      await radio('package:base').last().click();
+      await expect(envPane.envListMenu).toHaveAccessibleName('Environment: package:base');
+      await envPane.envListMenu.click();
+      await expect(checked).toHaveCount(1);
+      await expect(checked).toHaveAccessibleName('package:base');
+      await page.keyboard.press('Escape');
+    } finally {
+      await debuggerActions.stopDebug();
+    }
+    await expect(envPane.envListMenu).toHaveAccessibleName('Environment: Global Environment');
   });
 
   // The language button only shows once Python is initialized. Entering and
