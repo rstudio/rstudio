@@ -3,7 +3,7 @@
   "productName": "RStudio",
   "version": "99.9.9",
   "description": "RStudio",
-  "main": "./.webpack/main",
+  "main": "./.webpack/main/index.cjs",
   "repository": "https://github.com/rstudio/rstudio",
   "author": "RStudio PBC",
   "license": "AGPL-3.0-only",
@@ -26,7 +26,6 @@
     "forge": "./forge.config.js"
   },
   "overrides": {
-    "@electron/node-gyp": "npm:node-gyp@^12.0.0",
     "js-yaml": "^4.3.2",
     "json-schema-to-typescript": {
       "js-yaml": "^5.2.3"
@@ -35,14 +34,13 @@
     "msgpackr": "^2.1.4",
     "serialize-javascript": "^7.0.5",
     "tar": "^7.5.16",
-    "tmp": "^0.2.7",
     "undici": "^7.28.0",
     "uuid": "$uuid",
     "webpack-dev-server": "^5.2.5"
   },
   "devDependencies": {
-    "@electron-forge/cli": "7.11.2",
-    "@electron-forge/plugin-webpack": "7.11.2",
+    "@electron-forge/cli": "8.1.2",
+    "@electron-forge/plugin-webpack": "8.1.2",
     "@electron/packager": "20.3.1",
     "@eslint/eslintrc": "3.3.7",
     "@eslint/js": "10.0.1",
