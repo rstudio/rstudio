@@ -37,6 +37,9 @@ const CONTENT = Array.from({ length: LINE_COUNT }, (_, i) => {
 interface View {
   wrapLimit: number;
   cursorLine: number;
+  cursorColumn: number;
+  // a smooth-scrolling animation is under way
+  animating: boolean;
   scrollTop: number;
   maxScrollTop: number;
   lineHeight: number;
@@ -52,6 +55,8 @@ async function readView(page: Page, line: number): Promise<View> {
     return {
       wrapLimit: session.getWrapLimit(),
       cursorLine: editor.getCursorPosition().row + 1,
+      cursorColumn: editor.getCursorPosition().column,
+      animating: !!renderer.$scrollAnimation,
       scrollTop: renderer.scrollTop,
       maxScrollTop: session.getScreenLength() * renderer.lineHeight - renderer.$size.scrollerHeight,
       lineHeight: renderer.lineHeight,
@@ -89,15 +94,25 @@ async function expectLineNearTop(page: Page, line: number): Promise<void> {
 // The toggle animates unless reduced motion is on, which the fixture turns on
 // for every test; the document property it saves when done is awaited too, so
 // that a document closed right after reopens with the outline as left.
-async function toggleOutline(page: Page, line: number): Promise<View> {
+//
+// `trigger` runs the command by default; a test passes its own to time the
+// toggle against something else in the page.
+async function toggleOutline(
+  page: Page,
+  line: number,
+  trigger: () => Promise<void> = () => executeCommand(page, 'toggleDocumentOutline'),
+): Promise<View> {
   const before = await readView(page, line);
   const saved = page.waitForResponse((response) =>
     response.url().includes('modify_document_properties') &&
     (response.request().postData() ?? '').includes('docOutlineVisible'));
-  await executeCommand(page, 'toggleDocumentOutline');
+  await trigger();
   await saved;
 
-  await expect.poll(async () => (await readView(page, line)).wrapLimit).not.toBe(before.wrapLimit);
+  await expect.poll(async () => {
+    const view = await readView(page, line);
+    return view.wrapLimit !== before.wrapLimit && !view.animating;
+  }).toBe(true);
   return readView(page, line);
 }
 
@@ -200,6 +215,27 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
     expect(rowsFromTop(narrow)).toBeGreaterThan(visibleRows(narrow));
   });
 
+  test('a cursor moved since the navigation releases the line', async ({ rstudioPage: page }) => {
+    const file = await seedFile(page);
+    await documentOpen(page, file, { line: MIDDLE_LINE });
+    await expectLineNearTop(page, MIDDLE_LINE);
+
+    // Down one screen row of the wrapped line: the cursor moves, the view
+    // doesn't.
+    const placed = await readView(page, MIDDLE_LINE);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => {
+      const view = await readView(page, MIDDLE_LINE);
+      return view.cursorLine !== placed.cursorLine || view.cursorColumn !== placed.cursorColumn;
+    }).toBe(true);
+    expect((await readView(page, MIDDLE_LINE)).scrollTop).toBe(placed.scrollTop);
+
+    // (as before this change: Ace holds the scroll offset, and the line goes
+    // out of view)
+    const narrow = await toggleOutline(page, MIDDLE_LINE);
+    expect(rowsFromTop(narrow)).toBeGreaterThan(visibleRows(narrow));
+  });
+
   test('the line lands inside a view shorter than the usual offset', async ({ rstudioPage: page }) => {
     const file = await seedFile(page);
     const originalSize = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
@@ -224,5 +260,65 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
     } finally {
       await page.setViewportSize(originalSize);
     }
+  });
+  // With smooth scrolling, a scroll is still on its way to its destination
+  // for a few frames, during which the session reports offsets along the way.
+  test.describe('with smooth scrolling', () => {
+    test.beforeAll(async ({ rstudioPage: page }) => {
+      await setPref(page, 'smooth_scrolling', true);
+    });
+
+    test.afterAll(async ({ rstudioPage: page }) => {
+      await clearPref(page, 'smooth_scrolling');
+    });
+
+    test('a navigation still animating follows the line when the editor narrows', async ({
+      rstudioPage: page,
+    }) => {
+      const file = await seedFile(page);
+      await documentOpen(page, file);
+
+      // Navigate within the open document, and narrow the editor in the first
+      // frame that finds the scroll animating.
+      await toggleOutline(page, MIDDLE_LINE, () => page.evaluate(({ path, line }) => {
+        const rstudio = window.rstudio!;
+        const editor = rstudio.documents.activeEditor()!;
+        rstudio.documents.open(path, { line });
+
+        const whenAnimating = () => {
+          if (editor.renderer.$scrollAnimation)
+            rstudio.commands.toggleDocumentOutline();
+          else
+            requestAnimationFrame(whenAnimating);
+        };
+        requestAnimationFrame(whenAnimating);
+      }, { path: file, line: MIDDLE_LINE }));
+
+      await expectLineNearTop(page, MIDDLE_LINE);
+    });
+
+    test('an animated scroll under way since the navigation is left to finish', async ({
+      rstudioPage: page,
+    }) => {
+      const file = await seedFile(page);
+      await documentOpen(page, file, { line: MIDDLE_LINE });
+      await expectLineNearTop(page, MIDDLE_LINE);
+      await expect.poll(async () => (await readView(page, MIDDLE_LINE)).animating).toBe(false);
+
+      // Start an animated scroll that leaves the cursor alone, as paging the
+      // view does, to well above the line, and narrow the editor while it runs.
+      const narrow = await toggleOutline(page, MIDDLE_LINE, () => page.evaluate(() => {
+        const rstudio = window.rstudio!;
+        const editor = rstudio.documents.activeEditor()!;
+        const renderer = editor.renderer;
+
+        const from = renderer.scrollTop;
+        editor.session.setScrollTop(from - 4 * renderer.$size.scrollerHeight);
+        renderer.animateScrolling(from);
+        rstudio.commands.toggleDocumentOutline();
+      }));
+
+      expect(rowsFromTop(narrow)).toBeGreaterThan(visibleRows(narrow));
+    });
   });
 });

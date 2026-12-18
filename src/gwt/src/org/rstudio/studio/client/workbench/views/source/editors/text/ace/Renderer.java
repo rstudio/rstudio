@@ -136,8 +136,14 @@ public class Renderer extends JavaScriptObject
       return Math.max(-margin.top, Math.min(scrollTop, maxScrollTop));
    }-*/;
 
-   public native final boolean isScrollAnimating() /*-{
-      return !!this.$scrollAnimation;
+   // The offset the view is scrolling to. While a scroll animates, the
+   // session reports offsets along the way instead.
+   public native final double getScrollDestination() /*-{
+      var animation = this.$scrollAnimation;
+      if (animation)
+         return animation.to;
+
+      return this.session.getScrollTop();
    }-*/;
 
    public native final double getCharacterWidth() /*-{

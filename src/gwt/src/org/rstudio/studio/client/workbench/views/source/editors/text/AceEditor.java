@@ -4091,8 +4091,9 @@ public class AceEditor implements DocDisplay
       // asked for until a render bounds it to the document's end.
       void recordScroll()
       {
-         requestedScrollTop_ = getSession().getScrollTop();
-         boundedScrollTop_ = widget_.getEditor().getRenderer().clampScrollTop(requestedScrollTop_);
+         Renderer renderer = widget_.getEditor().getRenderer();
+         requestedScrollTop_ = renderer.getScrollDestination();
+         boundedScrollTop_ = renderer.clampScrollTop(requestedScrollTop_);
       }
 
       boolean isCurrent()
@@ -4100,11 +4101,7 @@ public class AceEditor implements DocDisplay
          if (getCursorPosition().compareTo(cursor_) != 0)
             return false;
 
-         // (mid-animation the session reports offsets along the way)
-         if (widget_.getEditor().getRenderer().isScrollAnimating())
-            return true;
-
-         double scrollTop = getSession().getScrollTop();
+         double scrollTop = widget_.getEditor().getRenderer().getScrollDestination();
          return scrollTop == requestedScrollTop_ || scrollTop == boundedScrollTop_;
       }
 

@@ -132,6 +132,8 @@ export namespace Ace {
       lineHeight: number;
       $size: { scrollerHeight: number };
       scrollBy(deltaX: number, deltaY: number): void;
+      /** Animates from the given offset to the current one, when the animatedScroll option is on. */
+      animateScrolling(fromValue: number): void;
       $scrollAnimation?: { from: number; to: number } | null;
       /** Set while ghost text (e.g. rstudioapi::setGhostText()) is shown. */
       $ghostText?: unknown | null;
