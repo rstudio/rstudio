@@ -149,6 +149,16 @@ public class AceBackgroundHighlighter
             rowPatterns_.set(row, activeHighlightPattern_);
          }
 
+         // a batch that ends partway through a change leaves the rows after
+         // it cached but out of date. drop the state of the first of them, so
+         // that an earlier edit restarting the worker before the next batch
+         // doesn't skip them as valid
+         if (!isCleanRun && endRow < n)
+         {
+            rowStates_.unset(endRow);
+            rowPatterns_.unset(endRow);
+         }
+
          // then, notify Ace and perform actual rendering of markers
          for (int row = startRow; row < endRow; row++)
          {

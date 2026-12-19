@@ -353,6 +353,25 @@ export class AceEditor extends PageObject {
     );
   }
 
+  /**
+   * Inserts each of `edits` at its position (0-indexed), one zero-delay timer
+   * apart, with no round trip to the test in between. Code that reacts to an
+   * edit from a timer of its own and then schedules follow-up work with a
+   * delay (the chunk background highlighter, working through a long document
+   * in batches) gets the next edit between the two.
+   */
+  async insertAcrossTimerTicks(edits: Array<{ row: number; column: number; text: string }>): Promise<void> {
+    await this.run(async (editor, list: Array<{ row: number; column: number; text: string }>) => {
+      for (let i = 0; i < list.length; i++) {
+        if (i > 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
+        editor.gotoLine(list[i].row + 1, list[i].column);
+        editor.insert(list[i].text);
+      }
+    }, edits);
+  }
+
   /** The current selection's text (Ace's editor.getSelectedText). */
   async getSelectedText(): Promise<string> {
     return this.run((editor) => editor.getSelectedText());

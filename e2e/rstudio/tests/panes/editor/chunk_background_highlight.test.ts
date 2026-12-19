@@ -196,4 +196,24 @@ test.describe('Chunk background highlight', () => {
     const allRows = Array.from({ length: 234 }, (_, i) => i);
     await expect.poll(() => highlightedRows(editor)).toEqual(allRows);
   });
+
+  test('an edit made while a fence change is still spreading through a long chunk does not cut it short', async ({ rstudioPage: page }) => {
+    const body = Array.from({ length: 230 }, (_, i) => `x${i} <- ${i}`);
+    const content = ['```{r}', ...body, '```', '', 'After the chunk.'].join('\n');
+    const chunkRows = Array.from({ length: 232 }, (_, i) => i);
+    const editor = await openDocument(page, sandbox.dir, content, chunkRows);
+
+    // the first edit lengthens the opening fence, so the three-backtick line
+    // no longer closes the chunk. the second lands on the next row once the
+    // highlighter has handled the first 200 rows and before it continues
+    await editor.insertAcrossTimerTicks([
+      { row: 0, column: 0, text: '`' },
+      { row: 1, column: 0, text: 'y' },
+    ]);
+    await expect.poll(() => editor.getLine(0)).toBe('````{r}');
+    await expect.poll(() => editor.getLine(1)).toBe('yx0 <- 0');
+
+    const allRows = Array.from({ length: 234 }, (_, i) => i);
+    await expect.poll(() => highlightedRows(editor)).toEqual(allRows);
+  });
 });
