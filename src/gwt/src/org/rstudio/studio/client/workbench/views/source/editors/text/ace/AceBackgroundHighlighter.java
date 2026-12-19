@@ -412,32 +412,13 @@ public class AceBackgroundHighlighter
       return null;
    }
    
-   private HighlightPattern findActiveHighlightPattern(int startRow)
+   // The pattern in force on entering a row is the one the row above left
+   // active: that of the chunk it opens or continues, or none. Read it from
+   // that row alone; the cached pattern of any other row, the row being
+   // entered included, may predate an edit the row above has since absorbed.
+   private HighlightPattern findActiveHighlightPattern(int row)
    {
-      for (int row = startRow; row >= 0; row--)
-      {
-         // check for a cached highlight pattern
-         HighlightPattern pattern = rowPatterns_.get(row);
-         if (pattern != null)
-            return pattern;
-         
-         // no pattern available; re-compute based on current state
-         int state = rowStates_.get(row);
-         switch (state)
-         {
-         case STATE_TEXT:
-            break;
-         case STATE_CHUNK_START:
-            String line = editor_.getLine(row);
-            return selectBeginPattern(line);
-         case STATE_CHUNK_BODY:
-         case STATE_CHUNK_END:
-         default:
-            continue;
-         }
-      }
-      
-      return null;
+      return row > 0 ? rowPatterns_.get(row - 1) : null;
    }
    
    private int computeState(int row)
