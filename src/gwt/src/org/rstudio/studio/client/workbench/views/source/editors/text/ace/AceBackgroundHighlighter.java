@@ -113,20 +113,36 @@ public class AceBackgroundHighlighter
          activeHighlightPattern_ = findActiveHighlightPattern(startRow);
          
          // first, update local background state for each row
+         //
+         // a row whose cached state survives recomputation leaves the cached
+         // rows after it valid, so those are skipped. don't end the pass
+         // there: several document changes can arrive before the worker
+         // runs, and a later one may have left rows without state further
+         // down (https://github.com/rstudio/rstudio/issues/20073)
+         boolean isCleanRun = false;
          for (int row = startRow; row < endRow; row++)
          {
+            boolean isCached =
+                  rowStates_.isSet(row) &&
+                  rowPatterns_.isSet(row);
+
+            if (isCleanRun && isCached)
+               continue;
+
+            // the rows just skipped didn't track the active pattern
+            if (isCleanRun)
+               activeHighlightPattern_ = findActiveHighlightPattern(row);
+
             // determine what state this row is in
             int state = computeState(row);
 
-            // if there's been no change, bail
-            boolean isConsistentState =
-                  rowStates_.isSet(row) &&
-                  rowPatterns_.isSet(row) &&
+            isCleanRun =
+                  isCached &&
                   (rowStates_.get(row) == state) &&
                   (rowPatterns_.get(row) == activeHighlightPattern_);
 
-            if (isConsistentState)
-               break;
+            if (isCleanRun)
+               continue;
 
             // update state for this row
             rowStates_.set(row, state);
@@ -370,6 +386,11 @@ public class AceBackgroundHighlighter
          {
             rowStates_.remove(startRow, newlineCount);
             rowPatterns_.remove(startRow,newlineCount);
+
+            // that shifted the state cached for the last removed row into
+            // this row, which now holds what's left of the first and last
+            rowStates_.unset(startRow);
+            rowPatterns_.unset(startRow);
          }
       }
       

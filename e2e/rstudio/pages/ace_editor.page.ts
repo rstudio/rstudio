@@ -336,6 +336,23 @@ export class AceEditor extends PageObject {
     });
   }
 
+  /**
+   * Adds a cursor at `row` / `column` (both 0-indexed), keeping the existing
+   * cursor or selection. Unlike the addCursorBelow shortcut, the new cursor
+   * need not be on an adjacent row.
+   */
+  async addCursor(row: number, column = 0): Promise<void> {
+    await this.run(
+      (editor, pos: { row: number; column: number }) => {
+        const range = editor.selection.getRange();
+        range.start.row = range.end.row = pos.row;
+        range.start.column = range.end.column = pos.column;
+        editor.selection.addRange(range);
+      },
+      { row, column },
+    );
+  }
+
   /** The current selection's text (Ace's editor.getSelectedText). */
   async getSelectedText(): Promise<string> {
     return this.run((editor) => editor.getSelectedText());
