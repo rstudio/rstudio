@@ -89,8 +89,12 @@ TEST(ChildProcessOutputQueueTest, StopReleasesReaderWaitingWhileFull)
    std::atomic<bool> pushed(true);
    boost::thread reader([&]() { pushed = queue.push(true, "e", 1); });
 
+   // can only pass wrongly, if the reader is slow to start
+   bool waited = !reader.timed_join(boost::posix_time::milliseconds(100));
+
    queue.stop();
    ASSERT_TRUE(reader.timed_join(boost::posix_time::seconds(10)));
+   EXPECT_TRUE(waited);
 
    // full and stopping: the output is dropped rather than waited on
    EXPECT_FALSE(pushed);

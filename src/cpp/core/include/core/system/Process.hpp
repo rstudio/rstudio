@@ -166,12 +166,13 @@ struct ProcessOptions
 
    bool redirectStdErrToStdOut;
 
-   // Read stdout and stderr on a background thread as soon as either has
+   // Read stdout and stderr on background threads as soon as either has
    // output, so the stdout and stderr callbacks fire in the order the child
    // wrote. Without it, each poll delivers all pending stdout before any
    // pending stderr. Best effort: writes to the two pipes closer together than
-   // the reader thread wakes can still swap. Has no effect with a
-   // pseudoterminal or redirectStdErrToStdOut, which leave a single stream.
+   // a reader thread wakes can still swap. Has no effect with a
+   // pseudoterminal or redirectStdErrToStdOut, which leave a single stream,
+   // or on an AsioAsyncChildProcess, which reads its pipes its own way.
    bool preserveOutputOrder;
 
    // Periodically report if process has any child processes

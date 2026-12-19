@@ -100,8 +100,8 @@ TEST(ChildProcessOutputOrderTest, KeepsStreamsInterleaved)
    ASSERT_FALSE(writeScript(".ps1", R"(
 param($done)
 foreach ($i in 1..3) {
-   [Console]::Error.WriteLine("err$i"); Start-Sleep -Milliseconds 10
-   [Console]::Out.WriteLine("out$i"); Start-Sleep -Milliseconds 10
+   [Console]::Error.WriteLine("err$i"); Start-Sleep -Milliseconds 100
+   [Console]::Out.WriteLine("out$i"); Start-Sleep -Milliseconds 100
 }
 New-Item -ItemType File -Path $done | Out-Null
 )", &scriptFile));
@@ -117,8 +117,8 @@ New-Item -ItemType File -Path $done | Out-Null
       "/bin/sh",
       { "-c", R"(
 for i in 1 2 3; do
-   echo "err$i" >&2; sleep 0.01
-   echo "out$i"; sleep 0.01
+   echo "err$i" >&2; sleep 0.1
+   echo "out$i"; sleep 0.1
 done
 touch "$1"
 )", "sh", doneFile.getAbsolutePath() },

@@ -286,8 +286,9 @@ private:
             return;
          }
 
+         // a zero-length write by the child, not EOF
          if (bytesRead == 0)
-            return;
+            continue;
 
          if (!queue_.push(isStderr, buffer.data(), bytesRead))
             return;
