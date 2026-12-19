@@ -726,7 +726,8 @@ private:
 
          // start the render process
          async_r::AsyncRProcess::start(cmd.c_str(), environment, working,
-                                       async_r::R_PROCESS_NO_RDATA);
+                                       async_r::R_PROCESS_NO_RDATA |
+                                       async_r::R_PROCESS_ORDERED_OUTPUT);
       }
       else
       {

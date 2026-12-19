@@ -86,6 +86,7 @@ struct ProcessOptions
         cols(kDefaultCols),
         rows(kDefaultRows),
         redirectStdErrToStdOut(false),
+        preserveOutputOrder(false),
         reportHasSubprocs(false),
         trackCwd(false),
         callbacksRequireMainThread(true),
@@ -98,6 +99,7 @@ struct ProcessOptions
         cols(kDefaultCols),
         rows(kDefaultRows),
         redirectStdErrToStdOut(false),
+        preserveOutputOrder(false),
         reportHasSubprocs(false),
         trackCwd(false),
         threadSafe(false),
@@ -163,6 +165,14 @@ struct ProcessOptions
    std::vector<std::string> args;
 
    bool redirectStdErrToStdOut;
+
+   // Read stdout and stderr on a background thread as soon as either has
+   // output, so the stdout and stderr callbacks fire in the order the child
+   // wrote. Without it, each poll delivers all pending stdout before any
+   // pending stderr. Best effort: writes to the two pipes closer together than
+   // the reader thread wakes can still swap. Has no effect with a
+   // pseudoterminal or redirectStdErrToStdOut, which leave a single stream.
+   bool preserveOutputOrder;
 
    // Periodically report if process has any child processes
    bool reportHasSubprocs;

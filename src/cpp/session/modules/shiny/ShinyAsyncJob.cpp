@@ -60,7 +60,7 @@ void ShinyAsyncJob::start()
    environment.push_back(std::make_pair("RSTUDIO_CHILD_PROCESS_PANE", "job"));
    
    async_r::AsyncRProcess::start(cmd.c_str(), environment, path_.getParent(), 
-         async_r::AsyncRProcessOptions::R_PROCESS_NO_RDATA);
+         async_r::R_PROCESS_NO_RDATA | async_r::R_PROCESS_ORDERED_OUTPUT);
 
    // echo the command we submitted to R
    onStdout("=> " + runCmd_ + "\n\n");
