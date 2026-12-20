@@ -362,6 +362,19 @@ public class TextEditingTargetWidget
    }
 
    @Override
+   public void flushEditorLayout()
+   {
+      if (!isAttached())
+         return;
+
+      // The width initWidgetSize() gives the outline only reaches the editor
+      // in the layout pass at the end of the event loop. So does the width
+      // syncEditorWidth() clamps the editor to, which Ace isn't told about
+      // until it is next resized.
+      editorPanel_.forceLayout();
+   }
+
+   @Override
    public void setEditorSplit(String type)
    {
       manageEditorSplit(type);

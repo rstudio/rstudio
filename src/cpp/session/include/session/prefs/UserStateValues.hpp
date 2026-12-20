@@ -36,6 +36,7 @@ namespace prefs {
 #define kViewWindowBounds "windowBounds"
 #define kViewAccessibility "accessibility"
 #define kViewDisableRendererAccessibility "disableRendererAccessibility"
+#define kViewBackgroundColor "backgroundColor"
 #define kRenderer "renderer"
 #define kRendererEngine "engine"
 #define kRendererUseGpuExclusionList "useGpuExclusionList"

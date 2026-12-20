@@ -3565,6 +3565,12 @@ public class AceEditor implements DocDisplay
    @Override
    public void moveCursorNearTop(int rowOffset)
    {
+      // a view shorter than the offset would put the cursor below its bottom
+      // edge; keep it in the upper half instead
+      int visibleRows = widget_.getEditor().getRenderer().getVisibleRowCount();
+      if (visibleRows > 0)
+         rowOffset = Math.min(rowOffset, (visibleRows - 1) / 2);
+
       int screenRow = getSession().documentToScreenRow(getCursorPosition());
       widget_.getEditor().scrollToRow(Math.max(0, screenRow - rowOffset), true);
    }

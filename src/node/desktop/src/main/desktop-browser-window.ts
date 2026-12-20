@@ -27,6 +27,7 @@ import { appState, getEventBus } from './app-state';
 import { showContextMenu } from './context-menu';
 import { MainWindow } from './main-window';
 import { ElectronDesktopOptions } from './preferences/electron-desktop-options';
+import { kDefaultBackgroundColor } from './theme-background';
 import { ToolbarData, ToolbarManager } from './toolbar-manager';
 import {
   getAuthority,
@@ -84,6 +85,12 @@ export interface WindowConstructorOptions {
 
   /** Size to create the `BrowserWindow` at; default is Electron's */
   initialSize?: { width: number; height: number };
+
+  /**
+   * Color the window paints until its page draws, and behind a page that sets no
+   * background of its own; default is a neutral gray
+   */
+  backgroundColor?: string;
 }
 
 /**
@@ -150,12 +157,8 @@ export class DesktopBrowserWindow extends EventEmitter {
     } else {
       const preload = DesktopBrowserWindow.getPreload();
 
-      // Match BACKGROUNDGRADIENT in themeStyles.css to reduce flashbulb effect while loading
-      // https://github.com/rstudio/rstudio/issues/13768
-      const backgroundColor = '#e1e2e5';
-
       this.window = new BrowserWindow({
-        backgroundColor: backgroundColor,
+        backgroundColor: this.options.backgroundColor ?? kDefaultBackgroundColor,
         autoHideMenuBar: this.options.autohideMenu,
         webPreferences: {
           additionalArguments: apiKeys,

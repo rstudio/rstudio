@@ -43,6 +43,7 @@ import { GwtCallback, PendingQuit } from '../../../src/main/gwt-callback';
 import * as DetectR from '../../../src/main/detect-r';
 import * as RChoice from '../../../src/main/r-choice';
 import { MainWindow } from '../../../src/main/main-window';
+import { ElectronDesktopOptions } from '../../../src/main/preferences/electron-desktop-options';
 import desktop from '../../../src/native/desktop.node';
 
 // the stand-in R files below, removed once the suite is done
@@ -668,6 +669,31 @@ describe('DesktopCallback', () => {
       assert.isFalse(main.show.called);
       assert.isFalse(main.showInactive.called);
       assert.isFalse(main.moveTop.called);
+    });
+  });
+
+  describe('desktop_set_background_color', () => {
+    it('remembers the color and paints the sending window with it', () => {
+      const setBackgroundColor = sinon.stub(ElectronDesktopOptions(), 'setBackgroundColor');
+      const window = { setBackgroundColor: sinon.stub() };
+      sinon.stub(BrowserWindow, 'fromWebContents').returns(window as unknown as BrowserWindow);
+
+      ipcMain.emit('desktop_set_background_color', { sender: {} }, [50, 76, 99]);
+
+      assert.isTrue(setBackgroundColor.calledOnceWithExactly('#324c63'));
+      assert.isTrue(window.setBackgroundColor.calledOnceWithExactly('#324c63'));
+    });
+
+    it('ignores a value that is not a color', () => {
+      const setBackgroundColor = sinon.stub(ElectronDesktopOptions(), 'setBackgroundColor');
+      const fromWebContents = sinon.stub(BrowserWindow, 'fromWebContents');
+
+      ipcMain.emit('desktop_set_background_color', { sender: {} }, [50, 76]);
+      ipcMain.emit('desktop_set_background_color', { sender: {} }, [50, 76, 256]);
+      ipcMain.emit('desktop_set_background_color', { sender: {} }, '#324c63');
+
+      assert.isFalse(setBackgroundColor.called);
+      assert.isFalse(fromWebContents.called);
     });
   });
 

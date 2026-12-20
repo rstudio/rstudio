@@ -29,6 +29,7 @@ import {
   DesktopOptionsImpl,
   ElectronDesktopOptions,
 } from '../../../src/main/preferences/electron-desktop-options';
+import { kDefaultBackgroundColor } from '../../../src/main/theme-background';
 import { createSinonStubInstanceForSandbox, tempDirectory } from '../unit-utils';
 
 const kTestingConfigDirectory = tempDirectory('DesktopOptionsTesting').toString();
@@ -311,6 +312,34 @@ describe('Font tests', () => {
     expect(testDesktopOptions.setZoomLevel.bind(testDesktopOptions, max + 0.1)).to.throw();
     expect(testDesktopOptions.setZoomLevel.bind(testDesktopOptions, min)).to.not.throw();
     expect(testDesktopOptions.setZoomLevel.bind(testDesktopOptions, max)).to.not.throw();
+  });
+
+  it('uses a neutral gray background until one is set', () => {
+    const testDesktopOptions = testingDesktopOptions();
+
+    assert.strictEqual(testDesktopOptions.backgroundColor(), kDefaultBackgroundColor);
+  });
+
+  it('persists a set background color', () => {
+    testingDesktopOptions().setBackgroundColor('#324c63');
+    clearOptionsSingleton();
+
+    assert.strictEqual(testingDesktopOptions().backgroundColor(), '#324c63');
+  });
+
+  it('has an error when setting an invalid background color', () => {
+    const testDesktopOptions = testingDesktopOptions();
+
+    expect(testDesktopOptions.setBackgroundColor.bind(testDesktopOptions, 'rgb(50, 76, 99)')).to.throw();
+    expect(testDesktopOptions.setBackgroundColor.bind(testDesktopOptions, '#324c6')).to.throw();
+    assert.strictEqual(testDesktopOptions.backgroundColor(), kDefaultBackgroundColor);
+  });
+
+  it('ignores an invalid stored background color', () => {
+    mkdirSync(kTestingConfigDirectory, { recursive: true });
+    writeFileSync(join(kTestingConfigDirectory, 'config.json'), JSON.stringify({ view: { backgroundColor: 'red' } }));
+
+    assert.strictEqual(testingDesktopOptions().backgroundColor(), kDefaultBackgroundColor);
   });
 
   it('can get the rBinDir (Windows)', () => {

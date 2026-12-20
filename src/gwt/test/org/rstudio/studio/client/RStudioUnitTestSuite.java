@@ -53,6 +53,7 @@ import org.rstudio.core.client.widget.WizardTests;
 import org.rstudio.studio.client.application.ApplicationUtilsTests;
 import org.rstudio.studio.client.application.ui.WarningBarListTests;
 import org.rstudio.studio.client.application.ui.ApplicationWindowTests;
+import org.rstudio.studio.client.application.ui.LoadingBackgroundTests;
 import org.rstudio.studio.client.workbench.WorkbenchWarningTests;
 import org.rstudio.studio.client.workbench.codesearch.CodeSearchItemKindTests;
 import org.rstudio.studio.client.workbench.codesearch.CodeSearchOracleTests;
@@ -198,6 +199,7 @@ public class RStudioUnitTestSuite extends GWTTestSuite
       suite.addTestSuite(ApplicationUtilsTests.class);
       suite.addTestSuite(WarningBarListTests.class);
       suite.addTestSuite(ApplicationWindowTests.class);
+      suite.addTestSuite(LoadingBackgroundTests.class);
       suite.addTestSuite(WorkbenchWarningTests.class);
       suite.addTestSuite(QuitGateTests.class);
       suite.addTestSuite(UpdateCheckResultTests.class);

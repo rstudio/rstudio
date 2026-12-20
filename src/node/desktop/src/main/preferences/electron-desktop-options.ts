@@ -39,6 +39,7 @@ import { generateSchema, legacyPreferenceManager } from './../preferences/prefer
 import DesktopOptions from './desktop-options';
 import { kWindowsRExe } from '../../ui/utils';
 import { WindowBounds, isWayland, kMinWindowHeight, kMinWindowWidth, positionAndEnsureVisible } from '../window-utils';
+import { isHexColor, kDefaultBackgroundColor } from '../theme-background';
 
 const kProportionalFont = 'font.proportionalFont';
 const kFixedWidthFont = 'font.fixedWidthFont';
@@ -47,6 +48,7 @@ const kZoomLevel = 'view.zoomLevel';
 const kWindowBounds = 'view.windowBounds';
 const kAccessibility = 'view.accessibility';
 const kDisableRendererAccessibility = 'view.disableRendererAccessibility';
+const kBackgroundColor = 'view.backgroundColor';
 
 const kIgnoredUpdateVersions = 'general.ignoredUpdateVersions';
 
@@ -330,6 +332,25 @@ export class DesktopOptionsImpl implements DesktopOptions {
 
   public disableRendererAccessibility(): boolean {
     return this.config.get(kDisableRendererAccessibility, properties.view.default.disableRendererAccessibility);
+  }
+
+  /**
+   * @param color The background of the theme the IDE applied, as #rrggbb
+   */
+  public setBackgroundColor(color: string): void {
+    if (!isHexColor(color)) {
+      throw new Error(`Invalid background color: ${color}`);
+    }
+    this.safeSet(kBackgroundColor, color);
+  }
+
+  /**
+   * The background a GWT window paints while it loads: that of the theme the IDE
+   * applied last, or a neutral gray before it has applied one.
+   */
+  public backgroundColor(): string {
+    const color: unknown = this.config.get(kBackgroundColor);
+    return isHexColor(color) ? color : kDefaultBackgroundColor;
   }
 
   public setIgnoredUpdateVersions(ignoredUpdateVersions: string[]): void {

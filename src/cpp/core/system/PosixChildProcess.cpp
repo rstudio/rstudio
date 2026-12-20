@@ -13,10 +13,14 @@
  *
  */
 
+#include "ChildProcessOutputQueue.hpp"
 #include "ChildProcessSubprocPoll.hpp"
 
 #include <atomic>
+#include <vector>
+
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <unistd.h>
 
@@ -161,6 +165,159 @@ Error readPipe(int pipeFd, std::string* pOutput, bool *pEOF = nullptr)
    // keep compiler happy
    return Success();
 }
+
+// Reads a child's stdout and stderr on a background thread, taking whichever
+// pipe has output as soon as it arrives, and queues it in the order it was
+// read. AsyncChildProcess::poll() runs only every few tens of milliseconds,
+// and reading both pipes there loses the order of any writes that landed
+// between two polls.
+class OrderedOutputReader : boost::noncopyable
+{
+public:
+   OrderedOutputReader(int fdStdout, int fdStderr)
+      : fdStdout_(fdStdout),
+        fdStderr_(fdStderr)
+   {
+   }
+
+   ~OrderedOutputReader()
+   {
+      stop();
+   }
+
+   Error start()
+   {
+      if (::pipe(wakeFds_) == -1)
+         return systemError(errno, ERROR_LOCATION);
+
+      setPipeNonBlocking(fdStdout_);
+      setPipeNonBlocking(fdStderr_);
+
+      thread_ = core::thread::run([this]() { readUntilDone(); });
+      if (!thread_.joinable())
+      {
+         closeWakePipe();
+         return systemError(boost::system::errc::resource_unavailable_try_again,
+                            ERROR_LOCATION);
+      }
+
+      return Success();
+   }
+
+   // Reads what the pipes already hold, then stops. It can't wait for EOF:
+   // a grandchild that inherited the pipes may keep them open.
+   void stop()
+   {
+      if (thread_.joinable())
+      {
+         queue_.stop();
+
+         char byte = 0;
+         if (::write(wakeFds_[WRITE], &byte, 1) == -1)
+            LOG_ERROR(systemError(errno, ERROR_LOCATION));
+
+         thread_.join();
+      }
+
+      closeWakePipe();
+   }
+
+   void take(std::vector<ChildProcessOutputQueue::Chunk>* pChunks, Error* pError)
+   {
+      queue_.take(pChunks, pError);
+   }
+
+private:
+   void readUntilDone()
+   {
+      struct pollfd fds[3] = {
+         { fdStdout_, POLLIN, 0 },
+         { fdStderr_, POLLIN, 0 },
+         { wakeFds_[READ], POLLIN, 0 },
+      };
+
+      int timeoutMs = -1;
+      while (fds[0].fd != -1 || fds[1].fd != -1)
+      {
+         int result = ::poll(fds, 3, timeoutMs);
+         if (result == -1)
+         {
+            if (errno == EINTR)
+               continue;
+
+            queue_.pushError(systemError(errno, ERROR_LOCATION));
+            return;
+         }
+
+         // stop() was called and the pipes hold nothing more
+         if (result == 0)
+            return;
+
+         if (fds[2].revents != 0)
+         {
+            fds[2].fd = -1;
+            timeoutMs = 0;
+         }
+
+         // There's no telling which of two ready pipes was written first.
+         // Take stdout first: R flushes stdout just before each write to
+         // stderr, so that is the pair most likely to arrive together.
+         for (int i = 0; i < 2; i++)
+         {
+            if (fds[i].revents != 0 && !readOnce(&fds[i].fd, i == 1))
+               return;
+         }
+      }
+   }
+
+   // One read per wakeup, not a drain, so a busy stream can't push ahead of
+   // output that arrives on the other one meanwhile. Returns false when the
+   // queue refuses more output.
+   bool readOnce(int* pFd, bool isStderr)
+   {
+      char buffer[kBufferSize];
+      ssize_t bytesRead = ::read(*pFd, buffer, kBufferSize);
+      if (bytesRead == -1)
+      {
+         if (errno == EINTR || errno == EAGAIN)
+            return true;
+
+         queue_.pushError(systemError(errno, ERROR_LOCATION));
+         *pFd = -1;
+         return true;
+      }
+
+      // EOF; poll() skips negative descriptors. The pipe itself belongs to
+      // ChildProcess::Impl, which closes it.
+      if (bytesRead == 0)
+      {
+         *pFd = -1;
+         return true;
+      }
+
+      return queue_.push(isStderr, buffer, bytesRead);
+   }
+
+   void closeWakePipe()
+   {
+      for (int& fd : wakeFds_)
+      {
+         if (fd != -1)
+         {
+            closePipe(fd, ERROR_LOCATION);
+            fd = -1;
+         }
+      }
+   }
+
+   static constexpr std::size_t kBufferSize = 64 * 1024;
+
+   const int fdStdout_;
+   const int fdStderr_;
+   int wakeFds_[2] = { -1, -1 };
+   boost::thread thread_;
+   ChildProcessOutputQueue queue_;
+};
 
 } // anonymous namespace
 
@@ -986,6 +1143,10 @@ struct AsyncChildProcess::AsyncImpl
    bool finishedStderr_;
    bool exited_;
    boost::scoped_ptr<ChildProcessSubprocPoll> pSubprocPoll_;
+
+   // set with ProcessOptions::preserveOutputOrder; when set, it does all
+   // reading of stdout and stderr
+   boost::scoped_ptr<OrderedOutputReader> pOutputReader_;
 };
 
 AsyncChildProcess::AsyncChildProcess(const std::string& exe,
@@ -1016,6 +1177,35 @@ AsyncChildProcess::AsyncChildProcess(const ProcessOptions& options)
 
 AsyncChildProcess::~AsyncChildProcess()
 {
+}
+
+Error AsyncChildProcess::run(const ProcessCallbacks& callbacks)
+{
+   Error error = ChildProcess::run();
+   if (error)
+      return error;
+
+   callbacks_ = callbacks;
+
+   // start reading now rather than at the first poll(), which may be a
+   // while away, so early output is ordered too
+   if (options().preserveOutputOrder &&
+       !options().pseudoterminal &&
+       !options().redirectStdErrToStdOut)
+   {
+      pAsyncImpl_->pOutputReader_.reset(
+         new OrderedOutputReader(pImpl_->fdStdout, pImpl_->fdStderr));
+
+      error = pAsyncImpl_->pOutputReader_->start();
+      if (error)
+      {
+         // poll() reads the pipes itself instead
+         LOG_ERROR(error);
+         pAsyncImpl_->pOutputReader_.reset();
+      }
+   }
+
+   return Success();
 }
 
 Error AsyncChildProcess::terminate()
@@ -1120,8 +1310,32 @@ void AsyncChildProcess::poll()
 
    bool hasRecentOutput = false;
 
+   OrderedOutputReader* pOutputReader = pAsyncImpl_->pOutputReader_.get();
+   auto deliverOrderedOutput = [&]()
+   {
+      std::vector<ChildProcessOutputQueue::Chunk> chunks;
+      Error error;
+      pOutputReader->take(&chunks, &error);
+
+      for (const ChildProcessOutputQueue::Chunk& chunk : chunks)
+      {
+         const auto& onOutput = chunk.isStderr ? callbacks_.onStderr : callbacks_.onStdout;
+         if (onOutput)
+         {
+            hasRecentOutput = true;
+            onOutput(*this, chunk.data);
+         }
+      }
+
+      if (error)
+         reportError(error);
+   };
+
+   if (pOutputReader)
+      deliverOrderedOutput();
+
    // check stdout and fire event if we got output
-   if (!pAsyncImpl_->finishedStdout_)
+   if (!pOutputReader && !pAsyncImpl_->finishedStdout_)
    {
       bool eof = false;
       std::string out;
@@ -1144,7 +1358,7 @@ void AsyncChildProcess::poll()
    }
 
    // check stderr and fire event if we got output
-   if (!pAsyncImpl_->finishedStderr_)
+   if (!pOutputReader && !pAsyncImpl_->finishedStderr_)
    {
       bool eof = false;
       std::string err;
@@ -1182,8 +1396,15 @@ void AsyncChildProcess::poll()
    // either a normal exit or an error while waiting
    if (result != 0)
    {
+      // the reader must be done with the pipes before closeAll() below
+      if (pOutputReader)
+      {
+         pOutputReader->stop();
+         deliverOrderedOutput();
+      }
+
       // check stdout and fire event if we got output
-      if (!pAsyncImpl_->finishedStdout_)
+      if (!pOutputReader && !pAsyncImpl_->finishedStdout_)
       {
          bool eof = false;
          std::string out;
@@ -1206,7 +1427,7 @@ void AsyncChildProcess::poll()
       }
 
       // check stderr and fire event if we got output
-      if (!pAsyncImpl_->finishedStderr_)
+      if (!pOutputReader && !pAsyncImpl_->finishedStderr_)
       {
          bool eof = false;
          std::string err;

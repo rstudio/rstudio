@@ -23,6 +23,7 @@ import { setVars } from '../../../src/core/environment';
 import { clearApplicationSingleton, setApplication } from '../../../src/main/app-state';
 import { Application } from '../../../src/main/application';
 import { DesktopBrowserWindow } from '../../../src/main/desktop-browser-window';
+import { kDefaultBackgroundColor } from '../../../src/main/theme-background';
 import { isWindowsDocker, restore, saveAndClear } from '../unit-utils';
 
 if (!isWindowsDocker()) {
@@ -54,6 +55,14 @@ if (!isWindowsDocker()) {
         initialSize: { width: 1000, height: 600 },
       });
       assert.deepEqual(win.window.getSize(), [1000, 600]);
+    });
+
+    it('construction paints a neutral gray background unless asked for another', () => {
+      const win = new DesktopBrowserWindow({ name: '_blank' });
+      assert.strictEqual(win.window.getBackgroundColor().toLowerCase(), kDefaultBackgroundColor);
+
+      const themed = new DesktopBrowserWindow({ name: '_blank', backgroundColor: '#324c63' });
+      assert.strictEqual(themed.window.getBackgroundColor().toLowerCase(), '#324c63');
     });
 
     describe('unmaximize handling', () => {

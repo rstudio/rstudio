@@ -156,6 +156,10 @@ public class UserStateAccessor extends Prefs
          return this && typeof this.disableRendererAccessibility === "boolean" ? this.disableRendererAccessibility : false;
       }-*/;
 
+      public final native String getBackgroundColor() /*-{
+         return this && this.backgroundColor || "";
+      }-*/;
+
    }
 
    /**
