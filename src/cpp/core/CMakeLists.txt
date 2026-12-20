@@ -113,6 +113,7 @@ set(CORE_SOURCE_FILES
    spelling/HunspellDictionaryManager.cpp
    spelling/HunspellSpellingEngine.cpp
    system/Architecture.cpp
+   system/ChildProcessOutputQueue.cpp
    system/ChildProcessSubprocPoll.cpp
    system/Crypto.cpp
    system/Environment.cpp

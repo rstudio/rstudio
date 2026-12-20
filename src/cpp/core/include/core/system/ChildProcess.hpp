@@ -198,19 +198,7 @@ public:
    virtual ~AsyncChildProcess();
 
    // run process asynchronously
-   Error run(const ProcessCallbacks& callbacks)
-   {
-      Error error = ChildProcess::run();
-      if (!error)
-      {
-         callbacks_ = callbacks;
-         return Success();
-      }
-      else
-      {
-         return error;
-      }
-   }
+   Error run(const ProcessCallbacks& callbacks);
 
    // poll for input and exit status
    void poll();
