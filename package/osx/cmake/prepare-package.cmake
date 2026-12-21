@@ -71,7 +71,7 @@ endif()
 # hence gating on RSTUDIO_UNIVERSAL_BUILD, not on file existence alone.
 if("@RSTUDIO_UNIVERSAL_BUILD@" STREQUAL "1")
 
-   foreach(TOOL diagnostics rpostback rstudioRws.so)
+   foreach(TOOL diagnostics rpostback rstudio-rws.so)
 
       if("${TOOL}" STREQUAL "diagnostics")
          set(ARM64_SOURCE "@DIAGNOSTICS_ARM64_PATH@")

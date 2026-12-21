@@ -35,12 +35,22 @@ namespace serialization {
 
 namespace {
 
-SEXP rs_rwsAvailable()
+SEXP rs_rws_available()
 {
    return Rf_ScalarLogical(isAvailable());
 }
 
-SEXP rs_rwsWrite(SEXP objectSEXP, SEXP fileSEXP, SEXP compressSEXP)
+SEXP rs_save_rws(SEXP envSEXP, SEXP fileSEXP, SEXP compressSEXP)
+{
+   return saveEnvironment(envSEXP, fileSEXP, compressSEXP);
+}
+
+SEXP rs_load_rws(SEXP fileSEXP, SEXP envSEXP)
+{
+   return loadEnvironment(fileSEXP, envSEXP);
+}
+
+SEXP rs_write_rws(SEXP objectSEXP, SEXP fileSEXP, SEXP compressSEXP)
 {
    isAvailable();
 
@@ -49,7 +59,7 @@ SEXP rs_rwsWrite(SEXP objectSEXP, SEXP fileSEXP, SEXP compressSEXP)
    return R_NilValue;
 }
 
-SEXP rs_rwsRead(SEXP fileSEXP)
+SEXP rs_read_rws(SEXP fileSEXP)
 {
    isAvailable();
 
@@ -79,11 +89,11 @@ bool isAvailable()
 
 void initialize()
 {
-   RS_REGISTER_CALL_METHOD(rs_rwsAvailable);
-   RS_REGISTER_CALL_METHOD(rs_rwsSave);
-   RS_REGISTER_CALL_METHOD(rs_rwsLoad);
-   RS_REGISTER_CALL_METHOD(rs_rwsWrite);
-   RS_REGISTER_CALL_METHOD(rs_rwsRead);
+   RS_REGISTER_CALL_METHOD(rs_rws_available);
+   RS_REGISTER_CALL_METHOD(rs_save_rws);
+   RS_REGISTER_CALL_METHOD(rs_load_rws);
+   RS_REGISTER_CALL_METHOD(rs_write_rws);
+   RS_REGISTER_CALL_METHOD(rs_read_rws);
 }
 
 } // namespace serialization

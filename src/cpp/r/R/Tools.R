@@ -457,10 +457,19 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
    package_version(v)
 })
 
-# Script jobs use a loadable module in place of rsession's embedded routines.
-.rs.addFunction("rws.jobModuleLoaded", function()
+#' Where Are the rws Routines?
+#'
+#' Script jobs run in an R process of their own, and use the routines of a
+#' loadable module in place of the ones embedded in rsession.
+#'
+#' @return The `PACKAGE` to use in a `.Call()` to `rs_save_rws` or
+#'   `rs_load_rws`.
+.rs.addFunction("rws.package", function()
 {
-   is.loaded("rstudioRws_save", PACKAGE = "rstudioRws")
+   if (is.loaded("rs_save_rws", PACKAGE = "rstudio-rws"))
+      "rstudio-rws"
+   else
+      "(embedding)"
 })
 
 #' Is rws Enabled?
@@ -483,12 +492,12 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
    if (identical(getOption("rstudio.rws.enabled"), FALSE))
       return(FALSE)
 
-   # In a job the module initializes rws when it is loaded. No module is
-   # loaded if the parent session opted out or could not use rws.
-   if (is.loaded("rs_rwsAvailable", PACKAGE = "(embedding)"))
-      .Call("rs_rwsAvailable", PACKAGE = "(embedding)")
+   # In a job, no module is loaded if the parent session opted out or could
+   # not use rws.
+   if (is.loaded("rs_rws_available", PACKAGE = "(embedding)"))
+      .Call("rs_rws_available", PACKAGE = "(embedding)")
    else
-      .rs.rws.jobModuleLoaded()
+      is.loaded("rs_save_rws", PACKAGE = .rs.rws.package())
 })
 
 #' Is a File Written by rws?
@@ -528,12 +537,13 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 {
    if (.rs.rws.enabled())
    {
-      path <- path.expand(filename)
-      compress <- .rs.rws.compress(defaults)
-      if (.rs.rws.jobModuleLoaded())
-         .Call("rstudioRws_save", env, path, compress, PACKAGE = "rstudioRws")
-      else
-         .Call("rs_rwsSave", env, path, compress, PACKAGE = "(embedding)")
+      .Call(
+         "rs_save_rws",
+         env,
+         path.expand(filename),
+         .rs.rws.compress(defaults),
+         PACKAGE = .rs.rws.package()
+      )
    }
    else
    {
@@ -559,12 +569,10 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 #' @return The names of the bindings that were loaded, invisibly.
 .rs.addFunction("loadEnvironment", function(filename, env)
 {
-   if (!.rs.rws.isRwsFile(filename))
-      loaded <- load(filename, envir = env)
-   else if (.rs.rws.jobModuleLoaded())
-      loaded <- .Call("rstudioRws_load", path.expand(filename), env, PACKAGE = "rstudioRws")
+   if (.rs.rws.isRwsFile(filename))
+      loaded <- .Call("rs_load_rws", path.expand(filename), env, PACKAGE = .rs.rws.package())
    else
-      loaded <- .Call("rs_rwsLoad", path.expand(filename), env, PACKAGE = "(embedding)")
+      loaded <- load(filename, envir = env)
 
    invisible(loaded)
 })
@@ -597,7 +605,7 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
    if (.rs.rws.enabled())
    {
       .Call(
-         "rs_rwsWrite",
+         "rs_write_rws",
          object,
          path.expand(filename),
          .rs.rws.compress(),
@@ -622,7 +630,7 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 .rs.addFunction("readObject", function(filename)
 {
    if (.rs.rws.isRwsFile(filename))
-      .Call("rs_rwsRead", path.expand(filename), PACKAGE = "(embedding)")
+      .Call("rs_read_rws", path.expand(filename), PACKAGE = "(embedding)")
    else
       readRDS(filename)
 })

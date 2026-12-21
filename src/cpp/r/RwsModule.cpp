@@ -14,9 +14,12 @@
  */
 
 // Script jobs run in a separate R process, without rsession's registered
-// routines. Register just the two workspace operations they need.
+// routines. Export just the two workspace operations they need, under the
+// names that rsession registers them with.
+//
+// The routines are looked up by symbol, not registered: R would look for an
+// R_init_rstudio-rws() to register them, which is not a name C can define.
 #define R_NO_REMAP
-#include <R_ext/Rdynload.h>
 #include <R_ext/Visibility.h>
 
 #include "RwsRoutines.hpp"
@@ -27,15 +30,16 @@
 # define RWS_MODULE_EXPORT attribute_visible
 #endif
 
-extern "C" RWS_MODULE_EXPORT void R_init_rstudioRws(DllInfo* info)
-{
-   static const R_CallMethodDef methods[] = {
-      {"rstudioRws_save", reinterpret_cast<DL_FUNC>(rs_rwsSave), 3},
-      {"rstudioRws_load", reinterpret_cast<DL_FUNC>(rs_rwsLoad), 2},
-      {nullptr, nullptr, 0}
-   };
+extern "C" {
 
-   rws_init();
-   R_registerRoutines(info, nullptr, methods, nullptr, nullptr);
-   R_useDynamicSymbols(info, FALSE);
+RWS_MODULE_EXPORT SEXP rs_save_rws(SEXP envSEXP, SEXP fileSEXP, SEXP compressSEXP)
+{
+   return saveEnvironment(envSEXP, fileSEXP, compressSEXP);
 }
+
+RWS_MODULE_EXPORT SEXP rs_load_rws(SEXP fileSEXP, SEXP envSEXP)
+{
+   return loadEnvironment(fileSEXP, envSEXP);
+}
+
+} // extern "C"

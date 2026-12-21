@@ -83,7 +83,12 @@ test_that("R source files pass PACKAGE = \"(embedding)\" to .Call()", {
          if (is.call(routine) && identical(routine[[1L]], as.name("::")))
             next
 
-         if (!identical(call[["PACKAGE"]], "(embedding)")) {
+         # rws routines are in rsession or, in a job, in a module of their own
+         package <- call[["PACKAGE"]]
+         if (identical(package, quote(.rs.rws.package())))
+            next
+
+         if (!identical(package, "(embedding)")) {
             line <- parseData$line1[parseData$id == callId]
             path <- sub(paste0(root, "/"), "", rFile, fixed = TRUE)
             offenders <- c(offenders, paste0(path, ":", line))

@@ -43,7 +43,7 @@ rws_options saveOptions(SEXP compressSEXP)
    return options;
 }
 
-SEXP rs_rwsSave(SEXP envSEXP, SEXP fileSEXP, SEXP compressSEXP)
+SEXP saveEnvironment(SEXP envSEXP, SEXP fileSEXP, SEXP compressSEXP)
 {
    rws_init();
 
@@ -52,7 +52,7 @@ SEXP rs_rwsSave(SEXP envSEXP, SEXP fileSEXP, SEXP compressSEXP)
    return R_NilValue;
 }
 
-SEXP rs_rwsLoad(SEXP fileSEXP, SEXP envSEXP)
+SEXP loadEnvironment(SEXP fileSEXP, SEXP envSEXP)
 {
    rws_init();
 

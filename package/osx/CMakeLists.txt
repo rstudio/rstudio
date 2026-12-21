@@ -30,7 +30,7 @@ set(
 # help the install script find the arm64 slices of universal binaries
 set(
    RSTUDIO_RWS_ARM64_PATH
-   "${CMAKE_CURRENT_SOURCE_DIR}/build-arm64/src/cpp/session/rstudioRws.so"
+   "${CMAKE_CURRENT_SOURCE_DIR}/build-arm64/src/cpp/session/rstudio-rws.so"
    CACHE INTERNAL "")
 
 set(

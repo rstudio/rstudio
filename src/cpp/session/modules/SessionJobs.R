@@ -19,7 +19,7 @@
 # child even when the job only exports results.
 .rs.addFunction("prepareJobEnvironment", function(binDir, importFile)
 {
-   module <- file.path(binDir, paste0("rstudioRws", .Platform$dynlib.ext))
+   module <- file.path(binDir, paste0("rstudio-rws", .Platform$dynlib.ext))
    useRws <- nzchar(binDir) && file.exists(module) && .rs.rws.enabled()
 
    if (nzchar(importFile))

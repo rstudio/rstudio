@@ -715,18 +715,18 @@ endif()
 
 # Script jobs run in a separate R process. Put the loadable copy of rws
 # beside rsession in both the build tree and the installed application.
-add_library(rstudioRws MODULE "${R_SOURCE_DIR}/RwsModule.cpp")
-set_target_properties(rstudioRws PROPERTIES PREFIX "" SKIP_BUILD_RPATH TRUE)
-target_link_libraries(rstudioRws PRIVATE rws::rws)
+add_library(rstudio-rws MODULE "${R_SOURCE_DIR}/RwsModule.cpp")
+set_target_properties(rstudio-rws PROPERTIES PREFIX "" SKIP_BUILD_RPATH TRUE)
+target_link_libraries(rstudio-rws PRIVATE rws::rws)
 if(APPLE)
-   target_link_options(rstudioRws PRIVATE "-undefined" "dynamic_lookup")
+   target_link_options(rstudio-rws PRIVATE "-undefined" "dynamic_lookup")
 endif()
 if(WIN32)
-   add_dependencies(rsession-shared rstudioRws)
+   add_dependencies(rsession-shared rstudio-rws)
 else()
-   add_dependencies(rsession rstudioRws)
+   add_dependencies(rsession rstudio-rws)
 endif()
-install(TARGETS rstudioRws LIBRARY DESTINATION "${RSTUDIO_INSTALL_BIN}")
+install(TARGETS rstudio-rws LIBRARY DESTINATION "${RSTUDIO_INSTALL_BIN}")
 
 # install binary
 install(TARGETS rsession DESTINATION "${RSTUDIO_INSTALL_BIN}")
