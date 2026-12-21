@@ -480,6 +480,7 @@ private:
    {
       // options
       core::system::ProcessOptions options;
+      options.preserveOutputOrder = true;
 
 #ifndef _WIN32
       options.terminateChildren = true;
