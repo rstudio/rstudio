@@ -393,9 +393,10 @@ Error initialize()
       for (const FilePath& setAsidePath : s_setAsideStatePaths)
          setAsidePaths += "    " + setAsidePath.getAbsolutePath() + "\n";
 
-      constexpr auto fmt = R"EOF(Warning: RStudio did not restore your previous R session, because an earlier
-attempt to restore it did not finish (R may have crashed or run out of memory
-while loading it, or the session was closed before it finished loading).
+      constexpr auto fmt = R"EOF(Warning:
+RStudio did not restore your previous R session, because an earlier attempt to
+restore it did not finish (R may have crashed or run out of memory while
+loading it, or the session was closed before it finished loading).
 {} The saved session was kept in:
 
 {}
@@ -412,8 +413,9 @@ It will be removed after {} days.
 
    if (!s_setAsideEnvironmentPath.isEmpty())
    {
-      constexpr auto fmt = R"EOF(Warning: Your R session was last used with an older version of RStudio, which
-could not restore the workspace saved before that. The workspace was kept in:
+      constexpr auto fmt = R"EOF(Warning:
+Your R session was last used with an older version of RStudio, which could not
+restore the workspace saved before that. The workspace was kept in:
 
     {}
 
