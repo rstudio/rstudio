@@ -90,7 +90,8 @@ Error restoreGlobalEnvironment(const FilePath& statePath)
 
    LOG_ERROR(error);
 
-   constexpr auto fmt = R"EOF(RStudio could not restore your workspace: {}
+   constexpr auto fmt = R"EOF(
+RStudio could not restore your workspace: {}
 It was kept in:
 
     {}
