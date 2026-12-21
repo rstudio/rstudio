@@ -19,6 +19,7 @@ import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
 import org.rstudio.core.client.theme.res.ThemeStyles;
 
+import com.google.gwt.aria.client.MenuitemRole;
 import com.google.gwt.aria.client.Roles;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
@@ -45,9 +46,17 @@ public abstract class CheckableMenuItem extends MenuItem
 
    public CheckableMenuItem(String label, boolean html, boolean checked)
    {
+      this(label, html, checked, Roles.getMenuitemcheckboxRole());
+   }
+
+   protected CheckableMenuItem(String label,
+                               boolean html,
+                               boolean checked,
+                               MenuitemRole role)
+   {
       super(label, 
             html,
-            Roles.getMenuitemcheckboxRole(),
+            role,
             checked, 
             (Scheduler.ScheduledCommand)null);
       if (!html)

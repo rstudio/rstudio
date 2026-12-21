@@ -41,6 +41,7 @@ import org.rstudio.core.client.widget.FastSelectTableTests;
 import org.rstudio.core.client.widget.LayoutGridTests;
 import org.rstudio.core.client.widget.MiniPopupPanelTests;
 import org.rstudio.core.client.widget.ModalDialogTrackerTests;
+import org.rstudio.core.client.widget.RadioMenuItemTests;
 import org.rstudio.core.client.widget.RowTableTests;
 import org.rstudio.core.client.widget.SearchWidgetTests;
 import org.rstudio.core.client.widget.SlideLabelTests;
@@ -143,6 +144,7 @@ public class RStudioUnitTestSuite extends GWTTestSuite
       suite.addTestSuite(WidgetListBoxTests.class);
       suite.addTestSuite(FastSelectTableTests.class);
       suite.addTestSuite(RowTableTests.class);
+      suite.addTestSuite(RadioMenuItemTests.class);
       suite.addTestSuite(SlideLabelTests.class);
       suite.addTestSuite(BinarySplitLayoutPanelTests.class);
       suite.addTestSuite(StatusBarWidgetTests.class);

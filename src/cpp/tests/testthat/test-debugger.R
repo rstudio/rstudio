@@ -53,6 +53,18 @@ test_that("we successfully parse the function name from different calls", {
    
 })
 
+test_that("a call frame is named as the debugger names its function", {
+
+   named <- function() .rs.environmentCallFrameName(environment())
+   expect_equal(as.character(named()$name), "named()")
+
+   # called through a function object, the frame has no name to deparse
+   frame <- do.call(named, list())
+   expect_equal(as.character(frame$name), "[Anonymous function]()")
+   expect_true(frame$frame > 0)
+
+})
+
 test_that("function calls are not mangled into something un-printable", {
 
    cl <- call("function", pairlist(a = 1, b = 2, c = 3), quote({}))
