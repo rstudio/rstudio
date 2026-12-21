@@ -63,7 +63,7 @@ else()
 
 endif()
 
-# Combine the x86_64 and arm64 builds of the tools and the job module into
+# Combine the x86_64 and arm64 builds of the tools and the rws module into
 # universal binaries. This runs only for universal builds: the primary build is
 # x86_64 (so the binaries already installed under bin/ are the x86_64 slices)
 # and a separate arm64 build has been produced. lipo cannot merge two inputs of

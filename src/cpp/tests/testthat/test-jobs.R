@@ -226,7 +226,13 @@ test_that("script jobs run and can be replayed", {
    unlink(filePath)
 })
 
-test_that("a missing job module falls back to a base R image without closing connections", {
+test_that("without the rws module, a job is given a base R image, without closing connections", {
+   # tools:rstudio can't be mocked with local_mocked_bindings()
+   rsEnv <- as.environment("tools:rstudio")
+   loaded <- get(".rs.rws.loaded", envir = rsEnv)
+   assign(".rs.rws.loaded", function() FALSE, envir = rsEnv)
+   on.exit(assign(".rs.rws.loaded", loaded, envir = rsEnv), add = TRUE)
+
    file <- tempfile()
    on.exit(unlink(file), add = TRUE)
    con <- rawConnection(raw(), "w")
@@ -234,7 +240,7 @@ test_that("a missing job module falls back to a base R image without closing con
 
    assign(".jobInput", 42, envir = globalenv())
    on.exit(rm(".jobInput", envir = globalenv()), add = TRUE)
-   expect_identical(.rs.prepareJobEnvironment(tempdir(), file), "")
+   expect_identical(.rs.prepareJobEnvironment(file), "")
    expect_true(isOpen(con))
    env <- new.env(parent = emptyenv())
    load(file, envir = env)

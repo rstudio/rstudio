@@ -28,7 +28,6 @@ set (R_SOURCE_FILES
    ROptions.cpp
    RRoutines.cpp
    RRuntime.cpp
-   RSerialization.cpp
    RSexp.cpp
    RSourceManager.cpp
    RUtil.cpp
@@ -96,26 +95,8 @@ include_directories(
 add_library(rstudio-r STATIC ${R_SOURCE_FILES} ${R_HEADER_FILES})
 define_source_file_names(rstudio-r)
 
-# rws finds R on its own unless it is handed an R::R target. Hand it the R
-# that the rest of the build uses, with only the headers on macOS, where
-# rstudio-r itself is not linked against R (see below).
-if(NOT TARGET R::R)
-   add_library(R::R INTERFACE IMPORTED)
-   target_include_directories(R::R INTERFACE ${LIBR_INCLUDE_DIRS})
-   if(NOT APPLE)
-      target_link_libraries(R::R INTERFACE ${LIBR_LIBRARIES})
-   endif()
-endif()
-
-add_subdirectory("${RWS_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/rws" EXCLUDE_FROM_ALL)
-
-# rsession exports its symbols on ELF platforms (--export-dynamic), where the
-# rws package, if a user loads it, would otherwise be bound to this copy of the
-# library in place of its own.
-set_target_properties(rws PROPERTIES C_VISIBILITY_PRESET hidden)
-
 # link dependencies
-target_link_libraries(rstudio-r rstudio-core rws::rws)
+target_link_libraries(rstudio-r rstudio-core)
 
 if(APPLE)
    target_link_libraries(rstudio-r "-undefined dynamic_lookup" ${APPLICATION_SERVICES_LIBRARY})

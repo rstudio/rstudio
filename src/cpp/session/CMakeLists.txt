@@ -713,20 +713,9 @@ if(UNIX)
            DESTINATION ${RSTUDIO_INSTALL_BIN})
 endif()
 
-# Script jobs run in a separate R process. Put the loadable copy of rws
-# beside rsession in both the build tree and the installed application.
-add_library(rstudio-rws MODULE "${R_SOURCE_DIR}/RwsModule.cpp")
-set_target_properties(rstudio-rws PROPERTIES PREFIX "" SKIP_BUILD_RPATH TRUE)
-target_link_libraries(rstudio-rws PRIVATE rws::rws)
-if(APPLE)
-   target_link_options(rstudio-rws PRIVATE "-undefined" "dynamic_lookup")
-endif()
-if(WIN32)
-   add_dependencies(rsession-shared rstudio-rws)
-else()
-   add_dependencies(rsession rstudio-rws)
-endif()
-install(TARGETS rstudio-rws LIBRARY DESTINATION "${RSTUDIO_INSTALL_BIN}")
+# loaded at run time by rsession, and by the R processes of its script jobs
+add_subdirectory(rws)
+add_dependencies(rsession rstudio-rws)
 
 # install binary
 install(TARGETS rsession DESTINATION "${RSTUDIO_INSTALL_BIN}")

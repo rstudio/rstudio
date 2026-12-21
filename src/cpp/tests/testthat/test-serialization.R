@@ -35,6 +35,11 @@ test_that("rws can be used with this version of R", {
    expect_true(.rs.rws.enabled())
 })
 
+test_that("a module that can't be loaded is an error, and leaves rws as it was", {
+   expect_error(.rs.rws.load(file.path(tempdir(), "missing", "rstudio-rws.so")))
+   expect_true(.rs.rws.loaded())
+})
+
 test_that("an environment is saved with rws, and its shared objects stay shared", {
    file <- tempfile()
    on.exit(unlink(file), add = TRUE)
@@ -109,18 +114,18 @@ test_that("an object is saved with rws, and one saved with saveRDS() can be read
 })
 
 test_that("rws compresses where save() would have", {
-   saved <- options(save.defaults = NULL, save.image.defaults = NULL)
+   saved <- options(save.defaults = NULL, save.image.defaults = NULL, rstudio.rws.compress = NULL)
    on.exit(options(saved), add = TRUE)
 
-   expect_true(.rs.rws.compress())
-   expect_true(.rs.rws.compress("save.image.defaults"))
+   expect_identical(.rs.rws.compress(), "balanced")
+   expect_identical(.rs.rws.compress("save.image.defaults"), "balanced")
 
    options(save.defaults = list(ascii = FALSE, compress = FALSE))
-   expect_false(.rs.rws.compress())
-   expect_true(.rs.rws.compress("save.image.defaults"))
+   expect_identical(.rs.rws.compress(), "none")
+   expect_identical(.rs.rws.compress("save.image.defaults"), "balanced")
 
    options(save.defaults = list(compress = "xz"))
-   expect_true(.rs.rws.compress())
+   expect_identical(.rs.rws.compress(), "balanced")
 
    # compressed or not, the same data is read back, from a smaller file
    file <- tempfile()
@@ -140,6 +145,118 @@ test_that("rws compresses where save() would have", {
    loaded <- new.env(parent = emptyenv())
    .rs.loadEnvironment(file, loaded)
    expect_identical(loaded$x, env$x)
+})
+
+test_that("the rstudio.rws.compress option chooses the compression mode", {
+   # it goes before the options that turn compression off
+   disabled <- list(ascii = FALSE, compress = FALSE)
+   saved <- options(save.defaults = disabled, save.image.defaults = disabled, rstudio.rws.compress = NULL)
+   on.exit(options(saved), add = TRUE)
+
+   file <- tempfile()
+   on.exit(unlink(file), add = TRUE)
+
+   # Repeated text compresses in every mode, and numbers that follow from
+   # one another are what the modes differ on.
+   env <- new.env(parent = emptyenv())
+   env$x <- cumsum(rep(c(0.1, 0.25, 3), 1e4))
+   env$y <- rep(month.name, 1e3)
+
+   sizes <- vapply(c("none", "fast", "balanced", "compact"), function(mode)
+   {
+      options(rstudio.rws.compress = mode)
+      expect_identical(.rs.rws.compress(), mode)
+      expect_identical(.rs.rws.compress("save.image.defaults"), mode)
+
+      .rs.saveEnvironment(env, file)
+      loaded <- new.env(parent = emptyenv())
+      .rs.loadEnvironment(file, loaded)
+      expect_identical(as.list(loaded, sorted = TRUE), as.list(env, sorted = TRUE))
+
+      .rs.saveObject(env$x, file)
+      expect_identical(.rs.readObject(file), env$x)
+      file.size(file)
+   }, numeric(1))
+   expect_true(all(sizes[-1L] < sizes[["none"]]))
+
+   # each name has to reach rws as the mode it names
+   expect_gt(length(unique(sizes)), 2L)
+})
+
+test_that("a bad rstudio.rws.compress option is ignored, with a warning", {
+   saved <- options(save.defaults = NULL, rstudio.rws.compress = NULL)
+   on.exit(options(saved), add = TRUE)
+
+   for (mode in list("best", FALSE, NA_character_, c("fast", "none")))
+   {
+      options(rstudio.rws.compress = mode)
+      expect_warning(expect_identical(.rs.rws.compress(), "balanced"), "rstudio.rws.compress")
+   }
+})
+
+# A workspace whose header claims a version of the format that our module
+# can't read, as one saved by a newer version of RStudio might.
+saveNewerWorkspace <- function(env, file)
+{
+   .rs.saveEnvironment(env, file)
+   bytes <- readBin(file, what = "raw", n = file.size(file))
+   bytes[[10L]] <- as.raw(0xff)
+   writeBin(bytes, file)
+}
+
+test_that("a workspace our module can't read is loaded with the rws package", {
+   skip_if(isNamespaceLoaded("rws"))
+
+   # a stand-in for a newer version of the package
+   root <- tempfile("rws-")
+   package <- file.path(root, "rws")
+   library <- file.path(root, "library")
+   dir.create(file.path(package, "R"), recursive = TRUE)
+   dir.create(library)
+   on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+   writeLines(c("Package: rws", "Version: 99.0.0"), file.path(package, "DESCRIPTION"))
+   writeLines("export(rws_load)", file.path(package, "NAMESPACE"))
+   writeLines(
+      "rws_load <- function(file, envir) assign('.rs.serialization.file', file, envir = envir)",
+      file.path(package, "R", "rws.R")
+   )
+   install.packages(package, lib = library, repos = NULL, type = "source", quiet = TRUE)
+
+   libPaths <- .libPaths()
+   .libPaths(c(library, libPaths))
+   on.exit({
+      unloadNamespace("rws")
+      .libPaths(libPaths)
+   }, add = TRUE, after = FALSE)
+
+   file <- tempfile()
+   on.exit(unlink(file), add = TRUE)
+   saveNewerWorkspace(sharingEnvironment(), file)
+
+   .rs.loadGlobalEnvironment(file)
+   on.exit(rm(list = ".rs.serialization.file", envir = globalenv()), add = TRUE)
+   expect_identical(globalenv()$.rs.serialization.file, file)
+})
+
+test_that("without the rws package, the user is told how to load the workspace", {
+   skip_if(isNamespaceLoaded("rws"))
+
+   # look past a package that is installed in the user's library
+   libPaths <- .libPaths()
+   .libPaths(character())
+   on.exit(.libPaths(libPaths), add = TRUE)
+   skip_if(nzchar(system.file(package = "rws")))
+
+   file <- tempfile()
+   on.exit(unlink(file), add = TRUE)
+   saveNewerWorkspace(sharingEnvironment(), file)
+   expect_error(.rs.loadGlobalEnvironment(file), "rws::rws_load(", fixed = TRUE)
+
+   # not for a file that the package can't read either
+   writeLines("not a workspace", file)
+   message <- tryCatch(suppressWarnings(.rs.loadGlobalEnvironment(file)), error = conditionMessage)
+   expect_false(grepl("rws_load", message, fixed = TRUE))
 })
 
 test_that("the global environment is saved as a suspended session saves it", {

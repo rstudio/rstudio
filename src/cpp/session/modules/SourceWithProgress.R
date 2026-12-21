@@ -25,10 +25,10 @@
                                    con = NULL,           # connection to write progress
                                    importRdata = NULL,   # workspace to import on start
                                    exportRdata = NULL,   # workspace to export when done
-                                   rwsModule = NULL)     # module provided by rsession
+                                   rwsModule = NULL)     # rws module to load, if using rws
 {
    if (!is.null(rwsModule))
-      dyn.load(rwsModule)
+      .rs.rws.load(rwsModule)
 
    # parse the script
    statements <- parse(file = script, keep.source = TRUE, encoding = encoding)

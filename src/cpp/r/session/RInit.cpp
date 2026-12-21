@@ -21,6 +21,7 @@
 #include <core/Log.hpp>
 #include <core/StartupTiming.hpp>
 #include <core/system/Environment.hpp>
+#include <core/system/System.hpp>
 
 #include <r/RExec.hpp>
 #include <r/RRoutines.hpp>
@@ -41,6 +42,13 @@
 
 // constants for graphics scratch subdirectory
 #define kGraphicsPath "graphics"
+
+// built by session/rws, and installed beside rsession
+#ifdef _WIN32
+# define kRwsModule "rstudio-rws.dll"
+#else
+# define kRwsModule "rstudio-rws.so"
+#endif
 
 using namespace rstudio::core;
 using namespace boost::placeholders;
@@ -90,6 +98,24 @@ std::string createAliasedPath(const FilePath& filePath)
    return FilePath::createAliasedPath(filePath, utils::userHomePath());
 }
    
+// Load the module that workspaces and other R objects are saved and restored
+// with. Without it, or under a version of R that it does not support, they are
+// saved with R's own serialization.
+void loadRwsModule()
+{
+   FilePath rsessionPath;
+   Error error = core::system::executablePath(nullptr, &rsessionPath);
+   if (!error)
+   {
+      error = r::exec::RFunction(".rs.rws.load")
+            .addParam(rsessionPath.getParent().completeChildPath(kRwsModule).getAbsolutePath())
+            .call();
+   }
+
+   if (error)
+      LOG_ERROR(error);
+}
+
 Error restoreGlobalEnvFromFile(const std::string& path, std::string* pErrMessage)
 {
    return r::exec::RFunction(".rs.restoreGlobalEnvFromFile")
@@ -285,6 +311,10 @@ Error initialize()
    Error error = r::sourceManager().sourceTools(toolsFilePath);
    if (error)
       return error;
+
+   // now, and not when it is first needed, so that a session keeps the module
+   // it started with if RStudio is upgraded while it runs
+   loadRwsModule();
 
    // install R hooks (depends only on helpers in Tools.R)
    FilePath hooksFilePath = utils::rSourcePath().completePath("Hooks.R");

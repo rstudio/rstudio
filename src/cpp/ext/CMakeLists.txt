@@ -461,7 +461,7 @@ dependency(RAPIDJSON
 
 # rws
 # CUSTOM TRUE: rws builds against R, which is located after this directory is
-# processed, so its target is added from src/cpp/r.
+# processed, so its target is added from src/cpp/session/rws.
 dependency(RWS
    DEPNAME    "rws"
    COMMENT    "Fast, sharing-preserving serialization of R workspaces."

@@ -19,7 +19,6 @@
 
 #include <core/Algorithm.hpp>
 #include <core/FileSerializer.hpp>
-#include <core/system/System.hpp>
 
 #include <session/SessionModuleContext.hpp>
 #include <session/SessionAsyncRProcess.hpp>
@@ -84,22 +83,13 @@ void ScriptJob::start()
    std::string rwsModule;
    if (spec_.importEnv() || !spec_.exportEnv().empty())
    {
-      FilePath executable;
-      error = core::system::executablePath(nullptr, &executable);
-      if (error)
-         LOG_ERROR(error);
-
       if (spec_.importEnv())
       {
          FilePath::tempFilePath(import_);
          setJobStatus(job_, "Preparing environment");
       }
 
-      error = r::exec::RFunction(
-            ".rs.prepareJobEnvironment",
-            executable.getParent().getAbsolutePath(),
-            import_.getAbsolutePath())
-            .call(&rwsModule);
+      error = r::exec::RFunction(".rs.prepareJobEnvironment", import_.getAbsolutePath()).call(&rwsModule);
       if (error)
       {
          job_->addOutput("Error importing environment: " + error.getSummary() + "\n", true);

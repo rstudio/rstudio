@@ -457,22 +457,7 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
    package_version(v)
 })
 
-#' Where Are the rws Routines?
-#'
-#' Script jobs run in an R process of their own, and use the routines of a
-#' loadable module in place of the ones embedded in rsession.
-#'
-#' @return The `PACKAGE` to use in a `.Call()` to `rs_save_rws` or
-#'   `rs_load_rws`.
-.rs.addFunction("rws.package", function()
-{
-   if (is.loaded("rs_save_rws", PACKAGE = "rstudio-rws"))
-      "rstudio-rws"
-   else
-      "(embedding)"
-})
-
-#' Is rws Enabled?
+#' Load the rws Module
 #'
 #' RStudio saves suspended workspaces, job environments and other R objects
 #' that it reads back itself with rws (<https://github.com/kevinushey/rws>),
@@ -480,24 +465,48 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 #' still shared. The files are RStudio's own, and are not read by R's `load()`
 #' or `readRDS()`.
 #'
-#' Set the `rstudio.rws.enabled` option to `FALSE` to write those files with
-#' `save()` and `saveRDS()` again, for instance while sessions that an older
-#' version of RStudio will resume are still being suspended. R's own
-#' serialization is also used under a version of R that rws does not support.
-#' Whatever is in use when a file is written, either format can be read back.
+#' The routines are in a module installed beside rsession, which loads it when
+#' it starts. A script job runs in an R process of its own, which loads the
+#' same module. Users do not need the rws R package.
+#'
+#' @param path The path to the module.
+.rs.addFunction("rws.load", function(path)
+{
+   dyn.load(path)
+
+   # leave no module loaded that can't be used: see .rs.rws.loaded()
+   tryCatch(
+      .Call("rs_init_rws", PACKAGE = "rstudio-rws"),
+      error = function(e)
+      {
+         dyn.unload(path)
+         stop(e)
+      }
+   )
+
+   invisible(path)
+})
+
+#' Is the rws Module Loaded?
+#'
+#' It is not if it is missing, or under a version of R that rws does not
+#' support.
+.rs.addFunction("rws.loaded", function()
+{
+   is.loaded("rs_save_rws", PACKAGE = "rstudio-rws")
+})
+
+#' Is rws Enabled?
+#'
+#' Set the `rstudio.rws.enabled` option to `FALSE` to write files with `save()`
+#' and `saveRDS()` instead, for instance while sessions that an older version
+#' of RStudio will resume are still being suspended. Whatever is in use when a
+#' file is written, either format can be read back.
 #'
 #' @return `TRUE` if files are written with rws.
 .rs.addFunction("rws.enabled", function()
 {
-   if (identical(getOption("rstudio.rws.enabled"), FALSE))
-      return(FALSE)
-
-   # In a job, no module is loaded if the parent session opted out or could
-   # not use rws.
-   if (is.loaded("rs_rws_available", PACKAGE = "(embedding)"))
-      .Call("rs_rws_available", PACKAGE = "(embedding)")
-   else
-      is.loaded("rs_save_rws", PACKAGE = .rs.rws.package())
+   !identical(getOption("rstudio.rws.enabled"), FALSE) && .rs.rws.loaded()
 })
 
 #' Is a File Written by rws?
@@ -510,19 +519,39 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
    identical(readBin(filename, what = "raw", n = length(signature)), signature)
 })
 
-#' Should rws Compress?
+#' How Should rws Compress?
 #'
-#' rws compresses where `save()` or `save.image()` would have, so that the
-#' options which already control that (set in ServerOptions.R, by
+#' Set the `rstudio.rws.compress` option to choose the mode: `"none"`,
+#' `"fast"`, `"balanced"` or `"compact"`, in order of the time spent to make a
+#' file smaller. It applies to everything written with rws, including what is
+#' otherwise not compressed, such as the workspace of a session that restarts.
+#'
+#' Without it, rws compresses where `save()` or `save.image()` would have, so
+#' that the options which already control that (set in ServerOptions.R, by
 #' `.rs.disableSaveCompression()`, or by an administrator) keep their meaning.
 #'
 #' @param defaults The option holding the defaults of the function that rws
 #'   stands in for: `"save.defaults"` or `"save.image.defaults"`.
-#' @return `TRUE` unless the option turns compression off.
+#' @return The name of the mode.
 .rs.addFunction("rws.compress", function(defaults = "save.defaults")
 {
-   compress <- getOption(defaults)[["compress"]]
-   !identical(compress, FALSE)
+   modes <- c("none", "fast", "balanced", "compact")
+
+   mode <- getOption("rstudio.rws.compress")
+   if (is.character(mode) && length(mode) == 1L && mode %in% modes)
+      return(mode)
+
+   # not an error, which would lose the workspace being saved
+   if (!is.null(mode))
+   {
+      fmt <- "ignoring option 'rstudio.rws.compress': should be one of %s"
+      warning(sprintf(fmt, paste(dQuote(modes, FALSE), collapse = ", ")), call. = FALSE)
+   }
+
+   if (identical(getOption(defaults)[["compress"]], FALSE))
+      "none"
+   else
+      "balanced"
 })
 
 #' Save an Environment
@@ -532,18 +561,12 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 #'
 #' @param env The environment to save.
 #' @param filename The path of the file to write.
-#' @param defaults Passed to `.rs.rws.compress()`.
-.rs.addFunction("saveEnvironment", function(env, filename, defaults = "save.defaults")
+#' @param compress The mode that rws compresses with, if it is in use.
+.rs.addFunction("saveEnvironment", function(env, filename, compress = .rs.rws.compress())
 {
    if (.rs.rws.enabled())
    {
-      .Call(
-         "rs_save_rws",
-         env,
-         path.expand(filename),
-         .rs.rws.compress(defaults),
-         PACKAGE = .rs.rws.package()
-      )
+      .Call("rs_save_rws", env, path.expand(filename), compress, PACKAGE = "rstudio-rws")
    }
    else
    {
@@ -570,7 +593,7 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 .rs.addFunction("loadEnvironment", function(filename, env)
 {
    if (.rs.rws.isRwsFile(filename))
-      loaded <- .Call("rs_load_rws", path.expand(filename), env, PACKAGE = .rs.rws.package())
+      loaded <- .Call("rs_load_rws", path.expand(filename), env, PACKAGE = "rstudio-rws")
    else
       loaded <- load(filename, envir = env)
 
@@ -587,10 +610,51 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
    # without rws, save as R itself saves the workspace when it quits
    # (R_SaveGlobalEnvToFile)
    if (.rs.rws.enabled())
-      .rs.saveEnvironment(globalenv(), filename, defaults = "save.image.defaults")
+      .rs.saveEnvironment(globalenv(), filename, .rs.rws.compress("save.image.defaults"))
    else
       eval(call("sys.save.image", filename), envir = globalenv())
 
+   invisible(NULL)
+})
+
+#' Load the Global Environment
+#'
+#' Restore the workspace saved by `.rs.saveGlobalEnvironment()`.
+#'
+#' The session that saved it may have been one of a newer version of RStudio,
+#' whose rws writes something that ours can't read. The rws package might, if
+#' the user has installed a newer one.
+#'
+#' @param filename The path of the file to read.
+.rs.addFunction("loadGlobalEnvironment", function(filename)
+{
+   # rws assigns nothing until it has read the whole file, so there is nothing
+   # to undo before trying again
+   error <- tryCatch(
+      { .rs.loadEnvironment(filename, globalenv()); NULL },
+      error = identity
+   )
+
+   if (is.null(error))
+      return(invisible(NULL))
+
+   if (!.rs.rws.isRwsFile(filename))
+      stop(error)
+
+   if (!requireNamespace("rws", quietly = TRUE))
+   {
+      fmt <- paste(
+         "RStudio could not read the saved workspace: %s",
+         "To load it yourself, install the rws package (https://github.com/kevinushey/rws) and run:",
+         "",
+         "    rws::rws_load(%s, globalenv())",
+         "",
+         sep = "\n"
+      )
+      stop(sprintf(fmt, conditionMessage(error), encodeString(filename, quote = '"')), call. = FALSE)
+   }
+
+   rws::rws_load(filename, globalenv())
    invisible(NULL)
 })
 
@@ -609,7 +673,7 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
          object,
          path.expand(filename),
          .rs.rws.compress(),
-         PACKAGE = "(embedding)"
+         PACKAGE = "rstudio-rws"
       )
    }
    else
@@ -630,7 +694,7 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 .rs.addFunction("readObject", function(filename)
 {
    if (.rs.rws.isRwsFile(filename))
-      .Call("rs_read_rws", path.expand(filename), PACKAGE = "(embedding)")
+      .Call("rs_read_rws", path.expand(filename), PACKAGE = "rstudio-rws")
    else
       readRDS(filename)
 })

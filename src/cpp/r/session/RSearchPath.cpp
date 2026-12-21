@@ -76,10 +76,7 @@ Error restoreGlobalEnvironment(const core::FilePath& environmentFile)
    if (!environmentFile.exists())
       return Success();
 
-   return RFunction(".rs.loadEnvironment")
-         .addParam(environmentFile.getAbsolutePath())
-         .addParam(R_GlobalEnv)
-         .call();
+   return RFunction(".rs.loadGlobalEnvironment", environmentFile.getAbsolutePath()).call();
 }
 
 bool hasEnvironmentData(const std::string& elementName)

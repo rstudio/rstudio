@@ -15,22 +15,25 @@
 
 # Helpers --------------------------------------------------------------------
 
-# Use rws only when both processes can use it. Return the path for the
-# child even when the job only exports results.
-.rs.addFunction("prepareJobEnvironment", function(binDir, importFile)
+#' Prepare the Environment of a Script Job
+#'
+#' @param importFile The file to save the workspace to for the job to import,
+#'   or `""` if it does not import it.
+#' @return The path of the rws module that the job should load, or `""` if it
+#'   should use R's own format, as this session does if it isn't using rws.
+.rs.addFunction("prepareJobEnvironment", function(importFile)
 {
-   module <- file.path(binDir, paste0("rstudio-rws", .Platform$dynlib.ext))
-   useRws <- nzchar(binDir) && file.exists(module) && .rs.rws.enabled()
+   useRws <- .rs.rws.enabled()
 
    if (nzchar(importFile))
    {
       if (useRws)
-         .rs.saveEnvironment(globalenv(), importFile, defaults = "save.image.defaults")
+         .rs.saveEnvironment(globalenv(), importFile, .rs.rws.compress("save.image.defaults"))
       else
          save.image(file = importFile, safe = FALSE)
    }
 
-   if (useRws) module else ""
+   if (useRws) getLoadedDLLs()[["rstudio-rws"]][["path"]] else ""
 })
 
 .rs.addFunction("scriptActions", function() {
