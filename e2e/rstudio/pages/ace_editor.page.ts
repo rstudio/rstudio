@@ -336,6 +336,42 @@ export class AceEditor extends PageObject {
     });
   }
 
+  /**
+   * Adds a cursor at `row` / `column` (both 0-indexed), keeping the existing
+   * cursor or selection. Unlike the addCursorBelow shortcut, the new cursor
+   * need not be on an adjacent row.
+   */
+  async addCursor(row: number, column = 0): Promise<void> {
+    await this.run(
+      (editor, pos: { row: number; column: number }) => {
+        const range = editor.selection.getRange();
+        range.start.row = range.end.row = pos.row;
+        range.start.column = range.end.column = pos.column;
+        editor.selection.addRange(range);
+      },
+      { row, column },
+    );
+  }
+
+  /**
+   * Inserts each of `edits` at its position (0-indexed), one zero-delay timer
+   * apart, with no round trip to the test in between. Code that reacts to an
+   * edit from a timer of its own and then schedules follow-up work with a
+   * delay (the chunk background highlighter, working through a long document
+   * in batches) gets the next edit between the two.
+   */
+  async insertAcrossTimerTicks(edits: Array<{ row: number; column: number; text: string }>): Promise<void> {
+    await this.run(async (editor, list: Array<{ row: number; column: number; text: string }>) => {
+      for (let i = 0; i < list.length; i++) {
+        if (i > 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
+        editor.gotoLine(list[i].row + 1, list[i].column);
+        editor.insert(list[i].text);
+      }
+    }, edits);
+  }
+
   /** The current selection's text (Ace's editor.getSelectedText). */
   async getSelectedText(): Promise<string> {
     return this.run((editor) => editor.getSelectedText());

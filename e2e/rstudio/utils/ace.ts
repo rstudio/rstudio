@@ -20,7 +20,11 @@ export namespace Ace {
   }
 
   export interface Selection {
+    /** A copy of the current selection range (an Ace Range, with its methods). */
+    getRange(): Range;
     setRange(range: Range): void;
+    /** Add a selection range, entering multi-select mode if needed. Takes an Ace Range, not a plain object. */
+    addRange(range: Range): void;
     /** Extend the selection down one line, as Shift+Down does. */
     selectDown(): void;
     rangeList: { ranges: Range[]; session?: unknown | null; detach(): void };
