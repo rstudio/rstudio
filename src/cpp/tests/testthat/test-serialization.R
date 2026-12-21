@@ -239,7 +239,7 @@ test_that("a workspace our module can't read is loaded with the rws package", {
    expect_identical(globalenv()$.rs.serialization.file, file)
 })
 
-test_that("without the rws package, the user is told how to load the workspace", {
+test_that("without the rws package, a workspace our module can't read is an error", {
    skip_if(isNamespaceLoaded("rws"))
 
    # look past a package that is installed in the user's library
@@ -251,12 +251,10 @@ test_that("without the rws package, the user is told how to load the workspace",
    file <- tempfile()
    on.exit(unlink(file), add = TRUE)
    saveNewerWorkspace(sharingEnvironment(), file)
-   expect_error(.rs.loadGlobalEnvironment(file), "rws::rws_load(", fixed = TRUE)
 
-   # not for a file that the package can't read either
-   writeLines("not a workspace", file)
-   message <- tryCatch(suppressWarnings(.rs.loadGlobalEnvironment(file)), error = conditionMessage)
-   expect_false(grepl("rws_load", message, fixed = TRUE))
+   # rws's own, which says what is wrong with the file
+   expected <- tryCatch(.rs.loadEnvironment(file, new.env()), error = conditionMessage)
+   expect_error(.rs.loadGlobalEnvironment(file), expected, fixed = TRUE)
 })
 
 test_that("the global environment is saved as a suspended session saves it", {

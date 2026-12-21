@@ -115,6 +115,55 @@ TEST_F(StateRestoreTest, LaterSetAsideKeepsEarlierOne)
    EXPECT_EQ(setAsidePath("-2").getAbsolutePath(), setAside.getAbsolutePath());
 }
 
+TEST_F(StateRestoreTest, FileIsSetAsideFromStateLeftInPlace)
+{
+   ASSERT_FALSE(writeStringToFile(statePath_.completeChildPath("other"), "other"));
+
+   FilePath setAside = state::setAsideFile(statePath_, kContentsFile);
+   EXPECT_EQ(setAsidePath().completeChildPath(kContentsFile).getAbsolutePath(), setAside.getAbsolutePath());
+   EXPECT_EQ("first", readContents(setAsidePath()));
+   EXPECT_FALSE(statePath_.completeChildPath(kContentsFile).exists());
+   EXPECT_TRUE(statePath_.completeChildPath("other").exists());
+
+   // a later one doesn't replace it
+   writeState("second");
+   ASSERT_FALSE(state::setAsideFile(statePath_, kContentsFile).isEmpty());
+   EXPECT_EQ("first", readContents(setAsidePath()));
+   EXPECT_EQ("second", readContents(setAsidePath("-2")));
+}
+
+TEST_F(StateRestoreTest, EnvironmentIsSavedInOneFormat)
+{
+   // saved by an earlier version of RStudio
+   FilePath environment = statePath_.completeChildPath("environment");
+   ASSERT_FALSE(writeStringToFile(environment, "older"));
+
+   ASSERT_TRUE(state::saveMinimal(statePath_, "", "", true));
+
+   EXPECT_TRUE(statePath_.completeChildPath("environment.rws").exists());
+   EXPECT_FALSE(environment.exists());
+   EXPECT_TRUE(state::setAsideSupersededEnvironment(statePath_).isEmpty());
+}
+
+TEST_F(StateRestoreTest, SupersededEnvironmentIsSetAside)
+{
+   FilePath rwsEnvironment = statePath_.completeChildPath("environment.rws");
+   ASSERT_FALSE(writeStringToFile(rwsEnvironment, "newer version"));
+   EXPECT_TRUE(state::setAsideSupersededEnvironment(statePath_).isEmpty());
+   EXPECT_TRUE(rwsEnvironment.exists());
+
+   // An earlier version of RStudio resumes the session, doesn't find an
+   // environment it knows of, and saves its own when it suspends
+   FilePath environment = statePath_.completeChildPath("environment");
+   ASSERT_FALSE(writeStringToFile(environment, "older version"));
+
+   FilePath setAside = state::setAsideSupersededEnvironment(statePath_);
+   EXPECT_EQ(setAsidePath().completeChildPath("environment.rws").getAbsolutePath(), setAside.getAbsolutePath());
+   EXPECT_TRUE(setAside.exists());
+   EXPECT_FALSE(rwsEnvironment.exists());
+   EXPECT_TRUE(environment.exists());
+}
+
 TEST_F(StateRestoreTest, ExpiredSetAsideStateIsRemoved)
 {
    const std::time_t kDay = 24 * 60 * 60;

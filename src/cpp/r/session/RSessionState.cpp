@@ -1142,17 +1142,26 @@ void restoreFinished(const FilePath& statePath)
       LOG_ERROR(error);
 }
 
+namespace {
+
+// each set-aside gets its own directory, so a later one can't replace what an
+// earlier one kept
+FilePath unusedSetAsidePath(const FilePath& statePath)
+{
+   return file_utils::firstUnusedPath(
+      statePath.getParent().completePath(statePath.getFilename() + kSetAsideSuffix));
+}
+
+} // anonymous namespace
+
 FilePath setAsideUnfinishedRestore(const FilePath& statePath)
 {
    if (!statePath.completePath(kRestoreStartedFile).exists())
       return FilePath();
 
    // keep the state rather than deleting it, so what it holds (e.g. the
-   // environment) can still be recovered by hand; each set-aside gets its own
-   // directory, so a later one can't replace what an earlier one kept
-   FilePath setAsidePath = file_utils::firstUnusedPath(
-      statePath.getParent().completePath(statePath.getFilename() + kSetAsideSuffix));
-
+   // environment) can still be recovered by hand
+   FilePath setAsidePath = unusedSetAsidePath(statePath);
    Error error = statePath.move(setAsidePath);
    if (error)
    {
@@ -1165,6 +1174,40 @@ FilePath setAsideUnfinishedRestore(const FilePath& statePath)
          setAsidePath.getAbsolutePath());
 
    return setAsidePath;
+}
+
+FilePath setAsideFile(const FilePath& statePath, const std::string& filename)
+{
+   FilePath setAsideDir = unusedSetAsidePath(statePath);
+   FilePath setAsidePath = setAsideDir.completePath(filename);
+
+   Error error = setAsideDir.ensureDirectory();
+   if (!error)
+      error = statePath.completePath(filename).move(setAsidePath);
+
+   if (error)
+   {
+      LOG_ERROR(error);
+      return FilePath();
+   }
+
+   WLOGF("Moved {} in {} to {}",
+         filename,
+         statePath.getAbsolutePath(),
+         setAsidePath.getAbsolutePath());
+
+   return setAsidePath;
+}
+
+FilePath setAsideSupersededEnvironment(const FilePath& statePath)
+{
+   if (!statePath.completePath(kEnvironmentFile).exists() ||
+       !statePath.completePath(kRwsEnvironmentFile).exists())
+   {
+      return FilePath();
+   }
+
+   return setAsideFile(statePath, kRwsEnvironmentFile);
 }
 
 void removeExpiredSetAsideState(const FilePath& parentPath,

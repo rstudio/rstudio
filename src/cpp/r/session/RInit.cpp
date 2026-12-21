@@ -20,6 +20,7 @@
 
 #include <core/Log.hpp>
 #include <core/StartupTiming.hpp>
+#include <core/StringUtils.hpp>
 #include <core/system/Environment.hpp>
 #include <core/system/System.hpp>
 
@@ -82,6 +83,9 @@ FilePath s_restoringStatePath;
 
 // where setAsideUnfinishedRestores() moved any saved state it set aside
 std::vector<FilePath> s_setAsideStatePaths;
+
+// where it moved a workspace that an older version of RStudio couldn't restore
+FilePath s_setAsideEnvironmentPath;
    
 void reportDeferredDeserializationError(const Error& error)
 {
@@ -279,6 +283,7 @@ void setAsideUnfinishedRestores()
 {
    setAsideUnfinishedRestore(restartContext().sessionStatePath());
    setAsideUnfinishedRestore(suspendedSessionPath());
+   s_setAsideEnvironmentPath = state::setAsideSupersededEnvironment(suspendedSessionPath());
 
    // state set aside long enough ago has had its chance to be recovered
    state::removeExpiredSetAsideState(restartContext().contextsPath(), kRestartContextPrefix);
@@ -388,18 +393,42 @@ Error initialize()
       for (const FilePath& setAsidePath : s_setAsideStatePaths)
          setAsidePaths += "    " + setAsidePath.getAbsolutePath() + "\n";
 
+      constexpr auto fmt = R"EOF(Warning: RStudio did not restore your previous R session, because an earlier
+attempt to restore it did not finish (R may have crashed or run out of memory
+while loading it, or the session was closed before it finished loading).
+{} The saved session was kept in:
+
+{}
+It will be removed after {} days.
+)EOF";
+
       std::string warning = fmt::format(
-         "Warning: RStudio did not restore your previous R session, because an "
-         "earlier attempt to restore it did not finish (R may have crashed or run "
-         "out of memory while loading it, or the session was closed before it "
-         "finished loading). {} The saved session was kept in:\n"
-         "\n"
-         "{}"
-         "\n"
-         "It will be removed after {} days.\n",
+         fmt,
          otherStateExists ? "Another saved session was restored instead." : "A new R session was started instead.",
          setAsidePaths,
          state::kSetAsideStateMaxAgeDays);
+      REprintf("%s", warning.c_str());
+   }
+
+   if (!s_setAsideEnvironmentPath.isEmpty())
+   {
+      constexpr auto fmt = R"EOF(Warning: Your R session was last used with an older version of RStudio, which
+could not restore the workspace saved before that. The workspace was kept in:
+
+    {}
+
+It will be removed after {} days. To load it, replacing any objects with the
+same names, run:
+
+    .rs.loadGlobalEnvironment('{}')
+)EOF";
+
+      std::string path = s_setAsideEnvironmentPath.getAbsolutePath();
+      std::string warning = fmt::format(
+         fmt,
+         path,
+         state::kSetAsideStateMaxAgeDays,
+         string_utils::singleQuotedStrEscape(path));
       REprintf("%s", warning.c_str());
    }
 

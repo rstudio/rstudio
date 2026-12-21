@@ -638,21 +638,8 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
    if (is.null(error))
       return(invisible(NULL))
 
-   if (!.rs.rws.isRwsFile(filename))
+   if (!.rs.rws.isRwsFile(filename) || !requireNamespace("rws", quietly = TRUE))
       stop(error)
-
-   if (!requireNamespace("rws", quietly = TRUE))
-   {
-      fmt <- paste(
-         "RStudio could not read the saved workspace: %s",
-         "To load it yourself, install the rws package (https://github.com/kevinushey/rws) and run:",
-         "",
-         "    rws::rws_load(%s, globalenv())",
-         "",
-         sep = "\n"
-      )
-      stop(sprintf(fmt, conditionMessage(error), encodeString(filename, quote = '"')), call. = FALSE)
-   }
 
    rws::rws_load(filename, globalenv())
    invisible(NULL)
