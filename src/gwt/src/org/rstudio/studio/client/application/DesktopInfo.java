@@ -95,4 +95,9 @@ public class DesktopInfo
       $wnd.desktopInfo.zoomLevel = zoomLevel;
    }-*/;
 
+   public static final native String getBackgroundColor()
+   /*-{
+      return $wnd.desktopInfo.backgroundColor;
+   }-*/;
+
 }

@@ -69,15 +69,19 @@ public class ResizableHeader extends Header<String>
                ? "-23px"
                : "-7px";
                   
+         // Both divs are presentational: Electron's Chromium exposes them as
+         // groups, which VoiceOver announces after the header's name. The
+         // splitter is a mouse-only resize handle.
          SafeHtml splitter = SafeHtmlUtil.createOpenTag("div",
                "class", RES.styles().splitter(),
                "style", "margin-left: " + marginLeft + ";",
-               "data-index", "" + context.getColumn());
-         
+               "data-index", "" + context.getColumn(),
+               "role", "presentation");
+
          builder
             .append(splitter)
             .appendHtmlConstant("</div>")
-            .appendHtmlConstant("<div>")
+            .appendHtmlConstant("<div role=\"presentation\">")
             .appendEscaped(content.toString())
             .appendHtmlConstant("</div>");
       }

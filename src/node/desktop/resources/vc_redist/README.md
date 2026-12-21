@@ -1,7 +1,14 @@
 # Visual C++ Runtime Files
 
-The DLLs in this folder will be installed as part of RStudio, and should be updated to match the
-ones included with most recent major version of the Microsoft Visual C++ toolset (currently 2026).
+The DLLs in this folder will be installed as part of RStudio. They must be at least as new as the
+Microsoft Visual C++ toolset RStudio is built with, which is pinned in
+`docker/jenkins/Dockerfile.windows`. Update them whenever that pin moves to a toolset newer than they are.
+
+They are currently version 14.52.37029.0, from Visual Studio Build Tools 2026 18.13.2.
+
+Because they're installed beside `rsession.exe`, Windows loads them in place of the copies in
+`C:\Windows\System32`. Any DLL loaded into the R session (an ODBC driver, Python, etc.) uses them
+too, so a stale copy can break third-party code built with a newer toolset.
 
 ## How To Update These Files
 
@@ -19,12 +26,17 @@ vs_buildtools.exe --passive --add Microsoft.VisualStudio.Workload.VCTools --add 
 
 Copy all the files from the following to the x64 and x86 folders.
 
-- x64: `C:\Program Files\Microsoft Visual Studio\2026\BuildTools\VC\Redist\MSVC\14.50.xxxxx\x64\Microsoft.VC145.CRT\*.*`
-- x86: `C:\Program Files\Microsoft Visual Studio\2026\BuildTools\VC\Redist\MSVC\14.50.xxxxx\x86\Microsoft.VC145.CRT\*.*`
+- x64: `C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC\14.52.37025\x64\Microsoft.VC145.CRT\*.*`
+- x86: `C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC\14.52.37025\x86\Microsoft.VC145.CRT\*.*`
 - ARM: future
 
-Note that "2026", "14.50.xxxxx", and "VC145" will need to be updated to match what has actually
-been installed.
+The install folder, "14.52.37025", and "VC145" will need to be updated to match what has actually
+been installed. The folder is named for the toolset; the DLLs inside it can have a slightly newer
+version. To check the version of the copied files:
+
+```powershell
+Get-ChildItem x64\*.dll, x86\*.dll | ForEach-Object { $_.Directory.Name + '\' + $_.Name + ' ' + $_.VersionInfo.FileVersion }
+```
 
 ## TLDR; More Background
 

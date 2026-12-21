@@ -3,12 +3,14 @@
 
    <ui:with field='res' type='org.rstudio.core.client.theme.res.ThemeResources'/>
    <button>
+      <!-- Electron's Chromium exposes these cells and divs as groups, which VoiceOver
+           announces after the button's name; mark them presentational -->
       <table cellpadding="0" cellspacing="0" border="0" ui:field="wrapper_">
          <tr>
-            <td valign="top" ui:field="leftImageCell_"></td>
-            <td valign="top"><div ui:field="label_" class="{res.themeStyles.toolbarButtonLabel}"/></td>
-            <td valign="top"><div ui:field="infoLabel_" class="{res.themeStyles.toolbarButtonLabel} {res.themeStyles.toolbarButtonInfoLabel}"/></td>
-            <td valign="top" ui:field="rightImageCell_"></td>
+            <td valign="top" role="presentation" ui:field="leftImageCell_"></td>
+            <td valign="top" role="presentation"><div ui:field="label_" role="presentation" class="{res.themeStyles.toolbarButtonLabel}"/></td>
+            <td valign="top" role="presentation"><div ui:field="infoLabel_" role="presentation" class="{res.themeStyles.toolbarButtonLabel} {res.themeStyles.toolbarButtonInfoLabel}"/></td>
+            <td valign="top" role="presentation" ui:field="rightImageCell_"></td>
          </tr>
       </table>
    </button>

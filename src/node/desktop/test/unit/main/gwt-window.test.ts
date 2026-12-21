@@ -16,7 +16,9 @@
 import { describe } from 'mocha';
 import { assert } from 'chai';
 
-import { isWindowsDocker } from '../unit-utils';
+import { isWindowsDocker, tempDirectory } from '../unit-utils';
+import { FilePath } from '../../../src/core/file-path';
+import { clearOptionsSingleton, ElectronDesktopOptions } from '../../../src/main/preferences/electron-desktop-options';
 import { GwtWindow } from '../../../src/main/gwt-window';
 
 class TestGwtWindow extends GwtWindow {
@@ -32,6 +34,19 @@ if (!isWindowsDocker()) {
       assert.isObject(gwtWin);
       assert.isObject(gwtWin.window);
       assert.isFalse(gwtWin.window.isVisible());
+    });
+
+    it('paints the background of the theme applied last', () => {
+      const configDirectory = tempDirectory('GwtWindowBackground').toString();
+      clearOptionsSingleton();
+      ElectronDesktopOptions(configDirectory).setBackgroundColor('#324c63');
+      try {
+        const gwtWin = new TestGwtWindow({ name: 'some name' });
+        assert.strictEqual(gwtWin.window.getBackgroundColor().toLowerCase(), '#324c63');
+      } finally {
+        clearOptionsSingleton();
+        new FilePath(configDirectory).removeIfExistsSync();
+      }
     });
   });
 }

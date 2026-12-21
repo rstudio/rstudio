@@ -1,0 +1,74 @@
+name: 'Check install script lists'
+
+# The docker/jenkins/Dockerfile.* images install the tools listed in
+# dependencies/common/install-common one RUN per tool, so each tool gets its own image
+# layer. The list therefore exists in install-common and in each Dockerfile, and only comments
+# keep them in step. This check fails if the sets of ./install-* scripts differ.
+on:
+  push:
+    paths:
+      - 'dependencies/common/install-common'
+      - 'docker/jenkins/Dockerfile.*'
+      - '.github/workflows/os-check-install-lists.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check-install-lists:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare install-common with the Jenkins Dockerfiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dependencies/common
+
+          # Tools in install-common: the uncommented ./install-* lines. install-overlay
+          # exists only in rstudio-pro; it is a script, not a tool, and rstudio-pro lists the
+          # tools it runs in the same Dockerfile layers, so add those to the expected set.
+          expected=$(grep -oE '^\./install-[a-z0-9-]+' install-common | sed 's#^\./##')
+          if [ -f install-overlay ]; then
+            overlay=$(grep -vE '^\s*#' install-overlay | grep -oE 'install-[a-z0-9-]+' || true)
+            expected=$(printf '%s\n%s\n' "$expected" "$overlay")
+          fi
+          expected=$(printf '%s\n' "$expected" | grep -vx 'install-overlay' | sort -u)
+
+          status=0
+          checked=0
+          for dockerfile in ../../docker/jenkins/Dockerfile.*; do
+            # Only the images that install the common tools are subject to the check.
+            grep -qE '^RUN \./install-packages' "$dockerfile" || continue
+            checked=$((checked + 1))
+
+            # Tools a Dockerfile installs: every install-* named in a RUN. Boost is installed
+            # earlier in the file ("RUN bash /tmp/install-boost"); install-dependencies
+            # (CMake) belongs to package/linux and is in neither list.
+            # A RUN can continue over several lines, so join those first.
+            actual=$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "$dockerfile" | grep -E '^RUN ' \
+                     | grep -oE 'install-[a-z0-9-]+' | grep -vx 'install-dependencies' | sort -u)
+
+            if ! diff_out=$(diff <(printf '%s\n' "$expected") <(printf '%s\n' "$actual")); then
+              echo "::error file=${dockerfile#../../}::installs a different set of tools than install-common"
+              echo "$dockerfile (< install-common, > Dockerfile):"
+              echo "$diff_out"
+              status=1
+            fi
+
+            # Each tool must also be copied into the image.
+            for tool in $actual; do
+              if ! grep -qE "dependencies/common/$tool( |\\\\|$)" "$dockerfile"; then
+                echo "::error file=${dockerfile#../../}::runs $tool but never COPYs dependencies/common/$tool"
+                status=1
+              fi
+            done
+          done
+
+          if [ "$checked" -eq 0 ]; then
+            echo "::error::found no Dockerfile that installs the common tools; has this check gone stale?"
+            exit 1
+          fi
+          echo "Checked $checked Dockerfiles against $(printf '%s\n' "$expected" | wc -l) tools."
+          exit $status

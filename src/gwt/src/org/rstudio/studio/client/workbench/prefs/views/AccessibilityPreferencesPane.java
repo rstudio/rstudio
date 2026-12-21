@@ -18,7 +18,7 @@ import java.util.Map;
 
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.StringUtil;
-import org.rstudio.core.client.dom.DomUtils;
+import org.rstudio.core.client.events.EnsureVisibleEvent;
 import org.rstudio.core.client.prefs.RestartRequirement;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.DialogTabLayoutPanel;
@@ -31,8 +31,6 @@ import org.rstudio.studio.client.common.HelpLink;
 import org.rstudio.studio.client.workbench.prefs.PrefsConstants;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 
-import com.google.gwt.aria.client.Id;
-import com.google.gwt.aria.client.Roles;
 import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JsArrayString;
 import com.google.gwt.dom.client.Style;
@@ -87,20 +85,18 @@ public class AccessibilityPreferencesPane extends PreferencesPane
       announcementsPanel.add(announcementsLabel);
       announcementsLabel.getElement().getStyle().setMarginTop(8, Unit.PX);
       announcementsPanel.add(announcements_);
-      DomUtils.ensureHasId(announcementsLabel.getElement());
-      Roles.getListboxRole().setAriaLabelledbyProperty(announcements_.getElement(),
-            Id.of(announcementsLabel.getElement()));
       announcements_.setHeight("380px");
       announcements_.setWidth("390px");
       announcements_.getElement().getStyle().setMarginBottom(15, Unit.PX);
       announcements_.getElement().getStyle().setMarginLeft(3, Unit.PX);
 
-      DialogTabLayoutPanel tabPanel = new DialogTabLayoutPanel(constants_.tabHeaderPanel());
-      setTabPanelSize(tabPanel);
-      tabPanel.add(generalPanel, constants_.generalPanelText(), generalPanel.getBasePanelId());
-      tabPanel.add(announcementsPanel, constants_.announcementsPanelText(), announcementsPanel.getBasePanelId());
-      tabPanel.selectTab(0);
-      add(tabPanel);
+      tabPanel_ = new DialogTabLayoutPanel(constants_.tabHeaderPanel());
+      setTabPanelSize(tabPanel_);
+      tabPanel_.add(generalPanel, constants_.generalPanelText(), generalPanel.getBasePanelId());
+      tabPanel_.add(announcementsPanel, constants_.announcementsPanelText(),
+                    announcementsPanel.getBasePanelId());
+      tabPanel_.selectTab(0);
+      add(tabPanel_);
    }
 
    @Override
@@ -149,8 +145,12 @@ public class AccessibilityPreferencesPane extends PreferencesPane
    @Override
    public boolean validate()
    {
-      return (!chkScreenReaderEnabled_.getValue() ||
-            (typingStatusDelay_.validate() && maxOutput_.validate()));
+      if (typingStatusDelay_.validate() && maxOutput_.validate())
+         return true;
+
+      fireEvent(new EnsureVisibleEvent());
+      tabPanel_.selectTab(0);
+      return false;
    }
 
    private void populateAnnouncementList()
@@ -200,6 +200,7 @@ public class AccessibilityPreferencesPane extends PreferencesPane
       return restartNeeded;
    }
 
+   private final DialogTabLayoutPanel tabPanel_;
    private final CheckBox chkScreenReaderEnabled_;
    private final NumericValueWidget typingStatusDelay_;
    private final NumericValueWidget maxOutput_;

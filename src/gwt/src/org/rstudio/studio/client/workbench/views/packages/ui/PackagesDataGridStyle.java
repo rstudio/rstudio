@@ -22,4 +22,5 @@ public interface PackagesDataGridStyle extends DataGrid.Style
    String packageOutOfSyncRow();
    String packageNotApplicableColumn();
    String widgetColumnHeader();
+   String actionColumn();
 }

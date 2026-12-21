@@ -41,6 +41,7 @@
 #include <session/SessionConstants.hpp>
 #include <session/SessionMain.hpp>
 #include <session/SessionOptions.hpp>
+#include <session/SessionSuspend.hpp>
 #include <session/projects/ProjectsSettings.hpp>
 #include "../SessionRpc.hpp"
 #include "../SessionAsyncRpcConnection.hpp"
@@ -256,9 +257,33 @@ bool checkForSuspend(boost::shared_ptr<HttpConnection> ptrConnection)
          {
             LOG_DEBUG_MESSAGE("handle session suspend");
          }
-         // send a signal to this process to suspend
-         using namespace rstudio::core::system;
-         sendSignalToSelf(force ? SigUsr2 : SigUsr1);
+         // signal this process to suspend. the signal is handled on the main
+         // thread (the listener threads block signals), where it also
+         // interrupts a blocking system call such as select() in R's
+         // socketSelect(). an LSM can refuse a self-signal, though (e.g.
+         // AppArmor under a stacked container profile), so check the result
+         // and fall back to calling the handler directly from this thread.
+         // the handler sets the (atomic) suspend flags and, for a forced
+         // suspend while R is busy, R's interrupt flag, as checkForInterrupt()
+         // does from this thread. as with the signals, which are only handled
+         // in server mode (registerSignalHandlers), other modes don't act on
+         // the request
+         if (session::options().programMode() == kSessionProgramModeServer)
+         {
+            using namespace rstudio::core::system;
+            core::Error signalError = sendSignalToSelf(force ? SigUsr2 : SigUsr1);
+            if (signalError)
+            {
+               LOG_WARNING_MESSAGE("Unable to signal this session to suspend, "
+                                   "requesting it directly");
+               LOG_ERROR(signalError);
+
+               if (force)
+                  suspend::handleUSR2(0);
+               else
+                  suspend::handleUSR1(0);
+            }
+         }
 
          // send response
          ptrConnection->sendJsonRpcResponse();

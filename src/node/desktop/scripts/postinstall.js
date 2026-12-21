@@ -19,7 +19,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const ADDON_GYPI = path.join(__dirname, '..', 'node_modules', '@electron', 'node-gyp', 'addon.gypi');
+// Resolved from @electron/rebuild's own directory, so this finds the node-gyp it
+// imports whether npm hoisted that copy or nested it.
+const REBUILD_DIR = path.join(__dirname, '..', 'node_modules', '@electron', 'rebuild');
 const DEFINE = 'V8_DEPRECATION_WARNINGS=1';
 const DEFINE_COMMENT = '# Warn when using deprecated V8 APIs.';
 
@@ -41,16 +43,20 @@ const DEFINE_COMMENT = '# Warn when using deprecated V8 APIs.';
  * See https://github.com/electron/electron/issues/53284.
  */
 function removeV8DeprecationWarningsDefine() {
-  if (!fs.existsSync(ADDON_GYPI)) {
+  let addonGypi;
+  try {
+    addonGypi = require.resolve('node-gyp/addon.gypi', { paths: [REBUILD_DIR] });
+  } catch (err) {
     throw new Error(
-      `postinstall: no addon.gypi at ${ADDON_GYPI}, so the ${DEFINE} define could not be removed. ` +
-        'Run `npm install` in src/node/desktop first.',
+      `postinstall: could not find the node-gyp addon.gypi used by ${REBUILD_DIR}, so the ` +
+        `${DEFINE} define could not be removed. Run \`npm install\` in src/node/desktop first.`,
+      { cause: err },
     );
   }
 
-  const contents = fs.readFileSync(ADDON_GYPI, 'utf8');
+  const contents = fs.readFileSync(addonGypi, 'utf8');
   if (!contents.includes(DEFINE)) {
-    // already removed, either by a previous run or by @electron/node-gyp itself
+    // already removed, either by a previous run or by node-gyp itself
     return;
   }
 
@@ -60,11 +66,11 @@ function removeV8DeprecationWarningsDefine() {
     .join('\n');
 
   if (patched.includes(DEFINE)) {
-    throw new Error(`postinstall: failed to remove the ${DEFINE} define from ${ADDON_GYPI}.`);
+    throw new Error(`postinstall: failed to remove the ${DEFINE} define from ${addonGypi}.`);
   }
 
-  fs.writeFileSync(ADDON_GYPI, patched);
-  console.log(`postinstall: removed the ${DEFINE} define from ${ADDON_GYPI}`);
+  fs.writeFileSync(addonGypi, patched);
+  console.log(`postinstall: removed the ${DEFINE} define from ${addonGypi}`);
 }
 
 removeV8DeprecationWarningsDefine();

@@ -30,6 +30,7 @@ import com.google.gwt.event.logical.shared.ValueChangeHandler;
 import com.google.gwt.event.shared.HandlerRegistration;
 import com.google.gwt.user.client.ui.Composite;
 import com.google.gwt.user.client.ui.FlowPanel;
+import com.google.gwt.user.client.ui.HasVerticalAlignment;
 import com.google.gwt.user.client.ui.HorizontalPanel;
 import com.google.gwt.user.client.ui.TextBox;
 
@@ -132,8 +133,9 @@ public class TextBoxWithButton extends Composite
          {
             helpButton_ = helpButton;
             HorizontalPanel panel = new HorizontalPanel();
+            panel.setVerticalAlignment(HasVerticalAlignment.ALIGN_MIDDLE);
             panel.add(lblCaption_);
-            helpButton.getElement().getStyle().setMarginLeft(5, Unit.PX);
+            helpButton.getElement().getStyle().setMarginLeft(1, Unit.PX);
             panel.add(helpButton);
             outer.add(panel);
          }

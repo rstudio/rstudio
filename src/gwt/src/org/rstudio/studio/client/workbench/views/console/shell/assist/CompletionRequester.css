@@ -1,3 +1,5 @@
+@external rstudio-themes-dark-menus;
+
 .completionIcon {
    float: left;
    margin-top: 4px;
@@ -19,20 +21,27 @@
 .packageName {
    float: right;
    padding-right: 8px;
-   color: #999;
+   color: #6b6b6b;
 }
 
 .dataframe {
    float: right;
    padding-right: 8px;
-   color: #888;
+   color: #6b6b6b;
    font-style: italic;
 }
 
 .argument {
    float: right;
    padding-right: 8px;
-   color: #888;
+   color: #6b6b6b;
+}
+
+/* #6b6b6b and #a6a6a6 reach 4.5:1 on the light and dark popup backgrounds. */
+.rstudio-themes-dark-menus .packageName,
+.rstudio-themes-dark-menus .dataframe,
+.rstudio-themes-dark-menus .argument {
+   color: #a6a6a6;
 }
 
 .column {

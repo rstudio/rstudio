@@ -482,7 +482,7 @@ Error parsePostgresqlConnectionOptions(
       *pConnectionStr = boost::str(fmt % options.host % options.port %
                                  options.database % options.username %
                                  safe_convert::numberToString(
-                                       options.connectionTimeoutSeconds, "0"));
+                                       options.connectionTimeoutSeconds));
    }
 
    Error error = getPostgresqlPassword(options, *pPassword);

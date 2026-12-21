@@ -14,8 +14,11 @@
    outline: none;
 }
 
+/* The 16px line box, 3px margins, and the table's 1px borders make the button 24px tall,
+   the WCAG 2.5.8 minimum target size. */
 .buttonContent {
    font-size: 9px;
+   line-height: 16px;
    color: black;
    white-space: nowrap;
    margin-top: 3px;
@@ -29,7 +32,9 @@ button.smallButton {
    border-radius: 6px;
 }
 
+/* Short labels such as "<" and "..." would otherwise make the button narrower than 24px. */
 button.smallButton > table:first-child {
+   min-width: 24px;
    border: solid 1px #bbbbbb;
    border-radius: 5px;
    background: #f6f5f7;
@@ -47,6 +52,7 @@ button.smallButton:active > table:first-child {
 
 .buttonCenter {
    font-size: 10px;
+   text-align: center;
 }
 
 .rstudio-themes-dark .buttonCenter {

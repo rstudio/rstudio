@@ -185,7 +185,7 @@ void ScriptJob::start()
          ? *spec_.procOptions()
          : async_r::R_PROCESS_NO_RDATA;
 
-   options = options | async_r::R_PROCESS_AUGMENTED;
+   options = options | async_r::R_PROCESS_AUGMENTED | async_r::R_PROCESS_ORDERED_OUTPUT;
    async_r::AsyncRProcess::start(command.c_str(), environment, spec_.workingDir(), options);
 }
 

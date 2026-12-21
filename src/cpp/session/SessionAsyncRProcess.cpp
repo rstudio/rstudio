@@ -138,6 +138,8 @@ void AsyncRProcess::start(const char* rCommand,
    options.terminateChildren = true;
    if (rOptions & R_PROCESS_REDIRECTSTDERR)
       options.redirectStdErrToStdOut = true;
+   if (rOptions & R_PROCESS_ORDERED_OUTPUT)
+      options.preserveOutputOrder = true;
 
    // if a working directory was specified, use it
    if (!workingDir.isEmpty())

@@ -168,6 +168,14 @@ public:
       return authMinimumUserId_;
    }
 
+   // Test hook: auth-minimum-user-id is only read in server program mode, so
+   // it is 0 in the unit tests. They set it to check the system-owned file
+   // skip in shouldAuditFileDownload().
+   void setAuthMinimumUserId(unsigned int value)
+   {
+      authMinimumUserId_ = value;
+   }
+
    // The line ending we use when working with source documents
    // in memory. This doesn't really make sense for the user to
    // change.

@@ -144,6 +144,11 @@ void initializeMonitorClient(const std::string& tcpAddress,
 
 Client& client();
 
+// Test hook: makes pClient the client that client() returns and returns the
+// previous one, so a unit test can record the events code sends and then put
+// the original back. The caller keeps ownership of pClient.
+Client* setClientForTests(Client* pClient);
+
 } // namespace monitor
 } // namespace rstudio
 

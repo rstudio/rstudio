@@ -13,6 +13,7 @@
  *
  */
 
+#include "ChildProcessOutputQueue.hpp"
 #include "ChildProcessSubprocPoll.hpp"
 #include "Win32ConPty.hpp"
 
@@ -194,6 +195,114 @@ Error readPipeAvailable(HANDLE hPipe, std::string* pOutput)
    pOutput->append(buffer.data(), nBytesRead);
    return Success();
 }
+
+// Reads a child's stdout and stderr on two background threads, each blocked
+// in ReadFile on one pipe, and queues the output in the order the reads
+// complete. AsyncChildProcess::poll() runs only every few tens of
+// milliseconds, and reading both pipes there loses the order of any writes
+// that landed between two polls.
+class OrderedOutputReader : boost::noncopyable
+{
+public:
+   OrderedOutputReader(HANDLE hStdout, HANDLE hStderr)
+      : hStdout_(hStdout),
+        hStderr_(hStderr)
+   {
+   }
+
+   ~OrderedOutputReader()
+   {
+      stop();
+   }
+
+   Error start()
+   {
+      stdoutThread_ = core::thread::run([this]() { readUntilDone(hStdout_, false); });
+      stderrThread_ = core::thread::run([this]() { readUntilDone(hStderr_, true); });
+      if (!stdoutThread_.joinable() || !stderrThread_.joinable())
+      {
+         stop();
+         return systemError(boost::system::errc::resource_unavailable_try_again,
+                            ERROR_LOCATION);
+      }
+
+      return Success();
+   }
+
+   // Reads what the pipes already hold, then stops. It can't wait for EOF:
+   // a grandchild that inherited the pipes may keep them open.
+   void stop()
+   {
+      queue_.stop();
+
+      for (boost::thread* pThread : { &stdoutThread_, &stderrThread_ })
+      {
+         if (!pThread->joinable())
+            continue;
+
+         // A reader blocked in ReadFile has an empty pipe, so cancelling it
+         // loses nothing. Repeat: a reader between two reads isn't blocked
+         // yet, and the cancel only reaches it once it is.
+         HANDLE hThread = pThread->native_handle();
+         do
+         {
+            ::CancelSynchronousIo(hThread);
+         }
+         while (::WaitForSingleObject(hThread, 10) == WAIT_TIMEOUT);
+
+         pThread->join();
+      }
+   }
+
+   void take(std::vector<ChildProcessOutputQueue::Chunk>* pChunks, Error* pError)
+   {
+      queue_.take(pChunks, pError);
+   }
+
+private:
+   void readUntilDone(HANDLE hPipe, bool isStderr)
+   {
+      std::vector<char> buffer(kBufferSize);
+      while (true)
+      {
+         // once stopping, read only what the pipe already holds
+         if (queue_.stopping())
+         {
+            DWORD available = 0;
+            if (!::PeekNamedPipe(hPipe, nullptr, 0, nullptr, &available, nullptr) ||
+                available == 0)
+            {
+               return;
+            }
+         }
+
+         DWORD bytesRead = 0;
+         if (!::ReadFile(hPipe, buffer.data(), kBufferSize, &bytesRead, nullptr))
+         {
+            // ERROR_BROKEN_PIPE is EOF; ERROR_OPERATION_ABORTED is stop()
+            DWORD error = ::GetLastError();
+            if (error != ERROR_BROKEN_PIPE && error != ERROR_OPERATION_ABORTED)
+               queue_.pushError(systemError(error, ERROR_LOCATION));
+            return;
+         }
+
+         // a zero-length write by the child, not EOF
+         if (bytesRead == 0)
+            continue;
+
+         if (!queue_.push(isStderr, buffer.data(), bytesRead))
+            return;
+      }
+   }
+
+   static constexpr DWORD kBufferSize = 64 * 1024;
+
+   const HANDLE hStdout_;
+   const HANDLE hStderr_;
+   boost::thread stdoutThread_;
+   boost::thread stderrThread_;
+   ChildProcessOutputQueue queue_;
+};
 
 } // anonymous namespace
 
@@ -713,6 +822,10 @@ struct AsyncChildProcess::AsyncImpl
    bool calledOnStarted_;
    bool exited_;
    boost::scoped_ptr<ChildProcessSubprocPoll> pSubprocPoll_;
+
+   // set with ProcessOptions::preserveOutputOrder; when set, it does all
+   // reading of stdout and stderr
+   boost::scoped_ptr<OrderedOutputReader> pOutputReader_;
  };
 
 AsyncChildProcess::AsyncChildProcess(const std::string& exe,
@@ -740,6 +853,34 @@ AsyncChildProcess::~AsyncChildProcess()
 {
 }
 
+Error AsyncChildProcess::run(const ProcessCallbacks& callbacks)
+{
+   Error error = ChildProcess::run();
+   if (error)
+      return error;
+
+   callbacks_ = callbacks;
+
+   // start reading now rather than at the first poll(), which may be a
+   // while away, so early output is ordered too
+   if (options().preserveOutputOrder &&
+       !options().pseudoterminal &&
+       !options().redirectStdErrToStdOut)
+   {
+      pAsyncImpl_->pOutputReader_.reset(
+         new OrderedOutputReader(pImpl_->hStdOutRead, pImpl_->hStdErrRead));
+
+      error = pAsyncImpl_->pOutputReader_->start();
+      if (error)
+      {
+         // poll() reads the pipes itself instead
+         LOG_ERROR(error);
+         pAsyncImpl_->pOutputReader_.reset();
+      }
+   }
+
+   return Success();
+}
 
 Error AsyncChildProcess::terminate()
 {
@@ -816,6 +957,27 @@ void AsyncChildProcess::poll()
 
    bool hasRecentOutput = false;
 
+   OrderedOutputReader* pOutputReader = pAsyncImpl_->pOutputReader_.get();
+   auto deliverOrderedOutput = [&]()
+   {
+      std::vector<ChildProcessOutputQueue::Chunk> chunks;
+      Error error;
+      pOutputReader->take(&chunks, &error);
+
+      for (const ChildProcessOutputQueue::Chunk& chunk : chunks)
+      {
+         const auto& onOutput = chunk.isStderr ? callbacks_.onStderr : callbacks_.onStdout;
+         if (onOutput)
+         {
+            hasRecentOutput = true;
+            onOutput(*this, chunk.data);
+         }
+      }
+
+      if (error)
+         reportError(error);
+   };
+
    if (options().pseudoterminal)
    {
       // ConPTY: single merged VT output stream
@@ -828,6 +990,10 @@ void AsyncChildProcess::poll()
          hasRecentOutput = true;
          callbacks_.onStdout(*this, out);
       }
+   }
+   else if (pOutputReader)
+   {
+      deliverOrderedOutput();
    }
    else
    {
@@ -912,6 +1078,11 @@ void AsyncChildProcess::poll()
             hasRecentOutput = true;
             callbacks_.onStdout(*this, out);
          }
+      }
+      else if (pOutputReader)
+      {
+         pOutputReader->stop();
+         deliverOrderedOutput();
       }
       else
       {

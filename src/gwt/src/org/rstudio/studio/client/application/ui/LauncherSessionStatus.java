@@ -16,6 +16,7 @@ package org.rstudio.studio.client.application.ui;
 
 import com.google.gwt.aria.client.Roles;
 import com.google.gwt.core.client.GWT;
+import com.google.gwt.resources.client.CssResource;
 import com.google.gwt.uibinder.client.UiBinder;
 import com.google.gwt.uibinder.client.UiField;
 import com.google.gwt.user.client.ui.Composite;
@@ -32,10 +33,21 @@ public class LauncherSessionStatus extends Composite
    {
    }
 
-   public LauncherSessionStatus()
+   interface Styles extends CssResource
+   {
+      String dark();
+   }
+
+   /**
+    * @param isDark Whether the widget is shown on a dark background; its text
+    *    color is inherited from the container.
+    */
+   public LauncherSessionStatus(boolean isDark)
    {
       initWidget(uiBinder.createAndBindUi(this));
       Roles.getStatusRole().set(status_.getElement());
+      if (isDark)
+         addStyleName(style.dark());
    }
 
    public String getMessage()
@@ -49,6 +61,7 @@ public class LauncherSessionStatus extends Composite
       status_.setText(text);
    }
 
+   @UiField Styles style;
    @UiField Label message_;
    @UiField Label status_;
 }
