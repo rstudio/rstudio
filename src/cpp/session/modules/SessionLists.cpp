@@ -28,6 +28,7 @@
 #include <core/collection/MruList.hpp>
 
 #include <session/SessionModuleContext.hpp>
+#include <session/SessionOptions.hpp>
 
 using namespace rstudio::core;
 using namespace boost::placeholders;
@@ -152,9 +153,12 @@ std::string removeCustomProjectName(const std::string& str)
 // from module_context so callers in this file don't need to thread it
 // through. The tested overloads in detail:: take an explicit homePath.
 
-std::string canonicalizeProjectMruEntry(const std::string& entry)
+std::string storedProjectMruEntry(const std::string& entry)
 {
-   return detail::canonicalizeProjectMruEntry(entry, module_context::userHomePath());
+   return detail::storedProjectMruEntry(
+      entry,
+      module_context::userHomePath(),
+      options().programMode() == kSessionProgramModeServer);
 }
 
 std::string aliasProjectMruEntry(const std::string& entry)
@@ -195,13 +199,11 @@ Error syncLegacyProjectMru()
    return Success();
 }
 
-// One-time migration: convert any aliased paths in the on-disk
-// project_name_mru file to absolute form and drop the duplicates that
-// resulted from the same project being recorded under both aliased and
-// absolute representations (see rstudio/rstudio#17225). After this runs
-// the file is canonical: every entry is an absolute path, optionally
-// followed by a name suffix. New additions are kept canonical by
-// canonicalizeProjectMruEntry on the RPC path.
+// Convert the entries of the on-disk project_name_mru file to the form this
+// session stores (see detail::storedProjectMruEntry), and drop the duplicates
+// that resulted from the same project being recorded under both aliased and
+// absolute representations (see rstudio/rstudio#17225). New additions are
+// stored in the same form by storedProjectMruEntry on the RPC path.
 Error normalizeProjectMru()
 {
    FilePath mruPath = listPath(kProjectNameMru);
@@ -219,27 +221,27 @@ Error normalizeProjectMru()
    bool changed = false;
    for (const std::string& entry : entries)
    {
-      std::string canonical = canonicalizeProjectMruEntry(entry);
-      if (canonical != entry)
+      std::string stored = storedProjectMruEntry(entry);
+      if (stored != entry)
          changed = true;
 
-      // Dedupe by the canonical path; canonicalizeProjectMruEntry has
-      // already resolved aliased forms and normalized separators, so a
-      // string match here collapses the duplicates that motivated this
-      // pass.
-      std::string path = detail::splitProjectMruEntry(canonical).first;
+      // Dedupe by the stored path; storedProjectMruEntry gives aliased,
+      // absolute and differently separated forms of a path the same
+      // spelling, so a string match here collapses the duplicates that
+      // motivated this pass.
+      std::string path = detail::splitProjectMruEntry(stored).first;
       if (!seenPaths.insert(path).second)
       {
          changed = true;
          continue;
       }
-      normalized.push_back(canonical);
+      normalized.push_back(stored);
    }
 
    if (!changed)
       return Success();
 
-   LOG_INFO_MESSAGE("Normalizing project MRU list to canonical (absolute) paths");
+   LOG_INFO_MESSAGE("Normalizing project MRU list");
 
    // Suppress the kListChanged event that would otherwise fire from the
    // monitor as a result of this rewrite; the contents we'd send are
@@ -387,7 +389,7 @@ Error listSetContents(const json::JsonRpcRequest& request,
          // same project path -- mirrors the dedup pass in normalizeProjectMru
          // so callers can't reintroduce the duplicates from #17225 through
          // this RPC path
-         entry = canonicalizeProjectMruEntry(entry);
+         entry = storedProjectMruEntry(entry);
          std::string path = detail::splitProjectMruEntry(entry).first;
          if (!seenPaths.insert(path).second)
             continue;
@@ -412,11 +414,11 @@ Error listInsertItem(bool prepend,
    if (error)
       return error;
 
-   // project paths are stored canonically (absolute, separator-normalized)
-   // so that aliased and non-aliased forms of the same path don't produce
-   // duplicate entries -- see rstudio/rstudio#17225
+   // each project path has a single stored spelling, so that aliased and
+   // non-aliased forms of the same path don't produce duplicate entries --
+   // see rstudio/rstudio#17225
    if (name == kProjectNameMru)
-      value = canonicalizeProjectMruEntry(value);
+      value = storedProjectMruEntry(value);
 
    // do the insert
    if (prepend)
@@ -456,9 +458,9 @@ Error listUpdateItemExtraData(const json::JsonRpcRequest& request,
    if (error)
       return error;
 
-   // project paths are stored canonically (see canonicalizeProjectMruEntry)
+   // match the stored spelling of the path (see storedProjectMruEntry)
    if (name == kProjectNameMru)
-      value = canonicalizeProjectMruEntry(value);
+      value = storedProjectMruEntry(value);
 
    list->updateExtraData(value);
 
@@ -482,9 +484,9 @@ Error listRemoveItem(const json::JsonRpcRequest& request,
    if (error)
       return error;
 
-   // project paths are stored canonically (see canonicalizeProjectMruEntry)
+   // match the stored spelling of the path (see storedProjectMruEntry)
    if (name == kProjectNameMru)
-      value = canonicalizeProjectMruEntry(value);
+      value = storedProjectMruEntry(value);
 
    // remove it
    list->remove(value);
@@ -568,6 +570,14 @@ std::string canonicalizeProjectMruEntry(const std::string& entry,
    // invariant under Windows native vs. generic separator differences.
    std::string canonical = resolved.getLexicallyNormalPath();
    return joinProjectMruEntry(canonical, parts.second);
+}
+
+std::string storedProjectMruEntry(const std::string& entry,
+                                  const FilePath& homePath,
+                                  bool serverMode)
+{
+   std::string canonical = canonicalizeProjectMruEntry(entry, homePath);
+   return serverMode ? aliasProjectMruEntry(canonical, homePath) : canonical;
 }
 
 std::string aliasProjectMruEntry(const std::string& entry,
