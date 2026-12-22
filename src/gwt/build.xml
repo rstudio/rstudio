@@ -109,21 +109,15 @@
 
    <!-- An SDK named on the command line (see tools/build-gwt-README.md) is
         not the installed one, so check-gwt-sdk has nothing to say about it.
-        Compare values rather than only testing that gwt.sdk is set: antcall
-        passes this project's properties on, so it always is in the targets
-        that draft, devmode and desktop call. -->
-   <property name="gwt.sdk.default" value="${lib.dir}/gwt/gwt-rstudio"/>
-   <condition property="gwt.sdk.overridden">
-      <and>
-         <isset property="gwt.sdk"/>
-         <not>
-            <equals arg1="${gwt.sdk}" arg2="${gwt.sdk.default}"/>
-         </not>
-      </and>
+        Set this to false rather than leaving it unset: antcall passes this
+        project's properties on, so in the targets that draft, devmode and
+        desktop call, gwt.sdk is always set and only this says who set it. -->
+   <condition property="gwt.sdk.overridden" value="true" else="false">
+      <isset property="gwt.sdk"/>
    </condition>
 
    <!-- Configure path to GWT SDK -->
-   <property name="gwt.sdk" value="${gwt.sdk.default}"/>
+   <property name="gwt.sdk" value="${lib.dir}/gwt/gwt-rstudio"/>
 
    <!-- The SDK build this checkout expects: GWT_VERSION in install-gwt -->
    <loadfile property="gwt.sdk.build"
@@ -145,7 +139,7 @@
    <condition property="gwt.sdk.id" value="${gwt.sdk.build}" else="${gwt.sdk}">
       <and>
          <isset property="gwt.sdk.build"/>
-         <not><isset property="gwt.sdk.overridden"/></not>
+         <isfalse value="${gwt.sdk.overridden}"/>
       </and>
    </condition>
 
@@ -401,7 +395,7 @@
    <!-- Only this checkout's own SDK is replaced. One found elsewhere, such as
         the main checkout's when building in a worktree, is shared with builds
         that may expect the build it is now. -->
-   <target name="find-outdated-gwt-sdk" unless="gwt.sdk.overridden">
+   <target name="find-outdated-gwt-sdk" unless="${gwt.sdk.overridden}">
       <condition property="gwt.sdk.outdated">
          <and>
             <isset property="gwt.sdk.build"/>
@@ -421,7 +415,7 @@
         <build> (install-dependencies.cmd on Windows). Without this, an SDK
         older than the one the sources were written against compiles when it
         can, and shows up as tests that fail on one machine only. -->
-   <target name="check-gwt-sdk" depends="install-gwt-sdk" unless="gwt.sdk.overridden">
+   <target name="check-gwt-sdk" depends="install-gwt-sdk" unless="${gwt.sdk.overridden}">
       <fail>
          <condition>
             <and>
