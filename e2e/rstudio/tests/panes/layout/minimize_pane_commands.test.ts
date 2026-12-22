@@ -26,7 +26,9 @@ import {
 import { writeAndOpenFile } from '@utils/files';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { SOURCE_WINDOW_URL, closeSourceWindows } from '@utils/source-windows';
+import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
+import { BACKUP_BINDINGS, RESTORE_BINDINGS, writeAppBindings } from '@utils/keybindings';
 import { focusConsole } from '@pages/console_pane.page';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { SourcePaneActions } from '@actions/source_pane.actions';
@@ -107,6 +109,11 @@ async function swapConsoleAndTabSet1(page: Page): Promise<void> {
   await expect(page.locator(GLOBAL_OPTIONS_DIALOG)).toHaveCount(0);
 }
 
+async function reloadPage(page: Page): Promise<void> {
+  await page.reload();
+  await page.waitForFunction(() => window.rstudio?.ready === true, null, { timeout: TIMEOUTS.sessionRestart });
+}
+
 async function expectOpen(page: Page, quadrant: Quadrant): Promise<void> {
   await expect(minimizedRegion(page, quadrant)).toBeHidden();
   await expect(page.locator(quadrant.pane)).toBeVisible();
@@ -178,6 +185,52 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
           await expect(page.locator(pane), `${pane} after the zoom ends`).toBeVisible();
       });
 
+      // The zoom's end resets every quadrant to normal, so the direction has to
+      // come from the state the user can see, here a minimized strip. The strip
+      // hides with focus in it, which has to move into the pane.
+      test('minimizeConsole under a left column zoom restores a minimized Console', async ({ rstudioPage: page }) => {
+        await executeCommand(page, CONSOLE.command);
+        await expectMinimized(page, CONSOLE);
+        await executeCommand(page, 'layoutZoomLeftColumn');
+        await expect(page.locator(TABSET1_PANE)).toBeHidden();
+        const stripButton = minimizedRegion(page, CONSOLE).getByRole('button').first();
+        await stripButton.focus();
+        await expect(stripButton).toBeFocused();
+
+        await executeCommand(page, CONSOLE.command);
+        await expectOpen(page, CONSOLE);
+        for (const pane of [TABSET1_PANE, TABSET2_PANE])
+          await expect(page.locator(pane), `${pane} after the zoom ends`).toBeVisible();
+        await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+          expect(await minimizedRegion(page, CONSOLE).isVisible(), 'Console minimized').toBe(false);
+        });
+        await expect.poll(
+          () => hasFocusWithin(page, CONSOLE_PANE),
+          { message: 'focus should be in the restored Console' },
+        ).toBe(true);
+      });
+
+      // The first toggle minimizes once the zoom's animation has ended; the
+      // second gets there first. Both run in one task, so the second is always
+      // in time. With reduced motion the first finishes before the second
+      // starts, and the second rightly restores the pane.
+      if (!reducedMotion) {
+        test('minimizeConsole run twice as a Console zoom ends leaves it minimized', async ({ rstudioPage: page }) => {
+          await executeCommand(page, 'layoutZoomConsole');
+          await expect(page.locator(TABSET1_PANE)).toBeHidden();
+
+          await page.evaluate((command) => {
+            window.rstudio!.commands[command]();
+            window.rstudio!.commands[command]();
+          }, CONSOLE.command);
+          await expectMinimized(page, CONSOLE);
+          await expect(page.locator(TABSET1_PANE)).toBeVisible();
+          await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+            expect(await minimizedRegion(page, CONSOLE).isVisible(), 'Console minimized').toBe(true);
+          });
+        });
+      }
+
       // Minimizing hides the focused element with its pane, so focus moves to
       // the sibling that expands rather than dropping to the page body.
       for (const quadrant of [TABSET1, CONSOLE]) {
@@ -247,6 +300,35 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
         expect(await minimizedRegion(page, CONSOLE).isVisible(), `Console minimized after ${quadrant.command}`).toBe(false);
         expect(await minimizedRegion(page, SOURCE).isVisible(), `Source minimized after ${quadrant.command}`).toBe(false);
       });
+    }
+  });
+
+  // The commands have no default shortcut, and custom ones load only at startup.
+  test('holding a shortcut assigned to minimizeConsole minimizes it once', async ({ rstudioPage: page }) => {
+    const consoleActions = new ConsolePaneActions(page);
+    await consoleActions.executeInConsole(BACKUP_BINDINGS);
+    try {
+      await consoleActions.executeInConsole(writeAppBindings({ [CONSOLE.command]: 'Ctrl+Alt+Shift+K' }));
+      await reloadPage(page);
+      await focusConsole(page);
+
+      await page.keyboard.down('Control');
+      await page.keyboard.down('Alt');
+      await page.keyboard.down('Shift');
+      for (let i = 0; i < 4; i++)
+        await page.keyboard.down('K');
+      await page.keyboard.up('K');
+      await page.keyboard.up('Shift');
+      await page.keyboard.up('Alt');
+      await page.keyboard.up('Control');
+
+      await expectMinimized(page, CONSOLE);
+      await expectHoldsFor(NO_CHANGE_WINDOW_MS, async () => {
+        expect(await minimizedRegion(page, CONSOLE).isVisible(), 'Console minimized').toBe(true);
+      });
+    } finally {
+      await consoleActions.executeInConsole(RESTORE_BINDINGS);
+      await reloadPage(page);
     }
   });
 

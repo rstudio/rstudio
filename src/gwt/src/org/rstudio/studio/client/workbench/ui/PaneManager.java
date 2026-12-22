@@ -2186,17 +2186,36 @@ public class PaneManager
     *
     * A zoom hides the frame buttons, and a state change fired at the zoomed
     * pane or at the sibling the zoom hid leaves the zoom bookkeeping behind
-    * (#18444), so the zoom ends first.
+    * (#18444), so the zoom ends before a pane is minimized.
     */
    private void toggleMinimized(final LogicalWindow window)
    {
+      // Each repeat of a held shortcut would otherwise toggle the pane again.
+      if (ShortcutManager.INSTANCE.isDispatchingKeyRepeat())
+         return;
+
+      // Restore before the zoom ends, not after: its end returns every quadrant
+      // to NORMAL, where this pane would look like one to minimize. A minimized
+      // pane is neither the zoomed one nor the sibling the zoom hid.
+      if (window.getState() == WindowState.MINIMIZE)
+      {
+         window.getActiveWidget().fireEvent(new WindowStateChangeEvent(WindowState.MINIMIZE, true));
+         endZoomBeforeRelayout();
+         return;
+      }
+
       endZoomBeforeRelayout(() ->
       {
+         // Another toggle can minimize the pane while the zoom's end animates;
+         // firing at it again would bring it back.
+         WindowState state = window.getState();
+         if (state == WindowState.MINIMIZE)
+            return;
+
          // With no zoom, these states mean the Source quadrant has no
          // documents: it is HIDE and the Console EXCLUSIVE. Neither frame shows
          // Minimize then, and minimizing the Console would raise the empty
          // Source pane in its place.
-         WindowState state = window.getState();
          if (state == WindowState.HIDE || state == WindowState.EXCLUSIVE)
             return;
 
@@ -2205,7 +2224,7 @@ public class PaneManager
 
          frame.fireEvent(new WindowStateChangeEvent(WindowState.MINIMIZE, true));
 
-         if (frameHadFocus && window.getState() == WindowState.MINIMIZE)
+         if (frameHadFocus)
             focusPane(getQuadrantSibling(window));
       });
    }
