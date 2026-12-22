@@ -512,24 +512,18 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
   }
 
   // The column at which a row's comment starts, or -1 if the row has no
-  // comment that takes Markdown: roxygen comments, Quarto's '#|'
-  // options and section headers are highlighted by other rules.
+  // comment that takes Markdown. The highlight rule that matched a comment
+  // says whether it does, by marking its tokens (see styled); the first of
+  // them starts at the comment's '#'.
   function commentColumn(session, row)
   {
-    var line = session.getLine(row);
     var tokens = session.getTokens(row);
     var column = 0;
 
     for (var i = 0; i < tokens.length; i++)
     {
-      var type = tokens[i].type;
-      if (/^comment\b/.test(type))
-      {
-        if (/sectionhead/.test(type) || !/^#+(?!['*|])/.test(line.substring(column)))
-          return -1;
-
+      if (tokens[i].markdown)
         return column;
-      }
 
       column += tokens[i].value.length;
     }

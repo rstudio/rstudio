@@ -556,6 +556,10 @@
     var end = doc.indexToPosition(text.indexOf("]") - 1);
     editor.selection.setSelectionRange(Range.fromPoints(start, end));
 
+    // a row's tokens depend on the state the rows above it end in
+    for (var row = 0; row < start.row; row++)
+      session.getTokens(row);
+
     var able = CommentHighlight.canToggleSelection(editor);
     var result = CommentHighlight.toggleSelection(editor, name);
 
@@ -648,6 +652,30 @@
     ["#' some [bold] text"],
     false,
     ["#' some [bold] text"]
+  );
+
+  checkToggleSelection(
+    "selection: so do roxygen comments with more than one '#'",
+    "bold",
+    ["##' some [bold] text"],
+    false,
+    ["##' some [bold] text"]
+  );
+
+  checkToggleSelection(
+    "selection: Quarto options are not comment text",
+    "bold",
+    ['#| fig-cap: some [bold] text'],
+    false,
+    ['#| fig-cap: some [bold] text']
+  );
+
+  checkToggleSelection(
+    "selection: a plain comment below Quarto options",
+    "bold",
+    ['#| echo: false', '# some [bold] text'],
+    true,
+    ['#| echo: false', '# some **[bold]** text']
   );
 
   checkToggleSelection(

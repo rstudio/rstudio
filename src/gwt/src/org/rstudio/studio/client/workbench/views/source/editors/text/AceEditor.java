@@ -2814,12 +2814,12 @@ public class AceEditor implements DocDisplay
       getSession().reindent(range);
    }
 
-   // Only R's highlight rules render Markdown in comments, so that is where
-   // the delimiters are worth writing.
+   // Whether the selection is text in a comment that is drawn with Markdown
+   // styling, which is where the delimiters are worth writing. Only R's
+   // highlight rules mark comments as such.
    private boolean canToggleCommentStyle()
    {
-      return widget_.getEditor().canToggleCommentStyle() &&
-             DocumentMode.isSelectionInRMode(this);
+      return widget_.getEditor().canToggleCommentStyle();
    }
 
    private void toggleCommentStyle(String style)
