@@ -153,14 +153,12 @@ public class ConsoleInterpreterVersion
       handlers_.removeHandler();
    }
 
-   // The version of Python or Julia arrives with the start of its REPL, which
-   // has passed if the page loads while the REPL is running.
    private void showInitialLanguage(SessionInfo info)
    {
       if (info.getPythonReplActive())
-         showPython("Python");
+         showPython();
       else if (StringUtil.equals(info.getConsoleLanguage(), ConsoleLanguageTracker.LANGUAGE_JULIA))
-         showJulia("Julia");
+         showJulia();
       else
          showR();
    }
@@ -174,18 +172,18 @@ public class ConsoleInterpreterVersion
             : "R " + rVersion_);
    }
 
-   private void showPython(String label)
+   private void showPython()
    {
       language_ = ConsoleLanguageTracker.LANGUAGE_PYTHON;
       showLogo(RES.styles().iconPython(), ElementIds.CONSOLE_INTERPRETER_PYTHON_LOGO);
-      showLabel(label);
+      showLabel(pythonLabel_);
    }
 
-   private void showJulia(String label)
+   private void showJulia()
    {
       language_ = ConsoleLanguageTracker.LANGUAGE_JULIA;
       showLogo(RES.styles().iconJulia(), ElementIds.CONSOLE_INTERPRETER_JULIA_LOGO);
-      showLabel(label);
+      showLabel(juliaLabel_);
    }
 
    private void showLogo(String languageClass, String elementId)
@@ -217,7 +215,8 @@ public class ConsoleInterpreterVersion
       if (StringUtil.equals(type, ReticulateEvent.TYPE_REPL_INITIALIZED))
       {
          PythonInterpreter info = event.getPayload().cast();
-         showPython("Python " + info.getVersion());
+         pythonLabel_ = "Python " + info.getVersion();
+         showPython();
       }
       else if (StringUtil.equals(type, ReticulateEvent.TYPE_REPL_TEARDOWN))
       {
@@ -233,7 +232,8 @@ public class ConsoleInterpreterVersion
       if (StringUtil.equals(type, JuliaEvent.TYPE_REPL_INITIALIZED))
       {
          JuliaEvent.ReplInfo info = event.getPayload().cast();
-         showJulia("Julia " + StringUtil.notNull(info.getVersion()));
+         juliaLabel_ = "Julia " + StringUtil.notNull(info.getVersion());
+         showJulia();
       }
       else if (StringUtil.equals(type, JuliaEvent.TYPE_REPL_TEARDOWN))
       {
@@ -250,7 +250,7 @@ public class ConsoleInterpreterVersion
    }
 
    // Prompts correct the header where no REPL event did, as when a session
-   // suspended in Python resumes in R.
+   // suspended in Python resumes in R, or R's debugger returns to Python.
    @Override
    public void onConsolePrompt(ConsolePromptEvent event)
    {
@@ -259,9 +259,9 @@ public class ConsoleInterpreterVersion
          return;
 
       if (StringUtil.equals(language, ConsoleLanguageTracker.LANGUAGE_PYTHON))
-         showPython("Python");
+         showPython();
       else if (StringUtil.equals(language, ConsoleLanguageTracker.LANGUAGE_JULIA))
-         showJulia("Julia");
+         showJulia();
       else
          adaptToR();
    }
@@ -299,6 +299,11 @@ public class ConsoleInterpreterVersion
    private final HandlerRegistrations handlers_ = new HandlerRegistrations();
    private String language_;
    private String rVersion_;
+
+   // The version arrives with the start of the REPL, which has passed if the
+   // page loads while the REPL is running.
+   private String pythonLabel_ = "Python";
+   private String juliaLabel_ = "Julia";
 
    // Injected ----
    private Session session_;
