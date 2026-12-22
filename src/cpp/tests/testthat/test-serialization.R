@@ -31,6 +31,23 @@ sharingEnvironment <- function()
    env
 }
 
+# Evaluate code while rws fails to write anything, with an error from the module
+# itself, and return what is logged about it.
+withFailingRws <- function(code)
+{
+   # tools:rstudio can't be mocked with local_mocked_bindings()
+   rsEnv <- as.environment("tools:rstudio")
+   original <- mget(c(".rs.rws.compress", ".rs.logWarningMessage"), envir = rsEnv)
+   on.exit(list2env(original, envir = rsEnv), add = TRUE)
+
+   logged <- character()
+   assign(".rs.rws.compress", function(...) "unknown", envir = rsEnv)
+   assign(".rs.logWarningMessage", function(fmt, ...) logged <<- c(logged, sprintf(fmt, ...)), envir = rsEnv)
+
+   force(code)
+   logged
+}
+
 test_that("rws can be used with this version of R", {
    expect_true(.rs.rws.enabled())
 })
@@ -151,6 +168,26 @@ test_that("rws warns and keeps a failed promise without calling active bindings"
    expect_true(bindingIsActive("active", loaded))
    loaded$ready <- TRUE
    expect_identical(suppressWarnings(loaded$value), 42)
+})
+
+test_that("what rws fails to save is saved in R's own format", {
+   file <- tempfile()
+   on.exit(unlink(file), add = TRUE)
+
+   env <- sharingEnvironment()
+   logged <- withFailingRws(.rs.saveEnvironment(env, file))
+   expect_false(.rs.rws.isRwsFile(file))
+   expect_length(logged, 1L)
+   expect_match(logged, "unknown compression mode", fixed = TRUE)
+
+   loaded <- new.env(parent = emptyenv())
+   .rs.loadEnvironment(file, loaded)
+   expect_identical(as.list(loaded, sorted = TRUE), as.list(env, sorted = TRUE))
+
+   logged <- withFailingRws(.rs.saveObject(env$first, file))
+   expect_false(.rs.rws.isRwsFile(file))
+   expect_length(logged, 1L)
+   expect_identical(.rs.readObject(file), env$first)
 })
 
 test_that("rws compresses where save() would have", {
@@ -305,8 +342,10 @@ test_that("the global environment is saved as a suspended session saves it", {
    assign(".rs.serialization.fn", eval(quote(function() .rs.serialization.value), globalenv()), envir = globalenv())
    on.exit(rm(list = c(".rs.serialization.value", ".rs.serialization.fn"), envir = globalenv()), add = TRUE)
 
-   .rs.saveGlobalEnvironment(file)
+   other <- tempfile()
+   expect_true(.rs.saveGlobalEnvironment(file, other))
    expect_true(.rs.rws.isRwsFile(file))
+   expect_false(file.exists(other))
 
    # a function of the global environment belongs to wherever it is loaded
    # into, which for a resumed session is the global environment again
@@ -316,12 +355,10 @@ test_that("the global environment is saved as a suspended session saves it", {
    expect_identical(environment(loaded$.rs.serialization.fn), loaded)
 })
 
-test_that("the global environment is saved by R when rws is not in use", {
-   options(rstudio.rws.enabled = FALSE)
-   on.exit(options(rstudio.rws.enabled = NULL), add = TRUE)
-
+test_that("the global environment is saved by R when rws is not in use, or fails", {
    file <- tempfile()
-   on.exit(unlink(file), add = TRUE)
+   other <- tempfile()
+   on.exit(unlink(c(file, other)), add = TRUE)
 
    # R saves the workspace with sys.save.image(), which closes every open
    # connection first, those of the test run included. R looks the function
@@ -329,8 +366,18 @@ test_that("the global environment is saved by R when rws is not in use", {
    assign("sys.save.image", function(name) writeLines("saved by R", name), envir = globalenv())
    on.exit(rm(list = "sys.save.image", envir = globalenv()), add = TRUE)
 
-   .rs.saveGlobalEnvironment(file)
+   options(rstudio.rws.enabled = FALSE)
+   on.exit(options(rstudio.rws.enabled = NULL), add = TRUE)
+   expect_false(.rs.saveGlobalEnvironment(other, file))
    expect_identical(readLines(file), "saved by R")
+   expect_false(file.exists(other))
+
+   # as it is when rws fails
+   options(rstudio.rws.enabled = NULL)
+   unlink(file)
+   withFailingRws(expect_false(.rs.saveGlobalEnvironment(other, file)))
+   expect_identical(readLines(file), "saved by R")
+   expect_false(file.exists(other))
 })
 
 test_that("an attached environment is restored from what was saved of it", {

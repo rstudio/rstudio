@@ -13,6 +13,7 @@
  *
  */
 
+#include <r/RExec.hpp>
 #include <r/session/RSessionState.hpp>
 
 #include <ctime>
@@ -143,6 +144,37 @@ TEST_F(StateRestoreTest, EnvironmentIsSavedInOneFormat)
    EXPECT_TRUE(statePath_.completeChildPath("environment.rws").exists());
    EXPECT_FALSE(environment.exists());
    EXPECT_TRUE(state::setAsideSupersededEnvironment(statePath_).isEmpty());
+}
+
+TEST_F(StateRestoreTest, EnvironmentIsSavedByRWhenRwsFails)
+{
+   FilePath environment = statePath_.completeChildPath("environment");
+   FilePath rwsEnvironment = statePath_.completeChildPath("environment.rws");
+
+   // the workspace of an earlier suspend, which must not be the one restored
+   ASSERT_FALSE(writeStringToFile(rwsEnvironment, "older"));
+
+   ASSERT_FALSE(r::exec::executeString(R"EOF(
+      local({
+         env <- as.environment("tools:rstudio")
+         env$.rs.testCompress <- env$.rs.rws.compress
+         env$.rs.rws.compress <- function(...) "unknown"
+      })
+   )EOF"));
+
+   bool saved = state::saveMinimal(statePath_, "", "", true);
+
+   ASSERT_FALSE(r::exec::executeString(R"EOF(
+      local({
+         env <- as.environment("tools:rstudio")
+         env$.rs.rws.compress <- env$.rs.testCompress
+         rm(".rs.testCompress", envir = env)
+      })
+   )EOF"));
+
+   EXPECT_TRUE(saved);
+   EXPECT_TRUE(environment.exists());
+   EXPECT_FALSE(rwsEnvironment.exists());
 }
 
 TEST_F(StateRestoreTest, SupersededEnvironmentIsSetAside)

@@ -554,6 +554,52 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
       "balanced"
 })
 
+#' Write a File with rws
+#'
+#' @param filename The path of the file to write.
+#' @param call The call to the module that writes it, which is evaluated only if
+#'   rws is in use.
+#' @return `TRUE` if the file was written. `FALSE` if rws is not in use, or if
+#'   it failed, which is logged and leaves any file already there as it was. The
+#'   caller should then use R's own format, so that nothing is lost.
+.rs.addFunction("rws.write", function(filename, call)
+{
+   if (!.rs.rws.enabled())
+      return(FALSE)
+
+   tryCatch(
+      {
+         force(call)
+         TRUE
+      },
+      error = function(e)
+      {
+         fmt <- "rws could not write '%s', so R's own format is used instead: %s"
+         message <- sprintf(fmt, filename, conditionMessage(e))
+
+         # the R process of a script job has no log, but shows its warnings
+         if (exists(".rs.logWarningMessage"))
+            .rs.logWarningMessage("%s", message)
+         else
+            warning(message, call. = FALSE)
+
+         FALSE
+      }
+   )
+})
+
+#' Save an Environment with rws
+#'
+#' @inheritParams .rs.saveEnvironment
+#' @return `TRUE` if the file was written by rws. See `.rs.rws.write()`.
+.rs.addFunction("rws.saveEnvironment", function(env, filename, compress)
+{
+   .rs.rws.write(
+      filename,
+      .Call("rs_save_rws", env, path.expand(filename), compress, PACKAGE = "rstudio-rws")
+   )
+})
+
 #' Save an Environment
 #'
 #' Save every binding of an environment to a file that
@@ -564,11 +610,7 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 #' @param compress The mode that rws compresses with, if it is in use.
 .rs.addFunction("saveEnvironment", function(env, filename, compress = .rs.rws.compress())
 {
-   if (.rs.rws.enabled())
-   {
-      .Call("rs_save_rws", env, path.expand(filename), compress, PACKAGE = "rstudio-rws")
-   }
-   else
+   if (!.rs.rws.saveEnvironment(env, filename, compress))
    {
       # suppress warnings emitted here, as they are not actionable
       # by the user (and seem to be harmless)
@@ -602,19 +644,21 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 
 #' Save the Global Environment
 #'
-#' Save the workspace of a session that is being suspended.
+#' Save the workspace of a session that is being suspended, to one of two files:
+#' each format has a name of its own (see kRwsEnvironmentFile in RSearchPath.hpp).
 #'
-#' @param filename The path of the file to write.
-.rs.addFunction("saveGlobalEnvironment", function(filename)
+#' @param rwsFilename The path of the file to write with rws.
+#' @param filename The path of the file to write in R's own format, if rws is
+#'   not in use or fails.
+#' @return `TRUE` if the workspace was saved with rws.
+.rs.addFunction("saveGlobalEnvironment", function(rwsFilename, filename)
 {
-   # without rws, save as R itself saves the workspace when it quits
-   # (R_SaveGlobalEnvToFile)
-   if (.rs.rws.enabled())
-      .rs.saveEnvironment(globalenv(), filename, .rs.rws.compress("save.image.defaults"))
-   else
-      eval(call("sys.save.image", filename), envir = globalenv())
+   if (.rs.rws.saveEnvironment(globalenv(), rwsFilename, .rs.rws.compress("save.image.defaults")))
+      return(TRUE)
 
-   invisible(NULL)
+   # save as R itself saves the workspace when it quits (R_SaveGlobalEnvToFile)
+   eval(call("sys.save.image", filename), envir = globalenv())
+   FALSE
 })
 
 #' Load the Global Environment
@@ -653,20 +697,13 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 #' @param filename The path of the file to write.
 .rs.addFunction("saveObject", function(object, filename)
 {
-   if (.rs.rws.enabled())
-   {
-      .Call(
-         "rs_write_rws",
-         object,
-         path.expand(filename),
-         .rs.rws.compress(),
-         PACKAGE = "rstudio-rws"
-      )
-   }
-   else
-   {
+   written <- .rs.rws.write(
+      filename,
+      .Call("rs_write_rws", object, path.expand(filename), .rs.rws.compress(), PACKAGE = "rstudio-rws")
+   )
+
+   if (!written)
       saveRDS(object, file = filename)
-   }
 
    invisible(NULL)
 })

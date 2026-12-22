@@ -234,18 +234,19 @@ Error save(const FilePath& statePath)
 
 Error saveGlobalEnvironment(const FilePath& statePath)
 {
-   bool useRws = false;
-   Error error = RFunction(".rs.rws.enabled").call(&useRws);
-   if (error)
-      return error;
+   FilePath environmentFile = statePath.completePath(kEnvironmentFile);
+   FilePath rwsEnvironmentFile = statePath.completePath(kRwsEnvironmentFile);
 
-   FilePath environmentFile = statePath.completePath(useRws ? kRwsEnvironmentFile : kEnvironmentFile);
-   error = RFunction(".rs.saveGlobalEnvironment", environmentFile.getAbsolutePath()).call();
+   bool savedWithRws = false;
+   Error error = RFunction(".rs.saveGlobalEnvironment")
+         .addParam(rwsEnvironmentFile.getAbsolutePath())
+         .addParam(environmentFile.getAbsolutePath())
+         .call(&savedWithRws);
    if (error)
       return error;
 
    // not before the save has succeeded, as this is the last one that did
-   FilePath previousFile = statePath.completePath(useRws ? kEnvironmentFile : kRwsEnvironmentFile);
+   FilePath previousFile = savedWithRws ? environmentFile : rwsEnvironmentFile;
    return previousFile.removeIfExists();
 }
 
