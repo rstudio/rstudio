@@ -624,6 +624,27 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
    invisible (NULL)
 })
 
+#' Read a File with rws
+#'
+#' The installed package may be able to read files the embedded module
+#' cannot, including when the module did not load.
+#'
+#' @param call The call to the embedded reader.
+#' @param fallback The corresponding call to the rws package.
+.rs.addFunction("rws.read", function(call, fallback)
+{
+   tryCatch(
+      force(call),
+      error = function(e)
+      {
+         if (!requireNamespace("rws", quietly = TRUE))
+            stop(e)
+
+         force(fallback)
+      }
+   )
+})
+
 #' Load an Environment
 #'
 #' Load the bindings saved by `.rs.saveEnvironment()`, or by `save()`, which
@@ -635,7 +656,12 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 .rs.addFunction("loadEnvironment", function(filename, env)
 {
    if (.rs.rws.isRwsFile(filename))
-      loaded <- .Call("rs_load_rws", path.expand(filename), env, PACKAGE = "rstudio-rws")
+   {
+      loaded <- .rs.rws.read(
+         .Call("rs_load_rws", path.expand(filename), env, PACKAGE = "rstudio-rws"),
+         rws::rws_load(filename, env)
+      )
+   }
    else
       loaded <- load(filename, envir = env)
 
@@ -665,27 +691,10 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 #'
 #' Restore the workspace saved by `.rs.saveGlobalEnvironment()`.
 #'
-#' The session that saved it may have been one of a newer version of RStudio,
-#' whose rws writes something that ours can't read. The rws package might, if
-#' the user has installed a newer one.
-#'
 #' @param filename The path of the file to read.
 .rs.addFunction("loadGlobalEnvironment", function(filename)
 {
-   # rws assigns nothing until it has read the whole file, so there is nothing
-   # to undo before trying again
-   error <- tryCatch(
-      { .rs.loadEnvironment(filename, globalenv()); NULL },
-      error = identity
-   )
-
-   if (is.null(error))
-      return(invisible(NULL))
-
-   if (!.rs.rws.isRwsFile(filename) || !requireNamespace("rws", quietly = TRUE))
-      stop(error)
-
-   rws::rws_load(filename, globalenv())
+   .rs.loadEnvironment(filename, globalenv())
    invisible(NULL)
 })
 
@@ -718,7 +727,12 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 .rs.addFunction("readObject", function(filename)
 {
    if (.rs.rws.isRwsFile(filename))
-      .Call("rs_read_rws", path.expand(filename), PACKAGE = "rstudio-rws")
+   {
+      .rs.rws.read(
+         .Call("rs_read_rws", path.expand(filename), PACKAGE = "rstudio-rws"),
+         rws::rws_read(filename)
+      )
+   }
    else
       readRDS(filename)
 })
@@ -735,7 +749,22 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
       stop(gettextf("file '%s' not found", filename), domain = NA)
 
    .Internal(attach(NULL, pos, name))
-   .rs.loadEnvironment(filename, as.environment(pos))
+   attached <- as.environment(pos)
+   tryCatch(
+      .rs.loadEnvironment(filename, attached),
+      error = function(e)
+      {
+         # Loading packages can change the positions on the search path.
+         for (i in seq_along(search()))
+            if (identical(as.environment(i), attached))
+            {
+               detach(pos = i)
+               break
+            }
+
+         stop(e)
+      }
+   )
 
    invisible (NULL)
 })

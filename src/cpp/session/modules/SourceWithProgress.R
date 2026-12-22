@@ -28,7 +28,14 @@
                                    rwsModule = NULL)     # rws module to load, if using rws
 {
    if (!is.null(rwsModule))
-      .rs.rws.load(rwsModule)
+   {
+      # The parent may have loaded the module before an upgrade removed it.
+      # Base R files still work, and the package can read an rws import.
+      tryCatch(
+         .rs.rws.load(rwsModule),
+         error = function(e) message("Could not load the rws module: ", conditionMessage(e))
+      )
+   }
 
    # parse the script
    statements <- parse(file = script, keep.source = TRUE, encoding = encoding)

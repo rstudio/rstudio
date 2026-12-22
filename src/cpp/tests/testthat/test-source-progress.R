@@ -59,6 +59,22 @@ test_that("sections in source are emitted as status", {
    expect_equal("Compute", output[["section"]])
 })
 
+test_that("a missing job module does not prevent a base R import", {
+   file <- tempfile()
+   script <- tempfile(fileext = ".R")
+   on.exit(unlink(c(file, script)), add = TRUE)
+   on.exit(rm(".jobLegacyValue", envir = globalenv()), add = TRUE)
+
+   .jobLegacyValue <- 42
+   save(.jobLegacyValue, file = file)
+   writeLines("stopifnot(.jobLegacyValue == 42)", script)
+   expect_message(
+      .rs.sourceWithProgress(script, importRdata = file, rwsModule = tempfile()),
+      "Could not load the rws module"
+   )
+   expect_identical(globalenv()$.jobLegacyValue, 42)
+})
+
 test_that("a job can import a legacy workspace and export it with rws", {
    # create a new environment with a couple of values
    inputEnv <- new.env(parent = emptyenv())

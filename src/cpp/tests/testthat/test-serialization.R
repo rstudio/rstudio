@@ -281,7 +281,7 @@ saveNewerWorkspace <- function(env, file)
    writeBin(bytes, file)
 }
 
-test_that("a workspace our module can't read is loaded with the rws package", {
+test_that("the rws package can recover workspaces, attached environments and objects", {
    skip_if(isNamespaceLoaded("rws"))
 
    # a stand-in for a newer version of the package
@@ -293,9 +293,12 @@ test_that("a workspace our module can't read is loaded with the rws package", {
    on.exit(unlink(root, recursive = TRUE), add = TRUE)
 
    writeLines(c("Package: rws", "Version: 99.0.0"), file.path(package, "DESCRIPTION"))
-   writeLines("export(rws_load)", file.path(package, "NAMESPACE"))
+   writeLines("export(rws_load, rws_read)", file.path(package, "NAMESPACE"))
    writeLines(
-      "rws_load <- function(file, envir) assign('.rs.serialization.file', file, envir = envir)",
+      c(
+         "rws_load <- function(file, envir) assign('.rs.serialization.file', file, envir = envir)",
+         "rws_read <- function(file) list(recovered = file)"
+      ),
       file.path(package, "R", "rws.R")
    )
    install.packages(package, lib = library, repos = NULL, type = "source", quiet = TRUE)
@@ -314,6 +317,17 @@ test_that("a workspace our module can't read is loaded with the rws package", {
    .rs.loadGlobalEnvironment(file)
    on.exit(rm(list = ".rs.serialization.file", envir = globalenv()), add = TRUE)
    expect_identical(globalenv()$.rs.serialization.file, file)
+
+   name <- "rstudio:recovered"
+   .rs.attachDataFile(file, name)
+   on.exit(detach(name, character.only = TRUE), add = TRUE)
+   expect_identical(as.environment(name)$.rs.serialization.file, file)
+
+   .rs.saveObject(42, file)
+   bytes <- readBin(file, what = "raw", n = file.size(file))
+   bytes[[10L]] <- as.raw(0xff)
+   writeBin(bytes, file)
+   expect_identical(.rs.readObject(file), list(recovered = file))
 })
 
 test_that("without the rws package, a workspace our module can't read is an error", {
@@ -332,6 +346,9 @@ test_that("without the rws package, a workspace our module can't read is an erro
    # rws's own, which says what is wrong with the file
    expected <- tryCatch(.rs.loadEnvironment(file, new.env()), error = conditionMessage)
    expect_error(.rs.loadGlobalEnvironment(file), expected, fixed = TRUE)
+   name <- "rstudio:unreadable"
+   expect_error(.rs.attachDataFile(file, name), expected, fixed = TRUE)
+   expect_false(name %in% search())
 })
 
 test_that("the global environment is saved as a suspended session saves it", {
