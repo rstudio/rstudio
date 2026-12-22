@@ -32,13 +32,14 @@ if [ -e "gwt-${GWT_VERSION}" ]; then
 fi
 
 download "https://rstudio-buildtools.s3.us-east-1.amazonaws.com/gwt/gwt-${GWT_VERSION}.tar.gz"
-extract "gwt-${GWT_VERSION}.tar.gz"
-rm "gwt-${GWT_VERSION}.tar.gz"
 
 # The marker names the build that is installed, which src/gwt/build.xml checks
-# against GWT_VERSION. The markers of builds this one replaced would say they
-# are installed too, and going back to one of them would install nothing.
-find . -maxdepth 1 -type f -name 'gwt-*' -delete
+# against GWT_VERSION. The markers of builds this one replaces would say they
+# are installed too, and going back to one of them would install nothing. Remove
+# them before extracting, so that none vouches for a partly replaced SDK.
+find . -maxdepth 1 -type f -name 'gwt-*' ! -name "gwt-${GWT_VERSION}.tar.gz" -delete
+extract "gwt-${GWT_VERSION}.tar.gz"
+rm "gwt-${GWT_VERSION}.tar.gz"
 touch "gwt-${GWT_VERSION}"
 yay "GWT ${GWT_VERSION} installed to $(pwd)"
 cd ..
