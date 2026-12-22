@@ -245,17 +245,17 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
     // full rule states.
     rules["#comment"] = [
       {
+        token   : "comment.sectionhead",
+        regex   : "#+(?!').*(?:[" + reSectionDelimChars + "]{4,})\\s*$",
+        next    : "start",
+        unicode : true
+      },
+      {
         // A shebang names a program and its arguments: not prose, and not
         // somewhere to write Markdown delimiters.
         token : "comment",
         regex : "^#!.*$",
         next  : "start"
-      },
-      {
-        token   : "comment.sectionhead",
-        regex   : "#+(?!').*(?:[" + reSectionDelimChars + "]{4,})\\s*$",
-        next    : "start",
-        unicode : true
       },
       {
         // Begin Roxygen with todo

@@ -38,17 +38,19 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
   var CLOSE = 2;
 
   var reSpace = /\s/;
-  var reWord = new RegExp("[\\p{L}\\p{N}]", "u");
+  // a combining mark is part of the letter before it
+  var word = "[\\p{L}\\p{N}\\p{M}]";
+  var reWord = new RegExp(word, "u");
 
   // a name written with underscores at its ends: words joined by underscores
   // ('_R_CHECK_FORCE_SUGGESTS_', '__my_var__'), or the stem of a file's name
-  // ('__init__.py', '__my-module__.py'). '__main__' by itself can't be told
-  // from bold text, and is bold.
+  // ('__init__.py', '__my_module-v2__.py'). '__main__' by itself can't be
+  // told from bold text, and is bold.
   var reName = new RegExp(
     "_+(?:" +
-      "[\\p{L}\\p{N}]+(?:_+[\\p{L}\\p{N}]+)+_+(?![\\p{L}\\p{N}_])" +
+      word + "+(?:_+" + word + "+)+_+(?!" + word + "|_)" +
       "|" +
-      "[^\\s_*`]+_+(?=\\.[\\p{L}\\p{N}])" +
+      "[^\\s*`]*[^\\s_*`]_+(?=\\." + word + ")" +
     ")",
     "uy"
   );

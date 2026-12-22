@@ -368,7 +368,7 @@
     '# _R_CHECK_FORCE_SUGGESTS_=false and _R_CHECK_LENGTH_1_CONDITION_',
     '# __my_var__ and __init__.py',
     '# __init__.py and pkg.__version__',
-    '# __my-module__.py',
+    '# __my-module__.py and __my_module-v2__.py',
     '# unclosed **bold and *italic',
     '# **** and ** ** and * and _',
     '# ** spaced ** and * spaced *'
@@ -390,6 +390,14 @@
     ['# **set _R_CHECK_FORCE_SUGGESTS_**'],
     0,
     "comment.md_hash:# | comment:  | comment.md_marker:** | comment.md_bold:set _R_CHECK_FORCE_SUGGESTS_ | comment.md_marker:**"
+  );
+
+  checkTokens(
+    "comment: a section that starts like a shebang",
+    RHighlightRules,
+    ['#! Important ----'],
+    0,
+    "comment.sectionhead:#! Important ----"
   );
 
   checkTokens(
@@ -561,6 +569,9 @@
   checkToggle("bold", "# **foo[/bar]**/", "# **foo[/bar]**/");
   checkToggle("bold", "# **[foo]**/ int n = 1;", "# **[foo]**/ int n = 1;");
   checkToggle("italic", "# *[note]*/", "# *[note]*/");
+
+  // a word is taken whole, with the combining marks of its letters
+  checkToggle("bold", "# [ca]fe\u0301 au lait", "# **[cafe\u0301]** au lait");
 
   // a span can end right after a name
   checkToggle("bold", "# [set _R_CHECK_FORCE_SUGGESTS_]", "# **[set _R_CHECK_FORCE_SUGGESTS_]**");
