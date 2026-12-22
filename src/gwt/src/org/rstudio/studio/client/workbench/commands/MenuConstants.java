@@ -88,9 +88,9 @@ public interface MenuConstants extends Constants {
     @DefaultStringValue("Set _Working Directory") // $NON-NLS-1$
     String main$_Session$Set_Working_DirectoryLabel();
     
-    // main$_Session$Console_Language
-    @DefaultStringValue("Console _Language") // $NON-NLS-1$
-    String main$_Session$Console_LanguageLabel();
+    // main$_Session$Console_Lan_guage
+    @DefaultStringValue("Console Lan_guage") // $NON-NLS-1$
+    String main$_Session$Console_Lan_guageLabel();
     
     // main$_Build
     @DefaultStringValue("_Build") // $NON-NLS-1$

@@ -18,6 +18,7 @@ import org.rstudio.core.client.Debug;
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.HandlerRegistrations;
 import org.rstudio.core.client.StringUtil;
+import org.rstudio.core.client.command.AppCommand;
 import org.rstudio.core.client.widget.ToolbarButton;
 import org.rstudio.core.client.widget.ToolbarMenuButton;
 import org.rstudio.core.client.widget.ToolbarPopupMenu;
@@ -56,19 +57,34 @@ public class ConsoleInterpreterVersion
               ConsoleRestartRCompletedEvent.Handler
 
 {
-   // Opens on the current language
+   // Lists the languages available now (Julia's preference can change), and
+   // opens on the current one
    private static class LanguageMenu extends ToolbarPopupMenu
    {
+      @Override
+      public void getDynamicPopupMenu(DynamicPopupMenuCallback callback)
+      {
+         clearItems();
+         Commands commands = RStudioGinjector.INSTANCE.getCommands();
+         addLanguage(commands.consoleActivateR());
+         addLanguage(commands.consoleActivatePython());
+         addLanguage(commands.consoleActivateJulia());
+         callback.onPopupMenu(this);
+      }
+
+      private void addLanguage(AppCommand command)
+      {
+         if (command.isVisible())
+            addItem(command.createMenuItem(false));
+      }
+
       @Override
       public void focus()
       {
          for (MenuItem item : getMenuItems())
          {
-            if (item.isVisible() &&
-                StringUtil.equals(item.getElement().getAttribute("aria-checked"), "true"))
-            {
+            if (StringUtil.equals(item.getElement().getAttribute("aria-checked"), "true"))
                selectItem(item);
-            }
          }
          super.focus();
       }
@@ -76,12 +92,10 @@ public class ConsoleInterpreterVersion
 
    @Inject
    private void initialize(Session session,
-                           Commands commands,
                            EventBus events,
                            ApplicationServerOperations server)
    {
       session_ = session;
-      commands_ = commands;
       events_ = events;
       server_ = server;
    }
@@ -110,11 +124,6 @@ public class ConsoleInterpreterVersion
       logo_ = Document.get().createSpanElement();
       leftImageCell_.removeAllChildren();
       leftImageCell_.appendChild(logo_);
-
-      ToolbarPopupMenu menu = getMenu();
-      menu.addItem(commands_.consoleActivateR().createMenuItem(false));
-      menu.addItem(commands_.consoleActivatePython().createMenuItem(false));
-      menu.addItem(commands_.consoleActivateJulia().createMenuItem(false));
 
       session_.withSessionInfo(info ->
       {
@@ -179,6 +188,9 @@ public class ConsoleInterpreterVersion
    private void showLogo(String languageClass, String elementId)
    {
       logo_.setClassName(RES.styles().icon() + " " + languageClass);
+
+      // Its own current id would count as taken, and get a numbered suffix
+      logo_.setId("");
       ElementIds.assignElementId(logo_, elementId + idSuffix_);
    }
 
@@ -270,7 +282,6 @@ public class ConsoleInterpreterVersion
 
    // Injected ----
    private Session session_;
-   private Commands commands_;
    private EventBus events_;
    private ApplicationServerOperations server_;
    

@@ -37,6 +37,7 @@ import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 import org.rstudio.studio.client.workbench.views.console.ConsoleConstants;
 import org.rstudio.studio.client.workbench.views.console.events.ConsoleInputEvent;
 import org.rstudio.studio.client.workbench.views.console.events.ConsolePromptEvent;
+import org.rstudio.studio.client.workbench.views.console.events.ConsoleRestartRCompletedEvent;
 import org.rstudio.studio.client.workbench.views.console.model.ConsoleServerOperations;
 
 import com.google.gwt.core.client.GWT;
@@ -50,6 +51,7 @@ public class ConsoleLanguageTracker
                  ConsolePromptEvent.Handler,
                  ConsoleInputEvent.Handler,
                  RestartStatusEvent.Handler,
+                 ConsoleRestartRCompletedEvent.Handler,
                  ReticulateEvent.Handler,
                  JuliaEvent.Handler
 {
@@ -91,6 +93,7 @@ public class ConsoleLanguageTracker
       events_.addHandler(ConsolePromptEvent.TYPE, this);
       events_.addHandler(ConsoleInputEvent.TYPE, this);
       events_.addHandler(RestartStatusEvent.TYPE, this);
+      events_.addHandler(ConsoleRestartRCompletedEvent.TYPE, this);
       events_.addHandler(ReticulateEvent.TYPE, this);
       events_.addHandler(JuliaEvent.TYPE, this);
       
@@ -330,8 +333,15 @@ public class ConsoleLanguageTracker
       if (event.getStatus() == RestartStatusEvent.RESTART_COMPLETED)
       {
          setLanguage(LANGUAGE_R);
-         setActiveLanguage(LANGUAGE_R);
       }
+   }
+
+   // Unlike RESTART_COMPLETED, this doesn't follow a restart that failed and
+   // left the REPL running; the console's header uses it too.
+   @Override
+   public void onRestartRCompleted(ConsoleRestartRCompletedEvent event)
+   {
+      setActiveLanguage(LANGUAGE_R);
    }
 
    @Override

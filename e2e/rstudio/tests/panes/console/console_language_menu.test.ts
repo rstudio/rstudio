@@ -49,11 +49,15 @@ test.describe('Console language menu (#19846)', () => {
     });
   }
 
-  test('the Session menu lists the console languages', async ({ rstudioPage: page }) => {
+  // Desktop's main menu is native, out of Playwright's reach.
+  test('the Session menu lists the console languages', { tag: '@server_only' }, async ({
+    rstudioPage: page,
+  }) => {
     await page.getByRole('menuitem', { name: 'Session', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Console Language' }).hover();
     await expect(radio(page, 'R')).toHaveAttribute('aria-checked', 'true');
     await expect(radio(page, 'Python')).toHaveAttribute('aria-checked', 'false');
+    await expect(radio(page, 'Julia')).toHaveAttribute('aria-checked', 'false');
 
     // Choosing the current language leaves it checked and goes to the Console.
     await radio(page, 'R').click();
@@ -79,6 +83,12 @@ test.describe('Console language menu (#19846)', () => {
       await expectLanguage(page, 'Python', /^Python \d/);
       await expect(page.locator('#rstudio_console_input .ace_text-input')).toBeFocused();
 
+      await languageButton(page).focus();
+      await page.keyboard.press('Enter');
+      await expect(radio(page, 'Python')).toHaveAttribute('aria-checked', 'true');
+      await expect(radio(page, 'Python')).toHaveClass(/gwt-MenuItem-selected/);
+      await page.keyboard.press('Escape');
+
       // The REPL outlives a reload, which used to put "R" back in the header.
       await page.reload();
       await page.waitForFunction(() => window.rstudio?.ready === true, null, {
@@ -90,6 +100,7 @@ test.describe('Console language menu (#19846)', () => {
       // A restart ends it, which the header used without tabs used to miss.
       await restartSessionWithSentinel(page);
       await expectLanguage(page, 'R', /^R \d/);
+      await expect(page.locator('#rstudio_console_interpreter_r_logo_tabbed')).toBeVisible();
     } finally {
       if (!(await isCommandChecked(page, 'consoleActivateR')))
         await executeCommand(page, 'consoleActivateR');
