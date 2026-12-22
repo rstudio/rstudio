@@ -134,17 +134,25 @@ public class ToolbarMenuButton extends ToolbarButton
             setFocus(true);
       });
       // Down Arrow opens the menu too (APG menu button). Like Enter, it also
-      // clicks the button, which is when some fill their menu.
+      // clicks the button, which is when some fill their menu. Pressed again
+      // while the menu loads its items, to move into it, it must not ask for
+      // the menu twice.
       addKeyDownHandler(event ->
       {
          if (event.isDownArrow() && !event.isAnyModifierKeyDown() && !menuShowing_)
          {
             event.preventDefault();
             event.stopPropagation();
-            openMenu(true);
-            click();
+            if (!menuLoading_)
+            {
+               menuClick();
+               click();
+            }
          }
       });
+      // A menu whose items fail to load never says so; let Down Arrow try
+      // again once focus has been elsewhere.
+      addBlurHandler(event -> menuLoading_ = false);
       addKeyPressHandler(event ->
       {
          char charCode = event.getCharCode();
@@ -159,23 +167,13 @@ public class ToolbarMenuButton extends ToolbarButton
 
    private void menuClick()
    {
-      openMenu(false);
-   }
-
-   // Opens the menu. If it is showing by the time its items are ready, closes
-   // it instead, unless keepOpen: Down Arrow may be pressed again while a menu
-   // is still loading, to move into it.
-   private void openMenu(boolean keepOpen)
-   {
       // Some menus are rebuilt on every invocation. Ask the menu for
       // the most up-to-date version before proceeding.
+      menuLoading_ = true;
       menu_.getDynamicPopupMenu(menu ->
       {
-         if (menuShowing_ && keepOpen)
-         {
-            return;
-         }
-         else if (menuShowing_)
+         menuLoading_ = false;
+         if (menuShowing_)
          {
             removeStyleName(styles_.toolbarButtonPushed());
             menu.hide();
@@ -231,6 +229,7 @@ public class ToolbarMenuButton extends ToolbarButton
    private ToolbarPopupMenu menu_;
    private boolean rightAlignMenu_;
    private boolean menuShowing_;
+   private boolean menuLoading_;
 
    // Drawn in the text colour, so that it follows the theme
    private static final String CHEVRON_DOWN =

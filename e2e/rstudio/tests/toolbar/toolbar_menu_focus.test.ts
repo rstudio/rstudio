@@ -151,14 +151,16 @@ test.describe('Toolbar menu button focus (#19634)', () => {
       await button.focus();
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
-      await expect.poll(() => requests).toBe(2);
+      await expect.poll(() => requests).toBeGreaterThan(0);
       release();
 
       const item = page.getByRole('menuitemradio', { name: 'Global Environment', exact: true });
       await expect(item).toBeVisible();
       await expectHoldsFor(RESTORE_WINDOW_MS, async () => {
         await expect(item).toBeVisible();
+        await expect(page.locator('.gwt-MenuItem-selected')).toHaveCount(1);
       });
+      expect(requests, 'the second press must not load the menu again').toBe(1);
     } finally {
       release();
       await page.unrouteAll({ behavior: 'ignoreErrors' });
