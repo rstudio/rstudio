@@ -6,6 +6,7 @@ import { declareStates, scanA11y, violationSummary } from '@utils/a11y';
 import { withPlotsInsteadOfFiles } from '@utils/a11y-tabs';
 import { executeCommand, isCommandChecked } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
+import { waitForRpcResponse } from '@utils/rpc';
 
 type View = 'List' | 'Grid';
 /** The set_client_state parameters: temporary, persistent and project-persistent values, by group. */
@@ -61,18 +62,16 @@ const OBJECTS: ReadonlyArray<readonly [name: string, expression: string]> = [
 /** Run `change` and wait for the save of the client state it changes, which outlives the session. */
 async function changeSavedState(
   page: Page,
-  label: string,
   isSaved: (state: ClientState) => boolean,
   change: () => Promise<void>,
 ): Promise<void> {
-  const [save] = await Promise.all([
-    page.waitForRequest((r) => r.url().includes('set_client_state')
-      && isSaved(r.postDataJSON()?.params ?? []), { timeout: STATE_SAVE_TIMEOUT }),
+  await Promise.all([
+    waitForRpcResponse(page, 'set_client_state', {
+      timeout: STATE_SAVE_TIMEOUT,
+      request: (r) => isSaved(r.postDataJSON()?.params ?? []),
+    }),
     change(),
   ]);
-  const response = await save.response();
-  // A rejected RPC still answers HTTP 200, with an error member.
-  expect(await response?.text(), `saving ${label}`).not.toContain('"error"');
 }
 
 /** Wait for the pane to have drawn `view`, which it does after the View button is relabeled. */
@@ -85,7 +84,7 @@ async function expectView(env: EnvironmentPane, view: View): Promise<void> {
 
 /** Switch to the other view, `view`. */
 async function switchView(page: Page, env: EnvironmentPane, view: View): Promise<void> {
-  await changeSavedState(page, `the ${view} view`,
+  await changeSavedState(page,
     (state) => state[1]?.['environment-grid']?.objectDisplayType === DISPLAY_TYPE[view],
     async () => {
       await env.viewMenu.click({ timeout: TIMEOUTS.action });
@@ -97,7 +96,7 @@ async function switchView(page: Page, env: EnvironmentPane, view: View): Promise
 /** Zoom the Environment pane to fill the window, or show all panes again. */
 async function setZoomed(page: Page, zoomed: boolean): Promise<void> {
   const maximizedTab = zoomed ? 'Environment' : undefined;
-  await changeSavedState(page, zoomed ? 'the zoomed pane' : 'the unzoomed pane',
+  await changeSavedState(page,
     (state) => {
       const zoom = state[2]?.['workbench-pane']?.TabZoom as { MaximizedTab?: string } | undefined;
       return zoom !== undefined && zoom.MaximizedTab === maximizedTab;
@@ -171,8 +170,8 @@ test('environment pane has no accessibility violations', { tag: ['@a11y', '@serv
     };
 
     await withPlotsInsteadOfFiles(page, async () => {
-      // Outside the try, so that objects this test didn't create fail it
-      // rather than being removed.
+      // Outside the try, so that objects already listed fail the test rather
+      // than being removed.
       await expectView(env, 'List');
       await expectEmpty(env);
       try {
