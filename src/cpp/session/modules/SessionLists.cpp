@@ -189,11 +189,8 @@ Error syncLegacyProjectMru()
    return Success();
 }
 
-// Convert the entries of the on-disk project_name_mru file to their stored form
-// (see detail::storedProjectMruEntry), and drop the duplicates that resulted
-// from the same project being recorded under both aliased and absolute
-// representations (see rstudio/rstudio#17225). New additions are stored in the
-// same form by storedProjectMruEntry on the RPC path.
+// Convert the on-disk project_name_mru file, which another version of RStudio may
+// have written, to the form that the RPC handlers below store and look up.
 Error normalizeProjectMru()
 {
    FilePath mruPath = listPath(kProjectNameMru);
@@ -206,29 +203,9 @@ Error normalizeProjectMru()
    if (error)
       return error;
 
-   std::list<std::string> normalized;
-   std::set<std::string> seenPaths;
-   bool changed = false;
-   for (const std::string& entry : entries)
-   {
-      std::string stored = storedProjectMruEntry(entry);
-      if (stored != entry)
-         changed = true;
-
-      // Dedupe by the stored path; storedProjectMruEntry gives aliased,
-      // absolute and differently separated forms of a path the same
-      // spelling, so a string match here collapses the duplicates that
-      // motivated this pass.
-      std::string path = detail::splitProjectMruEntry(stored).first;
-      if (!seenPaths.insert(path).second)
-      {
-         changed = true;
-         continue;
-      }
-      normalized.push_back(stored);
-   }
-
-   if (!changed)
+   std::list<std::string> normalized =
+      detail::storedProjectMruEntries(entries, module_context::userHomePath());
+   if (normalized == entries)
       return Success();
 
    LOG_INFO_MESSAGE("Normalizing project MRU list");
@@ -339,10 +316,7 @@ Error listSetContents(const json::JsonRpcRequest& request,
    if (error)
       return error;
 
-   bool isProjectMru = (name == kProjectNameMru);
-
    std::list<std::string> list;
-   std::set<std::string> seenPaths;
    for (const json::Value& val : jsonList)
    {
       if (!json::isType<std::string>(val))
@@ -351,20 +325,11 @@ Error listSetContents(const json::JsonRpcRequest& request,
          continue;
       }
 
-      std::string entry = val.getString();
-      if (isProjectMru)
-      {
-         // canonicalize, then drop any later entries that resolve to the
-         // same project path -- mirrors the dedup pass in normalizeProjectMru
-         // so callers can't reintroduce the duplicates from #17225 through
-         // this RPC path
-         entry = storedProjectMruEntry(entry);
-         std::string path = detail::splitProjectMruEntry(entry).first;
-         if (!seenPaths.insert(path).second)
-            continue;
-      }
-      list.push_back(entry);
+      list.push_back(val.getString());
    }
+
+   if (name == kProjectNameMru)
+      list = detail::storedProjectMruEntries(list, module_context::userHomePath());
 
    return writeCollectionToFile<std::list<std::string> >(listPath(name), list, stringifyString);
 }
@@ -550,6 +515,20 @@ std::string storedProjectMruEntry(const std::string& entry,
 #else
    return aliasProjectMruEntry(canonical, homePath);
 #endif
+}
+
+std::list<std::string> storedProjectMruEntries(const std::list<std::string>& entries,
+                                               const FilePath& homePath)
+{
+   std::list<std::string> stored;
+   std::set<std::string> seenPaths;
+   for (const std::string& entry : entries)
+   {
+      std::string storedEntry = storedProjectMruEntry(entry, homePath);
+      if (seenPaths.insert(splitProjectMruEntry(storedEntry).first).second)
+         stored.push_back(storedEntry);
+   }
+   return stored;
 }
 
 std::string aliasProjectMruEntry(const std::string& entry,

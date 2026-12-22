@@ -16,6 +16,7 @@
 #ifndef SESSION_LISTS_HPP
 #define SESSION_LISTS_HPP
 
+#include <list>
 #include <string>
 #include <utility>
 
@@ -72,6 +73,12 @@ std::string canonicalizeProjectMruEntry(const std::string& entry,
 // share a list, and have to agree on the spelling of its entries.
 std::string storedProjectMruEntry(const std::string& entry,
                                   const core::FilePath& homePath);
+
+// Convert entries to their stored form, keeping only the first entry for each
+// project path, so that a project recorded under more than one spelling is
+// listed once (see rstudio/rstudio#17225).
+std::list<std::string> storedProjectMruEntries(const std::list<std::string>& entries,
+                                               const core::FilePath& homePath);
 
 // Alias the path portion of a project_name_mru entry against the given
 // home path. Paths within the home directory are rewritten to ~ form;

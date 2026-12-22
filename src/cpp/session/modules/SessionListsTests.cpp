@@ -15,6 +15,7 @@
 
 #include <gtest/gtest.h>
 
+#include <list>
 #include <string>
 #include <vector>
 
@@ -250,6 +251,32 @@ TEST(SessionListsTest, Stored_PathsOutsideHomeAreAbsolute)
    const std::string outside = "/opt/projects/foo/foo.Rproj";
 #endif
    EXPECT_EQ(outside, detail::storedProjectMruEntry(outside, fakeHome()));
+}
+
+TEST(SessionListsTest, StoredEntries_ListsEachProjectOnce)
+{
+   FilePath home = fakeHome();
+   std::string absoluteFoo = home.getAbsolutePath() + "/foo/foo.Rproj";
+   std::string absoluteBar = home.getAbsolutePath() + "/bar/bar.Rproj";
+#ifdef _WIN32
+   const std::string storedFoo = absoluteFoo;
+   const std::string storedBar = absoluteBar;
+#else
+   const std::string storedFoo = "~/foo/foo.Rproj";
+   const std::string storedBar = "~/bar/bar.Rproj";
+#endif
+
+   std::list<std::string> entries = {
+      withName(absoluteFoo, "First"),
+      "~/bar/bar.Rproj",
+      withName("~/foo/foo.Rproj", "Second"),
+      absoluteBar,
+   };
+   std::list<std::string> expected = {withName(storedFoo, "First"), storedBar};
+   EXPECT_EQ(expected, detail::storedProjectMruEntries(entries, home));
+
+   // converting a stored list changes nothing, so it's only rewritten once
+   EXPECT_EQ(expected, detail::storedProjectMruEntries(expected, home));
 }
 
 } // anonymous namespace
