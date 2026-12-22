@@ -40,9 +40,14 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
   var reSpace = /\s/;
   var reWord = new RegExp("[\\p{L}\\p{N}]", "u");
 
-  // words joined by underscores: between '_' delimiters this is a name
-  // ('_R_CHECK_FORCE_SUGGESTS_', '__my_var__'), not emphasized text
-  var reSnakeCase = new RegExp("^[\\p{L}\\p{N}]+(?:_+[\\p{L}\\p{N}]+)+$", "u");
+  // a name written with underscores at its ends: words joined by underscores
+  // ('_R_CHECK_FORCE_SUGGESTS_', '__my_var__'), or one word and then a file
+  // extension ('__init__.py'). '__main__' by itself can't be told from bold
+  // text, and is bold.
+  var reName = new RegExp(
+    "_+[\\p{L}\\p{N}]+(?:(?:_+[\\p{L}\\p{N}]+)+_+(?![\\p{L}\\p{N}])|_+(?=\\.[\\p{L}\\p{N}]))",
+    "uy"
+  );
 
   // what may come before an opening delimiter (besides whitespace, or
   // another opening delimiter), and what may come after one (besides a word
@@ -92,13 +97,6 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
         var opener = openers[index];
         if (opener.ch !== text[start])
           continue;
-
-        // the end of a name: the '_' at its start didn't open anything
-        if (opener.ch === "_" && reSnakeCase.test(text.substring(opener.end, start)))
-        {
-          openers.length = index;
-          return length - remaining;
-        }
 
         if (opener.end - opener.start === remaining ||
             opener.end - opener.start === 3 ||
@@ -173,6 +171,18 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
         continue;
       }
 
+      // a name is text, all of it: none of its underscores is a delimiter
+      if (ch === "_" && !isWord(text[index - 1]))
+      {
+        reName.lastIndex = index;
+        var name = reName.exec(text);
+        if (name != null)
+        {
+          index += name[0].length;
+          continue;
+        }
+      }
+
       var end = index + 1;
       while (text[end] === ch)
         end++;
@@ -221,16 +231,12 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
           (prev == null || isSpace(prev) || beforeOpen.indexOf(prev) !== -1 || afterRole === OPEN) &&
           (isWord(next) || isDelimiter(next) || (next != null && afterOpen.indexOf(next) !== -1));
 
-        // '__init__.py' is a file's name, not bold text and then '.py'
-        var inName = ch === "_" && next === "." && isWord(text[end + 1]);
-
         var canClose =
           prev != null &&
           !isSpace(prev) &&
           beforeOpen.indexOf(prev) === -1 &&
           (!isDelimiter(prev) || afterRole === CLOSE) &&
-          !isWord(next) &&
-          !inName;
+          !isWord(next);
 
         if (canClose && closeRun(text, index, length, openers, spans) > 0)
         {
