@@ -573,6 +573,9 @@
   // a word is taken whole, with the combining marks of its letters
   checkToggle("bold", "# [ca]fe\u0301 au lait", "# **[cafe\u0301]** au lait");
 
+  // a name doesn't reach across a '/'
+  checkToggle("bold", "# [path]/__init__.py", "# __[path]__/__init__.py");
+
   // a span can end right after a name
   checkToggle("bold", "# [set _R_CHECK_FORCE_SUGGESTS_]", "# **[set _R_CHECK_FORCE_SUGGESTS_]**");
 
@@ -730,6 +733,16 @@
     false,
     ['# [Section] ----']
   );
+
+  editor.setReadOnly(true);
+  checkToggleSelection(
+    "selection: text in a comment the editor only shows",
+    "bold",
+    ['x <- 1 # some [bold] text'],
+    false,
+    ['x <- 1 # some [bold] text']
+  );
+  editor.setReadOnly(false);
 
   checkToggleSelection(
     "selection: text in a shebang",

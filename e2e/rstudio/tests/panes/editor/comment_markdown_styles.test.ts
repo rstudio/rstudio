@@ -217,14 +217,31 @@ test.describe('Markdown styles in R comments', () => {
   // command. Its shortcut is Ctrl+Alt+K on Windows and Linux; on macOS, the
   // one it would have is Source a File's, so it is run by name here.
   test('the commands are disabled by the editor\'s own Find All', async ({ rstudioPage: page }) => {
-    const initial = 'x <- 1 # same words\ny <- 2 # same words';
+    const initial = 'x <- 1 # same words\ny <- 2 # same words\nz <- 3 # same words';
     await editor.setValue(initial);
     await expect.poll(() => editor.getValue()).toBe(initial);
 
     await select(page, editor, 'same words');
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
 
-    await page.evaluate(() => (window as any).rstudio.documents.activeEditor().execCommand('findAll'));
+    // The matches are selected one after another. Whatever follows the
+    // selection is told of the change once they all are.
+    const selected = await page.evaluate(async () => {
+      const ace = (window as any).rstudio.documents.activeEditor();
+      const counts: number[] = [];
+      const record = () => counts.push(ace.selection.rangeCount);
+
+      ace.on('changeSelection', record);
+      ace.execCommand('findAll');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      ace.off('changeSelection', record);
+
+      return counts;
+    });
+
+    expect(selected.length).toBeGreaterThan(0);
+    expect(selected[selected.length - 1]).toBe(3);
+
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
   });

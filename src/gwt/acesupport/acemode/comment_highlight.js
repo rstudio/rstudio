@@ -50,7 +50,7 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
     "_+(?:" +
       word + "+(?:_+" + word + "+)+_+(?!" + word + "|_)" +
       "|" +
-      "[^\\s*`]*[^\\s_*`]_+(?=\\." + word + ")" +
+      "[^\\s*`/]*[^\\s_*`/]_+(?=\\." + word + ")" +
     ")",
     "uy"
   );

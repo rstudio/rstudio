@@ -37,8 +37,16 @@ require("ace/multi_select");
       var entering = !this.inMultiSelectMode;
       $onMultiSelect.call(this, e);
 
-      if (entering)
-         this._emit("changeSelection");
+      if (!entering)
+         return;
+
+      // This runs as the second range is added, and whoever is adding them
+      // may have more to add: listeners are told once that is done, so that
+      // they find the whole selection.
+      var editor = this;
+      Promise.resolve().then(function() {
+         editor._emit("changeSelection");
+      });
    };
 
 }).call(Editor.prototype);
