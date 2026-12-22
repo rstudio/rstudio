@@ -79,10 +79,13 @@ struct WriteCall
 SEXP writeFile(void* data)
 {
    WriteCall* call = static_cast<WriteCall*>(data);
+   // A resumed session or a job can load a package to find its unwrap
+   // method. A registration made at the console would be lost.
+   const unsigned flags = RWS_PACKAGE_WRAPPERS_ONLY;
    if (call->workspace)
-      rws_save_ex(call->object, call->path, &call->options, 0, &call->committed);
+      rws_save_ex(call->object, call->path, &call->options, flags, &call->committed);
    else
-      rws_write_ex(call->object, call->path, &call->options, 0, &call->committed);
+      rws_write_ex(call->object, call->path, &call->options, flags, &call->committed);
 
    return R_NilValue;
 }

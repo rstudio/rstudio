@@ -565,3 +565,38 @@ test_that("a workspace of objects of many kinds comes back as R's serialization 
    expect_identical(loaded$account$balance, 10)
    expect_identical(environment(formula(loaded$fit)), loaded)
 })
+
+test_that("a wrapper registered outside a package falls back only when needed", {
+   skip_if_not_installed("rws", minimum_version = "0.2.0")
+
+   file <- tempfile()
+   on.exit(unlink(file), add = TRUE)
+   calls <- 0L
+   wrap <- function(x)
+   {
+      calls <<- calls + 1L
+      unclass(x)
+   }
+   rws::rws_register_wrapper("rstudio_local", wrap, identity)
+   on.exit(rws::rws_unregister_wrapper("rstudio_local"), add = TRUE)
+
+   env <- new.env(parent = baseenv())
+   env$plain <- 42
+   .rs.saveEnvironment(env, file)
+   expect_true(.rs.rws.isRwsFile(file))
+
+   env$nested <- list(structure(1:3, class = "rstudio_local"))
+   logged <- withRwsLog(.rs.saveEnvironment(env, file))
+   expect_match(logged, "rstudio_local.*outside a package")
+   expect_false(.rs.rws.isRwsFile(file))
+   loaded <- new.env(parent = baseenv())
+   .rs.loadEnvironment(file, loaded)
+   expect_identical(loaded$plain, env$plain)
+   expect_identical(loaded$nested, env$nested)
+
+   logged <- withRwsLog(.rs.saveObject(env$nested, file))
+   expect_match(logged, "rstudio_local.*outside a package")
+   expect_false(.rs.rws.isRwsFile(file))
+   expect_identical(.rs.readObject(file), env$nested)
+   expect_identical(calls, 0L)
+})

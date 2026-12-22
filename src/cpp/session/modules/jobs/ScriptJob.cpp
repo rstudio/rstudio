@@ -299,13 +299,18 @@ void ScriptJob::onCompleted(int exitStatus)
    if (!spec_.exportEnv().empty() && export_.exists())
    {
       setJobStatus(job_, "Loading results");
+      std::string diagnostic;
       error = r::exec::RFunction(".rs.loadJobResults")
             .addParam(export_.getAbsolutePath())
             .addParam(spec_.exportEnv())
-            .call();
+            .call(&diagnostic);
       if (error)
+         diagnostic = "Error loading results: " + error.getSummary();
+
+      if (!diagnostic.empty())
       {
-         job_->addOutput("Error loading results: " + error.getSummary() + "\n", true);
+         job_->addOutput(diagnostic + "\n", true);
+         completed_ = false;
       }
       else
       {

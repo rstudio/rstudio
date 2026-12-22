@@ -40,17 +40,38 @@
 #'
 #' @param file The workspace exported by the job.
 #' @param name The name of the environment to create, or `"R_GlobalEnv"`.
+#' @return An empty string on success, otherwise a message for the job output.
 .rs.addFunction("loadJobResults", function(file, name)
 {
-   if (identical(name, "R_GlobalEnv"))
-      return(.rs.loadEnvironment(file, globalenv()))
-
-   # rws makes the destination the enclosing environment of functions that
-   # the job defined. They need the search path as well as the job's objects.
-   parent <- if (.rs.rws.isRwsFile(file)) globalenv() else emptyenv()
-   results <- new.env(parent = parent)
-   .rs.loadEnvironment(file, results)
-   assign(name, results, envir = globalenv())
+   extension <- ""
+   tryCatch(
+      {
+         rws <- .rs.rws.isRwsFile(file)
+         extension <- if (rws) ".rws" else ".RData"
+         if (identical(name, "R_GlobalEnv"))
+            .rs.loadEnvironment(file, globalenv())
+         else
+         {
+            # rws makes the destination the enclosing environment of functions
+            # the job defined. They need the search path and the job's objects.
+            results <- new.env(parent = if (rws) globalenv() else emptyenv())
+            .rs.loadEnvironment(file, results)
+            assign(name, results, envir = globalenv())
+         }
+         ""
+      },
+      error = function(e)
+      {
+         # A package needed to unwrap the results may be missing here.
+         # Keep the export in this session's temporary directory for a retry.
+         diagnostic <- paste0("Error loading results: ", conditionMessage(e))
+         path <- tempfile("job-results-", fileext = extension)
+         # The job and R may use temporary directories on different volumes.
+         if (suppressWarnings(file.rename(file, path) || file.copy(file, path)))
+            diagnostic <- paste0(diagnostic, "\nResults saved temporarily at ", path)
+         diagnostic
+      }
+   )
 })
 
 .rs.addFunction("scriptActions", function() {

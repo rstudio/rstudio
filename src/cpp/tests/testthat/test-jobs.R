@@ -279,6 +279,53 @@ test_that("script jobs preserve shared objects on import and export", {
    expect_identical(address(results$.jobX), address(results$.jobY))
 })
 
+test_that("a job can export objects with a wrapper known only to the job", {
+   skip_if(!length(find.package("rws", quiet = TRUE)))
+   skip_if(packageVersion("rws") < "0.2.0")
+
+   script <- tempfile(fileext = ".R")
+   on.exit(unlink(script), add = TRUE)
+   writeLines(c(
+      "options(warn = 2)",
+      "rws::rws_register_wrapper('job_local', unclass, identity)",
+      "wrapped <- structure(5, class = 'job_local')",
+      "plain <- 42"
+   ), script)
+
+   job <- .rs.api.runScriptJob(script, exportEnv = ".jobResults")
+   expect_identical(waitForJob(job), "succeeded")
+   on.exit(rm(list = ".jobResults", envir = globalenv()), add = TRUE)
+   expect_identical(globalenv()$.jobResults$wrapped, structure(5, class = "job_local"))
+   expect_identical(globalenv()$.jobResults$plain, 42)
+})
+
+test_that("a job reports a failed restore and leaves its results available", {
+   script <- tempfile(fileext = ".R")
+   on.exit(unlink(script), add = TRUE)
+   writeLines("value <- 42", script)
+
+   # Simulate an unavailable wrapper provider in the receiving session.
+   tools <- as.environment("tools:rstudio")
+   loadEnvironment <- tools$.rs.loadEnvironment
+   on.exit(tools$.rs.loadEnvironment <- loadEnvironment, add = TRUE)
+   tools$.rs.loadEnvironment <- function(...) stop("missing test provider")
+
+   job <- .rs.api.runScriptJob(script, exportEnv = ".jobMissingProvider")
+   expect_identical(waitForJob(job), "failed")
+   expect_false(exists(".jobMissingProvider", envir = globalenv(), inherits = FALSE))
+
+   output <- .rs.invokeRpc("job_output", job, 0L)
+   lines <- unlist(strsplit(unlist(output), "\n", fixed = TRUE))
+   expect_true(any(grepl("missing test provider", lines, fixed = TRUE)))
+   prefix <- "^Results saved temporarily at "
+   path <- sub(prefix, "", grep(prefix, lines, value = TRUE))
+   expect_length(path, 1L)
+   on.exit(unlink(path), add = TRUE)
+   results <- new.env(parent = baseenv())
+   loadEnvironment(path, results)
+   expect_identical(results$value, 42)
+})
+
 test_that("export-only jobs respect the session's rws option", {
    script <- tempfile(fileext = ".R")
    on.exit(unlink(script), add = TRUE)
