@@ -41,11 +41,15 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
   var reWord = new RegExp("[\\p{L}\\p{N}]", "u");
 
   // a name written with underscores at its ends: words joined by underscores
-  // ('_R_CHECK_FORCE_SUGGESTS_', '__my_var__'), or one word and then a file
-  // extension ('__init__.py'). '__main__' by itself can't be told from bold
-  // text, and is bold.
+  // ('_R_CHECK_FORCE_SUGGESTS_', '__my_var__'), or the stem of a file's name
+  // ('__init__.py', '__my-module__.py'). '__main__' by itself can't be told
+  // from bold text, and is bold.
   var reName = new RegExp(
-    "_+[\\p{L}\\p{N}]+(?:(?:_+[\\p{L}\\p{N}]+)+_+(?![\\p{L}\\p{N}])|_+(?=\\.[\\p{L}\\p{N}]))",
+    "_+(?:" +
+      "[\\p{L}\\p{N}]+(?:_+[\\p{L}\\p{N}]+)+_+(?![\\p{L}\\p{N}_])" +
+      "|" +
+      "[^\\s_*`]+_+(?=\\.[\\p{L}\\p{N}])" +
+    ")",
     "uy"
   );
 
@@ -179,6 +183,10 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
         if (name != null)
         {
           index += name[0].length;
+
+          // a delimiter right after the name can close, as after any word
+          lastEnd = index;
+          lastRole = CLOSE;
           continue;
         }
       }
@@ -515,13 +523,14 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
     shifts.fill(shift, offset);
     text += comment.substring(offset);
 
-    // R code in a C++ file sits in a block comment ('/*** R'), which a new
-    // '*/' would end. The edits leave each '/' where it is among the others.
+    // R code in a C++ file sits in a block comment ('/*** R'), which ends
+    // at the first '*/': none may be added, and none taken away. The edits
+    // leave each '/' where it is among the others.
     var endsBefore = blockEnds(comment);
     var endsAfter = blockEnds(text);
     for (i = 0; i < endsAfter.length; i++)
     {
-      if (endsAfter[i] && !endsBefore[i])
+      if (endsAfter[i] !== endsBefore[i])
         return unchanged;
     }
 
@@ -555,9 +564,7 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
   {
     // a row's tokens depend on the state the row above ends in, which the
     // background tokenizer may not have got to yet
-    var tokenizer = session.bgTokenizer;
-    for (var above = tokenizer.currentLine; above < row; above++)
-      tokenizer.$tokenizeRow(above);
+    session.$tokenizeAbove(row);
 
     var tokens = session.getTokens(row);
     var column = 0;

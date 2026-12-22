@@ -368,6 +368,7 @@
     '# _R_CHECK_FORCE_SUGGESTS_=false and _R_CHECK_LENGTH_1_CONDITION_',
     '# __my_var__ and __init__.py',
     '# __init__.py and pkg.__version__',
+    '# __my-module__.py',
     '# unclosed **bold and *italic',
     '# **** and ** ** and * and _',
     '# ** spaced ** and * spaced *'
@@ -382,6 +383,30 @@
       "comment.md_hash:# | comment:" + notMarkdown[i].substring(1)
     );
   }
+
+  checkTokens(
+    "comment: emphasized text that ends with a name",
+    RHighlightRules,
+    ['# **set _R_CHECK_FORCE_SUGGESTS_**'],
+    0,
+    "comment.md_hash:# | comment:  | comment.md_marker:** | comment.md_bold:set _R_CHECK_FORCE_SUGGESTS_ | comment.md_marker:**"
+  );
+
+  checkTokens(
+    "comment: a shebang is left alone",
+    RHighlightRules,
+    ['#!/usr/bin/env Rscript --flag=*x*'],
+    0,
+    "comment:#!/usr/bin/env Rscript --flag=*x*"
+  );
+
+  checkTokens(
+    "comment: emphasized text that starts like a name",
+    RHighlightRules,
+    ['# __first_name__raw is required__'],
+    0,
+    "comment.md_hash:# | comment:  | comment.md_marker:__ | comment.md_bold:first_name__raw is required | comment.md_marker:__"
+  );
 
   checkTokens(
     "comment: a name inside emphasized text",
@@ -534,6 +559,11 @@
   checkToggle("bold", "# __[path]__/to/file", "# [path]/to/file");
   checkToggle("bold", "# **foo** [bar]/baz", "# **foo** __[bar]__/baz");
   checkToggle("bold", "# **foo[/bar]**/", "# **foo[/bar]**/");
+  checkToggle("bold", "# **[foo]**/ int n = 1;", "# **[foo]**/ int n = 1;");
+  checkToggle("italic", "# *[note]*/", "# *[note]*/");
+
+  // a span can end right after a name
+  checkToggle("bold", "# [set _R_CHECK_FORCE_SUGGESTS_]", "# **[set _R_CHECK_FORCE_SUGGESTS_]**");
 
   // a span of the same style next to the selection is joined with it, unless
   // a delimiter of the other style is in between
@@ -688,6 +718,14 @@
     ['# [Section] ----'],
     false,
     ['# [Section] ----']
+  );
+
+  checkToggleSelection(
+    "selection: text in a shebang",
+    "italic",
+    ['#!/usr/bin/env [Rscript]', 'x <- 1'],
+    false,
+    ['#!/usr/bin/env [Rscript]', 'x <- 1']
   );
 
   // nothing has asked for the rows above the selection's tokens yet: on its
