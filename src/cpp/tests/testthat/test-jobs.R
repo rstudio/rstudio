@@ -250,7 +250,11 @@ test_that("without the rws module, a job is given a base R image, without closin
 test_that("script jobs preserve shared objects on import and export", {
    script <- tempfile(fileext = ".R")
    on.exit(unlink(script), add = TRUE)
-   writeLines(".jobTotal <- sum(.jobX, .jobY)", script)
+   writeLines(c(
+      ".jobTotal <- sum(.jobX, .jobY)",
+      "plusOne <- function(x) x + 1",
+      "total <- function() sum(.jobX, .jobY)"
+   ), script)
 
    # Base R would make two copies on either leg of the round trip.
    x <- runif(100)
@@ -266,7 +270,9 @@ test_that("script jobs preserve shared objects on import and export", {
    expect_identical(waitForJob(job), "succeeded")
 
    results <- globalenv()$.jobResults
-   expect_identical(parent.env(results), emptyenv())
+   expect_identical(environment(results$plusOne), results)
+   expect_identical(results$plusOne(4), 5)
+   expect_identical(results$total(), results$.jobTotal)
    expect_false(exists(".rs.Env", envir = results, inherits = FALSE))
    expect_identical(results$.jobTotal, sum(x, x))
    address <- function(x) sub(" .*", "", capture.output(.Internal(inspect(x)))[[1L]])
@@ -293,6 +299,7 @@ test_that("export-only jobs respect the session's rws option", {
    job <- .rs.api.runScriptJob(script, exportEnv = ".jobLegacyResults")
    expect_identical(waitForJob(job), "succeeded")
    on.exit(rm(list = ".jobLegacyResults", envir = globalenv()), add = TRUE)
+   expect_identical(parent.env(globalenv()$.jobLegacyResults), emptyenv())
    expect_identical(globalenv()$.jobLegacyResults$.jobValue, 42)
    expect_false(bindingIsLocked(".jobValue", globalenv()$.jobLegacyResults))
 })

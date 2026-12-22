@@ -294,31 +294,15 @@ void ScriptJob::onStdout(const std::string& output)
 void ScriptJob::onCompleted(int exitStatus)
 {
    Error error;
-   r::sexp::Protect protect;
-   
+
    // export results if requested
    if (!spec_.exportEnv().empty() && export_.exists())
    {
       setJobStatus(job_, "Loading results");
-      r::exec::RFunction load(".rs.loadEnvironment", export_.getAbsolutePath());
-      if (spec_.exportEnv() == "R_GlobalEnv")
-      {
-         // user requested that results be loaded into the global environment
-         load.addParam(R_GlobalEnv);
-      }
-      else
-      {
-         // user requested a named local environment
-         SEXP localEnv = R_NilValue;
-         error = r::exec::evaluateString(
-               "`" + spec_.exportEnv() + "` <- new.env(parent = emptyenv())",
-               &localEnv, &protect);
-         load.addParam(localEnv);
-      }
-      if (!error)
-      {
-         error = load.call();
-      }
+      error = r::exec::RFunction(".rs.loadJobResults")
+            .addParam(export_.getAbsolutePath())
+            .addParam(spec_.exportEnv())
+            .call();
       if (error)
       {
          job_->addOutput("Error loading results: " + error.getSummary() + "\n", true);

@@ -36,6 +36,23 @@
    if (useRws) getLoadedDLLs()[["rstudio-rws"]][["path"]] else ""
 })
 
+#' Load a Script Job's Results
+#'
+#' @param file The workspace exported by the job.
+#' @param name The name of the environment to create, or `"R_GlobalEnv"`.
+.rs.addFunction("loadJobResults", function(file, name)
+{
+   if (identical(name, "R_GlobalEnv"))
+      return(.rs.loadEnvironment(file, globalenv()))
+
+   # rws makes the destination the enclosing environment of functions that
+   # the job defined. They need the search path as well as the job's objects.
+   parent <- if (.rs.rws.isRwsFile(file)) globalenv() else emptyenv()
+   results <- new.env(parent = parent)
+   .rs.loadEnvironment(file, results)
+   assign(name, results, envir = globalenv())
+})
+
 .rs.addFunction("scriptActions", function() {
    list(
      stop = function(id) {
