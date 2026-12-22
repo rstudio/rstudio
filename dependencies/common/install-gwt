@@ -25,7 +25,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../tools/rstudio-tools.sh"
 section "Installing GWT ${GWT_VERSION}"
 
 mkdir -p gwtproject
-cd gwtproject
+cd ./gwtproject
 if [ -e "gwt-${GWT_VERSION}" ]; then
 	echo "GWT ${GWT_VERSION} is already installed."
 	exit 0
