@@ -18,6 +18,7 @@
 
 #include <cstddef>
 
+#include <functional>
 #include <list>
 #include <string>
 #include <utility>
@@ -41,12 +42,20 @@ namespace collection {
  * If constructed with a data separator character, the uniqueness of the list items is determined
  * by the text up to (and not including) the separator character. Everything after the separator
  * is ignored for uniqueness purposes but is still stored in the list.
+ *
+ * If constructed with a read filter, the lines read from the file are passed through it before
+ * they become the list's items. The file itself isn't changed until the list is.
  */
 class MruList
 {
 public:
+   typedef std::function<std::list<std::string>(const std::list<std::string>&)> ReadFilter;
+
    MruList(const FilePath& file, size_t maxSize);
-   MruList(const FilePath& file, size_t maxSize, char dataSeparator);
+   MruList(const FilePath& file,
+           size_t maxSize,
+           char dataSeparator,
+           const ReadFilter& readFilter = ReadFilter());
 
    Error initialize();
    void prepend(const std::string& item);
@@ -71,6 +80,7 @@ private:
    size_t maxSize_;
    bool haveExtraData_;
    char separator_;
+   ReadFilter readFilter_;
 
    std::list<std::string> contents_;
    std::map<std::string, std::string> extraData_;

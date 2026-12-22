@@ -86,6 +86,15 @@ public:
       return core::FilePath(userHomePath_.c_str());
    }
 
+   // The home directory that userScratchPath() is found from: HOME, even when R_USER
+   // is set and userHomePath() is somewhere else. Use it for ~ in files kept there, as
+   // sessions with and without R_USER share them. On Windows, where that path doesn't
+   // depend on HOME, this is the same as userHomePath().
+   core::FilePath userScratchHomePath() const
+   {
+      return core::FilePath(userScratchHomePath_.c_str());
+   }
+
    core::FilePath userScratchPath() const
    {
       return core::FilePath(userScratchPath_.c_str());
@@ -285,6 +294,7 @@ private:
 
    std::string userScratchPath_;
    std::string userHomePath_;
+   std::string userScratchHomePath_;
    std::string initialWorkingDirOverride_;
    std::string signingKey_;
    std::string verifyInstallationHomeDir_;

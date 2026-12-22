@@ -16,8 +16,10 @@
 
 #include <gtest/gtest.h>
 
+#include <core/FileSerializer.hpp>
 #include <core/collection/MruList.hpp>
 #include <shared_core/FilePath.hpp>
+#include <iterator>
 #include <vector>
 #include <list>
 #include <string>
@@ -939,6 +941,28 @@ TEST(MruListTest, UpdatingAnItemsExtraTextToEmptyStringRemovesTheExtraTextFromTh
    EXPECT_EQ(std::string("item1\tFirst Try"), vectorContents2[0]);
    EXPECT_EQ(std::string("item2"), vectorContents2[1]);
    EXPECT_EQ(std::string("item3"), vectorContents2[2]);
+   ASSERT_FALSE(listFilePath.remove());
+}
+
+TEST(MruListTest, ReadFilterIsAppliedToTheItemsButNotToTheFile)
+{
+   FilePath listFilePath;
+   ASSERT_FALSE(FilePath::tempFilePath(".list", listFilePath));
+   ASSERT_FALSE(writeStringToFile(listFilePath, "a|one\nb|two\na|three\n"));
+
+   // the filter gets whole lines, and does its work before the list is cut to its size
+   auto dropFirst = [](const std::list<std::string>& items)
+   {
+      return std::list<std::string>(std::next(items.begin()), items.end());
+   };
+   MruList list(listFilePath, 2, '|', dropFirst);
+   ASSERT_FALSE(list.initialize());
+   EXPECT_EQ((std::list<std::string>{"b|two", "a|three"}), list.contents());
+
+   std::string contents;
+   ASSERT_FALSE(readStringFromFile(listFilePath, &contents));
+   EXPECT_EQ("a|one\nb|two\na|three\n", contents);
+
    ASSERT_FALSE(listFilePath.remove());
 }
 
