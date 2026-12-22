@@ -31,9 +31,8 @@ sharingEnvironment <- function()
    env
 }
 
-# Evaluate code while rws fails to write anything, with an error from the module
-# itself, and return what is logged about it.
-withFailingRws <- function(code)
+# Record diagnostics, optionally forcing a failure before the write starts.
+withRwsLog <- function(code, fail = FALSE)
 {
    # tools:rstudio can't be mocked with local_mocked_bindings()
    rsEnv <- as.environment("tools:rstudio")
@@ -41,11 +40,17 @@ withFailingRws <- function(code)
    on.exit(list2env(original, envir = rsEnv), add = TRUE)
 
    logged <- character()
-   assign(".rs.rws.compress", function(...) "unknown", envir = rsEnv)
+   if (fail)
+      assign(".rs.rws.compress", function(...) "unknown", envir = rsEnv)
    assign(".rs.logWarningMessage", function(fmt, ...) logged <<- c(logged, sprintf(fmt, ...)), envir = rsEnv)
 
    force(code)
    logged
+}
+
+withFailingRws <- function(code)
+{
+   withRwsLog(code, fail = TRUE)
 }
 
 test_that("rws can be used with this version of R", {
@@ -184,6 +189,26 @@ test_that("a promise failure with a bytes-encoded message still saves the worksp
    expect_true(.rs.rws.isRwsFile(file))
    loaded <- new.env(parent = baseenv())
    expect_setequal(.rs.loadEnvironment(file, loaded), c("err", "broken"))
+})
+
+test_that("an error after replacement does not overwrite a completed save", {
+   file <- tempfile()
+   on.exit(unlink(file), add = TRUE)
+
+   env <- new.env(parent = baseenv())
+   env$ready <- FALSE
+   delayedAssign("value", if (ready) 42 else stop("not ready"), eval.env = env, assign.env = env)
+
+   saved <- options(warn = 2)
+   on.exit(options(saved), add = TRUE)
+   logged <- withRwsLog(.rs.saveEnvironment(env, file))
+   expect_length(logged, 1L)
+   expect_match(logged, "cannot evaluate 'value'")
+   expect_true(.rs.rws.isRwsFile(file))
+   loaded <- new.env(parent = baseenv())
+   .rs.loadEnvironment(file, loaded)
+   loaded$ready <- TRUE
+   expect_identical(suppressWarnings(loaded$value), 42)
 })
 
 test_that("what rws fails to save is saved in R's own format", {

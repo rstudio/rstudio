@@ -567,25 +567,27 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
    if (!.rs.rws.enabled())
       return(FALSE)
 
-   tryCatch(
-      {
-         force(call)
-         TRUE
-      },
-      error = function(e)
-      {
-         fmt <- "rws could not write '%s', so R's own format is used instead: %s"
-         message <- sprintf(fmt, filename, conditionMessage(e))
+   # The module returns NULL on success. Errors before the writer starts
+   # (e.g. invalid arguments) cannot have replaced the file.
+   result <- tryCatch(force(call), error = function(e) list(FALSE, e))
+   if (is.null(result))
+      return(TRUE)
 
-         # the R process of a script job has no log, but shows its warnings
-         if (exists(".rs.logWarningMessage"))
-            .rs.logWarningMessage("%s", message)
-         else
-            warning(message, call. = FALSE)
+   written <- result[[1L]]
+   fmt <- if (written)
+      "rws saved '%s' with a diagnostic: %s"
+   else
+      "rws could not write '%s', so R's own format is used instead: %s"
+   diagnostic <- sprintf(fmt, filename, conditionMessage(result[[2L]]))
 
-         FALSE
-      }
-   )
+   # The R process of a script job has no log. A warning there could
+   # itself become an error and prevent the fallback.
+   if (exists(".rs.logWarningMessage"))
+      .rs.logWarningMessage("%s", diagnostic)
+   else
+      message(diagnostic)
+
+   written
 })
 
 #' Save an Environment with rws

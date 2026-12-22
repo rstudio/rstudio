@@ -64,6 +64,46 @@ rws_options saveOptions(SEXP compressSEXP)
    return options;
 }
 
+// A warning about a completed save can itself become an error. Return the
+// condition together with the library's record of replacing the file, so
+// the caller knows whether it is safe to try another writer.
+struct WriteCall
+{
+   SEXP object;
+   const char* path;
+   rws_options options;
+   bool workspace;
+   int committed;
+};
+
+SEXP writeFile(void* data)
+{
+   WriteCall* call = static_cast<WriteCall*>(data);
+   if (call->workspace)
+      rws_save_ex(call->object, call->path, &call->options, 0, &call->committed);
+   else
+      rws_write_ex(call->object, call->path, &call->options, 0, &call->committed);
+
+   return R_NilValue;
+}
+
+SEXP writeError(SEXP condition, void* data)
+{
+   WriteCall* call = static_cast<WriteCall*>(data);
+   SEXP result = PROTECT(Rf_allocVector(VECSXP, 2));
+   SET_VECTOR_ELT(result, 0, Rf_ScalarLogical(call->committed));
+   SET_VECTOR_ELT(result, 1, condition);
+   UNPROTECT(1);
+   return result;
+}
+
+SEXP tryWrite(SEXP object, SEXP file, SEXP compress, bool workspace)
+{
+   WriteCall call = {object, asString(file, "file"), saveOptions(compress), workspace, 0};
+   call.options.force = workspace; // evaluate workspace promises as save() does
+   return R_tryCatchError(writeFile, &call, writeError, &call);
+}
+
 } // anonymous namespace
 
 // Must succeed before the other routines are called. Fails under a version of
@@ -76,10 +116,7 @@ RWS_MODULE_EXPORT SEXP rs_init_rws()
 
 RWS_MODULE_EXPORT SEXP rs_save_rws(SEXP envSEXP, SEXP fileSEXP, SEXP compressSEXP)
 {
-   rws_options options = saveOptions(compressSEXP);
-   options.force = 1; // evaluate workspace promises as save() does
-   rws_save(envSEXP, asString(fileSEXP, "file"), &options);
-   return R_NilValue;
+   return tryWrite(envSEXP, fileSEXP, compressSEXP, true);
 }
 
 RWS_MODULE_EXPORT SEXP rs_load_rws(SEXP fileSEXP, SEXP envSEXP)
@@ -89,9 +126,7 @@ RWS_MODULE_EXPORT SEXP rs_load_rws(SEXP fileSEXP, SEXP envSEXP)
 
 RWS_MODULE_EXPORT SEXP rs_write_rws(SEXP objectSEXP, SEXP fileSEXP, SEXP compressSEXP)
 {
-   rws_options options = saveOptions(compressSEXP);
-   rws_write(objectSEXP, asString(fileSEXP, "file"), &options);
-   return R_NilValue;
+   return tryWrite(objectSEXP, fileSEXP, compressSEXP, false);
 }
 
 RWS_MODULE_EXPORT SEXP rs_read_rws(SEXP fileSEXP)
