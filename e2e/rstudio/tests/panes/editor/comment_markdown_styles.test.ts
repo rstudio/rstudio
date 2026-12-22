@@ -256,7 +256,8 @@ test.describe('Markdown styles in R comments', () => {
 // Monokai is dark, draws comments faintly, and draws the console's input (with
 // syntax highlighting off) in a colour darker than the lightness comments are
 // lifted to. Katzenmilch is light, and its comments are faint by being partly
-// transparent, not by their lightness. Dawn's comments aren't faint.
+// transparent, not by their lightness. Clouds is light too, and its comments
+// are faint by being light. Dawn's comments aren't faint.
 test.describe('Comment contrast in other themes', () => {
   const sandbox = useSuiteSandbox();
   let originalTheme: string;
@@ -316,6 +317,21 @@ test.describe('Comment contrast in other themes', () => {
     await expect(async () => {
       const consoleColors = await pieceColors(consoleText);
       expect(consoleColors.fill).toEqual(consoleColors.color);
+    }).toPass(THEME_POLL);
+  });
+
+  test('a light theme\'s faint comment text is darkened', async ({ rstudioPage: page }) => {
+    await executeInConsole(page, '.rs.api.applyTheme("Clouds")', { wait: true });
+    await expectThemeStylesheet(page, 'clouds');
+    await writeAndOpenFile(page, sandbox.dir, FILE, CONTENT);
+
+    const line = page.locator('.ace_editor .ace_line', { hasText: 'plain' });
+    const text = line.locator('.ace_comment:not(.ace_md_hash)', { hasText: 'plain' });
+
+    await expect(async () => {
+      const drawn = await pieceColors(text);
+      expect(contrast(drawn.color, drawn.background)).toBeLessThan(4.5);
+      expect(contrast(drawn.fill, drawn.background)).toBeGreaterThanOrEqual(4.5);
     }).toPass(THEME_POLL);
   });
 
