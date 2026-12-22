@@ -132,40 +132,42 @@ test.describe('Toolbar menu button focus (#19634)', () => {
     await clickAwayLeavesButtonUnfocused(page, PANE_LAYOUT_BUTTON);
   });
 
-  // The environment menu loads its items first. Down pressed again meanwhile is
+  // The environment menu loads its items first. Down pressed meanwhile is
   // meant to move into the menu, not to close it.
-  test('Down Arrow pressed twice while a menu loads leaves it open', async ({
-    rstudioPage: page,
-  }) => {
-    await executeCommand(page, 'activateEnvironment');
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let requests = 0;
-    await page.route('**/rpc/get_environment_names*', async (route) => {
-      requests++;
-      await held;
-      await route.continue();
-    });
-    try {
-      const button = page.locator(ENVIRONMENT_BUTTON);
-      await button.focus();
-      await page.keyboard.press('ArrowDown');
-      await page.keyboard.press('ArrowDown');
-      await expect.poll(() => requests).toBeGreaterThan(0);
-      release();
-
-      const item = page.getByRole('menuitemradio', { name: 'Global Environment', exact: true });
-      await expect(item).toBeVisible();
-      await expectHoldsFor(RESTORE_WINDOW_MS, async () => {
-        await expect(item).toBeVisible();
-        await expect(page.locator('.gwt-MenuItem-selected')).toHaveCount(1);
+  for (const key of ['ArrowDown', 'Enter']) {
+    test(`Down Arrow after ${key} while a menu loads leaves it open`, async ({
+      rstudioPage: page,
+    }) => {
+      await executeCommand(page, 'activateEnvironment');
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let requests = 0;
+      await page.route('**/rpc/get_environment_names*', async (route) => {
+        requests++;
+        await held;
+        await route.continue();
       });
-      expect(requests, 'the second press must not load the menu again').toBe(1);
-    } finally {
-      release();
-      await page.unrouteAll({ behavior: 'ignoreErrors' });
-    }
-  });
+      try {
+        const button = page.locator(ENVIRONMENT_BUTTON);
+        await button.focus();
+        await page.keyboard.press(key);
+        await page.keyboard.press('ArrowDown');
+        await expect.poll(() => requests).toBeGreaterThan(0);
+        release();
+
+        const item = page.getByRole('menuitemradio', { name: 'Global Environment', exact: true });
+        await expect(item).toBeVisible();
+        await expectHoldsFor(RESTORE_WINDOW_MS, async () => {
+          await expect(item).toBeVisible();
+          await expect(page.locator('.gwt-MenuItem-selected')).toHaveCount(1);
+        });
+        expect(requests, 'the second press must not load the menu again').toBe(1);
+      } finally {
+        release();
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+      }
+    });
+  }
 
   test.describe('Help pane topic title', () => {
     test.beforeEach(async ({ rstudioPage: page }) => {

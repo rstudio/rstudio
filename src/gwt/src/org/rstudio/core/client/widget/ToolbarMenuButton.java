@@ -161,6 +161,7 @@ public class ToolbarMenuButton extends ToolbarButton
          {
             event.preventDefault();
             event.stopPropagation();
+            menuLoading_ = true;
             menuClick();
          }
       });
@@ -229,7 +230,7 @@ public class ToolbarMenuButton extends ToolbarButton
    private ToolbarPopupMenu menu_;
    private boolean rightAlignMenu_;
    private boolean menuShowing_;
-   private boolean menuLoading_; // since a Down Arrow press
+   private boolean menuLoading_; // since a key press
 
    // Drawn in the text colour, so that it follows the theme
    private static final String CHEVRON_DOWN =
