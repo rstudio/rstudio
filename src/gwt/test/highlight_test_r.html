@@ -569,7 +569,7 @@
   checkToggle("bold", "# [ca]fe\u0301 au lait", "# **[cafe\u0301]** au lait");
 
   // a name doesn't reach across a '/'
-  checkToggle("bold", "# [path]/__init__.py", "# **[path]**/__init__.py");
+  checkToggle("bold", "# __[path]__/__init__.py", "# [path]/__init__.py");
 
   // a span can end right after a name
   checkToggle("bold", "# [set _R_CHECK_FORCE_SUGGESTS_]", "# **[set _R_CHECK_FORCE_SUGGESTS_]**");
