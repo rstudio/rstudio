@@ -36,6 +36,7 @@
 #include <r/ROptions.hpp>
 #include <r/RUtil.hpp>
 
+#include <session/SessionConsoleOutput.hpp>
 #include <session/SessionModuleContext.hpp>
 
 using namespace rstudio::core;
@@ -637,7 +638,16 @@ void ChunkExecContext::onConsoleOutput(
       module_context::ConsoleOutputType type,
       const std::string& output)
 {
-   if (type == module_context::ConsoleOutputNormal)
+   // Store output as the console shows it, so that a replay shows it the same
+   // way: while an error or warning is pending, the console shows output as
+   // error output even when R wrote it to stdout (as rlang does with an error's
+   // message), and the error box looks for its message there. The handler of
+   // this event in SessionConsoleOutput.cpp, connected at startup, runs first
+   // and has already updated the pending type for this output.
+   bool isPending =
+         console_output::getPendingOutputType() != console_output::PendingOutputTypeUnknown;
+
+   if (type == module_context::ConsoleOutputNormal && !isPending)
       onConsoleText(kChunkConsoleOutput, output, false, false);
    else
       onConsoleText(kChunkConsoleError, output, false, false);

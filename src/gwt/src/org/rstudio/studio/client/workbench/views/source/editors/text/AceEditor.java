@@ -1365,9 +1365,15 @@ public class AceEditor implements DocDisplay
       syncMarginPrefs();
 
       snippets_.ensureSnippetsLoaded();
+      JavaScriptObject previousMode = getSession().getMode();
       getSession().setEditorMode(
             fileType_.getEditorLanguage().getParserName(),
             false);
+
+      // Selecting a language in the status bar can give an existing
+      // document an outline without changing its text.
+      if (previousMode != getSession().getMode() && backgroundTokenizer_ != null)
+         backgroundTokenizer_.onModeChanged();
 
       // the mode decides whether a tab character has a width of its own
       applyTabSizes();
@@ -3605,6 +3611,12 @@ public class AceEditor implements DocDisplay
    @Override
    public void moveCursorNearTop(int rowOffset)
    {
+      // a view shorter than the offset would put the cursor below its bottom
+      // edge; keep it in the upper half instead
+      int visibleRows = widget_.getEditor().getRenderer().getVisibleRowCount();
+      if (visibleRows > 0)
+         rowOffset = Math.min(rowOffset, (visibleRows - 1) / 2);
+
       int screenRow = getSession().documentToScreenRow(getCursorPosition());
       widget_.getEditor().scrollToRow(Math.max(0, screenRow - rowOffset), true);
    }
@@ -5557,14 +5569,15 @@ public class AceEditor implements DocDisplay
             }
          };
 
-         documentChangedHandler_ = editor_.addDocumentChangedHandler(event ->
-         {
-            if (editor_.hasCodeModelScopeTree())
-            {
-               row_ = event.getEvent().getRange().getStart().getRow();
-               timer_.schedule(DELAY_MS);
-            }
-         });
+         attach();
+      }
+
+      public void onModeChanged()
+      {
+         timer_.cancel();
+         row_ = 0;
+         if (editor_.getFileType().canShowScopeTree() && editor_.hasCodeModelScopeTree())
+            timer_.schedule(DELAY_MS);
       }
 
       public boolean isReady(int row)

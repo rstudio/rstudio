@@ -105,6 +105,12 @@
 .rs.addFunction("globalCallingHandlers.onErrorImpl", function(cnd)
 {
    .Call("rs_errorOutputPending", PACKAGE = "(embedding)")
+
+   # rlang prints an error's message itself, unless error messages are turned
+   # off, and then stops with an empty one; keep the text it prints, which is
+   # what the error box has to replace (#19995)
+   if (inherits(cnd, "rlang_error") && !identical(getOption("show.error.messages"), FALSE))
+      .Call("rs_captureErrorOutput", PACKAGE = "(embedding)")
 })
 
 .rs.addFunction("globalCallingHandlers.onWarning", function(cnd)

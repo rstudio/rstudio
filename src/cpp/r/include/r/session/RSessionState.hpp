@@ -85,13 +85,23 @@ void restoreFinished(const core::FilePath& statePath);
 // empty path otherwise.
 core::FilePath setAsideUnfinishedRestore(const core::FilePath& statePath);
 
-// State set aside by setAsideUnfinishedRestore() is kept this long, so that
-// what it holds (e.g. the environment) can be recovered by hand.
+// Moves one file of the state at statePath aside, to a directory next to
+// statePath, so that it outlives the state. Returns where it was moved to, or
+// an empty path if it couldn't be.
+core::FilePath setAsideFile(const core::FilePath& statePath,
+                            const std::string& filename);
+
+// If the state at statePath holds an environment saved with rws that a version
+// of RStudio which can't read it has since saved over (and so left where it
+// was), moves it aside. Returns where it was moved to, or an empty path.
+core::FilePath setAsideSupersededEnvironment(const core::FilePath& statePath);
+
+// State set aside by the functions above is kept this long, so that what it
+// holds (e.g. the environment) can be recovered by hand.
 const int kSetAsideStateMaxAgeDays = 30;
 
-// Removes state that setAsideUnfinishedRestore() set aside under parentPath
-// (the directory holding the state path) more than kSetAsideStateMaxAgeDays
-// ago. Only entries named after state with the given prefix are considered,
+// Removes state that was set aside under parentPath (the directory holding
+// the state path) more than kSetAsideStateMaxAgeDays ago. Only entries named after state with the given prefix are considered,
 // since the directory may hold other things.
 void removeExpiredSetAsideState(const core::FilePath& parentPath,
                                 const std::string& statePrefix);

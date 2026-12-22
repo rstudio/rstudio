@@ -1373,7 +1373,7 @@ TEST(AsyncClientContentLength, BodyLongerThanDeclaredContentLengthStopsAtDeclare
 class FakeDownstreamConnection : public AsyncConnection
 {
 public:
-   explicit FakeDownstreamConnection(boost::asio::io_context& ioc) : ioc_(ioc), strand_(ioc) {}
+   explicit FakeDownstreamConnection(boost::asio::io_context& ioc) : ioc_(ioc), pStrand_(boost::make_shared<boost::asio::io_context::strand>(ioc)) {}
 
    boost::asio::io_context& ioContext() override { return ioc_; }
    const http::Request& request() const override { return request_; }
@@ -1433,7 +1433,8 @@ public:
    void setUsername(const std::string& username) override { username_ = username; }
    const std::string& handlerPrefix() const override { return handlerPrefix_; }
    void setHandlerPrefix(const std::string& prefix) override { handlerPrefix_ = prefix; }
-   boost::asio::io_context::strand& getStrand() override { return strand_; }
+   boost::asio::io_context::strand& getStrand() override { return *pStrand_; }
+   boost::shared_ptr<boost::asio::io_context::strand> sharedStrand() override { return pStrand_; }
 
    // invoked from close(); see there
    std::function<void()> onClosed_;
@@ -1472,7 +1473,7 @@ public:
 
 private:
    boost::asio::io_context& ioc_;
-   boost::asio::io_context::strand strand_;
+   boost::shared_ptr<boost::asio::io_context::strand> pStrand_;
    http::Request request_;
    http::Response response_;
    boost::any data_;
@@ -2979,6 +2980,22 @@ TEST(AsyncClientContentLength, ConnectHandlerInstallFailureKeepsTheInstalledPair
    // and nothing from the failed registration took effect
    EXPECT_FALSE(connectedB);
    EXPECT_FALSE(downstreamClosedB);
+}
+
+// A proxy client keeps the strand it was handed alive, so its pending operations can
+// still complete through it once the downstream connection is gone.
+TEST(AsyncClientContentLength, ClientKeepsItsSharedStrandAlive)
+{
+   boost::asio::io_context ioc;
+   boost::shared_ptr<TcpIpAsyncClient> pClient =
+      boost::make_shared<TcpIpAsyncClient>(ioc, "127.0.0.1", "1", boost::posix_time::seconds(5));
+   boost::shared_ptr<boost::asio::io_context::strand> pStrand = boost::make_shared<boost::asio::io_context::strand>(ioc);
+   boost::weak_ptr<boost::asio::io_context::strand> weak = pStrand;
+   pClient->setSharedStrand(pStrand);
+   pStrand.reset();
+   EXPECT_FALSE(weak.expired());
+   pClient.reset();
+   EXPECT_TRUE(weak.expired());
 }
 
 } // namespace tests

@@ -15,6 +15,65 @@
 
 # Helpers --------------------------------------------------------------------
 
+#' Prepare the Environment of a Script Job
+#'
+#' @param importFile The file to save the workspace to for the job to import,
+#'   or `""` if it does not import it.
+#' @return The path of the rws module that the job should load, or `""` if it
+#'   should use R's own format, as this session does if it isn't using rws.
+.rs.addFunction("prepareJobEnvironment", function(importFile)
+{
+   useRws <- .rs.rws.enabled()
+
+   if (nzchar(importFile))
+   {
+      if (useRws)
+         .rs.saveEnvironment(globalenv(), importFile, .rs.rws.compress("save.image.defaults"))
+      else
+         save.image(file = importFile, safe = FALSE)
+   }
+
+   if (useRws) getLoadedDLLs()[["rstudio-rws"]][["path"]] else ""
+})
+
+#' Load a Script Job's Results
+#'
+#' @param file The workspace exported by the job.
+#' @param name The name of the environment to create, or `"R_GlobalEnv"`.
+#' @return An empty string on success, otherwise a message for the job output.
+.rs.addFunction("loadJobResults", function(file, name)
+{
+   extension <- ""
+   tryCatch(
+      {
+         rws <- .rs.rws.isRwsFile(file)
+         extension <- if (rws) ".rws" else ".RData"
+         if (identical(name, "R_GlobalEnv"))
+            .rs.loadEnvironment(file, globalenv())
+         else
+         {
+            # rws makes the destination the enclosing environment of functions
+            # the job defined. They need the search path and the job's objects.
+            results <- new.env(parent = if (rws) globalenv() else emptyenv())
+            .rs.loadEnvironment(file, results)
+            assign(name, results, envir = globalenv())
+         }
+         ""
+      },
+      error = function(e)
+      {
+         # A package needed to unwrap the results may be missing here.
+         # Keep the export in this session's temporary directory for a retry.
+         diagnostic <- paste0("Error loading results: ", conditionMessage(e))
+         path <- tempfile("job-results-", fileext = extension)
+         # The job and R may use temporary directories on different volumes.
+         if (suppressWarnings(file.rename(file, path) || file.copy(file, path)))
+            diagnostic <- paste0(diagnostic, "\nResults saved temporarily at ", path)
+         diagnostic
+      }
+   )
+})
+
 .rs.addFunction("scriptActions", function() {
    list(
      stop = function(id) {

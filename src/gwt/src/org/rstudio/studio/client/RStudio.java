@@ -15,7 +15,7 @@
 
 package org.rstudio.studio.client;
 
-import org.rstudio.core.client.BrowseCap;
+import org.rstudio.core.client.ColorUtil.RGBColor;
 import org.rstudio.core.client.Debug;
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.StartupTiming;
@@ -32,16 +32,17 @@ import org.rstudio.core.client.widget.CaptionWithHelp;
 import org.rstudio.core.client.widget.FontSizer;
 import org.rstudio.core.client.widget.LocalRepositoriesWidget;
 import org.rstudio.core.client.widget.ProgressDialog;
+import org.rstudio.core.client.widget.ProgressSpinner;
 import org.rstudio.core.client.widget.ResizeGripper;
 import org.rstudio.core.client.widget.ShortcutReferenceDialog;
 import org.rstudio.core.client.widget.SlideLabel;
 import org.rstudio.core.client.widget.ThemedButton;
 import org.rstudio.core.client.widget.ThemedPopupPanel;
 import org.rstudio.core.client.widget.WizardResources;
-import org.rstudio.core.client.widget.images.ProgressImages;
 import org.rstudio.studio.client.application.ApplicationAction;
 import org.rstudio.studio.client.application.ui.AboutDialogContents;
 import org.rstudio.studio.client.application.ui.LauncherSessionStatus;
+import org.rstudio.studio.client.application.ui.LoadingBackground;
 import org.rstudio.studio.client.application.ui.RTimeoutOptions;
 import org.rstudio.studio.client.application.ui.appended.ApplicationEndedPopupPanel;
 import org.rstudio.studio.client.application.ui.serializationprogress.ApplicationSerializationProgress;
@@ -147,8 +148,13 @@ public class RStudio implements EntryPoint
       Roles.getAlertRole().set(ariaLoadingMessage_.getElement());
       setVisuallyHidden(ariaLoadingMessage_.getElement());
 
+      // the theme isn't known until the session answers, so paint the background
+      // of the theme applied last
+      RGBColor backgroundColor = LoadingBackground.get(getSatelliteView());
+      boolean isDark = backgroundColor.isDark();
+
       background.getElement().getStyle().setZIndex(1000);
-      background.getElement().getStyle().setBackgroundColor("#e1e2e5");
+      background.getElement().getStyle().setBackgroundColor(backgroundColor.asHex());
       final RootLayoutPanel rootPanel = RootLayoutPanel.get();
       rootPanel.add(background);
       rootPanel.setWidgetTopBottom(background, 0, Style.Unit.PX,
@@ -156,17 +162,12 @@ public class RStudio implements EntryPoint
       rootPanel.setWidgetLeftRight(background, 0, Style.Unit.PX,
                                                0, Style.Unit.PX);
 
-      String progressUrl = ProgressImages.createLargeGray().getUrl();
-      StringBuilder str = new StringBuilder();
-      str.append("<img alt src=\"");
-      str.append(progressUrl);
-      str.append("\"");
-      if (BrowseCap.devicePixelRatio() > 1.0)
-         str.append("width=24 height=24");
-      str.append("/>");
-      final SimplePanel progressPanel = new SimplePanel();
+      ProgressSpinner spinner = new ProgressSpinner(
+            isDark ? ProgressSpinner.COLOR_WHITE : ProgressSpinner.COLOR_BLACK);
+      spinner.getElement().getStyle().setWidth(32, Style.Unit.PX);
+      spinner.getElement().getStyle().setHeight(32, Style.Unit.PX);
+      final SimplePanel progressPanel = new SimplePanel(spinner);
       final Element div = progressPanel.getElement();
-      div.setInnerHTML(str.toString());
       div.getStyle().setProperty("textAlign", "center");
       ElementIds.assignElementId(div, ElementIds.LOADING_SPINNER);
 
@@ -176,6 +177,8 @@ public class RStudio implements EntryPoint
       statusDiv.getStyle().setMarginTop(200, Style.Unit.PX);
       statusDiv.getStyle().setProperty("textAlign", "center");
       statusDiv.getStyle().setZIndex(1000);
+      if (isDark)
+         statusDiv.getStyle().setColor("#e8e8e8");
 
       statusPanel.add(progressPanel);
       statusPanel.add(ariaLoadingMessage_);
@@ -188,7 +191,7 @@ public class RStudio implements EntryPoint
 
       if (ApplicationAction.isLauncherSession())
       {
-         sessionStatus_ = new LauncherSessionStatus();
+         sessionStatus_ = new LauncherSessionStatus(isDark);
          sessionStatus_.setVisible(false);
          statusPanel.add(sessionStatus_);
 
@@ -220,6 +223,7 @@ public class RStudio implements EntryPoint
       }
 
       rootPanel.add(statusPanel);
+      spinner.setVisible(true);
 
       return () ->
       {

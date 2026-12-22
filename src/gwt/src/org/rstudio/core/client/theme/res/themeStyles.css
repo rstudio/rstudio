@@ -298,6 +298,16 @@ button, input[type="reset"], input[type="button"], input[type="submit"] {
    background: #f3f4f4;
 }
 
+/* The browser's default placeholder gray (#757575) is under 4.5:1 on the
+   read-only background; these reach it there and on dark dialog controls. */
+.gwt-TextBox-readonly::placeholder {
+   color: #6b6b6b;
+}
+
+.rstudio-themes-dark.rstudio-theme-aware-dialog .gwt-TextBox-readonly::placeholder {
+   color: #c4c4c4;
+}
+
 .gwt-Label {
    cursor: default;
 }

@@ -20,11 +20,13 @@ import { useSuiteSandbox } from '@utils/sandbox';
 const FILE_NAME = 'chunk_output_replay.Rmd';
 const ERRORS_FILE_NAME = 'chunk_output_errors.Rmd';
 const MESSAGES_FILE_NAME = 'chunk_output_messages.Rmd';
+const RLANG_FILE_NAME = 'chunk_output_rlang.Rmd';
 const OUTPUT = '.rstudio_chunk_output_before_error';
 const ERROR_BOX = `${OUTPUT} .ace_console_error`;
 const TWO_ERRORS = '.rstudio_chunk_output_two_errors';
 const ONE_FRAME_FIRST = '.rstudio_chunk_output_one_frame_first';
 const MESSAGE_FORMS = '.rstudio_chunk_output_message_forms';
+const RLANG_ERROR = '.rstudio_chunk_output_rlang_error';
 
 // The heredoc reads template parts in raw form, so escaped backticks (\`)
 // would keep their backslashes; interpolate backticks instead.
@@ -102,6 +104,21 @@ function messagesSource(): string {
   `;
 }
 
+function rlangSource(): string {
+  return heredoc`
+    ---
+    output: html_document
+    ---
+
+    ${FENCE}{r rlang_error}
+    outerG20000 <- function() innerG20000()
+    innerG20000 <- function() rlang::abort("outer20000", parent = simpleError("inner20000"))
+    print("before")
+    outerG20000()
+    ${FENCE}
+  `;
+}
+
 // Whether `first` comes before `second` in the document.
 async function precedes(first: Locator, second: Locator): Promise<boolean> {
   const secondEl = await second.elementHandle();
@@ -137,6 +154,21 @@ async function expectSeparateErrorBoxes(page: Page): Promise<void> {
   await expect(page.locator(`${TWO_ERRORS} .ace_console_error .ace_console_error`)).toHaveCount(0);
   await expect(boxes.nth(0)).toContainText('boomA');
   await expect(boxes.nth(1)).toContainText('boomB');
+}
+
+// rlang's message is in its box only, below the text printed before it
+async function expectRlangMessageOnce(page: Page): Promise<void> {
+  const box = page.locator(`${RLANG_ERROR} .ace_console_error`);
+  await expect(box).toHaveCount(1, { timeout: 30000 });
+  await expect(box).toContainText('! outer20000');
+  await expect(box).toContainText('! inner20000');
+
+  const output = await page.locator(RLANG_ERROR).innerText();
+  for (const line of ['! outer20000', 'Caused by error', '! inner20000'])
+    expect(output.split(line).length - 1, `copies of "${line}"`).toBe(1);
+
+  const before = page.locator(`${RLANG_ERROR} pre`, { hasText: '[1] "before"' });
+  expect(await precedes(before, box)).toBe(true);
 }
 
 test.describe('Notebook chunk output replay', { tag: ['@parallel_safe'] }, () => {
@@ -222,5 +254,43 @@ test.describe('Notebook chunk output replay', { tag: ['@parallel_safe'] }, () =>
     // the long messages are cut as the console cuts them
     await expect.soft(boxes.nth(0)).toContainText('<truncated>');
     await expect.soft(boxes.nth(1)).toContainText('<truncated>');
+  });
+
+  // rlang writes an error's message to stdout, and the console shows it as
+  // error output. The chunk's cache has to store it the same way, or the replay
+  // shows it above the error box as well as in it (#20000).
+  test.describe('an error that rlang prints', () => {
+    let skipReason = '';
+
+    test.beforeAll(async () => {
+      skipReason = await consoleActions.globalErrorHandlerSkipReason();
+      if (skipReason)
+        return;
+
+      const missing = await consoleActions.ensurePackages(['rlang']);
+      if (missing.length > 0)
+        skipReason = `Missing: ${missing.join(', ')}`;
+    });
+
+    test.afterAll(async ({ rstudioPage: page }) => {
+      await closeAndDeleteSandboxFiles(page, sandbox.dir, [RLANG_FILE_NAME]);
+      await consoleActions.executeInConsole(
+        'suppressWarnings(rm(list = ls(pattern = "^(outer|inner).*20000$")))',
+        { wait: true },
+      );
+    });
+
+    test('is shown once, in its box, live and on replay', async ({ rstudioPage: page }) => {
+      test.skip(skipReason !== '', skipReason);
+
+      await writeAndOpenFile(page, sandbox.dir, RLANG_FILE_NAME, rlangSource());
+      await sourceActions.ensureSourceMode();
+
+      await runChunk(page, sourceActions, 'rlang_error', 1);
+      await expectRlangMessageOnce(page);
+
+      await reopen(page, `${sandbox.dir}/${RLANG_FILE_NAME}`);
+      await expectRlangMessageOnce(page);
+    });
   });
 });

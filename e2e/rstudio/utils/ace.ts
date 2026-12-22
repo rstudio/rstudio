@@ -20,7 +20,11 @@ export namespace Ace {
   }
 
   export interface Selection {
+    /** A copy of the current selection range (an Ace Range, with its methods). */
+    getRange(): Range;
     setRange(range: Range): void;
+    /** Add a selection range, entering multi-select mode if needed. Takes an Ace Range, not a plain object. */
+    addRange(range: Range): void;
     /** Extend the selection down one line, as Shift+Down does. */
     selectDown(): void;
     rangeList: { ranges: Range[]; session?: unknown | null; detach(): void };
@@ -89,6 +93,10 @@ export namespace Ace {
     off(event: 'changeScrollTop', fn: (scrollTop: number) => void): void;
     getLength(): number;
     setScrollTop(scrollTop: number): void;
+    /** The column soft-wrapped lines wrap at. */
+    getWrapLimit(): number;
+    /** The first screen row of a document position; differs from its row once lines above it wrap or fold. */
+    documentToScreenRow(row: number, column: number): number;
     /** Rows as rendered: with wrap mode on, one soft-wrapped line counts once per visual row. */
     getScreenLength(): number;
     getLine(row: number): string;

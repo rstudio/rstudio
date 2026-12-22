@@ -17,6 +17,7 @@
 #include <session/SessionConsoleProcess.hpp>
 #include <session/SessionModuleContext.hpp>
 
+#include <core/StringUtils.hpp>
 #include <core/Thread.hpp>
 
 #include <core/system/Interrupts.hpp>
@@ -64,24 +65,6 @@ void AsyncRProcess::start(const char* rCommand,
       return;
    }
    
-   // core R files for augmented async processes
-   if (rOptions & R_PROCESS_AUGMENTED)
-   {
-      // R files we wish to source to provide functionality to async process
-      const core::FilePath modulesPath =
-            session::options().modulesRSourcePath();
-      
-      const core::FilePath rPath =
-            session::options().coreRSourcePath();
-      
-      const core::FilePath rTools = rPath.completeChildPath("Tools.R");
-      const core::FilePath rHooks = rPath.completeChildPath("Hooks.R");
-
-      // insert at begin as Tools.R needs to be sourced first
-      rSourceFiles.insert(rSourceFiles.begin(), rHooks);
-      rSourceFiles.insert(rSourceFiles.begin(), rTools);
-   }
-
    // args
    std::vector<std::string> args;
 
@@ -127,22 +110,23 @@ void AsyncRProcess::start(const char* rCommand,
    if (needsQuote)
       boost::algorithm::replace_all(escapedCommand, "\"", "\\\"");
     
-   if (rSourceFiles.size())
+   if (rOptions & R_PROCESS_AUGMENTED)
    {
-      // add in the r source files requested
-      for (std::vector<core::FilePath>::const_iterator it = rSourceFiles.begin();
-           it != rSourceFiles.end();
-           ++it)
+      // As in rsession, source Tools.R locally so .rs.Env and everything
+      // it refers to are not part of the workspace a job exports.
+      const core::FilePath rPath = session::options().coreRSourcePath();
+      for (const char* file : {"Tools.R", "Hooks.R"})
       {
-         command << "source('" << it->getAbsolutePath() << "');";
+         std::string path = rPath.completeChildPath(file).getAbsolutePath();
+         command << "source('" << core::string_utils::singleQuotedStrEscape(path)
+                 << "', local = new.env());";
       }
-      
-      command << escapedCommand;
    }
-   else
-   {
-      command << escapedCommand;
-   }
+
+   for (const auto& file : rSourceFiles)
+      command << "source('" << core::string_utils::singleQuotedStrEscape(file.getAbsolutePath()) << "');";
+
+   command << escapedCommand;
 
    if (needsQuote)
       command << "\"";
@@ -154,6 +138,8 @@ void AsyncRProcess::start(const char* rCommand,
    options.terminateChildren = true;
    if (rOptions & R_PROCESS_REDIRECTSTDERR)
       options.redirectStdErrToStdOut = true;
+   if (rOptions & R_PROCESS_ORDERED_OUTPUT)
+      options.preserveOutputOrder = true;
 
    // if a working directory was specified, use it
    if (!workingDir.isEmpty())

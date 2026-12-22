@@ -368,6 +368,10 @@ public class TextEditingTarget implements
 
       void initWidgetSize();
 
+      // Applies the layout the editor has pending, so that it has the width
+      // (and with soft wrap on, the wrap column) it is going to keep.
+      void flushEditorLayout();
+
       void toggleDocumentOutline();
       void toggleRmdVisualMode();
       void toggleSoftWrapMode();
@@ -1154,7 +1158,7 @@ public class TextEditingTarget implements
             // editor mode.
             ensureTextEditorActive(() ->
             {
-               navCommand.execute(primaryDisplay_, pos);
+               navigateInTextEditor(pos, navCommand);
             });
          }
          else
@@ -1178,8 +1182,21 @@ public class TextEditingTarget implements
       else
       {
          // No visual editor active, so navigate directly
-         navCommand.execute(primaryDisplay_, pos);
+         navigateInTextEditor(pos, navCommand);
       }
+   }
+
+   private void navigateInTextEditor(SourcePosition pos,
+                                     CommandWith2Args<DocDisplay, SourcePosition> navCommand)
+   {
+      // A navigation scrolls by the rows lines wrap into at the editor's
+      // current width, and Ace keeps that scroll offset in pixels when the
+      // lines re-wrap. In a document that has just opened, the layout that
+      // gives the editor its width (beside the outline, say) is still pending,
+      // so apply it first: otherwise the editor narrows after the scroll, and
+      // the position moves down the view or out of it (#20057).
+      view_.flushEditorLayout();
+      navCommand.execute(primaryDisplay_, pos);
    }
 
    // These methods are called by SourceNavigationHistory and source pane management
@@ -4380,6 +4397,17 @@ public class TextEditingTarget implements
       return view_.focusOtherEditorSplit();
    }
 
+   // Whether focus is in the document's text, where activateSource puts it:
+   // an editor view or the visual editor's content, not the find bar or a
+   // toolbar.
+   public boolean isEditorContentFocused()
+   {
+      if (isVisualModeActivated())
+         return visualMode_.isContentFocused();
+
+      return view_.isEditorViewFocused();
+   }
+
    // True when an editor split is requested for this document; the split
    // view itself may not have materialized yet (it waits on layout).
    public boolean isEditorSplitActive()
@@ -5496,7 +5524,9 @@ public class TextEditingTarget implements
 
    void commentUncomment(DocDisplay display)
    {
-      if (isCursorInTexMode(display))
+      if (fileType_.isSas())
+         display.toggleCommentLines();
+      else if (isCursorInTexMode(display))
          doCommentUncomment(display, "%", null);
       else if (isCursorInRMode(display) || isCursorInYamlMode(display))
          doCommentUncomment(display, "#", null);

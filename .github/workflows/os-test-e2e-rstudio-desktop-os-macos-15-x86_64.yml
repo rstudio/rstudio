@@ -476,7 +476,8 @@ jobs:
           DOWNLOAD_URL: ${{ steps.resolve.outputs.url }}
           DOWNLOAD_FILENAME: ${{ steps.resolve.outputs.filename }}
         run: |
-          curl -fsSL --retry 3 --retry-delay 5 \
+          # --retry alone doesn't retry a connection reset mid-transfer (curl exit 56).
+          curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors \
             -o "$DOWNLOAD_FILENAME" \
             "$DOWNLOAD_URL"
 
@@ -505,7 +506,17 @@ jobs:
           fi
           echo "Mounted at: $MOUNT"
           sudo cp -R "$MOUNT/RStudio.app" /Applications/
-          hdiutil detach "$MOUNT"
+          # The volume can stay busy briefly after the copy ("Resource busy").
+          # The app is already in place, so retry, then force, and never fail on it.
+          detached=false
+          for attempt in 1 2 3; do
+            if hdiutil detach "$MOUNT"; then detached=true; break; fi
+            echo "Detach attempt $attempt of $MOUNT failed; retrying in 5s"
+            sleep 5
+          done
+          if [ "$detached" = false ] && ! hdiutil detach -force "$MOUNT"; then
+            echo "::warning::Could not detach $MOUNT; continuing, RStudio.app is already copied."
+          fi
           sudo xattr -cr /Applications/RStudio.app
           ls -la /Applications/RStudio.app/Contents/MacOS/RStudio
 
@@ -520,9 +531,9 @@ jobs:
           # and each restores the other's wrong-arch binaries (pak/cli .so fail
           # to dyn.load). Scope by OS and arch to isolate the two.
           cache-scope: macos15-x86_64
-          # PostgreSQL server plus the PostgreSQL and SQLite ODBC drivers, for
-          # the Connections pane tests. Without this they all skip.
-          install-database-stack: 'true'
+          # Off, so the Connections pane tests skip: Homebrew 7 builds this stack from source
+          # on Intel (over an hour), and its OpenSSL 4 breaks the websocket R package build.
+          install-database-stack: 'false'
           # Pre-install the harness's REQUIRED_PACKAGES set into the cached
           # library (found via PW_RSTUDIO_R_LIBS_USER in the job env above),
           # so nothing installs from CRAN at test time; a CRAN outage

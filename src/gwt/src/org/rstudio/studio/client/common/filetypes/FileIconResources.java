@@ -212,6 +212,9 @@ public interface FileIconResources extends ClientBundle
    @Source("iconRust_2x.png")
    ImageResource iconRust2x();
 
+   @Source("iconSas_2x.png")
+   ImageResource iconSas2x();
+
    @Source("iconScala_2x.png")
    ImageResource iconScala2x();
 

@@ -2185,6 +2185,16 @@
    clear = function() { .rs.clearUserPref("show_panel_focus_rectangle") }
 )
 
+# Pressing a pane's shortcut again minimizes the pane
+#
+# Pressing a pane's shortcut, such as Ctrl+2 for the Console, while focus is
+# already in that pane minimizes the pane.
+.rs.uiPrefs$focusShortcutMinimizesPane <- list(
+   get = function() { .rs.getUserPref("focus_shortcut_minimizes_pane") },
+   set = function(value) { .rs.setUserPref("focus_shortcut_minimizes_pane", value) },
+   clear = function() { .rs.clearUserPref("focus_shortcut_minimizes_pane") }
+)
+
 # Autosave mode on idle
 #
 # How to deal with changes to documents on idle.

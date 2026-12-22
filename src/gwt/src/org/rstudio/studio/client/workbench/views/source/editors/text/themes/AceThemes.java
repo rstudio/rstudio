@@ -27,6 +27,7 @@ import org.rstudio.core.client.widget.ProgressIndicator;
 import org.rstudio.studio.client.application.Desktop;
 import org.rstudio.studio.client.application.events.ComputeThemeColorsEvent;
 import org.rstudio.studio.client.application.events.EventBus;
+import org.rstudio.studio.client.application.ui.LoadingBackground;
 import org.rstudio.studio.client.common.DelayedProgressRequestCallback;
 import org.rstudio.studio.client.server.ServerError;
 import org.rstudio.studio.client.server.ServerRequestCallback;
@@ -39,7 +40,6 @@ import org.rstudio.studio.client.workbench.views.source.editors.text.themes.mode
 
 import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JsArray;
-import com.google.gwt.core.client.JsArrayInteger;
 import com.google.gwt.dom.client.Document;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.LinkElement;
@@ -373,24 +373,22 @@ public class AceThemes
 
    private void onThemeCssLoaded()
    {
-      // Synchronize the effective background color with the desktop frame.
+      // Remember the theme's background for the next load, and synchronize the
+      // theme's colors with the desktop frame.
       try
       {
-         syncDesktopThemeColors();
+         syncThemeColors();
       }
       catch (Exception e)
       {
-         Debug.logWarning("Failed to sync desktop theme colors: " + e.getMessage());
+         Debug.logWarning("Failed to sync theme colors: " + e.getMessage());
       }
 
       fireThemeEvents();
    }
 
-   private void syncDesktopThemeColors()
+   private void syncThemeColors()
    {
-      if (!Desktop.hasDesktopFrame())
-         return;
-
       if (currentTheme_ == null)
          return;
 
@@ -401,14 +399,16 @@ public class AceThemes
          return;
 
       Style style = DomUtils.getComputedStyles(el);
-      String color = style.getBackgroundColor();
-      RGBColor parsed = RGBColor.fromCss(color);
+      RGBColor background = RGBColor.fromCss(style.getBackgroundColor());
 
-      JsArrayInteger colors = JsArrayInteger.createArray(3).cast();
-      colors.set(0, parsed.red());
-      colors.set(1, parsed.green());
-      colors.set(2, parsed.blue());
-      Desktop.getFrame().setBackgroundColor(colors);
+      // a translucent background would show what is behind it, which the loading
+      // screen does not have
+      if (background.alpha() == 1)
+         LoadingBackground.set(background);
+
+      if (!Desktop.hasDesktopFrame())
+         return;
+
       Desktop.getFrame().syncToEditorTheme(currentTheme_.isDark());
 
       Element[] toolbarEls = DomUtils.getElementsByClassName("rstheme_toolbarWrapper");
@@ -417,8 +417,7 @@ public class AceThemes
 
       el = toolbarEls[0];
       style = DomUtils.getComputedStyles(el);
-      color = style.getBackgroundColor();
-      parsed = RGBColor.fromCss(color);
+      RGBColor parsed = RGBColor.fromCss(style.getBackgroundColor());
 
       Desktop.getFrame().changeTitleBarColor(parsed.red(), parsed.green(), parsed.blue());
    }

@@ -13,7 +13,7 @@
  *
  */
 
-import { app, BrowserWindow, dialog, Event, Menu, screen, session, WebContents } from 'electron';
+import { app, BrowserWindow, dialog, Event, Menu, nativeTheme, screen, session, WebContents } from 'electron';
 import i18next from 'i18next';
 import path from 'path';
 import { getenv, setenv } from '../core/environment';
@@ -47,6 +47,7 @@ import { SecondaryWindow } from './secondary-window';
 import { SessionLauncher } from './session-launcher';
 import { shareBootstrapCookies } from './shared-cookies';
 import { startupCheckpoint } from './startup-timing';
+import { isDarkColor } from './theme-background';
 import {
   augmentCommandLineArguments,
   createStandaloneErrorDialog,
@@ -599,6 +600,11 @@ export class Application implements AppState {
       return exitFailure();
     }
     startupCheckpoint('r-environment-prepared');
+
+    // the desktop's own pages in the main window (loading, connect, error) set no
+    // background, so they show the theme's; they pick text colors for it with
+    // prefers-color-scheme until the IDE syncs this to its theme
+    nativeTheme.themeSource = isDarkColor(ElectronDesktopOptions().backgroundColor()) ? 'dark' : 'light';
 
     // launch a local session
     this.sessionLauncher = new SessionLauncher(

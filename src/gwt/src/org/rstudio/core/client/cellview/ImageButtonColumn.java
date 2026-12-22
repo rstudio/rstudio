@@ -16,7 +16,9 @@ package org.rstudio.core.client.cellview;
 
 import static com.google.gwt.dom.client.BrowserEvents.CLICK;
 import static com.google.gwt.dom.client.BrowserEvents.KEYDOWN;
+import static com.google.gwt.dom.client.BrowserEvents.KEYUP;
 
+import org.rstudio.core.client.command.KeyboardShortcut;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.widget.OperationWithInput;
 
@@ -29,6 +31,7 @@ import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.safehtml.client.SafeHtmlTemplates;
 import com.google.gwt.safehtml.shared.SafeHtml;
 import com.google.gwt.safehtml.shared.SafeHtmlBuilder;
+import com.google.gwt.safehtml.shared.SafeUri;
 import com.google.gwt.user.cellview.client.Column;
 
 public class ImageButtonColumn<T> extends Column<T, T>
@@ -40,20 +43,27 @@ public class ImageButtonColumn<T> extends Column<T, T>
 
    public interface RenderTemplates extends SafeHtmlTemplates
    {
-      @Template("<span title=\"{1}\" style=\"cursor: pointer;\">{0}</span>")
-      SafeHtml render(SafeHtml image, String title);
+      // The grid decides which one control is its tab stop, so the button
+      // starts out of the Tab order. The button carries the name and the image
+      // is hidden: Electron's Chromium exposes a named image in a button as a
+      // group, which VoiceOver announces after the button's name.
+      @Template("<button type=\"button\" tabindex=\"-1\" title=\"{3}\" aria-label=\"{4}\" " +
+                "style=\"cursor: pointer; border: none; background: none; padding: 0; margin: 0;\">" +
+                "<img src=\"{0}\" width=\"{1}\" height=\"{2}\" alt=\"\" aria-hidden=\"true\">" +
+                "</button>")
+      SafeHtml render(SafeUri image, int width, int height, String title, String label);
    }
 
    private static class ImageButtonCell<U> extends AbstractCell<U>
    {
       public ImageButtonCell(final ImageResource2x image,
-                             final TitleProvider<U> altProvider,
+                             final TitleProvider<U> labelProvider,
                              final TitleProvider<U> tooltipProvider)
       {
-         super(CLICK, KEYDOWN);
+         super(CLICK, KEYDOWN, KEYUP);
 
          image_ = image;
-         altProvider_ = altProvider;
+         labelProvider_ = labelProvider;
          tooltipProvider_ = tooltipProvider;
       }
 
@@ -64,9 +74,10 @@ public class ImageButtonColumn<T> extends Column<T, T>
       {
          if (value != null)
          {
-            String alt = altProvider_.get(value);
-            String tooltip = tooltipProvider_ == altProvider_ ? alt : tooltipProvider_.get(value);
-            sb.append(TEMPLATES.render(image_.getSafeHtml(alt), tooltip));
+            String label = labelProvider_.get(value);
+            String tooltip = tooltipProvider_ == labelProvider_ ? label : tooltipProvider_.get(value);
+            sb.append(TEMPLATES.render(image_.getSafeUri(), image_.getWidth(),
+                  image_.getHeight(), tooltip, label));
          }
       }
 
@@ -81,19 +92,36 @@ public class ImageButtonColumn<T> extends Column<T, T>
          if (value == null)
             return;
 
+         boolean isKey = KEYDOWN.equals(event.getType()) || KEYUP.equals(event.getType());
+         if (isKey && isOnButton(parent, event))
+         {
+            // The focused button acts when Enter is released on it.
+            if (enterOnRelease_.isActivation(event, parent.getFirstChildElement()))
+               onEnterKeyDown(context, parent, value, event, valueUpdater);
+            return;
+         }
+
+         // A grid that focuses the cell, not its button, acts on the key
+         // press, though not on the repeats of a held key.
+         if (isKey && KeyboardShortcut.isRepeating(event))
+            return;
+
          super.onBrowserEvent(context, parent, value, event, valueUpdater);
 
          if (CLICK.equals(event.getType()))
          {
-            EventTarget eventTarget = event.getEventTarget();
-            if (!Element.is(eventTarget))
-               return;
-
-            if (parent.getFirstChildElement().isOrHasChild(Element.as(eventTarget))) {
+            if (isOnButton(parent, event)) {
                // Ignore clicks that occur outside of the main element.
                onEnterKeyDown(context, parent, value, event, valueUpdater);
             }
          }
+      }
+
+      private boolean isOnButton(Element parent, NativeEvent event)
+      {
+         EventTarget eventTarget = event.getEventTarget();
+         return Element.is(eventTarget) &&
+               parent.getFirstChildElement().isOrHasChild(Element.as(eventTarget));
       }
 
       @Override
@@ -107,19 +135,20 @@ public class ImageButtonColumn<T> extends Column<T, T>
             valueUpdater.update(value);
       }
 
+      private final EnterOnRelease enterOnRelease_ = new EnterOnRelease();
       private final ImageResource2x image_;
-      private final TitleProvider<U> altProvider_;
+      private final TitleProvider<U> labelProvider_;
       private final TitleProvider<U> tooltipProvider_;
    }
 
-   // The alt text is what screen readers announce, so it should name the
+   // The label is what screen readers announce, so it should name the
    // action; the tooltip can carry extra detail, such as the target URL.
    public ImageButtonColumn(final ImageResource2x image,
                             final OperationWithInput<T> onClick,
-                            final TitleProvider<T> altProvider,
+                            final TitleProvider<T> labelProvider,
                             final TitleProvider<T> tooltipProvider)
    {
-      super(new ImageButtonCell<>(image, altProvider, tooltipProvider));
+      super(new ImageButtonCell<>(image, labelProvider, tooltipProvider));
 
       setFieldUpdater((index, object, value) -> {
          if (value != null)
@@ -127,7 +156,7 @@ public class ImageButtonColumn<T> extends Column<T, T>
       });
    }
 
-   // The title is both the alt text and the tooltip, so it must name the
+   // The title is both the label and the tooltip, so it must name the
    // action; use the four-argument constructor to show extra detail on hover.
    public ImageButtonColumn(final ImageResource2x image,
                             final OperationWithInput<T> onClick,

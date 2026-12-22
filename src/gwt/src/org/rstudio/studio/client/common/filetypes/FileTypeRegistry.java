@@ -303,6 +303,11 @@ public class FileTypeRegistry
                WordWrap.DEFAULT, false, false, false, false,
                false, false, false, false, false, false, false, false);
 
+   public static final TextFileType SAS =
+         new TextFileType("sas", "SAS", EditorLanguage.LANG_SAS, ".sas", new ImageResource2x(ICONS.iconSas2x()),
+               WordWrap.DEFAULT, false, false, false, false,
+               false, false, false, false, true, false, true, false);
+
    public static final TextFileType SCALA =
          new TextFileType("scala", "Scala", EditorLanguage.LANG_SCALA, ".scala", new ImageResource2x(ICONS.iconScala2x()),
                WordWrap.DEFAULT, false, false, false, false,
@@ -471,6 +476,7 @@ public class FileTypeRegistry
       register("*.rs", RUST, new ImageResource2x(icons.iconRust2x()));
       register("*.rtex", SWEAVE, new ImageResource2x(icons.iconRsweave2x()));
       register("*.s", R, new ImageResource2x(icons.iconRdoc2x()));
+      register("*.sas", SAS, new ImageResource2x(icons.iconSas2x()));
       register("*.sass", SASS, new ImageResource2x(icons.iconScss2x()));
       register("*.scala", SCALA, new ImageResource2x(icons.iconScala2x()));
       register("*.scss", SCSS, new ImageResource2x(icons.iconScss2x()));

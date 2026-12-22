@@ -1284,6 +1284,7 @@ void rConsoleWrite(const std::string& output, int otype)
 
    case rstudio::session::console_output::PendingOutputTypeError:
       event = kConsoleWritePendingError;
+      recordErrorOutput(output);
       break;
 
    case rstudio::session::console_output::PendingOutputTypeWarning:

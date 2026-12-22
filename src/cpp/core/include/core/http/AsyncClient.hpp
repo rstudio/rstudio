@@ -183,6 +183,18 @@ public:
    virtual void close() = 0;
    virtual void setStrand(boost::asio::io_context::strand* pStrand) = 0;
 
+   // setStrand() with a strand this client keeps alive until it is destroyed. A
+   // proxy client is handed its downstream connection's strand, and its pending
+   // operations complete through it even after disableHandlers() has let go of the
+   // last reference to that connection; with a bare pointer, a connection the
+   // browser dropped mid-request frees the strand under them. Hold the strand, not
+   // the connection: a connection can own its client (FormProxy), and that would be
+   // a cycle.
+   virtual void setSharedStrand(const boost::shared_ptr<boost::asio::io_context::strand>& pStrand)
+   {
+      setStrand(pStrand.get());
+   }
+
    // Opt in to treating a `false` return from the FixedBufferHandler's completion
    // call (the empty chunk sent by closeAndRespond()) as "temporary
    // backpressure, resume me later" rather than discarding it. Only
@@ -788,6 +800,12 @@ public:
    virtual void setStrand(boost::asio::io_context::strand* pStrand)
    {
       pStrand_ = pStrand;
+   }
+
+   virtual void setSharedStrand(const boost::shared_ptr<boost::asio::io_context::strand>& pStrand)
+   {
+      sharedStrand_ = pStrand;
+      pStrand_ = pStrand.get();
    }
 
 protected:
@@ -2072,6 +2090,8 @@ private:
 
 protected:
    boost::asio::io_context::strand* pStrand_ = &defaultStrand_;
+   // Keeps a strand given by setSharedStrand() alive as long as this client.
+   boost::shared_ptr<boost::asio::io_context::strand> sharedStrand_;
 
 };
    

@@ -20,7 +20,9 @@
 
 #include <core/Log.hpp>
 #include <core/StartupTiming.hpp>
+#include <core/StringUtils.hpp>
 #include <core/system/Environment.hpp>
+#include <core/system/System.hpp>
 
 #include <r/RExec.hpp>
 #include <r/RRoutines.hpp>
@@ -41,6 +43,13 @@
 
 // constants for graphics scratch subdirectory
 #define kGraphicsPath "graphics"
+
+// built by session/rws, and installed beside rsession
+#ifdef _WIN32
+# define kRwsModule "rstudio-rws.dll"
+#else
+# define kRwsModule "rstudio-rws.so"
+#endif
 
 using namespace rstudio::core;
 using namespace boost::placeholders;
@@ -74,6 +83,9 @@ FilePath s_restoringStatePath;
 
 // where setAsideUnfinishedRestores() moved any saved state it set aside
 std::vector<FilePath> s_setAsideStatePaths;
+
+// where it moved a workspace that an older version of RStudio couldn't restore
+FilePath s_setAsideEnvironmentPath;
    
 void reportDeferredDeserializationError(const Error& error)
 {
@@ -90,6 +102,24 @@ std::string createAliasedPath(const FilePath& filePath)
    return FilePath::createAliasedPath(filePath, utils::userHomePath());
 }
    
+// Load the module that workspaces and other R objects are saved and restored
+// with. Without it, or under a version of R that it does not support, they are
+// saved with R's own serialization.
+void loadRwsModule()
+{
+   FilePath rsessionPath;
+   Error error = core::system::executablePath(nullptr, &rsessionPath);
+   if (!error)
+   {
+      error = r::exec::RFunction(".rs.rws.load")
+            .addParam(rsessionPath.getParent().completeChildPath(kRwsModule).getAbsolutePath())
+            .call();
+   }
+
+   if (error)
+      LOG_ERROR(error);
+}
+
 Error restoreGlobalEnvFromFile(const std::string& path, std::string* pErrMessage)
 {
    return r::exec::RFunction(".rs.restoreGlobalEnvFromFile")
@@ -253,6 +283,7 @@ void setAsideUnfinishedRestores()
 {
    setAsideUnfinishedRestore(restartContext().sessionStatePath());
    setAsideUnfinishedRestore(suspendedSessionPath());
+   s_setAsideEnvironmentPath = state::setAsideSupersededEnvironment(suspendedSessionPath());
 
    // state set aside long enough ago has had its chance to be recovered
    state::removeExpiredSetAsideState(restartContext().contextsPath(), kRestartContextPrefix);
@@ -285,6 +316,10 @@ Error initialize()
    Error error = r::sourceManager().sourceTools(toolsFilePath);
    if (error)
       return error;
+
+   // now, and not when it is first needed, so that a session keeps the module
+   // it started with if RStudio is upgraded while it runs
+   loadRwsModule();
 
    // install R hooks (depends only on helpers in Tools.R)
    FilePath hooksFilePath = utils::rSourcePath().completePath("Hooks.R");
@@ -358,18 +393,44 @@ Error initialize()
       for (const FilePath& setAsidePath : s_setAsideStatePaths)
          setAsidePaths += "    " + setAsidePath.getAbsolutePath() + "\n";
 
+      constexpr auto fmt = R"EOF(
+Warning: RStudio did not restore your previous R session, because an earlier
+attempt to restore it did not finish (R may have crashed or run out of memory
+while loading it, or the session was closed before it finished loading).
+{} The saved session was kept in:
+
+{}
+It will be removed after {} days.
+)EOF";
+
       std::string warning = fmt::format(
-         "Warning: RStudio did not restore your previous R session, because an "
-         "earlier attempt to restore it did not finish (R may have crashed or run "
-         "out of memory while loading it, or the session was closed before it "
-         "finished loading). {} The saved session was kept in:\n"
-         "\n"
-         "{}"
-         "\n"
-         "It will be removed after {} days.\n",
+         fmt,
          otherStateExists ? "Another saved session was restored instead." : "A new R session was started instead.",
          setAsidePaths,
          state::kSetAsideStateMaxAgeDays);
+      REprintf("%s", warning.c_str());
+   }
+
+   if (!s_setAsideEnvironmentPath.isEmpty())
+   {
+      constexpr auto fmt = R"EOF(
+Warning: Your R session was last used with an older version of RStudio, which
+could not restore the workspace saved before that. The workspace was kept in:
+
+    {}
+
+It will be removed after {} days. To load it, replacing any objects with the
+same names, run:
+
+    .rs.loadGlobalEnvironment('{}')
+)EOF";
+
+      std::string path = s_setAsideEnvironmentPath.getAbsolutePath();
+      std::string warning = fmt::format(
+         fmt,
+         path,
+         state::kSetAsideStateMaxAgeDays,
+         string_utils::singleQuotedStrEscape(path));
       REprintf("%s", warning.c_str());
    }
 

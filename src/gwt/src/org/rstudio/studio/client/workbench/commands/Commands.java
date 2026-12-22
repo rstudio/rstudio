@@ -733,6 +733,10 @@ public abstract class
    public abstract AppCommand maximizeSource();
    public abstract AppCommand maximizeTabSet1();
    public abstract AppCommand maximizeTabSet2();
+   public abstract AppCommand minimizeConsole();
+   public abstract AppCommand minimizeSource();
+   public abstract AppCommand minimizeTabSet1();
+   public abstract AppCommand minimizeTabSet2();
    public abstract AppCommand toggleEditorTokenInfo();
    public abstract AppCommand layoutZoomLeftColumn();
    public abstract AppCommand layoutZoomRightColumn();

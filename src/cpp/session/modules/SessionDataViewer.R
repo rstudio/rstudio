@@ -1532,7 +1532,7 @@
       cacheFile <- file.path(cacheDir, paste(cacheKey, "Rdata", sep = "."))
       if (file.exists(cacheFile))
       {
-         status <- try(load(cacheFile, envir = .rs.CachedDataEnv), silent = TRUE)
+         status <- try(.rs.loadEnvironment(cacheFile, .rs.CachedDataEnv), silent = TRUE)
          if (inherits(status, "try-error"))
             return(NULL)
          
@@ -1795,13 +1795,19 @@
    if (!exists(".rs.CachedDataEnv")) 
       return(invisible(NULL))
    
-   # save each active cache file from the cache environment
-   lapply(ls(.rs.CachedDataEnv), function(cacheKey) {
-      if (.rs.isNonEmptyScalarString(cacheKey))
-         save(list = cacheKey, 
-              file = file.path(cacheDir, paste(cacheKey, "Rdata", sep = ".")),
-              envir = .rs.CachedDataEnv)
-   })
+   # save each active cache file from the cache environment, each from an
+   # environment of its own, since a whole environment is what gets saved
+   for (cacheKey in ls(.rs.CachedDataEnv))
+   {
+      if (!.rs.isNonEmptyScalarString(cacheKey))
+         next
+
+      cached <- new.env(parent = emptyenv())
+      assign(cacheKey, get(cacheKey, envir = .rs.CachedDataEnv), envir = cached)
+
+      cacheFile <- file.path(cacheDir, paste(cacheKey, "Rdata", sep = "."))
+      .rs.saveEnvironment(cached, cacheFile)
+   }
    
    # clean the cache environment
    # can generate warnings if .rs.CachedDataEnv disappears (we call this on

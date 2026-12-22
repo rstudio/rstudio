@@ -25,6 +25,7 @@
 
 #include <r/RExec.hpp>
 #include <r/RRoutines.hpp>
+#include <r/RSexp.hpp>
 
 #include <session/prefs/UserPrefs.hpp>
 #include <session/SessionConsoleOutput.hpp>
@@ -47,6 +48,23 @@ bool s_simulateLatency;
 #endif
 
 PendingOutputType s_pendingOutputType;
+
+// The console text of the error being raised, kept when the error prints its
+// own message (see .rs.globalCallingHandlers.onErrorImpl): the client looks
+// for that text, not R's error message, to put the error box in its place.
+bool s_captureErrorOutput;
+std::string s_errorOutput;
+
+// An error's text is far shorter than this. More is other output written while
+// an error is pending (e.g. by a custom error handler), not worth a copy.
+const std::size_t kMaxErrorOutputSize = 1024 * 1024;
+
+void resetErrorOutput()
+{
+   // swap rather than clear, to release what long output took
+   std::string().swap(s_errorOutput);
+   s_captureErrorOutput = false;
+}
 
 std::atomic<bool> s_isErrorAnnotationEnabled;
 std::atomic<bool> s_isWarningAnnotationEnabled;
@@ -103,6 +121,7 @@ void synchronize()
 void onBusy(bool busy)
 {
    setPendingOutputType(PendingOutputTypeUnknown);
+   resetErrorOutput();
 }
 
 void onConsoleOutput(module_context::ConsoleOutputType type,
@@ -143,7 +162,24 @@ SEXP rs_errorOutputPending()
 {
    clientEventQueue().flush();
    setPendingOutputType(PendingOutputTypeError);
+   resetErrorOutput();
    return Rf_ScalarLogical(1);
+}
+
+SEXP rs_captureErrorOutput()
+{
+   s_captureErrorOutput = true;
+   return R_NilValue;
+}
+
+SEXP rs_takeErrorOutput()
+{
+   std::string output;
+   output.swap(s_errorOutput);
+   resetErrorOutput();
+
+   r::sexp::Protect protect;
+   return r::sexp::create(output, &protect);
 }
 
 } // end anonymous namespace
@@ -166,6 +202,21 @@ PendingOutputType getPendingOutputType()
 void setPendingOutputType(PendingOutputType type)
 {
    s_pendingOutputType = type;
+}
+
+void recordErrorOutput(const std::string& output)
+{
+   if (!s_captureErrorOutput)
+      return;
+
+   // give up on the copy, so the error is reported with R's message
+   if (output.size() > kMaxErrorOutputSize - s_errorOutput.size())
+   {
+      resetErrorOutput();
+      return;
+   }
+
+   s_errorOutput.append(output);
 }
 
 boost::regex reErrorPrefix()
@@ -279,6 +330,8 @@ Error initialize()
    events().onPreferencesSaved.connect(onPreferencesSaved);
 
    RS_REGISTER_CALL_METHOD(rs_errorOutputPending);
+   RS_REGISTER_CALL_METHOD(rs_captureErrorOutput);
+   RS_REGISTER_CALL_METHOD(rs_takeErrorOutput);
 
    synchronize();
 

@@ -17,6 +17,9 @@
 
 set -e
 
+# NOTE: the docker/jenkins/Dockerfile.* images repeat this list of tools as one RUN per
+# tool, so each gets its own image layer. When you add, remove or reorder a tool here,
+# update those Dockerfiles to match.
 ./install-packages "$1"
 ./install-aws-cli
 ./install-dictionaries

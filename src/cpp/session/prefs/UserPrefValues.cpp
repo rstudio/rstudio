@@ -3040,6 +3040,19 @@ core::Error UserPrefValues::setShowPanelFocusRectangle(bool val)
 }
 
 /**
+ * Pressing a pane's shortcut, such as Ctrl+2 for the Console, while focus is already in that pane minimizes the pane.
+ */
+bool UserPrefValues::focusShortcutMinimizesPane()
+{
+   return readPref<bool>("focus_shortcut_minimizes_pane");
+}
+
+core::Error UserPrefValues::setFocusShortcutMinimizesPane(bool val)
+{
+   return writePref("focus_shortcut_minimizes_pane", val);
+}
+
+/**
  * How to deal with changes to documents on idle.
  */
 std::string UserPrefValues::autoSaveOnIdle()
@@ -4353,6 +4366,7 @@ std::vector<std::string> UserPrefValues::allKeys()
       kTabKeyMoveFocus,
       kFindPanelLegacyTabSequence,
       kShowPanelFocusRectangle,
+      kFocusShortcutMinimizesPane,
       kAutoSaveOnIdle,
       kAutoSaveIdleMs,
       kAutoSaveOnBlur,

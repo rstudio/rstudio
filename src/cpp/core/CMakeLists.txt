@@ -90,6 +90,7 @@ set(CORE_SOURCE_FILES
    http/RequestParser.cpp
    http/Response.cpp
    http/SocketProxy.cpp
+   http/ReloadableCertificate.cpp
    http/Ssl.cpp
    http/SslContextCache.cpp
    http/URL.cpp
@@ -112,6 +113,7 @@ set(CORE_SOURCE_FILES
    spelling/HunspellDictionaryManager.cpp
    spelling/HunspellSpellingEngine.cpp
    system/Architecture.cpp
+   system/ChildProcessOutputQueue.cpp
    system/ChildProcessSubprocPoll.cpp
    system/Crypto.cpp
    system/Environment.cpp

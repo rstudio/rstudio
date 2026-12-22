@@ -18,8 +18,12 @@ const PAGE = `<!doctype html>
 <body>
   <!-- image-alt (wcag2a) -->
   <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="20" height="20">
-  <!-- label-content-name-mismatch (wcag21a, experimental) -->
+  <!-- label-content-name-mismatch (wcag21a; the only rule with that tag) -->
   <button aria-label="Close dialog">Submit form</button>
+  <!-- p-as-heading (wcag2a, experimental): bold and larger than the paragraph
+       after it, which is over twice as long (a shorter one is only incomplete). -->
+  <p style="font-weight:bold;font-size:24px">Styled as a heading</p>
+  <p>Ordinary body text, long enough that the line above reads as its heading.</p>
   <!-- focus-order-semantics (best-practice, experimental) -->
   <div tabindex="0">Focusable without a role</div>
   <!-- color-contrast-enhanced (wcag2aaa): #767676 on white is 4.54:1, above
@@ -41,18 +45,19 @@ test('axe scan configuration selects rules by WCAG level, version and extra grou
 
   await test.step('control: the page triggers every rule checked below', async () => {
     const control = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aaa', 'wcag22aa', 'best-practice', 'experimental'])
+      .withTags(['wcag2a', 'wcag21a', 'wcag2aaa', 'wcag22aa', 'best-practice', 'experimental'])
       .analyze();
     expect(ids(control.violations)).toEqual(expect.arrayContaining([
-      'image-alt', 'color-contrast-enhanced', 'target-size', 'region', 'label-content-name-mismatch',
-      'focus-order-semantics',
+      'image-alt', 'label-content-name-mismatch', 'color-contrast-enhanced', 'target-size', 'region',
+      'p-as-heading', 'focus-order-semantics',
     ]));
   });
 
   await test.step('default: WCAG 2.2 A/AA in; AAA, best-practice and experimental out', async () => {
     const results = await runAxe(page, DEFAULT);
-    expect(ids(results.violations)).toEqual(expect.arrayContaining(['image-alt', 'target-size']));
-    for (const id of ['color-contrast-enhanced', 'region', 'label-content-name-mismatch', 'focus-order-semantics'])
+    expect(ids(results.violations)).toEqual(
+      expect.arrayContaining(['image-alt', 'label-content-name-mismatch', 'target-size']));
+    for (const id of ['color-contrast-enhanced', 'region', 'p-as-heading', 'focus-order-semantics'])
       expect(reported(results), id).not.toContain(id);
   });
 
@@ -70,13 +75,14 @@ test('axe scan configuration selects rules by WCAG level, version and extra grou
 
   await test.step('WCAG 2.1: drops WCAG 2.2 rules', async () => {
     const results = await runAxe(page, { ...DEFAULT, version: '2.1' });
-    expect(ids(results.violations)).toContain('image-alt');
+    expect(ids(results.violations)).toEqual(
+      expect.arrayContaining(['image-alt', 'label-content-name-mismatch']));
     expect(reported(results)).not.toContain('target-size');
   });
 
   await test.step('experimental: adds experimental WCAG rules only', async () => {
     const results = await runAxe(page, { ...DEFAULT, experimental: true });
-    expect(ids(results.violations)).toContain('label-content-name-mismatch');
+    expect(ids(results.violations)).toContain('p-as-heading');
     for (const id of ['focus-order-semantics', 'region'])
       expect(reported(results), id).not.toContain(id);
   });
@@ -84,13 +90,13 @@ test('axe scan configuration selects rules by WCAG level, version and extra grou
   await test.step('best practices: adds best-practice rules, not experimental ones', async () => {
     const results = await runAxe(page, { ...DEFAULT, bestPractices: true });
     expect(ids(results.violations)).toEqual(expect.arrayContaining(['image-alt', 'region']));
-    for (const id of ['label-content-name-mismatch', 'focus-order-semantics'])
+    for (const id of ['p-as-heading', 'focus-order-semantics'])
       expect(reported(results), id).not.toContain(id);
   });
 
   await test.step('best practices + experimental: adds experimental best-practice rules', async () => {
     const results = await runAxe(page, { ...DEFAULT, bestPractices: true, experimental: true });
     expect(ids(results.violations)).toEqual(expect.arrayContaining(
-      ['region', 'label-content-name-mismatch', 'focus-order-semantics']));
+      ['region', 'p-as-heading', 'focus-order-semantics']));
   });
 });

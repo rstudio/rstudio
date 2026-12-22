@@ -410,21 +410,32 @@ TEST(Win32SystemTest, LongPathNameRoundTrip)
 
    err = tempDir.ensureDirectory();
    ASSERT_FALSE(err);
+   RemoveOnExitScope removeTempDir(tempDir, ERROR_LOCATION);
 
-   std::string longPath = tempDir.getAbsolutePath();
+   // The temp directory can itself be spelled with short names (GitHub's Windows
+   // runners use C:\Users\RUNNER~1\...), and GetLongPathNameW expands every component,
+   // not just the ones shortPathName() shortened, so start from the fully long form.
+   // This still fails if longPathName() expands nothing: the unique leaf name is longer
+   // than 8.3, so its short form differs from it.
+   std::string longPath = file_utils::longPathName(tempDir.getAbsolutePath());
+
+   // longPathName() is also the function under test, so confirm it named the same
+   // directory: after a mangled expansion shortPathName() would hand back its input,
+   // and the test would skip below instead of failing
+   FilePath longDir(longPath);
+   ASSERT_TRUE(longDir.isDirectory());
+   ASSERT_EQ(tempDir.getFilename(), longDir.getFilename());
+
    std::string shortPath = file_utils::shortPathName(longPath);
    if (shortPath == longPath)
    {
       // 8.3 name generation can be disabled per-volume, in which case there's no
       // short name to expand back
-      tempDir.remove();
       GTEST_SKIP() << "no 8.3 short name available for the temporary directory";
    }
 
    // expanding the short form should recover the long form
    ASSERT_TRUE(boost::algorithm::iequals(file_utils::longPathName(shortPath), longPath));
-
-   tempDir.remove();
 }
 
 TEST(Win32SystemTest, LongPathNamePassesThroughMissingPaths)

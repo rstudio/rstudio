@@ -212,8 +212,8 @@ public class CodePreferencesPane extends PreferencesPane
       panel.add(editSnippets);
 
       HelpButton snippetHelp = new HelpButton("code_snippets", constants_.editingSnippetHelpTitle());
-      snippetHelp.getElement().getStyle().setMarginTop(2, Unit.PX);
-      snippetHelp.getElement().getStyle().setMarginLeft(6, Unit.PX);
+      snippetHelp.getElement().getStyle().setMarginTop(1, Unit.PX);
+      snippetHelp.getElement().getStyle().setMarginLeft(2, Unit.PX);
       panel.add(snippetHelp);
 
       editingPanel.add(panel);

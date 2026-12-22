@@ -1560,7 +1560,7 @@ void proxyLocalhostRequest(
    // create async tcp/ip client and assign request
    boost::shared_ptr<http::IAsyncClient> pClient = pLocalhost;
    // Ensure async operations on both the browser->rserver and rserver->backend run on the same thread.
-   pClient->setStrand(&ptrConnection->getStrand());
+   pClient->setSharedStrand(ptrConnection->sharedStrand());
    // pRequest is not used again after this point, so move its contents into
    // the client's request instead of deep-copying them
    pClient->request().assign(std::move(*pRequest));

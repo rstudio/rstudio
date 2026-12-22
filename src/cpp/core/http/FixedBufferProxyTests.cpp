@@ -62,7 +62,7 @@ public:
    // AsyncConnection::response()'s threading note).
    http::Response& response() override
    {
-      if (strand_.running_in_this_thread())
+      if (pStrand_->running_in_this_thread())
          responseAccessesOnStrand_++;
       else
          responseAccessesOffStrand_++;
@@ -95,7 +95,7 @@ public:
    {
       throwIfRequested();
       headersWritten_ = true;
-      headersWrittenOnStrand_ = strand_.running_in_this_thread();
+      headersWrittenOnStrand_ = pStrand_->running_in_this_thread();
       writtenHeaders_.assign(response_);
       boost::system::error_code ec = takeNextWriteError();
       boost::asio::post(ioc_, [handler, ec]() { handler(ec, 0); });
@@ -141,7 +141,8 @@ public:
    // onto this (see FixedBufferProxy::queueChunk), and since the test thread is
    // never inside the strand, that dispatch posts -- Fixture::deliver()'s poll()
    // is what runs it, along with the write completions it chains into.
-   boost::asio::io_context::strand& getStrand() override { return strand_; }
+   boost::asio::io_context::strand& getStrand() override { return *pStrand_; }
+   boost::shared_ptr<boost::asio::io_context::strand> sharedStrand() override { return pStrand_; }
 
    // Socket
    void asyncReadSome(boost::asio::mutable_buffer, Socket::Handler) override {}
@@ -227,7 +228,7 @@ private:
    bool throwOnNextClose_ = false;
    boost::system::error_code nextWriteError_;
    boost::asio::io_context ioc_;
-   boost::asio::io_context::strand strand_{ioc_};
+   boost::shared_ptr<boost::asio::io_context::strand> pStrand_ = boost::make_shared<boost::asio::io_context::strand>(ioc_);
    http::Request request_;
    http::Response response_;
    boost::any data_;

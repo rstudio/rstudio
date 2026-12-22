@@ -57,7 +57,8 @@ public class HistoryTableWithToolbar extends Composite
             toolbar.addRightWidget(rightWidgets[i]);
          }
       }
-      panel.addNorth(toolbar, toolbar.getHeight());
+      // 26px fits the 24px buttons (WCAG 2.5.8 target size) with their 1px top margin.
+      panel.addNorth(toolbar, 26);
 
       historyTable_ = table;
       scrollPanel_ = new ScrollPanel(historyTable_);

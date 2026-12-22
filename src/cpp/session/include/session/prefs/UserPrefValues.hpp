@@ -378,6 +378,7 @@ namespace prefs {
 #define kTabKeyMoveFocus "tab_key_move_focus"
 #define kFindPanelLegacyTabSequence "find_panel_legacy_tab_sequence"
 #define kShowPanelFocusRectangle "show_panel_focus_rectangle"
+#define kFocusShortcutMinimizesPane "focus_shortcut_minimizes_pane"
 #define kAutoSaveOnIdle "auto_save_on_idle"
 #define kAutoSaveOnIdleCommit "commit"
 #define kAutoSaveOnIdleBackup "backup"
@@ -1919,6 +1920,12 @@ public:
     */
    bool showPanelFocusRectangle();
    core::Error setShowPanelFocusRectangle(bool val);
+
+   /**
+    * Pressing a pane's shortcut, such as Ctrl+2 for the Console, while focus is already in that pane minimizes the pane.
+    */
+   bool focusShortcutMinimizesPane();
+   core::Error setFocusShortcutMinimizesPane(bool val);
 
    /**
     * How to deal with changes to documents on idle.

@@ -49,6 +49,7 @@ Error QuartoJob::start()
    options.workingDir = workingDir();
    options.callbacksRequireMainThread = true;
    options.allowParentSuspend = true;
+   options.preserveOutputOrder = true;
 
    // set environment variables
    core::system::Options env;

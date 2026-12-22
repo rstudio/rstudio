@@ -26,5 +26,6 @@ export function getDesktopInfoBridge() {
     proportionalFont: ipcRenderer.sendSync('desktop_get_proportional_font'),
     desktopSynctexViewer: '',
     zoomLevel: ipcRenderer.sendSync('desktop_get_zoom_level'),
+    backgroundColor: ipcRenderer.sendSync('desktop_get_background_color'),
   };
 }
