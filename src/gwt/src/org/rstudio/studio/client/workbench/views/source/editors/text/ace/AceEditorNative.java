@@ -610,10 +610,6 @@ public class AceEditorNative extends JavaScriptObject
       this.multiSelect.toSingleRange(ranges[0]);
       for (var i = ranges.length; i--;)
          this.multiSelect.addRange(ranges[i], true);
-
-      // the ranges were added without announcing them (see
-      // mixins/find_all_selection, which does this for Ace's own findAll)
-      this.selection._signal("changeSelection");
       return ranges.length;
    }-*/;
    

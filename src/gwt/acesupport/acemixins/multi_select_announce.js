@@ -1,5 +1,5 @@
 /*
- * find_all_selection.js
+ * multi_select_announce.js
  *
  * Copyright (C) 2026 by Posit Software, PBC
  *
@@ -13,16 +13,16 @@
  *
  */
 
-// Announces the selection that Ace's findAll() makes.
+// Announces that an editor has come to hold several selections.
 //
-// findAll() selects each match by adding its range to the selection with
-// change events blocked, and never says that the selection changed. Whatever
-// follows the selection (the commands that are enabled by what is selected,
-// for one) then goes on describing it as it was. It is reached through Ace's
-// own Find All shortcut as well as through RStudio's command, so it is
-// announced here rather than by each caller.
+// Ace tells an editor's 'changeSelection' listeners when it goes back to a
+// single selection ($onSingleSelect), but not when it comes to have several,
+// if their ranges were added with change events blocked: findAll() adds them
+// that way, as does a snippet with a repeated tab stop. Whatever follows the
+// selection (the commands that are enabled by what is selected, for one)
+// then goes on describing it as it was.
 
-define("mixins/find_all_selection", ["require", "exports", "module"], function(require, exports, module) {
+define("mixins/multi_select_announce", ["require", "exports", "module"], function(require, exports, module) {
 
 var Editor = require("ace/editor").Editor;
 
@@ -31,14 +31,14 @@ require("ace/multi_select");
 
 (function() {
 
-   var findAll = this.findAll;
-   this.findAll = function(needle, options, additive) {
+   var $onMultiSelect = this.$onMultiSelect;
+   this.$onMultiSelect = function(e) {
 
-      var count = findAll.call(this, needle, options, additive);
-      if (count > 0)
-         this.selection._signal("changeSelection");
+      var entering = !this.inMultiSelectMode;
+      $onMultiSelect.call(this, e);
 
-      return count;
+      if (entering)
+         this._emit("changeSelection");
    };
 
 }).call(Editor.prototype);

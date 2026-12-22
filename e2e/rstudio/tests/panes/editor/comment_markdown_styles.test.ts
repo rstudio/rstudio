@@ -229,6 +229,24 @@ test.describe('Markdown styles in R comments', () => {
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
   });
 
+  // A snippet's repeated tab stop is selected in each place at once.
+  test('the commands are disabled over a snippet\'s repeated tab stop', async ({ rstudioPage: page }) => {
+    await editor.setValue('');
+    await editor.focus();
+    await expect.poll(() => editor.isFocused()).toBe(true);
+
+    await page.evaluate(() => {
+      const ace = (window as any).ace;
+      const snippets = ace.require('ace/snippets').snippetManager;
+      snippets.insertSnippet((window as any).rstudio.documents.activeEditor(), '# ${1:name} one\n# ${1:name} two');
+    });
+
+    await expect.poll(() => editor.getValue()).toBe('# name one\n# name two');
+    await expect.poll(() => editor.getSelectedText()).toContain('name');
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
+  });
+
   // The same selection is comment text to style in an R script, and not in a
   // Python one.
   test('the commands follow a change of the document\'s language', async ({ rstudioPage: page }) => {
