@@ -44,6 +44,7 @@
 #include <r/session/RConsoleActions.hpp>
 #include <r/session/RConsoleHistory.hpp>
 #include <r/session/RGraphics.hpp>
+#include <r/session/RSessionUtils.hpp>
 
 #include "RClientMetrics.hpp"
 #include "RSearchPath.hpp"
@@ -1144,12 +1145,18 @@ void restoreFinished(const FilePath& statePath)
 
 namespace {
 
-// each set-aside gets its own directory, so a later one can't replace what an
-// earlier one kept
 FilePath unusedSetAsidePath(const FilePath& statePath)
 {
-   return file_utils::firstUnusedPath(
-      statePath.getParent().completePath(statePath.getFilename() + kSetAsideSuffix));
+   // a suspended session's state is in the session's own directory, which is
+   // removed when the user quits R, so it can't be set aside there
+   FilePath parentPath = statePath == utils::suspendedSessionPath()
+         ? utils::unrestoredSessionsPath()
+         : statePath.getParent();
+
+   // each set-aside gets its own directory, so a later one can't replace what
+   // an earlier one kept. the name is random as sessions share the parent, and
+   // may be setting state aside at the same time
+   return file_utils::uniqueFilePath(parentPath, statePath.getFilename() + kSetAsideSuffix + "-");
 }
 
 } // anonymous namespace
@@ -1162,7 +1169,10 @@ FilePath setAsideUnfinishedRestore(const FilePath& statePath)
    // keep the state rather than deleting it, so what it holds (e.g. the
    // environment) can still be recovered by hand
    FilePath setAsidePath = unusedSetAsidePath(statePath);
-   Error error = statePath.move(setAsidePath);
+   Error error = setAsidePath.getParent().ensureDirectory();
+   if (!error)
+      error = statePath.move(setAsidePath);
+
    if (error)
    {
       LOG_ERROR(error);

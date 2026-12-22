@@ -188,8 +188,10 @@ Error save(const FilePath& statePath)
          std::string itemIndex = safe_convert::numberToString(index);
          FilePath dataFilePath = environmentDataPath.completePath(itemIndex);
          
-         // save the environment
-         Error error = r::exec::RFunction(".rs.saveEnvironment",
+         // save the environment. not with rws: a version of RStudio that can't
+         // read the file stops restoring the search path there, and deletes the
+         // file when it next suspends
+         Error error = r::exec::RFunction(".rs.saveEnvironmentAsRData",
                                           envSEXP,
                                           dataFilePath.getAbsolutePath()).call();
          if (error)

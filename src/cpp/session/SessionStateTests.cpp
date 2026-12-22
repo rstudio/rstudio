@@ -15,6 +15,8 @@
 
 #include <r/RExec.hpp>
 #include <r/session/RSessionState.hpp>
+#include <r/session/RSessionUtils.hpp>
+#include <r/session/RSuspend.hpp>
 
 #include <ctime>
 #include <string>
@@ -65,13 +67,46 @@ protected:
       return contents;
    }
 
-   FilePath setAsidePath(const std::string& suffix = std::string()) const
-   {
-      return root_.completeChildPath("suspended-session-data-unrestored" + suffix);
-   }
-
    FilePath root_;
    FilePath statePath_;
+};
+
+// State that is in the directory of the session, as a suspended session's is
+class SuspendedStateRestoreTest : public StateRestoreTest
+{
+protected:
+   void SetUp() override
+   {
+      StateRestoreTest::SetUp();
+
+      suspendedSessionPath_ = utils::suspendedSessionPath();
+      unrestoredSessionsPath_ = utils::unrestoredSessionsPath();
+
+      sessionPath_ = root_.completeChildPath("session-aaaaaaaa");
+      statePath_ = sessionPath_.completeChildPath("suspended-session-data");
+      setSuspendPaths(statePath_, root_.completeChildPath("unrestored-sessions"));
+      writeState("first");
+   }
+
+   void TearDown() override
+   {
+      setSuspendPaths(suspendedSessionPath_, unrestoredSessionsPath_);
+      StateRestoreTest::TearDown();
+   }
+
+   void setSuspendPaths(const FilePath& suspendedSessionPath, const FilePath& unrestoredSessionsPath) const
+   {
+      session::setSuspendPaths(suspendedSessionPath,
+                               utils::clientStatePath(),
+                               utils::projectClientStatePath(),
+                               unrestoredSessionsPath);
+   }
+
+   FilePath sessionPath_;
+
+private:
+   FilePath suspendedSessionPath_;
+   FilePath unrestoredSessionsPath_;
 };
 
 } // anonymous namespace
@@ -83,8 +118,8 @@ TEST_F(StateRestoreTest, UnfinishedRestoreIsSetAside)
    FilePath setAside = state::setAsideUnfinishedRestore(statePath_);
 
    EXPECT_FALSE(statePath_.exists());
-   EXPECT_EQ("first", readContents(setAsidePath()));
-   EXPECT_EQ(setAsidePath().getAbsolutePath(), setAside.getAbsolutePath());
+   EXPECT_EQ("first", readContents(setAside));
+   EXPECT_EQ(root_, setAside.getParent());
 }
 
 TEST_F(StateRestoreTest, FinishedRestoreIsLeftInPlace)
@@ -98,39 +133,40 @@ TEST_F(StateRestoreTest, FinishedRestoreIsLeftInPlace)
 
    EXPECT_TRUE(state::setAsideUnfinishedRestore(statePath_).isEmpty());
    EXPECT_EQ("first", readContents(statePath_));
-   EXPECT_FALSE(setAsidePath().exists());
 }
 
 TEST_F(StateRestoreTest, LaterSetAsideKeepsEarlierOne)
 {
    state::restoreStarted(statePath_);
-   ASSERT_FALSE(state::setAsideUnfinishedRestore(statePath_).isEmpty());
+   FilePath earlier = state::setAsideUnfinishedRestore(statePath_);
+   ASSERT_FALSE(earlier.isEmpty());
 
    // state saved later fails to restore the same way
    writeState("second");
    state::restoreStarted(statePath_);
-   FilePath setAside = state::setAsideUnfinishedRestore(statePath_);
+   FilePath later = state::setAsideUnfinishedRestore(statePath_);
+   ASSERT_FALSE(later.isEmpty());
 
-   EXPECT_EQ("first", readContents(setAsidePath()));
-   EXPECT_EQ("second", readContents(setAsidePath("-2")));
-   EXPECT_EQ(setAsidePath("-2").getAbsolutePath(), setAside.getAbsolutePath());
+   EXPECT_EQ("first", readContents(earlier));
+   EXPECT_EQ("second", readContents(later));
 }
 
 TEST_F(StateRestoreTest, FileIsSetAsideFromStateLeftInPlace)
 {
    ASSERT_FALSE(writeStringToFile(statePath_.completeChildPath("other"), "other"));
 
-   FilePath setAside = state::setAsideFile(statePath_, kContentsFile);
-   EXPECT_EQ(setAsidePath().completeChildPath(kContentsFile).getAbsolutePath(), setAside.getAbsolutePath());
-   EXPECT_EQ("first", readContents(setAsidePath()));
+   FilePath earlier = state::setAsideFile(statePath_, kContentsFile);
+   ASSERT_FALSE(earlier.isEmpty());
+   EXPECT_EQ(kContentsFile, earlier.getFilename());
    EXPECT_FALSE(statePath_.completeChildPath(kContentsFile).exists());
    EXPECT_TRUE(statePath_.completeChildPath("other").exists());
 
    // a later one doesn't replace it
    writeState("second");
-   ASSERT_FALSE(state::setAsideFile(statePath_, kContentsFile).isEmpty());
-   EXPECT_EQ("first", readContents(setAsidePath()));
-   EXPECT_EQ("second", readContents(setAsidePath("-2")));
+   FilePath later = state::setAsideFile(statePath_, kContentsFile);
+   ASSERT_FALSE(later.isEmpty());
+   EXPECT_EQ("first", readContents(earlier.getParent()));
+   EXPECT_EQ("second", readContents(later.getParent()));
 }
 
 TEST_F(StateRestoreTest, EnvironmentIsSavedInOneFormat)
@@ -190,10 +226,51 @@ TEST_F(StateRestoreTest, SupersededEnvironmentIsSetAside)
    ASSERT_FALSE(writeStringToFile(environment, "older version"));
 
    FilePath setAside = state::setAsideSupersededEnvironment(statePath_);
-   EXPECT_EQ(setAsidePath().completeChildPath("environment.rws").getAbsolutePath(), setAside.getAbsolutePath());
+   EXPECT_EQ("environment.rws", setAside.getFilename());
    EXPECT_TRUE(setAside.exists());
    EXPECT_FALSE(rwsEnvironment.exists());
    EXPECT_TRUE(environment.exists());
+}
+
+TEST_F(SuspendedStateRestoreTest, SetAsideStateOutlivesTheSession)
+{
+   state::restoreStarted(statePath_);
+   FilePath unrestored = state::setAsideUnfinishedRestore(statePath_);
+   ASSERT_FALSE(unrestored.isEmpty());
+
+   writeState("second");
+   FilePath file = state::setAsideFile(statePath_, kContentsFile);
+   ASSERT_FALSE(file.isEmpty());
+
+   // the user quits R
+   ASSERT_FALSE(sessionPath_.remove());
+
+   EXPECT_EQ("first", readContents(unrestored));
+   EXPECT_EQ("second", readContents(file.getParent()));
+
+   // until it expires
+   unrestored.setLastWriteTime(std::time(nullptr) - (state::kSetAsideStateMaxAgeDays + 1) * 24 * 60 * 60);
+   state::removeExpiredSetAsideState(utils::unrestoredSessionsPath(), statePath_.getFilename());
+   EXPECT_FALSE(unrestored.exists());
+   EXPECT_TRUE(file.exists());
+}
+
+TEST_F(StateRestoreTest, AttachedEnvironmentIsReadableByEarlierVersions)
+{
+   // attached right behind the global environment, so it is saved as "1"
+   ASSERT_FALSE(r::exec::executeString("attach(list(value = 42), name = 'rstudio:attached')"));
+   bool saved = state::save(statePath_, "", "", false, false, false, true, "");
+   ASSERT_FALSE(r::exec::executeString("detach('rstudio:attached', character.only = TRUE)"));
+   ASSERT_TRUE(saved);
+
+   // which is how they read it
+   FilePath file = statePath_.completePath("search_path/environment_data/1");
+   double value = 0;
+   Error error = r::exec::evaluateString(
+      "local({ load('" + file.getAbsolutePath() + "'); value })",
+      &value);
+   EXPECT_FALSE(error) << error.asString();
+   EXPECT_EQ(42, value);
 }
 
 TEST_F(StateRestoreTest, ExpiredSetAsideStateIsRemoved)
@@ -238,7 +315,6 @@ TEST_F(StateRestoreTest, SavingStateClearsUnfinishedRestore)
 
    EXPECT_TRUE(state::setAsideUnfinishedRestore(statePath_).isEmpty());
    EXPECT_TRUE(statePath_.exists());
-   EXPECT_FALSE(setAsidePath().exists());
 }
 
 } // namespace tests

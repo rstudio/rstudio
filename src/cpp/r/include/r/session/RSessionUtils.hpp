@@ -80,6 +80,9 @@ core::FilePath startupEnvironmentFilePath();
 
 core::FilePath suspendedSessionPath();
 
+// where the state of suspended sessions is kept when it can't be restored
+core::FilePath unrestoredSessionsPath();
+
 std::string sessionPort();
 
 std::string rCRANUrl();

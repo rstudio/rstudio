@@ -287,6 +287,9 @@ void setAsideUnfinishedRestores()
 
    // state set aside long enough ago has had its chance to be recovered
    state::removeExpiredSetAsideState(restartContext().contextsPath(), kRestartContextPrefix);
+   state::removeExpiredSetAsideState(utils::unrestoredSessionsPath(), suspendedSessionPath().getFilename());
+
+   // where versions before 2027.01 set it aside
    state::removeExpiredSetAsideState(suspendedSessionPath().getParent(), suspendedSessionPath().getFilename());
 }
 

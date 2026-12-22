@@ -443,7 +443,8 @@ test_that("an attached environment is restored from what was saved of it", {
    on.exit(unlink(file), add = TRUE)
 
    env <- sharingEnvironment()
-   .rs.saveEnvironment(env, file)
+   .rs.saveEnvironmentAsRData(env, file)
+   expect_false(.rs.rws.isRwsFile(file))
 
    name <- "rstudio:serialization-test"
    .rs.attachDataFile(file, name)

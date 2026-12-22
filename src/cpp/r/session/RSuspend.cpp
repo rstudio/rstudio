@@ -41,6 +41,7 @@ namespace {
 
 // session state path
 FilePath s_suspendedSessionPath;
+FilePath s_unrestoredSessionsPath;
 
 // client-state paths
 FilePath s_clientStatePath;
@@ -102,11 +103,13 @@ bool saveSessionState(const RSuspendOptions& options,
 
 void setSuspendPaths(const FilePath& suspendedSessionPath,
                      const FilePath& clientStatePath,
-                     const FilePath& projectClientStatePath)
+                     const FilePath& projectClientStatePath,
+                     const FilePath& unrestoredSessionsPath)
 {
    s_suspendedSessionPath = suspendedSessionPath;
    s_clientStatePath = clientStatePath;
    s_projectClientStatePath = projectClientStatePath;
+   s_unrestoredSessionsPath = unrestoredSessionsPath;
    
 }
 
@@ -240,6 +243,11 @@ core::FilePath projectClientStatePath()
 core::FilePath suspendedSessionPath()
 {
    return s_suspendedSessionPath;
+}
+
+core::FilePath unrestoredSessionsPath()
+{
+   return s_unrestoredSessionsPath;
 }
 
 } // namespace utils
