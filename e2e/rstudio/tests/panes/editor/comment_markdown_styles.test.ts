@@ -163,6 +163,29 @@ test.describe('Markdown styles in R comments', () => {
     await expect.poll(() => editor.getLine(3)).toBe('x <- 1 # trailing words here');
   });
 
+  // The Command Palette is where the commands are found. It takes the focus
+  // from the editor, whose selection the command still goes to.
+  test('the bold command runs from the Command Palette', async ({ rstudioPage: page }) => {
+    await select(page, editor, 'trailing words');
+
+    const palette = page.locator('#rstudio_command_palette_search');
+    await executeCommand(page, 'showCommandPalette');
+    await expect(palette).toBeVisible({ timeout: 15000 });
+    await palette.pressSequentially('Toggle Bold in Comment');
+
+    // Click the entry rather than pressing Enter, which runs whichever entry
+    // is highlighted first and need not be this one.
+    const entry = page
+      .locator('#rstudio_command_palette_list')
+      .getByText('Toggle Bold in Comment', { exact: true });
+    await expect(entry).toBeVisible({ timeout: 15000 });
+    await entry.click();
+    await expect(palette).toBeHidden();
+
+    await expect.poll(() => editor.getLine(3)).toBe('x <- 1 # **trailing words** here');
+    await expect.poll(() => editor.getSelectedText()).toBe('trailing words');
+  });
+
   // Cmd/Ctrl+I is Reindent Lines, whatever is selected.
   test('the keys for bold and italic elsewhere are not the commands\' keys', async ({ rstudioPage: page }) => {
     await select(page, editor, 'trailing words');
