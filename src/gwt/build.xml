@@ -550,9 +550,9 @@ To build against another SDK instead, pass -Dgwt.sdk=&lt;path&gt;.</fail>
       </antcall>
    </target>
 
-   <!-- The watcher outlives the build, so start it only once javac, and the
-        SDK check it runs, can no longer fail. -->
-   <target name="codeserver" depends="acesupport,javac,acesupport-watch" description="Run GWT devmode code server">
+   <!-- The watcher outlives the build, so check the SDK before starting it. Keep
+        it right after acesupport: it misses edits made between the two. -->
+   <target name="codeserver" depends="check-gwt-sdk,acesupport,acesupport-watch,javac" description="Run GWT devmode code server">
       <antcall target="panmirror">
          <param name="panmirror.target" value="${panmirror.target}"/>
       </antcall>
