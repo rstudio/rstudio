@@ -81,7 +81,9 @@ void restoreFinished(const core::FilePath& statePath);
 
 // The functions below set state aside where it outlives the session: next to
 // statePath, or for a suspended session, whose state is in a directory that is
-// removed with the session, in utils::unrestoredSessionsPath().
+// removed with the session, in utils::unrestoredSessionsPath(). If it can't be
+// moved there it is set aside next to statePath all the same, as restoring it
+// again could crash R again; setAsideRetention() tells the two apart.
 
 // If an earlier restore of the state at statePath never finished, moves the
 // state aside so it isn't restored again (restoring it would likely fail the
@@ -102,6 +104,10 @@ core::FilePath setAsideSupersededEnvironment(const core::FilePath& statePath);
 // State set aside by the functions above is kept this long, so that what it
 // holds (e.g. the environment) can be recovered by hand.
 const int kSetAsideStateMaxAgeDays = 30;
+
+// A sentence that tells the user how long state set aside at setAsidePath is
+// kept.
+std::string setAsideRetention(const core::FilePath& setAsidePath);
 
 // Removes state that was set aside under parentPath more than
 // kSetAsideStateMaxAgeDays ago. Only entries named after state with the given

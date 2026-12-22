@@ -289,7 +289,8 @@ void setAsideUnfinishedRestores()
    state::removeExpiredSetAsideState(restartContext().contextsPath(), kRestartContextPrefix);
    state::removeExpiredSetAsideState(utils::unrestoredSessionsPath(), suspendedSessionPath().getFilename());
 
-   // where versions before 2027.01 set it aside
+   // where it is set aside if it can't be moved to unrestoredSessionsPath(),
+   // and where versions before 2027.01 always did
    state::removeExpiredSetAsideState(suspendedSessionPath().getParent(), suspendedSessionPath().getFilename());
 }
 
@@ -394,23 +395,24 @@ Error initialize()
 
       std::string setAsidePaths;
       for (const FilePath& setAsidePath : s_setAsideStatePaths)
-         setAsidePaths += "    " + setAsidePath.getAbsolutePath() + "\n";
+      {
+         setAsidePaths += fmt::format(
+            "\n    {}\n\n{}\n",
+            setAsidePath.getAbsolutePath(),
+            state::setAsideRetention(setAsidePath));
+      }
 
       constexpr auto fmt = R"EOF(
 Warning: RStudio did not restore your previous R session, because an earlier
 attempt to restore it did not finish (R may have crashed or run out of memory
 while loading it, or the session was closed before it finished loading).
 {} The saved session was kept in:
-
-{}
-It will be removed after {} days.
-)EOF";
+{})EOF";
 
       std::string warning = fmt::format(
          fmt,
          otherStateExists ? "Another saved session was restored instead." : "A new R session was started instead.",
-         setAsidePaths,
-         state::kSetAsideStateMaxAgeDays);
+         setAsidePaths);
       REprintf("%s", warning.c_str());
    }
 
@@ -422,8 +424,9 @@ could not restore the workspace saved before that. The workspace was kept in:
 
     {}
 
-It will be removed after {} days. To load it, replacing any objects with the
-same names, run:
+{}
+
+To load it, replacing any objects with the same names, run:
 
     .rs.loadGlobalEnvironment('{}')
 )EOF";
@@ -432,7 +435,7 @@ same names, run:
       std::string warning = fmt::format(
          fmt,
          path,
-         state::kSetAsideStateMaxAgeDays,
+         state::setAsideRetention(s_setAsideEnvironmentPath),
          string_utils::singleQuotedStrEscape(path));
       REprintf("%s", warning.c_str());
    }

@@ -1145,18 +1145,49 @@ void restoreFinished(const FilePath& statePath)
 
 namespace {
 
-FilePath unusedSetAsidePath(const FilePath& statePath)
+// Moves the state at statePath aside, or only the given file of it. Returns
+// where it was moved to, or an empty path if it couldn't be.
+FilePath setAside(const FilePath& statePath, const std::string& filename = std::string())
 {
-   // a suspended session's state is in the session's own directory, which is
-   // removed when the user quits R, so it can't be set aside there
-   FilePath parentPath = statePath == utils::suspendedSessionPath()
-         ? utils::unrestoredSessionsPath()
-         : statePath.getParent();
+   std::vector<FilePath> parentPaths;
 
-   // each set-aside gets its own directory, so a later one can't replace what
-   // an earlier one kept. the name is random as sessions share the parent, and
-   // may be setting state aside at the same time
-   return file_utils::uniqueFilePath(parentPath, statePath.getFilename() + kSetAsideSuffix + "-");
+   // a suspended session's state is in the session's own directory, which is
+   // removed when the user quits R, so prefer to set it aside elsewhere
+   if (statePath == utils::suspendedSessionPath())
+      parentPaths.push_back(utils::unrestoredSessionsPath());
+
+   // that may fail (e.g. there may be no space left to create the directory),
+   // but state left in place is restored again on the next start, and may crash
+   // R again. renaming the state where it is needs no new directory
+   parentPaths.push_back(statePath.getParent());
+
+   for (const FilePath& parentPath : parentPaths)
+   {
+      // each set-aside gets its own directory, so a later one can't replace
+      // what an earlier one kept. the name is random as sessions share the
+      // parent, and may be setting state aside at the same time
+      FilePath setAsidePath = file_utils::uniqueFilePath(
+         parentPath,
+         statePath.getFilename() + kSetAsideSuffix + "-");
+
+      FilePath sourcePath = statePath;
+      if (!filename.empty())
+      {
+         sourcePath = statePath.completePath(filename);
+         setAsidePath = setAsidePath.completePath(filename);
+      }
+
+      Error error = setAsidePath.getParent().ensureDirectory();
+      if (!error)
+         error = sourcePath.move(setAsidePath);
+
+      if (!error)
+         return setAsidePath;
+
+      LOG_ERROR(error);
+   }
+
+   return FilePath();
 }
 
 } // anonymous namespace
@@ -1168,16 +1199,9 @@ FilePath setAsideUnfinishedRestore(const FilePath& statePath)
 
    // keep the state rather than deleting it, so what it holds (e.g. the
    // environment) can still be recovered by hand
-   FilePath setAsidePath = unusedSetAsidePath(statePath);
-   Error error = setAsidePath.getParent().ensureDirectory();
-   if (!error)
-      error = statePath.move(setAsidePath);
-
-   if (error)
-   {
-      LOG_ERROR(error);
+   FilePath setAsidePath = setAside(statePath);
+   if (setAsidePath.isEmpty())
       return FilePath();
-   }
 
    WLOGF("An earlier restore of the session state in {} did not finish; moved it to {}",
          statePath.getAbsolutePath(),
@@ -1188,18 +1212,9 @@ FilePath setAsideUnfinishedRestore(const FilePath& statePath)
 
 FilePath setAsideFile(const FilePath& statePath, const std::string& filename)
 {
-   FilePath setAsideDir = unusedSetAsidePath(statePath);
-   FilePath setAsidePath = setAsideDir.completePath(filename);
-
-   Error error = setAsideDir.ensureDirectory();
-   if (!error)
-      error = statePath.completePath(filename).move(setAsidePath);
-
-   if (error)
-   {
-      LOG_ERROR(error);
+   FilePath setAsidePath = setAside(statePath, filename);
+   if (setAsidePath.isEmpty())
       return FilePath();
-   }
 
    WLOGF("Moved {} in {} to {}",
          filename,
@@ -1218,6 +1233,20 @@ FilePath setAsideSupersededEnvironment(const FilePath& statePath)
    }
 
    return setAsideFile(statePath, kRwsEnvironmentFile);
+}
+
+std::string setAsideRetention(const FilePath& setAsidePath)
+{
+   bool inSessionDirectory = boost::algorithm::starts_with(
+      setAsidePath.getAbsolutePath(),
+      utils::suspendedSessionPath().getAbsolutePath() + kSetAsideSuffix);
+
+   // "may", as the directory isn't always the session's own (e.g. on the
+   // desktop, it can be that of the project)
+   if (inSessionDirectory)
+      return "It may be removed when you quit R, so copy it elsewhere if you need it.";
+
+   return fmt::format("It will be removed after {} days.", kSetAsideStateMaxAgeDays);
 }
 
 void removeExpiredSetAsideState(const FilePath& parentPath,

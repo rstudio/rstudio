@@ -102,6 +102,28 @@ protected:
                                unrestoredSessionsPath);
    }
 
+   // Expects state to be set aside even though unrestoredSessionsPath() can't be
+   // used (left in place it would be restored, and crash R, on every start), and
+   // the user not to be told that it is kept for as long
+   void expectSetAsideInSession() const
+   {
+      state::restoreStarted(statePath_);
+      FilePath unrestored = state::setAsideUnfinishedRestore(statePath_);
+      ASSERT_FALSE(unrestored.isEmpty());
+      EXPECT_FALSE(statePath_.exists());
+      EXPECT_EQ(sessionPath_, unrestored.getParent());
+      EXPECT_EQ("first", readContents(unrestored));
+      EXPECT_NE(std::string::npos, state::setAsideRetention(unrestored).find("when you quit R"));
+
+      writeState("second");
+      FilePath file = state::setAsideFile(statePath_, kContentsFile);
+      ASSERT_FALSE(file.isEmpty());
+      EXPECT_FALSE(statePath_.completeChildPath(kContentsFile).exists());
+      EXPECT_EQ(sessionPath_, file.getParent().getParent());
+      EXPECT_EQ("second", readContents(file.getParent()));
+      EXPECT_NE(std::string::npos, state::setAsideRetention(file).find("when you quit R"));
+   }
+
    FilePath sessionPath_;
 
 private:
@@ -242,6 +264,9 @@ TEST_F(SuspendedStateRestoreTest, SetAsideStateOutlivesTheSession)
    FilePath file = state::setAsideFile(statePath_, kContentsFile);
    ASSERT_FALSE(file.isEmpty());
 
+   EXPECT_NE(std::string::npos, state::setAsideRetention(unrestored).find("after 30 days"));
+   EXPECT_NE(std::string::npos, state::setAsideRetention(file).find("after 30 days"));
+
    // the user quits R
    ASSERT_FALSE(sessionPath_.remove());
 
@@ -253,6 +278,24 @@ TEST_F(SuspendedStateRestoreTest, SetAsideStateOutlivesTheSession)
    state::removeExpiredSetAsideState(utils::unrestoredSessionsPath(), statePath_.getFilename());
    EXPECT_FALSE(unrestored.exists());
    EXPECT_TRUE(file.exists());
+}
+
+TEST_F(SuspendedStateRestoreTest, StateIsSetAsideInTheSessionWhenDirectoryCannotBeCreated)
+{
+   // a directory can't be created under a file
+   FilePath file = root_.completeChildPath("file");
+   ASSERT_FALSE(writeStringToFile(file, "file"));
+   setSuspendPaths(statePath_, file.completeChildPath("unrestored-sessions"));
+
+   expectSetAsideInSession();
+}
+
+TEST_F(SuspendedStateRestoreTest, StateIsSetAsideInTheSessionWhenMoveFails)
+{
+   // exists, so isn't created, but nothing can be moved into it
+   ASSERT_FALSE(writeStringToFile(utils::unrestoredSessionsPath(), "file"));
+
+   expectSetAsideInSession();
 }
 
 TEST_F(StateRestoreTest, AttachedEnvironmentIsReadableByEarlierVersions)
