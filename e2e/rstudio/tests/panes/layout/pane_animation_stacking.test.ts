@@ -3,7 +3,7 @@
 // for the length of the animation, which reads as a white flash.
 
 import { test, expect } from '@fixtures/rstudio.fixture';
-import { documentCloseAllNoSave, executeCommand, setPref } from '@utils/commands';
+import { documentCloseAllNoSave, executeCommand, getPref, setPref } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import type { Page } from 'playwright';
 
@@ -52,13 +52,15 @@ function expectIdeInFront(tags: string[]): void {
 }
 
 test.describe('Pane animation stacking', () => {
+  let fixtureReducedMotion: boolean;
+
   test.beforeEach(async ({ rstudioPage: page }) => {
+    fixtureReducedMotion = await getPref(page, 'reduced_motion') as boolean;
     await setPref(page, 'reduced_motion', false);
   });
 
   test.afterEach(async ({ rstudioPage: page }) => {
-    // The fixture's value, not the default: animations would slow every later test
-    await setPref(page, 'reduced_motion', true);
+    await setPref(page, 'reduced_motion', fixtureReducedMotion);
   });
 
   test('the IDE stays in front of the page background while a hidden Source pane opens', async ({ rstudioPage: page }) => {
