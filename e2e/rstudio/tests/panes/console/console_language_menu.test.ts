@@ -1,0 +1,86 @@
+// The Console's language switcher (#19846): the button in the Console's header
+// opens a menu from the keyboard, and the button and that menu agree on the
+// current language.
+
+import type { Page } from '@playwright/test';
+
+import { test, expect } from '@fixtures/rstudio.fixture';
+import { ConsolePaneActions } from '@actions/console_pane.actions';
+import { executeCommand, isCommandChecked } from '@utils/commands';
+import { TIMEOUTS } from '@utils/constants';
+import { restartSessionWithSentinel } from '@utils/project';
+
+// Only one of the two headers shows at a time: the toolbar's when the Console
+// has other tabs beside it, the window frame's when it doesn't.
+const LABEL_TABBED = '#rstudio_console_interpreter_version_tabbed';
+const LABEL_UNTABBED = '#rstudio_console_interpreter_version';
+
+const languageButton = (page: Page) =>
+  page.getByRole('button', { name: /^Console language: / });
+const radio = (page: Page, name: string) =>
+  page.getByRole('menuitemradio', { name, exact: true });
+
+async function expectLanguage(page: Page, language: 'R' | 'Python', label: RegExp): Promise<void> {
+  const timeout = TIMEOUTS.consoleReady;
+  await expect(page.locator(LABEL_TABBED)).toHaveText(label, { timeout });
+  await expect(page.locator(LABEL_UNTABBED)).toHaveText(label, { timeout });
+  await expect(languageButton(page)).toHaveAccessibleName(
+    `Console language: ${await page.locator(LABEL_TABBED).textContent()}`,
+  );
+  await expect.poll(() => isCommandChecked(page, 'consoleActivateR')).toBe(language === 'R');
+  await expect
+    .poll(() => isCommandChecked(page, 'consoleActivatePython'))
+    .toBe(language === 'Python');
+}
+
+test.describe('Console language menu (#19846)', () => {
+  for (const key of ['Enter', 'Space', 'ArrowDown']) {
+    test(`${key} opens the menu on the current language`, async ({ rstudioPage: page }) => {
+      const button = languageButton(page);
+      await button.focus();
+      await page.keyboard.press(key);
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+      await expect(radio(page, 'R')).toHaveAttribute('aria-checked', 'true');
+      await expect(radio(page, 'R')).toHaveClass(/gwt-MenuItem-selected/);
+
+      await page.keyboard.press('Escape');
+      await expect(radio(page, 'R')).toBeHidden();
+      await expect(button).toBeFocused();
+    });
+  }
+
+  test('the header and menus follow the language', async ({ rstudioPage: page }) => {
+    const consoleActions = new ConsolePaneActions(page);
+    const missing = await consoleActions.ensurePackages(['reticulate']);
+    test.skip(missing.length > 0, `Missing: ${missing.join(', ')}`);
+    const pyAvailable = await consoleActions.evalRLogical(
+      'reticulate::py_available(initialize = TRUE)',
+    );
+    test.skip(pyAvailable !== true, 'No Python interpreter available');
+
+    try {
+      await languageButton(page).focus();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await expect(radio(page, 'Python')).toHaveClass(/gwt-MenuItem-selected/);
+      await page.keyboard.press('Enter');
+      await expectLanguage(page, 'Python', /^Python \d/);
+      await expect(page.locator('#rstudio_console_input .ace_text-input')).toBeFocused();
+
+      // The REPL outlives a reload, which used to put "R" back in the header.
+      await page.reload();
+      await page.waitForFunction(() => window.rstudio?.ready === true, null, {
+        timeout: TIMEOUTS.sessionRestart,
+        polling: 50,
+      });
+      await expectLanguage(page, 'Python', /^Python/);
+
+      // A restart ends it, which the header used without tabs used to miss.
+      await restartSessionWithSentinel(page);
+      await expectLanguage(page, 'R', /^R \d/);
+    } finally {
+      if (!(await isCommandChecked(page, 'consoleActivateR')))
+        await executeCommand(page, 'consoleActivateR');
+    }
+  });
+});

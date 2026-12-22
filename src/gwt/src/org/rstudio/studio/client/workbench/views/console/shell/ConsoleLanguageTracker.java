@@ -16,12 +16,16 @@ package org.rstudio.studio.client.workbench.views.console.shell;
 
 import org.rstudio.core.client.Debug;
 import org.rstudio.core.client.StringUtil;
+import org.rstudio.core.client.command.AppCommand;
 import org.rstudio.core.client.command.CommandBinder;
 import org.rstudio.core.client.command.Handler;
 import org.rstudio.studio.client.RStudioGinjector;
 import org.rstudio.studio.client.application.events.EventBus;
 import org.rstudio.studio.client.application.events.RestartStatusEvent;
 import org.rstudio.studio.client.common.dependencies.DependencyManager;
+import org.rstudio.studio.client.common.satellite.Satellite;
+import org.rstudio.studio.client.events.JuliaEvent;
+import org.rstudio.studio.client.events.ReticulateEvent;
 import org.rstudio.studio.client.server.ServerError;
 import org.rstudio.studio.client.server.ServerRequestCallback;
 import org.rstudio.studio.client.server.VoidResponse;
@@ -45,7 +49,9 @@ public class ConsoleLanguageTracker
       implements SessionInitEvent.Handler,
                  ConsolePromptEvent.Handler,
                  ConsoleInputEvent.Handler,
-                 RestartStatusEvent.Handler
+                 RestartStatusEvent.Handler,
+                 ReticulateEvent.Handler,
+                 JuliaEvent.Handler
 {
    public interface Binder extends CommandBinder<Commands, ConsoleLanguageTracker> {}
    
@@ -85,6 +91,8 @@ public class ConsoleLanguageTracker
       events_.addHandler(ConsolePromptEvent.TYPE, this);
       events_.addHandler(ConsoleInputEvent.TYPE, this);
       events_.addHandler(RestartStatusEvent.TYPE, this);
+      events_.addHandler(ReticulateEvent.TYPE, this);
+      events_.addHandler(JuliaEvent.TYPE, this);
       
       init();
    }
@@ -92,19 +100,28 @@ public class ConsoleLanguageTracker
    @Handler
    public void onConsoleActivateR()
    {
-      adaptToLanguage(LANGUAGE_R, null);
+      activateLanguage(LANGUAGE_R);
    }
    
    @Handler
    public void onConsoleActivatePython()
    {
-      adaptToLanguage(LANGUAGE_PYTHON, null);
+      activateLanguage(LANGUAGE_PYTHON);
    }
 
    @Handler
    public void onConsoleActivateJulia()
    {
-      adaptToLanguage(LANGUAGE_JULIA, null);
+      activateLanguage(LANGUAGE_JULIA);
+   }
+
+   private void activateLanguage(String language)
+   {
+      // Desktop's native menu flips an item's check mark when it is chosen,
+      // whether or not the console then changes language, so set it back.
+      checkActiveLanguage();
+
+      adaptToLanguage(language, () -> commands_.activateConsole().execute());
    }
 
    public void adaptToLanguage(final String language,
@@ -249,6 +266,7 @@ public class ConsoleLanguageTracker
    public void onSessionInit(SessionInitEvent event)
    {
       setLanguage(session_.getSessionInfo().getConsoleLanguage());
+      setActiveLanguage(session_.getSessionInfo().getConsoleLanguage());
 
       // (bind() also runs the handler now)
       prefs_.juliaConsoleEnabled().bind((Boolean enabled) ->
@@ -312,7 +330,54 @@ public class ConsoleLanguageTracker
       if (event.getStatus() == RestartStatusEvent.RESTART_COMPLETED)
       {
          setLanguage(LANGUAGE_R);
+         setActiveLanguage(LANGUAGE_R);
       }
+   }
+
+   @Override
+   public void onReticulate(ReticulateEvent event)
+   {
+      if (StringUtil.equals(event.getType(), ReticulateEvent.TYPE_REPL_INITIALIZED))
+         setActiveLanguage(LANGUAGE_PYTHON);
+      else if (StringUtil.equals(event.getType(), ReticulateEvent.TYPE_REPL_TEARDOWN))
+         setActiveLanguage(LANGUAGE_R);
+   }
+
+   @Override
+   public void onJulia(JuliaEvent event)
+   {
+      if (StringUtil.equals(event.getType(), JuliaEvent.TYPE_REPL_INITIALIZED))
+         setActiveLanguage(LANGUAGE_JULIA);
+      else if (StringUtil.equals(event.getType(), JuliaEvent.TYPE_REPL_TEARDOWN))
+         setActiveLanguage(LANGUAGE_R);
+   }
+
+   private void setActiveLanguage(String language)
+   {
+      activeLanguage_ = language;
+      checkActiveLanguage();
+   }
+
+   // Checks the active language's command, last: with screen reader support
+   // on, Desktop's items are Electron radio items, and setting 'checked' on
+   // one selects it whatever the value.
+   private void checkActiveLanguage()
+   {
+      // Satellites share the main window's native menu, but not the events
+      // that keep activeLanguage_ current.
+      if (Satellite.isCurrentWindowSatellite())
+         return;
+
+      AppCommand active = StringUtil.equals(activeLanguage_, LANGUAGE_PYTHON)
+            ? commands_.consoleActivatePython()
+            : StringUtil.equals(activeLanguage_, LANGUAGE_JULIA)
+                  ? commands_.consoleActivateJulia()
+                  : commands_.consoleActivateR();
+
+      commands_.consoleActivateR().setChecked(false);
+      commands_.consoleActivatePython().setChecked(false);
+      commands_.consoleActivateJulia().setChecked(false);
+      active.setChecked(true);
    }
 
    // record where the console is (or will be, once pending input drains)
@@ -330,6 +395,10 @@ public class ConsoleLanguageTracker
    // the language the next prompt should report, i.e. where the input the
    // client sent leaves the console
    private String expected_;
+
+   // the language of the REPL now running, which the console's header names.
+   // unlike language_, this doesn't run ahead of input still queued
+   private String activeLanguage_ = LANGUAGE_R;
 
    // whether the last prompt agreed with expected_
    private boolean confirmed_ = true;

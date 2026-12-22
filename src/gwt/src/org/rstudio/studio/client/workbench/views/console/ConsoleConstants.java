@@ -87,4 +87,5 @@ public interface ConsoleConstants extends com.google.gwt.i18n.client.Messages {
     String nullText();
     String endText();
     String sessionSuspendedTitle();
+    String consoleLanguageButtonName(String language);
 }

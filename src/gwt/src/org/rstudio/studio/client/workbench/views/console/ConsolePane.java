@@ -109,11 +109,6 @@ public class ConsolePane extends WorkbenchPane
       workingDir_.setTitle(directory);
    }
 
-   public void updateConsoleInterpreterVersion()
-   {
-      consoleInterpreterVersion_.adaptToR();
-   }
-
    public void focus()
    {
       shell_.getDisplay().focus();
@@ -197,8 +192,7 @@ public class ConsolePane extends WorkbenchPane
    {
       Toolbar toolbar = new Toolbar(constants_.consoleTabLabel());
       
-      consoleInterpreterVersion_ = new ConsoleInterpreterVersion(true);
-      toolbar.addLeftWidget(consoleInterpreterVersion_);
+      toolbar.addLeftWidget(new ConsoleInterpreterVersion(true));
       
       HTML separator = new HTML("<span aria-hidden=\"true\">&centerdot;</span>");
       separator.addStyleName(ThemeStyles.INSTANCE.toolbarDotSeparator());
@@ -492,7 +486,6 @@ public class ConsolePane extends WorkbenchPane
    private ToolbarButton consoleInterruptButton_;
    private ToolbarButton consoleClearButton_;
    private ToolbarButton findButton_;
-   private ConsoleInterpreterVersion consoleInterpreterVersion_;
    private Image profilerInterruptButton_;
    private Image consoleSuspendBlockedIcon_;
    private Image consoleSuspendedIcon_;

@@ -33,6 +33,7 @@
 - ([#20073](https://github.com/rstudio/rstudio/issues/20073)): Fixed an issue where lines in a code chunk could lose their background highlight after moving lines down (Alt+Down), or after typing with cursors on several lines
 - ([#8160](https://github.com/rstudio/rstudio/issues/8160)): Output in the Render, Background Jobs, Build and Deploy panes now appears in the order the process wrote it. Previously, error output written just before regular output could appear after it, such as knitr's "processing file:" message showing up below the first lines of its progress bar
 - ([#20080](https://github.com/rstudio/rstudio/pull/20080)): Fixed an issue where recent projects could not be found when a user's home directory was at a different path on another machine using the same storage. In Posit Workbench, the homepage showed such projects as not found, and listed their sessions under "(no project)". Lists already affected are corrected the next time a session starts on the machine that saved them.
+- ([#19846](https://github.com/rstudio/rstudio/issues/19846)): [Accessibility] The language switcher in the Console pane's header is now a button that can be reached and opened from the keyboard, is announced with the current language and version, and marks the current language in its menu. Down Arrow now also opens the menu of any toolbar menu button. The switcher no longer shows R after reloading the page while Python is active, or Python after restarting R when the Console is the only tab in its pane
 
 ### Dependencies
 - Copilot Language Server 1.577.0

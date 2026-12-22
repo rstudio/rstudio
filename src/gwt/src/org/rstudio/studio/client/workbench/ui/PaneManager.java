@@ -3154,7 +3154,7 @@ public class PaneManager
       String frameName = PaneManager.CONSOLE_PANE;
       
       PrimaryWindowFrame frame = new PrimaryWindowFrame(frameName, null);
-      frame.setTitleWidget(new ConsoleInterpreterVersion());
+      frame.setTitleWidget(new ConsoleInterpreterVersion(false));
 
       ToolbarButton goToWorkingDirButton =
             commands_.goToWorkingDir().createToolbarButton();

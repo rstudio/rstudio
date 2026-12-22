@@ -133,6 +133,16 @@ public class ToolbarMenuButton extends ToolbarButton
          if (ToolbarPopupMenu.focusLostOnClose(popupPanelCloseEvent))
             setFocus(true);
       });
+      // Down Arrow opens the menu too (APG menu button)
+      addKeyDownHandler(event ->
+      {
+         if (event.isDownArrow() && !event.isAnyModifierKeyDown() && !menuShowing_)
+         {
+            event.preventDefault();
+            event.stopPropagation();
+            menuClick();
+         }
+      });
       addKeyPressHandler(event ->
       {
          char charCode = event.getCharCode();

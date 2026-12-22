@@ -4516,16 +4516,19 @@ See `/src/gwt/tools/i18n-helpers/README.md`.
         checkable="true" />
         
    <cmd id="consoleActivateR"
+        radio="true"
         label="Console: Activate R"
-        menuLabel="R" />
+        menuLabel="_R" />
         
    <cmd id="consoleActivatePython"
+        radio="true"
         label="Console: Activate Python"
-        menuLabel="Python" />
+        menuLabel="_Python" />
 
    <cmd id="consoleActivateJulia"
+        radio="true"
         label="Console: Activate Julia"
-        menuLabel="Julia" />
+        menuLabel="_Julia" />
 
    <cmd id="copyRStudioVersion"
         label="Copy RStudio Version" />
