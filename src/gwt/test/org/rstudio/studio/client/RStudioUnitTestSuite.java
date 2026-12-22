@@ -67,6 +67,7 @@ import org.rstudio.studio.client.common.filetypes.FileIconTests;
 import org.rstudio.studio.client.common.filetypes.FileTypeRegistryTests;
 import org.rstudio.studio.client.common.r.RTokenizerTests;
 import org.rstudio.studio.client.common.rstudioapi.model.ChoiceListDialogTests;
+import org.rstudio.studio.client.common.satellite.SatelliteManagerTests;
 import org.rstudio.studio.client.common.shell.ConsoleErrorTrackerTests;
 import org.rstudio.studio.client.common.sourcemarkers.SourceMarkerItemCodecTests;
 import org.rstudio.studio.client.projects.PackageNamePatternTests;
@@ -174,6 +175,7 @@ public class RStudioUnitTestSuite extends GWTTestSuite
       suite.addTestSuite(WorkbenchListManagerTests.class);
       suite.addTestSuite(ErrorManagerTests.class);
       suite.addTestSuite(ConsoleErrorTrackerTests.class);
+      suite.addTestSuite(SatelliteManagerTests.class);
       suite.addTestSuite(JobsListTests.class);
       suite.addTestSuite(ElementIdsTests.class);
       suite.addTestSuite(FileSystemItemTests.class);

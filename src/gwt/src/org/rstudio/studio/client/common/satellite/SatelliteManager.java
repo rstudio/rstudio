@@ -407,7 +407,8 @@ public class SatelliteManager implements ClosingHandler
       {
          for (ActiveSatellite satellite: satellites_)
          {
-            if (satellite.getName() == target)
+            if (satellite.getName() == target &&
+                canCall(satellite, "dispatchRStudioCommandExternal"))
             {
                callDispatchCommandSatellite(
                      satellite.getWindow(), command.getId());
@@ -421,9 +422,24 @@ public class SatelliteManager implements ClosingHandler
    {
       for (ActiveSatellite satellite: satellites_)
       {
-         events_.fireEventToSatellite(event, satellite.getWindow());
+         if (canCall(satellite, "fireRStudioEventExternal"))
+            events_.fireEventToSatellite(event, satellite.getWindow());
       }
    }
+
+   // Whether a satellite's page can take a call now. A satellite stays in our list
+   // after its window closes, until dispatchClientEvent removes it, and while its
+   // page reloads. The callbacks a page exports don't exist until its scripts have
+   // loaded; it gets the current session info when it registers after that.
+   private boolean canCall(ActiveSatellite satellite, String callback)
+   {
+      WindowEx window = satellite.getWindow();
+      return !window.isClosed() && hasCallback(window, callback);
+   }
+
+   private native boolean hasCallback(JavaScriptObject satellite, String callback) /*-{
+      return typeof satellite[callback] === "function";
+   }-*/;
 
    // close all satellites when we are closed
    @Override
@@ -442,17 +458,22 @@ public class SatelliteManager implements ClosingHandler
       satellite.notifyPendingClosure();
    }-*/;
 
+   // package-private for SatelliteManagerTests
+   void addSatellite(String name, WindowEx window)
+   {
+      // in some cases (such as the Ctrl+R reload of an existing satellite
+      // window) we already have a reference to this satellite in our list,
+      // so make sure not to add a duplicate
+      ActiveSatellite satellite = new ActiveSatellite(name, window);
+      if (!satellites_.contains(satellite))
+         satellites_.add(satellite);
+   }
+
    // called by satellites to connect themselves with the main window
    private void registerAsSatellite(final String name, JavaScriptObject wnd)
    {
-      // get the satellite and add it to our list. in some cases (such as
-      // the Ctrl+R reload of an existing satellite window) we actually
-      // already have a reference to this satellite in our list so in that
-      // case we make sure not to add a duplicate
       WindowEx satelliteWnd = wnd.<WindowEx>cast();
-      ActiveSatellite satellite = new ActiveSatellite(name, satelliteWnd);
-      if (!satellites_.contains(satellite))
-         satellites_.add(satellite);
+      addSatellite(name, satelliteWnd);
 
       // augment the current session info with an up-to-date set of source
       // documents
