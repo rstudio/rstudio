@@ -145,6 +145,7 @@ public class ToolbarMenuButton extends ToolbarButton
             event.stopPropagation();
             if (!menuLoading_)
             {
+               menuLoading_ = true;
                menuClick();
                click();
             }
@@ -169,7 +170,6 @@ public class ToolbarMenuButton extends ToolbarButton
    {
       // Some menus are rebuilt on every invocation. Ask the menu for
       // the most up-to-date version before proceeding.
-      menuLoading_ = true;
       menu_.getDynamicPopupMenu(menu ->
       {
          menuLoading_ = false;
@@ -229,7 +229,7 @@ public class ToolbarMenuButton extends ToolbarButton
    private ToolbarPopupMenu menu_;
    private boolean rightAlignMenu_;
    private boolean menuShowing_;
-   private boolean menuLoading_;
+   private boolean menuLoading_; // since a Down Arrow press
 
    // Drawn in the text colour, so that it follows the theme
    private static final String CHEVRON_DOWN =
