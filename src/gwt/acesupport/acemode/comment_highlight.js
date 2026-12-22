@@ -283,16 +283,6 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
     return { spans: spans, styles: styles, markers: markers };
   }
 
-  // For each '/' in a piece of text, whether it ends a block comment ('*/').
-  function blockEnds(text)
-  {
-    var result = [];
-    for (var i = text.indexOf("/"); i !== -1; i = text.indexOf("/", i + 1))
-      result.push(text[i - 1] === "*");
-
-    return result;
-  }
-
   // The characters a reader sees as text (not delimiters, not whitespace),
   // each with its style: what an edit of the delimiters must leave as it
   // intends, and nothing else.
@@ -465,15 +455,11 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
           rightSpan = spans[i];
       }
 
-      // a new span that closes before a '/' is written with underscores:
-      // '**path**/to' would hold a '*/' (see below)
       marker = flag === BOLD ? "**" : "*";
       if (leftSpan != null)
         marker = comment.substring(leftSpan.openStart, leftSpan.openEnd);
       else if (rightSpan != null)
         marker = comment.substring(rightSpan.openStart, rightSpan.openEnd);
-      else if (comment[end] === "/")
-        marker = flag === BOLD ? "__" : "_";
 
       if (leftSpan == null)
         edits.push({ index: start, remove: 0, insert: marker });
@@ -524,17 +510,6 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
 
     shifts.fill(shift, offset);
     text += comment.substring(offset);
-
-    // R code in a C++ file sits in a block comment ('/*** R'), which ends
-    // at the first '*/': none may be added, and none taken away. The edits
-    // leave each '/' where it is among the others.
-    var endsBefore = blockEnds(comment);
-    var endsAfter = blockEnds(text);
-    for (i = 0; i < endsAfter.length; i++)
-    {
-      if (endsAfter[i] !== endsBefore[i])
-        return unchanged;
-    }
 
     var actual = visible(text, parse(text));
     if (actual.length !== expected.length)

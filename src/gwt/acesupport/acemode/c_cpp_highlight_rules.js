@@ -271,7 +271,10 @@ var c_cppHighlightRules = function() {
       next: "r-start"
    });
 
-   var rRules = new RHighlightRules().getRules();
+   // The R code sits in a block comment, which ends at the first '*/' on any
+   // line, an R comment's included: Markdown delimiters written into one
+   // could end the block, or keep it from ending.
+   var rRules = new RHighlightRules({ markdownComments: false }).getRules();
    this.addRules(rRules, "r-");
    this.$rules["r-start"].unshift({
       token: "support.function.codeend",

@@ -194,8 +194,12 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
 
   oop.inherits(RoxygenHighlightRules, TextHighlightRules);
 
-  var RHighlightRules = function()
+  // 'options.markdownComments' is whether plain comments are marked as
+  // taking Markdown styling (see comment_highlight.js); it defaults to true.
+  var RHighlightRules = function(options)
   {
+    var markdown = !options || options.markdownComments !== false;
+
     // NOTE: The backslash character is an alias for the 'function' symbol,
     // and can be used for defining short-hand functions, e.g.
     //
@@ -277,12 +281,12 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
         onMatch : function(value, state, stack, line) {
           var match = reTodoCommentParts.exec(value);
           var tokens = [
-            { type: this.token, value: match[1], markdown: true },
+            { type: this.token, value: match[1], markdown: markdown },
             { type: "comment.keyword.operator", value: match[2] }
           ];
 
           if (match[3].length > 0)
-            tokens.push({ type: this.token, value: match[3], markdown: true });
+            tokens.push({ type: this.token, value: match[3], markdown: markdown });
 
           return tokens;
         }
@@ -292,7 +296,7 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
         regex   : "#.*$",
         next    : "start",
         onMatch : function(value, state, stack, line) {
-          return [{ type: this.token, value: value, markdown: true }];
+          return [{ type: this.token, value: value, markdown: markdown }];
         }
       }
     ];

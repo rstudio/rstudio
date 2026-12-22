@@ -559,22 +559,17 @@
   checkToggle("bold", "# _[foo_ bar]", "# _[foo_ bar]");
   checkToggle("italic", "# glob [*.R] here", "# glob [*.R] here");
 
-  // R code in a C++ file is inside a block comment, which '*/' would end:
-  // a new span before a '/' is written with underscores, and a span isn't
-  // extended to end there (the selection gets a span of its own)
-  checkToggle("bold", "# [path]/to/file", "# __[path]__/to/file");
-  checkToggle("italic", "# [path]/to/file", "# _[path]_/to/file");
-  checkToggle("bold", "# __[path]__/to/file", "# [path]/to/file");
-  checkToggle("bold", "# **foo** [bar]/baz", "# **foo** __[bar]__/baz");
-  checkToggle("bold", "# **foo[/bar]**/", "# **foo[/bar]**/");
-  checkToggle("bold", "# **[foo]**/ int n = 1;", "# **[foo]**/ int n = 1;");
-  checkToggle("italic", "# *[note]*/", "# *[note]*/");
+  // a '/' after the selection is like any other punctuation
+  checkToggle("bold", "# [path]/to/file", "# **[path]**/to/file");
+  checkToggle("italic", "# [path]/to/file", "# *[path]*/to/file");
+  checkToggle("bold", "# **[path]**/to/file", "# [path]/to/file");
+  checkToggle("bold", "# **foo** [bar]/baz", "# **foo [bar]**/baz");
 
   // a word is taken whole, with the combining marks of its letters
   checkToggle("bold", "# [ca]fe\u0301 au lait", "# **[cafe\u0301]** au lait");
 
   // a name doesn't reach across a '/'
-  checkToggle("bold", "# [path]/__init__.py", "# __[path]__/__init__.py");
+  checkToggle("bold", "# [path]/__init__.py", "# **[path]**/__init__.py");
 
   // a span can end right after a name
   checkToggle("bold", "# [set _R_CHECK_FORCE_SUGGESTS_]", "# **[set _R_CHECK_FORCE_SUGGESTS_]**");
@@ -598,9 +593,9 @@
 
   // 'lines' marks the selection with [ and ], as does 'expected'; 'toggled'
   // is whether the selection should be taken as one to style
-  function checkToggleSelection(label, name, lines, toggled, expected) {
+  function checkToggleSelection(label, name, lines, toggled, expected, sessionMode) {
     var text = lines.join("\n");
-    var session = new EditSession(text.replace("[", "").replace("]", ""), mode);
+    var session = new EditSession(text.replace("[", "").replace("]", ""), sessionMode || mode);
     editor.setSession(session);
 
     var doc = session.getDocument();
@@ -744,6 +739,23 @@
   );
   editor.setReadOnly(false);
 
+  // Find All adds its ranges without a selection change being announced, so
+  // the commands can be asked for a selection they weren't enabled for
+  var several = new EditSession('# same words\n# same words', mode);
+  editor.setSession(several);
+  editor.selection.setSelectionRange(new Range(0, 2, 0, 6));
+  editor.selection.addRange(new Range(1, 2, 1, 6), true);
+
+  check(
+    "selection: several at once",
+    !CommentHighlight.canToggleSelection(editor) &&
+      !CommentHighlight.toggleSelection(editor, "bold") &&
+      several.getValue() === '# same words\n# same words',
+    "got " + JSON.stringify(several.getValue())
+  );
+
+  editor.exitMultiSelectMode();
+
   checkToggleSelection(
     "selection: text in a shebang",
     "italic",
@@ -760,6 +772,30 @@
     ['x <- "', '# some [bold] text', '"'],
     false,
     ['x <- "', '# some [bold] text', '"']
+  );
+
+  // R code in a C++ file sits in a block comment, which the first '*/' on
+  // any line ends: its comments aren't somewhere to write '**'
+  var c_cppHighlightRules = require("mode/c_cpp_highlight_rules").c_cppHighlightRules;
+
+  var cppMode = new TextMode();
+  cppMode.HighlightRules = c_cppHighlightRules;
+
+  checkToggleSelection(
+    "selection: text in a comment of R code in a C++ file",
+    "bold",
+    ['/*** R', 'x <- 1 # some [bold] text', '*/'],
+    false,
+    ['/*** R', 'x <- 1 # some [bold] text', '*/'],
+    cppMode
+  );
+
+  checkTokens(
+    "comment: R code in a C++ file is drawn as written",
+    c_cppHighlightRules,
+    ['/*** R', '# some **bold** text', '*/'],
+    1,
+    "comment:# some **bold** text"
   );
 
   // one undo takes back the whole change
