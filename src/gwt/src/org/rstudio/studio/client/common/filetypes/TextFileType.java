@@ -312,6 +312,11 @@ public class TextFileType extends EditableFileType
       return false;
    }
    
+   public boolean isSas()
+   {
+      return EditorLanguage.LANG_SAS.equals(getEditorLanguage());
+   }
+
    public boolean isStan()
    {
       return EditorLanguage.LANG_STAN.equals(getEditorLanguage());
@@ -376,10 +381,13 @@ public class TextFileType extends EditableFileType
          results.add(commands.previewSql());
       }
       
-      if (isYaml())
+      if (isYaml() || isSas())
       {
          results.add(commands.commentUncomment());
       }
+
+      if (isSas())
+         results.add(commands.reindent());
       
       if ((canExecuteCode() && !isScript()) || isC())
       {

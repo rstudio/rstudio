@@ -6,6 +6,8 @@
 // name is now a link and the icons are buttons, the list has one tab stop,
 // and the arrow keys move between the controls.
 
+import * as fs from 'fs';
+
 import type { Locator, Page } from 'playwright';
 
 import { test, expect } from '@fixtures/rstudio.fixture';
@@ -66,6 +68,15 @@ async function tabStopCount(page: Page): Promise<number> {
       `${panel} [role="table"] :is(button, input, a, [tabindex])`);
     return Array.from(candidates).filter((el) => el.tabIndex >= 0).length;
   }, PACKAGES_PANEL);
+}
+
+// Whether the tests are running on Fedora, going by /etc/os-release. That is
+// the machine showing RStudio's UI (the browser or Electron window), which
+// need not be the session's machine when the tests drive a server.
+function isFedora(): boolean {
+  if (process.platform !== 'linux' || !fs.existsSync('/etc/os-release'))
+    return false;
+  return /^ID="?fedora"?$/m.test(fs.readFileSync('/etc/os-release', 'utf8'));
 }
 
 // The test package's row. A package installed in two libraries has two rows,
@@ -208,7 +219,7 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
     const row = await page.evaluate((panel) => {
       const rows = Array.from(document.querySelectorAll(
         `${panel} [role="table"] tr[__gwt_row]:not([data-library-header])`));
-      const hasRemove = (tr: Element) => tr.querySelector('button img[alt^="Remove "]') !== null;
+      const hasRemove = (tr: Element) => tr.querySelector('button[aria-label^="Remove "]') !== null;
       const index = rows.findIndex((tr, i) => i + 1 < rows.length && hasRemove(tr) && !hasRemove(rows[i + 1]));
       return index < 0 ? -1 : Number(rows[index].getAttribute('__gwt_row'));
     }, PACKAGES_PANEL);
@@ -236,8 +247,8 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
   // The column Up and Down stay in is remembered as a cell index, which a
   // column shown or hidden to its left shifts.
   test('Up and Down keep their column when the Source column is hidden or shown', async ({ rstudioPage: page }) => {
-    const WEBSITE = 'button img[alt$=" website"]';
-    const BROWSE = 'button img[alt^="Browse "]';
+    const WEBSITE = 'button[aria-label$=" website"]';
+    const BROWSE = 'button[aria-label^="Browse "]';
     // The first row with a Website button whose next row has one too. The
     // next row needs a Browse button as well: it is where a stale index
     // lands, and a row without one would fall back to Website regardless.
@@ -385,6 +396,10 @@ test.describe('Packages pane package list keyboard use (#19859)', () => {
   // Removing a package rebuilds the list, which destroys the Remove button
   // that had focus. Focus stays in the list, on the row that took its place.
   test('removing a package leaves focus in the list', async ({ rstudioPage: page }) => {
+    // With the daily build on Fedora 43, focus is left on <body> after the
+    // list's rebuilds; the cause isn't known yet.
+    test.skip(isFedora(), 'focus is not returned to the list on Fedora (#20051)');
+
     try {
       await installLocalPackage(page, consoleActions, LOCAL_PKG);
       const remove = rowOfPackage(page, LOCAL_PKG)

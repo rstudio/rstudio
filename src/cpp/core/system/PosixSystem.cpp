@@ -655,9 +655,12 @@ Error useDefaultSignalHandler(SignalType signal)
    }
 }
 
-void sendSignalToSelf(SignalType signal)
+Error sendSignalToSelf(SignalType signal)
 {
-   ::kill(::getpid(), signalForType(signal));
+   if (::kill(::getpid(), signalForType(signal)) == -1)
+      return systemError(errno, ERROR_LOCATION);
+
+   return Success();
 }
 
 std::string username()

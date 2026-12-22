@@ -39,6 +39,7 @@ enum AsyncRProcessOptions
    R_PROCESS_AUGMENTED        = 1 << 3,
    R_PROCESS_NO_RDATA         = 1 << 4,
    R_PROCESS_VANILLA_USER     = 1 << 5,
+   R_PROCESS_ORDERED_OUTPUT   = 1 << 6, // see ProcessOptions::preserveOutputOrder
 };
 
 inline AsyncRProcessOptions operator | (AsyncRProcessOptions lhs,

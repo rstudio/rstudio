@@ -19,13 +19,13 @@
 
 #include <gsl/gsl-lite.hpp>
 
-#include <boost/regex.hpp>
 #include <boost/tokenizer.hpp>
 #include <boost/asio/buffer.hpp>
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/algorithm/string/join.hpp>
 
 #include <core/Log.hpp>
+#include <core/StringUtils.hpp>
 #include <core/Thread.hpp>
 
 namespace rstudio {
@@ -104,8 +104,90 @@ std::string firstInList(const std::string& input)
       res = input.substr(0, pos);
    else
       res = input;
-   return res;
+   return string_utils::trimWhitespace(res);
 }
+
+namespace {
+
+struct ForwardedParams
+{
+   std::string host;
+   std::string proto;
+};
+
+std::string unquote(const std::string& value)
+{
+   if (value.size() < 2 || value.front() != '"' || value.back() != '"')
+      return value;
+
+   std::string result;
+   bool escaped = false;
+   for (char ch : value.substr(1, value.size() - 2))
+   {
+      if (!escaped && ch == '\\')
+      {
+         escaped = true;
+         continue;
+      }
+
+      escaped = false;
+      result.push_back(ch);
+   }
+   return result;
+}
+
+// Parse host and proto from an RFC 7239 Forwarded header, taking each from the
+// first list element that has it. Elements are in the order proxies added
+// them, so this prefers the proxy nearest the client -- but only if that proxy
+// replaces a Forwarded header sent by the client. If it appends its own
+// element instead, the client chooses both values.
+ForwardedParams parseForwarded(const std::string& header)
+{
+   // split the header into its name=value pairs, across list elements; a
+   // quoted value may itself contain ';' or ','
+   std::vector<std::string> pairs(1);
+   bool quoted = false;
+   bool escaped = false;
+   for (char ch : header)
+   {
+      if (!quoted && (ch == ';' || ch == ','))
+      {
+         pairs.emplace_back();
+         continue;
+      }
+
+      pairs.back().push_back(ch);
+
+      if (escaped)
+         escaped = false;
+      else if (quoted && ch == '\\')
+         escaped = true;
+      else if (ch == '"')
+         quoted = !quoted;
+   }
+
+   // parameter names are case-insensitive; proxies commonly put a space after
+   // each ';' even though the RFC's grammar has none
+   ForwardedParams params;
+   for (const std::string& pair : pairs)
+   {
+      std::size_t pos = pair.find('=');
+      if (pos == std::string::npos)
+         continue;
+
+      std::string name = string_utils::toLower(string_utils::trimWhitespace(pair.substr(0, pos)));
+      std::string value = unquote(string_utils::trimWhitespace(pair.substr(pos + 1)));
+
+      if (name == "host" && params.host.empty())
+         params.host = value;
+      else if (name == "proto" && params.proto.empty())
+         params.proto = value;
+   }
+
+   return params;
+}
+
+} // anonymous namespace
 
 std::string Request::proxiedUri() const
 {
@@ -128,36 +210,21 @@ std::string Request::proxiedUri() const
       root += vPath;
    }
 
-   // might be using new Forwarded header
-   std::string forwarded = headerValue("Forwarded");
-   if (!forwarded.empty())
-   {
-      std::string forwardedHost;
-      boost::regex reHost("host=([\\w.:]+);?");
-      boost::smatch matches;
-      if (boost::regex_search(forwarded, matches, reHost))
-         forwardedHost = matches[1];
-
-      std::string protocol = "http";
-      boost::regex reProto("proto=([\\w.:]+);?");
-      if (boost::regex_search(forwarded, matches, reProto))
-         protocol = matches[1];
-
-      return URL::complete(protocol + "://" + forwardedHost, root + '/' + uri());
-   }
+   // might be using new Forwarded header; a parameter it lacks falls back
+   // to the legacy X-Forwarded headers, then to the request itself
+   ForwardedParams forwarded = parseForwarded(headerValue("Forwarded"));
 
    // get the protocol that was specified in the request
    // it might have been specified by rserver-http w/ ssl-enabled=1
-   std::string protocol = headerValue("X-Forwarded-Proto");
+   std::string protocol = forwarded.proto;
    if (protocol.empty())
-   {
+      protocol = firstInList(headerValue("X-Forwarded-Proto"));
+   protocol = string_utils::toLower(protocol);
+   if (protocol.empty())
       protocol = "http";
-   }
-   else
-   {
-      protocol = firstInList(protocol);
-   }
 
+   if (!forwarded.host.empty())
+      return URL::complete(protocol + "://" + forwarded.host, root + '/' + uri());
 
    // might be using the legacy X-Forwarded headers
    std::string forwardedHost = headerValue("X-Forwarded-Host");
@@ -196,7 +263,7 @@ std::string Request::proxiedUri() const
       return URL::complete(protocol + "://" + forwardedHost, root + '/' + uri());
    }
 
-   // use the protocol that may have been set by X-Forwarded-Proto
+   // use the protocol that may have been set by Forwarded or X-Forwarded-Proto
    return URL::complete(protocol + "://" + host(), root + '/' + uri());
 }
 

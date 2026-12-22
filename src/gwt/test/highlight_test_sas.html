@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>SAS highlighting and completion</title>
+  <script src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/ace-uncompressed.js"></script>
+  <script src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/ext-language_tools-uncompressed.js"></script>
+  <script src="../src/org/rstudio/studio/client/workbench/views/source/editors/text/ace/acesupport.js"></script>
+</head>
+<body>
+<h2>SAS highlighting and completion</h2>
+<p>Passed: <span id="passed"></span>, Failed: <span id="failed"></span></p>
+<pre id="failures"></pre>
+<script>
+   var SasMode = require("mode/sas").Mode;
+   var session = ace.createEditSession("", new SasMode());
+   var passed = 0;
+   var failures = [];
+
+   // Check tokens on the last line, carrying state across the preceding lines.
+   function check(source, expected)
+   {
+      session.setValue(source);
+      var tokens;
+      for (var row = 0; row < session.getLength(); row++)
+         tokens = session.getTokens(row);
+      for (var value in expected)
+      {
+         var token = tokens.find(t => t.value === value);
+         if (token && token.type === expected[value])
+            passed++;
+         else
+            failures.push("[FAIL] " + JSON.stringify(source) + " expected " +
+               value + " to be " + expected[value] + ", got " + JSON.stringify(tokens));
+      }
+   }
+
+   check("DaTa work.sample; SeT sashelp.class; RuN;", {
+      "DaTa": "keyword", "work": "identifier", "SeT": "keyword", "RuN": "keyword"
+   });
+   check("proc PRINT data=work.sample; var name age; run;", {
+      "proc": "keyword", "PRINT": "support.function", "data": "keyword",
+      "var": "keyword", "age": "identifier"
+   });
+   check("title2 'Report'; footnote10 'Source'; table x; tables y;", {
+      "title2": "keyword", "footnote10": "keyword", "table": "keyword", "tables": "keyword"
+   });
+   check("set work.x(keep=height); format height best12.2 name $char8.;", {
+      "x": "identifier", "keep": "keyword", "best12.2": "support.type", "$char8.": "support.type"
+   });
+   check("input @1 name $10. @12 age 3.;", { "$10.": "support.type", "3.": "constant.numeric" });
+   check("input name $ 1-10;", { "$": "keyword.operator", "1": "constant.numeric" });
+   check("merge a(in=left) b (IN = right);", {
+      "a": "identifier", "in": "keyword", "b": "identifier", "IN": "keyword"
+   });
+   check("proc sort data=a(obs=5) out=b(keep=x);", { "a": "identifier", "b": "identifier" });
+   check("set c(where=(substr(x, 1, 1) = 'A'));", { "c": "identifier", "substr": "support.function" });
+   check("x = ifn(flag=1, 2, 3);", { "ifn": "support.function" });
+   check("array s{3} _temporary_ (1 2 3);", { "_temporary_": "constant.language" });
+   check("v = a !! b; w = a ! b; t = a \u00a6\u00a6 b; u = a \u00a6 b;", {
+      "!!": "keyword.operator", "!": "keyword.operator",
+      "\u00a6\u00a6": "keyword.operator", "\u00a6": "keyword.operator"
+   });
+   check("if \u00acx and y \u00ac= 1 then output;", {
+      "\u00ac": "keyword.operator", "\u00ac=": "keyword.operator", "output": "keyword"
+   });
+   check("proc print data=ne.x;", { "ne": "identifier", "x": "identifier" });
+   check("if _N_ = 1 then output; else if missing(x) then delete;", {
+      "_N_": "constant.language", "output": "keyword", "else": "keyword",
+      "missing": "support.function", "delete": "keyword"
+   });
+   check("if age ge 12 then weight = round(1.5e2 * x);", {
+      "if": "keyword", "ge": "keyword.operator", "then": "keyword",
+      "round": "support.function", "1.5e2": "constant.numeric", "*": "keyword.operator"
+   });
+   check("data = .A; set = .25;", {
+      "data": "identifier", ".A": "constant.language", "set": "identifier", ".25": "constant.numeric"
+   });
+   check("label 'Start Date'n = 'It''s Monday'; d = '16dec2026'd;", {
+      "'Start Date'n": "string", "'It''s Monday'": "string", "'16dec2026'd": "string"
+   });
+   check("%MaCrO report(ds); %let n=10; %report(&ds.); %mend;", {
+      "%MaCrO": "keyword", "report": "entity.name.function", "%let": "keyword",
+      "%report": "support.function", "&ds.": "variable", "%mend": "keyword"
+   });
+   check('title "Report for &name."; put \'&name.\';', {
+      "&name.": "variable", "'&name.'": "string"
+   });
+   check('filename files "%dir/*.csv"; run;', {
+      "%dir": "support.function", '/*.csv"': "string", "run": "keyword"
+   });
+   check('title "%label(group)"; run;', { "%label": "support.function", "run": "keyword" });
+   check('%if &flag %then %do; %put "He said ""&MSG"""; %end;', {
+      "%if": "keyword", "&flag": "variable", "%then": "keyword", "%do": "keyword",
+      "&MSG": "variable", "%end": "keyword"
+   });
+   check("%if &flag %then output;", { "output": "keyword" });
+   check("x = a\n  * b; * note; run;", {
+      "*": "keyword.operator", "* note;": "comment", "run": "keyword"
+   });
+   check("/* run;\n still a comment */ * first\n second; %* end; quit;", {
+      " second;": "comment", "%* end;": "comment", "quit": "keyword"
+   });
+   check("x = 2 /* ;\n */ * 3;", { " */": "comment", "*": "keyword.operator" });
+   check("input name $; datalines;\nO'Brien", { "O'Brien": "string" });
+   check("cards;\n'abc\n;\nrun;", { "run": "keyword" });
+   check("parmcards;\nit's\n;\nrun;", { "run": "keyword" });
+   check("PARMCARDS4;\nit's\n;\n;;;;\nrun;", { "run": "keyword" });
+   check("DATA sample; DATALINES4;\na;b\nrun;", { "run;": "string" });
+   check("lines4;\n/*\n;;;;\nrun;", { "run": "keyword" });
+   check("datalines /* names */;\nO'Brien\n;\nrun;", { "run": "keyword" });
+   check("cards4\n /* records */ ;\na;b\n'abc\n;;;;\nrun;", { "run": "keyword" });
+   check("datalines = 'x'; cards = 2; lines4 = 3;\nrun;", { "run": "keyword" });
+   check("%let surname=%str(O%'Brien);\ndata names;", { "data": "keyword" });
+   check("%let surname=%quote(O%'Brien);\nrun;", { "run": "keyword" });
+   check('%let msg=%NRQUOTE(%" %));\nrun;', { "run": "keyword" });
+   check("%let surname=%bquote(O'Brien);\nrun;", { "run": "keyword" });
+   check("%let surname=%bquote(O'Brien); title 'Report';\nrun;", { "run": "keyword" });
+   check("%let surname=%bquote(O'Brien); title 'B';\nrun;", { "run": "keyword" });
+   check("%let surname=%bquote(O'Brien); title ' Report';\nrun;", { "run": "keyword" });
+   check("%let text=%bquote('a);b');\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(put '(';);\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(put ')';);\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(put '(';\n);\nrun;", { "run": "keyword" });
+   check('%let code=%bquote(put"(";);\nrun;', { "run": "keyword" });
+   check("%let code=%bquote(put'(';);\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(put'Value (';);\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(put'Value )';);\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(put'Value ) here';);\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(put'Value ); here';);\nrun;", { "run": "keyword" });
+   check('title "%bquote(O\'Brien)\'s report";\nrun;', { "run": "keyword" });
+   check("%let msg=%bquote(This model's output); title 'Report';\nrun;", { "run": "keyword" });
+   check("%let code=%bquote(where name eq'A(';);\nrun;", { "run": "keyword" });
+   check("%let surname=%str/* note */(O%'Brien);\nrun;", { "run": "keyword" });
+   check("%let surname=%str /* note\ncontinued */ (O%'Brien);\nrun;", { "run": "keyword" });
+   check("title \"%bquote(O'Brien)\"; footnote 'Report';\nrun;", { "run": "keyword" });
+   check("%let first=%scan(&text,1,[);\nrun; proc print;", { "run": "keyword", "proc": "keyword" });
+   check("%let last=%scan(&text,-1,});\nrun;", { "run": "keyword" });
+   check('%let msg=%nrstr(%"; &literal %( %)); run;', {
+      '%"; &literal %( %)': "string", "run": "keyword"
+   });
+   check('* put "a;b"; run;', { '* put "a;b";': "comment", "run": "keyword" });
+   check("%* 'it''s;\nstill a comment'; quit;", {
+      "still a comment';": "comment", "quit": "keyword"
+   });
+   check("then = 2; x = then * 3;", { "*": "keyword.operator", "3": "constant.numeric" });
+   check("if label = 'test' then output;", { "output": "keyword" });
+   check("select (group);\nwhen (sum(x, (y + 1))) output; otherwise delete; end;", {
+      "when": "keyword", "output": "keyword", "otherwise": "keyword", "delete": "keyword"
+   });
+   check("set work.&member.;", { ".": "punctuation.operator", "&member.": "variable" });
+   check("set work.'First Name'n;", { ".": "punctuation.operator", "'First Name'n": "string" });
+   check("data names;\n%fields()\ndatalines;\nO'Brien\n;\nrun;", { "run": "keyword" });
+   check("%fields(input name $;)\ndatalines;\nO'Brien\n;\nrun;", { "run": "keyword" });
+   check("%fields(input name $;)\ndatalines;\nO'Brien", { "O'Brien": "string" });
+   check("x = %value(a;b) * 2;", { "*": "keyword.operator" });
+   check("x = %value(a;*b) * 2;", { "*": "keyword.operator", "2": "constant.numeric" });
+   check("n = %length(input name $; datalines4;);\nrun;", { "run": "keyword" });
+   check("%let predicate=%quote(name = '(');\nrun;", { "run": "keyword" });
+   check('%let msg=%str("Hello &who.");', { "&who.": "variable" });
+   check("%let msg=%str('first\n( second'); run;", { "run": "keyword" });
+   check('%let msg=%nrstr("a)b" &literal);\nrun;', { "run": "keyword" });
+   check("%fields(%upcase(name))\ndatalines;\nO'Brien", { "O'Brien": "string" });
+   check("%report\nproc print;", { "proc": "keyword" });
+   check("x = %value(y) * 2;", { "*": "keyword.operator" });
+   check("set &lib..x; a = .X;", {
+      "&lib.": "variable", ".": "punctuation.operator", "x": "identifier", ".X": "constant.language"
+   });
+   check("if (then * 3) > 0 then output;", {
+      "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("if then * 3 > 0 then output;", {
+      "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("IF THEN * 3 > 0 THEN OUTPUT;", {
+      "THEN": "identifier", "*": "keyword.operator", "OUTPUT": "keyword"
+   });
+   check("if x = Then * 3 then output;", {
+      "Then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("if x = /* compare */\n then * 3 then output;", {
+      "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("if x and then ne &value then output;", {
+      "then": "identifier", "&value": "variable", "output": "keyword"
+   });
+   check("if values[then * 2] then output;", {
+      "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("if values{then * 2} then output;", {
+      "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("if not x eq ne then output;", {
+      "not": "keyword.operator", "eq": "keyword.operator", "ne": "identifier",
+      "then": "keyword", "output": "keyword"
+   });
+   check("if (x eq ne) then output;", {
+      "eq": "keyword.operator", "ne": "identifier", "then": "keyword", "output": "keyword"
+   });
+   check("if (x > 0 then output;\nrun; proc print;", { "run": "keyword", "proc": "keyword" });
+   check("when ((a;\nrun; proc print;", { "run": "keyword", "proc": "keyword" });
+   check("if (x = %value(a;*b)) then output;", { "*": "keyword.operator", "output": "keyword" });
+   check("if sum(x, then * 3) > 0 then output;", {
+      "then": "identifier", "*": "keyword.operator", "output": "keyword"
+   });
+   check("if x not in (1, 2) then output;", {
+      "not": "keyword.operator", "in": "keyword.operator", "output": "keyword"
+   });
+   check("if x not /* comment */\n in /* values */ (1, 2) then output;", {
+      "in": "keyword.operator", "output": "keyword"
+   });
+   check("if x not in", { "in": "keyword.operator" });
+   check("if x not in\n(1, 2) then output;", { "output": "keyword" });
+   check("if not in then output;", { "in": "identifier", "output": "keyword" });
+   check("if x ^ in (1, 2) then output;", { "in": "keyword.operator", "output": "keyword" });
+   check("if x ~ in (1, 2) then output;", { "in": "keyword.operator", "output": "keyword" });
+   check("if ^in or x ^= ne or y ~= eq then output;", {
+      "in": "identifier", "^=": "keyword.operator", "ne": "identifier",
+      "~=": "keyword.operator", "eq": "identifier", "output": "keyword"
+   });
+   check("ne = 3;\nresult = ne * 2;", { "ne": "identifier", "*": "keyword.operator" });
+   check("result = x ne 3;", { "ne": "keyword.operator" });
+   check("result = put(code, $char8.);", { "$char8.": "support.type" });
+   check("if sum(of then score) > 0 THEN output;", {
+      "then": "identifier", "THEN": "keyword", "output": "keyword"
+   });
+   check("if sum(of x then score) > 0 THEN output;", {
+      "then": "identifier", "THEN": "keyword", "output": "keyword"
+   });
+   check("values[1] = ne * 2;", { "ne": "identifier" });
+   check("values{1} = ne * 2;", { "ne": "identifier" });
+   check("result /* comment */ = ne * 2;", { "ne": "identifier" });
+   check("result\n = ne * 2;", { "ne": "identifier" });
+   check("retry: if ready then output; done: * finished;", {
+      "if": "keyword", "then": "keyword", "output": "keyword", "* finished;": "comment"
+   });
+
+   // Use Ace's prefix detection and filtering, as in the editor popup.
+   var FilteredList = require("ace/autocomplete").FilteredList;
+   var autocomplete = require("ace/autocomplete/util");
+
+   function checkCompletion(source, expected)
+   {
+      session.setValue(source);
+      var row = session.getLength() - 1;
+      for (var i = 0; i <= row; i++)
+         session.getTokens(i);
+      var line = session.getLine(row);
+      var pos = { row: row, column: line.length };
+      var prefix = autocomplete.retrievePrecedingIdentifier(line, pos.column);
+      var items = session.getMode().getCompletions(session.getState(row), session, pos, prefix);
+      var matches = new FilteredList(items);
+      matches.setFilter(prefix);
+      var words = matches.filtered.map(item => item.value);
+      if (expected ? words.includes(expected) : words.length === 0)
+         passed++;
+      else
+         failures.push("[FAIL] " + JSON.stringify(source) + " expected " +
+            (expected || "no keywords") + ", got " + JSON.stringify(words));
+   }
+
+   checkCompletion("pr", "proc");
+   checkCompletion("DaT", "data");
+   checkCompletion("LIB", "LIBNAME");
+   checkCompletion("studentName = 1;\nx = S", "studentName");
+   checkCompletion("%let cutoff=14;\nif age > &CU", "cutoff");
+   checkCompletion("%macro report(ds);\n%mend;\n%REP", "report");
+   checkCompletion("if x th", "then");
+   checkCompletion("data sample;\n   datal", "datalines4");
+   checkCompletion("tit", "title");
+   checkCompletion("foot", "footnote");
+   checkCompletion("tab", "tables");
+   checkCompletion("%mac", "macro");
+   checkCompletion("%ME", "MEND");
+   checkCompletion("%", "let");
+   checkCompletion("%pr", null);
+   checkCompletion("&", null);
+   checkCompletion("&lib", null);
+   checkCompletion("* pr", null);
+   checkCompletion("/* comment\npr", null);
+   checkCompletion("/* comment\n", null);
+   checkCompletion("/* comment */", "data");
+   checkCompletion("title 'pr", null);
+   checkCompletion('put "pr', null);
+   checkCompletion('put "text\n', null);
+   checkCompletion("datalines;\npr", null);
+   checkCompletion("datalines4;\n", null);
+   checkCompletion("datalines;\nx\n;\npr", "proc");
+   checkCompletion("proc ", "print");
+   checkCompletion("PROC ", "MEANS");
+   checkCompletion("proc me", "means");
+   checkCompletion("run; PrOc   so", "sort");
+   checkCompletion("proc PR", "PRINT");
+   checkCompletion("proc /* description */\n   tran", "transpose");
+   checkCompletion("proc sgp", "sgplot");
+   checkCompletion("proc print da", "data");
+   checkCompletion("var proc pr", "proc");
+   checkCompletion("/* proc pr", null);
+   checkCompletion("title 'proc pr", null);
+   checkCompletion("datalines;\nproc pr", null);
+   checkCompletion("proc %mac", "macro");
+   checkCompletion("x = sub", "substr()");
+   checkCompletion("x = CAT", "CATX()");
+   checkCompletion("if mis", "missing()");
+   checkCompletion("x = intc", "intck()");
+   checkCompletion("%let cutoff=14;\nif age > &cu", "cutoff");
+   checkCompletion('%let cutoff=14;\ntitle "&cu', "cutoff");
+   checkCompletion("%let cutoff=14;\ntitle '&cu", null);
+   checkCompletion("%let cutoff=14;\n/* &cu", null);
+   checkCompletion("%let cutoff=14;\n&", "cutoff");
+   checkCompletion("/* %let cutoff=14; */\n&cu", null);
+   checkCompletion("datalines;\n%let cutoff=14;\n;\n&cu", null);
+   checkCompletion("%macro report(ds);\n%mend;\n%rep", "report");
+   checkCompletion("%macro example;\n%let limit=10;\n&li", "limit");
+   checkCompletion("%macro example;\n%let limit=10;\n%mend;\n&li", null);
+   checkCompletion("%macro report(ds);\n  set &d", "ds");
+   checkCompletion("%macro report(ds);\n%mend;\n&d", null);
+   var header = "%macro report(ds, filter=%str(a,bogus),\n /* result */ out=work.sample, label='x,y');\n";
+   checkCompletion(header + "&fi", "filter");
+   checkCompletion(header + "&ou", "out");
+   checkCompletion(header + "&la", "label");
+   checkCompletion(header + "&sam", null);
+   checkCompletion(header + "&bog", null);
+
+   // The live popup opens at the first letter of a procedure name, below
+   // the live threshold.
+   var editor = ace.edit(document.body.appendChild(document.createElement("div")));
+   editor.setOptions({ enableBasicAutocompletion: true, liveAutocompletionThreshold: 3 });
+   editor.session.setMode(new SasMode());
+
+   function checkLive(source, typed, live, expected)
+   {
+      editor.setOption("enableLiveAutocompletion", live);
+      editor.setValue(source, 1);
+      for (var text of typed)
+         editor.execCommand("insertstring", text);
+      var popup = editor.completer;
+      var words = popup && popup.activated
+         ? popup.completions.filtered.map(item => item.value) : [];
+      if (expected ? words[0] === expected : words.length === 0)
+         passed++;
+      else
+         failures.push("[FAIL] " + JSON.stringify(typed) + " after " + JSON.stringify(source) +
+            " with live=" + live + ", got " + JSON.stringify(words));
+      if (popup)
+         popup.detach();
+   }
+
+   checkLive("proc", " ", true, null);
+   checkLive("proc", " m", true, "means");
+   checkLive("proc", " p", true, "print");
+   checkLive("run; PROC", " M", true, "MEANS");
+   checkLive("PROC", " s", true, "sort");
+   checkLive("proc", "\nf", true, "freq");
+   checkLive("proc /* summary */", " s", true, "sort");
+   checkLive("proc", " p", false, null);
+   checkLive("var proc", " p", true, null);
+   checkLive("/* proc", " p", true, null);
+   checkLive("proc sort", " d", true, null);
+
+   editor.setValue("proc", 1);
+   editor.execCommand("insertstring", " ");
+   editor.execCommand("insertstring", "P");
+   editor.session.setMode(new (require("ace/mode/text").Mode)());
+   if (!editor.completer.activated)
+      passed++;
+   else
+      failures.push("[FAIL] procedure popup stayed open after leaving SAS mode");
+   checkLive("proc", " p", true, null);
+   editor.destroy();
+
+   function equal(actual, expected, description)
+   {
+      if (JSON.stringify(actual) === JSON.stringify(expected))
+         passed++;
+      else
+         failures.push("[FAIL] " + description + " expected " + JSON.stringify(expected) +
+                       ", got " + JSON.stringify(actual));
+   }
+
+   // Use RStudio's EditSession for the Reindent command, as well as Ace's
+   // interactive indent, fold and comment operations.
+   var ed = require("rstudio/loader").loadEditor(document.body.appendChild(document.createElement("div")));
+   var doc = ed.session;
+   doc.setMode(new SasMode());
+   doc.setTabSize(2);
+   doc.setUseSoftTabs(true);
+   ed.setValue("data sample;", 1);
+   ed.insert("\n");
+   equal(ed.getValue(), "data sample;\n  ", "Enter after DATA");
+   ed.insert("if score then do;");
+   ed.insert("\n");
+   equal(doc.getLine(2), "    ", "Enter after THEN DO");
+   ed.insert("end");
+   ed.insert(";");
+   equal(doc.getLine(2), "  end;", "align END when typing the semicolon");
+   ed.insert("\n");
+   ed.insert("run");
+   ed.insert(";");
+   equal(doc.getLine(3), "run;", "align RUN");
+   ed.setValue("data a;\n  do;\n    x=1;\n  end; run;\nproc print;\nrun;", 1);
+   ed.execCommand("autoindent");
+   equal(doc.getLine(3), "  end; run;", "align shared closers to the first opener");
+   equal(doc.getLine(4), "proc print;", "indent the next line after the last closer");
+   ed.setValue("%macro m;\n  data sample;x=1; run;\n%mend;", 1);
+   var prefixLine = "  data sample;";
+   var indent = doc.getMode().getNextLineIndent(doc.getState(1), prefixLine, "  ", 1);
+   ed.moveCursorTo(1, prefixLine.length);
+   ed.insert("\n" + indent);
+   equal(doc.getLine(2), "    x=1; run;", "split before a later RUN inside a macro");
+
+   var program = [
+      "%macro report(ds);",
+      "  %if &flag %then %do;",
+      "    DATA work.sample;",
+      "      set &ds end=last;",
+      "      if last then do;",
+      "        put 'not run;';",
+      "      end;",
+      "    run;",
+      "    proc print data=work.sample;",
+      "      var name;",
+      "    run;",
+      "  %end;",
+      "%mend report;"
+   ];
+   ed.setValue(program.map(line => line.trim()).join("\n"), 1);
+   doc.reindent({ start: { row: 0 }, end: { row: program.length - 1 } });
+   equal(doc.getValue(), program.join("\n"), "reindent nested macro and steps");
+   equal(doc.getFoldWidget(2), "start", "fold DATA");
+   equal(doc.getFoldWidget(4), "start", "fold DO");
+   equal(doc.getFoldWidget(5), "", "ignore keywords in literals");
+
+   function foldEnd(row)
+   {
+      var range = doc.getFoldWidgetRange(row);
+      return range ? range.end.row : null;
+   }
+   equal(foldEnd(0), 12, "macro fold");
+   equal(foldEnd(1), 11, "conditional macro fold");
+   equal(foldEnd(2), 7, "DATA fold");
+   equal(foldEnd(4), 6, "nested DO fold");
+   equal(foldEnd(8), 10, "PROC fold");
+
+   var model = doc.getMode().codeModel;
+   equal(!!model, true, "SAS code model");
+   if (model)
+   {
+      var tree = model.getScopeTree();
+      equal(tree.map(n => n.label), ["%macro report"], "macro in outline");
+      equal(tree[0].$children.map(n => n.label), ["DATA work.sample", "proc print"], "steps in macro");
+      equal(model.getCurrentScope({ row: 5, column: 8 }).label, "DATA work.sample", "current step");
+      equal(model.getCurrentScope({ row: 11, column: 3 }).label, "%macro report", "current macro");
+      doc.insert({ row: 2, column: program[2].length - 1 }, "2");
+      equal(model.getScopeTree()[0].$children[0].label, "DATA work.sample2", "rename step");
+
+      ed.setValue("data a;\n/* proc nope; */\nx=1;\nproc datasets;\nrun;\nquit;\nproc sql;\nselect * from a;\nquit;", 1);
+      equal(model.getScopeTree().map(n => n.label), ["data a", "proc datasets", "proc sql"], "implicit boundary");
+      equal(foldEnd(0), 2, "fold stops before next step");
+      equal(foldEnd(3), 5, "RUN group ends at QUIT");
+      equal(foldEnd(6), 8, "SQL SELECT does not open a block");
+      for (var proc of ["anova", "arima", "gchart", "glm", "gplot"])
+      {
+         ed.setValue("proc " + proc + " data=a;\nclass g;\nmodel y = g;\nrun;\nmeans g;\nrun;\nquit;", 1);
+         doc.reindent({ start: { row: 0 }, end: { row: 6 } });
+         equal(foldEnd(0), 6, proc + " stays open until QUIT");
+         equal(model.getCurrentScope({ row: 4, column: 3 })?.label, "proc " + proc, proc + " scope after RUN");
+         equal(doc.getLines(3, 6), ["  run;", "  means g;", "  run;", "quit;"], proc + " run group indentation");
+      }
+      ed.setValue("data a; do i=1 to 5; end;\nx=1;\nrun;", 1);
+      equal(foldEnd(0), 2, "fold the outer block when a nested block fits on one line");
+      ed.setValue("data a;\nproc print;\nrun;", 1);
+      equal(doc.getFoldWidget(0), "", "no fold for a step with no body");
+      ed.setValue("proc\n /* sample */ print;\nrun;\nproc freq; run;", 1);
+      equal(model.getScopeTree().map(n => n.label), ["proc print", "proc freq"], "multiline name");
+      doc.replace(new (require("ace/range").Range)(1, 14, 1, 19), "means");
+      equal(model.getScopeTree()[0].label, "proc means", "update multiline name");
+      equal(model.getCurrentScope({ row: 2, column: 4 }), null, "outside the completed step");
+      equal(doc.getFoldWidget(3), "", "no fold for a one-line step");
+      ed.setValue("data a;\nselect (grade);\nwhen (1) do;\nx=1;\nend;\nend;\nrun;", 1);
+      equal(foldEnd(1), 5, "DATA step SELECT group");
+      equal(foldEnd(2), 4, "WHEN DO group");
+      ed.setValue("data a;\nselect(1)=-1;\nx=1;\nrun;", 1);
+      equal(foldEnd(1), null, "negative assignment to a SELECT array");
+      ed.execCommand("autoindent");
+      equal(doc.getLine(2), "  x=1;", "negative assignment does not open a group");
+      ed.setValue("proc sql;\n%if &show %then %do;\nselect * from a;\nselect * from b;\n%end;\nquit;", 1);
+      ed.execCommand("autoindent");
+      equal(foldEnd(0), 5, "SQL procedure with a macro conditional");
+      equal(foldEnd(1), 4, "macro conditional containing queries");
+      equal(foldEnd(2), null, "first query is not a SELECT group");
+      equal(foldEnd(3), null, "second query is not a SELECT group");
+      equal(doc.getLines(2, 3), ["    select * from a;", "    select * from b;"], "align SQL queries");
+      ed.setValue("data 'First Name'n;\nrun;\ndata \"Second Name\"N;\nrun;\ndata work.'Third Name'n;\nrun;", 1);
+      equal(model.getScopeTree().map(n => n.label),
+            ["data 'First Name'n", 'data "Second Name"N', "data work.'Third Name'n"], "name literals");
+      for (var label of ["retry /* checkpoint */:", "retry\n:", "retry /* checkpoint\n */ :",
+                         "output /* checkpoint */:", "data\n:", "run /* note */:", "cards4\n:"])
+      {
+         ed.setValue("data a;\ndo;\n" + label + " if ready then do;\nx=1;\nend;\nend;\nrun;", 1);
+         var row = doc.getLength() - 5;
+         ed.execCommand("autoindent");
+         equal(foldEnd(row), row + 2, "inner labeled DO after " + label);
+         equal(foldEnd(1), row + 3, "preserve enclosing DO after " + label);
+         equal(doc.getLine(row + 1), "      x=1;", "indent after " + label);
+      }
+      for (var target of ["run[1]", "run /* count */", "run\n", "data{1}", "data /* comment */\n",
+                          "select(1)", "select\n(f(i)) /* subscript */"])
+      {
+         ed.setValue("data a;\n" + target + " = 42;\nx=1;\nrun;", 1);
+         equal(model.getScopeTree().map(n => n.label), ["data a"], "assignment to " + target);
+         equal(foldEnd(0), doc.getLength() - 1, "assignment leaves DATA open for " + target);
+         doc.reindent({ start: { row: 0 }, end: { row: doc.getLength() - 1 } });
+         equal(doc.getLine(doc.getLength() - 2), "  x=1;", "indent after " + target);
+      }
+      ed.setValue("%macro m;\ndata a;\ndo i=1 to 3;\nend\n /* done */ ;\nrun\n;\n%mend\nm;", 1);
+      equal(foldEnd(2), 4, "END ends at its semicolon");
+      equal(foldEnd(1), 6, "RUN ends at its semicolon");
+      equal(foldEnd(0), 8, "%MEND includes its name and semicolon");
+      equal(model.getCurrentScope({ row: 6, column: 0 })?.label, "data a", "scope before semicolon");
+      equal(model.getCurrentScope({ row: 6, column: 1 })?.label, "%macro m", "scope after semicolon");
+      ed.setValue("data a;\nrun\n;\nx=1;\nrun;", 1);
+      equal(foldEnd(0), 2, "initial split RUN");
+      doc.insert({row: 2, column: 0}, "=1");
+      equal(foldEnd(0), 4, "split RUN becomes an assignment after edit");
+      ed.setValue("data a;\nx=1;\nrun;;\ny=2;", 1);
+      equal(model.getScopeTree()[0].end, { row: 2, column: 4 }, "stop at the first semicolon");
+      ed.setValue("data a; run\n;", 1);
+      equal(foldEnd(0), 1, "one-line body with a split terminator");
+      ed.setValue("proc datasets;\nrun\n/* reason */ cancel;\nx=1;", 1);
+      equal(foldEnd(0), 2, "RUN CANCEL ends a run group");
+      ed.setValue("proc sql;\nrun\n/* reason */ cancel;\nx=1;\nquit;", 1);
+      equal(foldEnd(0), 4, "PROC SQL still requires QUIT");
+      ed.setValue("data\n= 42;\nx=1;\nrun;", 1);
+      var nameRange = new (require("ace/range").Range)(1, 0, 1, 4);
+      doc.foldWidgets[0] = doc.getFoldWidget(0);
+      doc.replace(nameRange, "test");
+      equal(doc.foldWidgets[0], null, "forget cached absence of DATA fold");
+      doc.foldWidgets[0] = doc.getFoldWidget(0);
+      equal(doc.foldWidgets[0], "start", "DATA fold after editing its name");
+      doc.replace(nameRange, "= 42");
+      equal(doc.foldWidgets[0], null, "forget cached DATA fold");
+      equal(doc.getFoldWidget(0), "", "DATA assignment loses its fold");
+      ed.setValue("data raw;\ndatalines4;\n  proc foo;\n%macro ignore;\n;;;;\nproc print;\nrun;", 1);
+      doc.reindent({ start: { row: 0 }, end: { row: 6 } });
+      equal(doc.getLines(2, 4), ["  proc foo;", "%macro ignore;", ";;;;"], "preserve inline data");
+      equal(model.getScopeTree().map(n => n.label), ["data raw", "proc print"], "ignore inline data");
+   }
+
+   ed.setValue("  x=1;\n  y=2;", 1);
+   ed.selectAll();
+   ed.toggleCommentLines();
+   equal(doc.getLines(0, 1).every(line => /^\s*\/\*.*\*\/$/.test(line)), true, "comment selected lines");
+   ed.toggleCommentLines();
+   equal(ed.getValue(), "  x=1;\n  y=2;", "uncomment selected lines");
+   function checkComments(source)
+   {
+      ed.setValue(source, 1);
+      ed.selectAll();
+      ed.toggleCommentLines();
+      var commented = doc.getLines(0, doc.getLength() - 1).every(function(line, row) {
+         return doc.getTokens(row).every(t => t.type === "comment" || !/\S/.test(t.value));
+      });
+      equal(commented, true, "comment all code in " + source);
+      ed.toggleCommentLines();
+      equal(ed.getValue(), source, "preserve existing comments in " + source);
+   }
+   checkComments("x=1; /* note */");
+   checkComments("x=1; /*a*//*b*/");
+   checkComments("x='*//*'; y='*/*/'; /*a*//*b*/");
+   checkComments("x='*\\/'; y='*\\\\/'; /*a*//*b*/");
+   checkComments("~x='*\\/';");
+   ed.setValue("/*x=1;*//*y=2;*/\n  /*z=3;*/ /*q=4;*/", 1);
+   ed.selectAll();
+   ed.toggleCommentLines();
+   equal(doc.getValue(), "x=1;y=2;\n  z=3; q=4;", "uncomment adjacent blocks");
+   ed.setValue("/*x=1;*/ /*y=2;\nz=3;*/", 1);
+   ed.selectAll();
+   ed.toggleCommentLines();
+   equal(doc.getValue(), "x=1; y=2;\nz=3;", "uncomment complete blocks across lines");
+   ed.setValue("/*pattern = '/foo*\\/bar/';*/", 1);
+   ed.toggleCommentLines();
+   equal(doc.getValue(), "pattern = '/foo*\\/bar/';", "hand-written backslash");
+   var condition = "~missing(name) and\nprxmatch('/foo*\\/bar/',name) and";
+   ed.setValue("/*" + condition + "*/", 1);
+   ed.selectAll();
+   ed.toggleCommentLines();
+   equal(doc.getValue(), condition, "preserve negation and backslash in a multiline comment");
+   ed.setValue("x=123;", 1);
+   ed.selection.setRange(new (require("ace/range").Range)(0, 2, 0, 5));
+   ed.toggleCommentLines();
+   equal(ed.getSelectedText(), "123", "preserve selection when commenting");
+   ed.toggleCommentLines();
+   equal(ed.getSelectedText(), "123", "preserve selection when uncommenting");
+   equal(ed.getValue(), "x=123;", "restore line around selection");
+   for (var backwards of [true, false])
+   {
+      ed.selection.setRange(new (require("ace/range").Range)(0, 2, 0, 6), backwards);
+      for (var pass = 0; pass < 2; pass++)
+      {
+         ed.toggleCommentLines();
+         equal(ed.getSelectedText(), "123;", "preserve selection to end of line");
+         equal(ed.selection.isBackwards(), backwards, "preserve selection direction");
+      }
+   }
+   checkComments("data a;\n  /* test */\n  x='*/';\nrun;");
+   checkComments("  /* a\n   comment */\n  y=2;");
+   for (var quote of ['title "%bquote(O\'Brien)\'s report";', "%let code=%bquote(PUT'Value ); here';);",
+                      "%let code=%bquote(where name eq'A(' and active;);",
+                      "%let code=%bquote(put'Value (' x;);",
+                      '%let size=%bquote(12"); title "Report";',
+                      '%let size=%bquote(12"); title "Report (A)";',
+                      "%let surname=%bquote(O'Brien); title '(A)';",
+                      "%let msg=%bquote(O'Brien typed '(');",
+                      "%let code=%bquote(put ')' \"O'Brien\";);",
+                      "%let col=%bquote('Right )'n);",
+                      "%let msg=%bquote(Teachers' lounge); title 'Report';",
+                      "%let era=%bquote('90s); title 'Report';",
+                      "%let code=%bquote(select'(' as marker from work.t;);",
+                      "%let code=%bquote(where name like'A(_';);",
+                      '%let code=%bquote(put @10"(";);',
+                      '%let col=%nrbquote("Right )"N);',
+                      '%let code=%bquote(put "Value )" x "more";);',
+                      "%let code=%bquote(put ')';\n);"])
+   {
+      ed.setValue(quote + "\nrun;", 1);
+      var last = doc.getLength() - 1;
+      model.getScopeTree();
+      equal(doc.getTokens(last)[0].type, "keyword", "resume highlighting after " + quote);
+      ed.toggleCommentLines();
+      equal(doc.getLine(last), "/*run;*/", "comment after " + quote);
+   }
+   for (var block of ["/*\nx=1;\n*/", "\n  /*x=1;\n  y=2;*/  \n"])
+   {
+      ed.setValue(block, 1);
+      ed.selectAll();
+      ed.toggleCommentLines();
+      equal(doc.getValue(), block.replace("/*", "").replace("*/", ""), "unwrap a block comment");
+   }
+
+   function checkProtected(source, start, end)
+   {
+      ed.setValue(source, 1);
+      doc.getMode().toggleCommentLines(null, doc, start, end);
+      equal(doc.getValue(), source, "leave partial selection inside " + source);
+   }
+   for (var term of [";", ";;;;"])
+   {
+      var step = "data a;\ndatalines" + (term.length === 4 ? "4" : "") +
+                 ";\nAlice\n" + term + "\nrun;";
+      checkProtected(step, 2, 2);
+      checkProtected(step, 3, 3);
+      checkProtected(step, 0, 1);
+      checkComments(step);
+      var header = term.length === 4 ? "cards4" : "datalines";
+      var split = "data a;\n" + header + "\n /* records */ ;\n  Alice\n" + term + "\nrun;";
+      checkProtected(split, 1, 1);
+      checkProtected(split, 2, 4);
+      checkComments(split);
+      var records = "data a;\n  " + header + ";\n  Alice\n    Bob\n" + term + "\nrun;";
+      ed.setValue(records.replace("run;", "options nocenter;"), 1);
+      equal(foldEnd(0), 4, "inline data ends the fold at " + term);
+      equal(model.getCurrentScope({ row: 5, column: 1 }), null, "no step after " + term);
+      doc.reindent({ start: { row: 0 }, end: { row: 5 } });
+      equal(doc.getLine(5), "options nocenter;", "global statement after " + term);
+      ed.setValue(records.replace("run;", "options nocenter;").replace(term + "\noptions",
+                  term + " /* done\n*/\noptions"), 1);
+      equal(doc.getFoldWidgetRange(0).end, { row: 4, column: term.length }, "end before comment");
+      equal(model.getCurrentScope({ row: 6, column: 1 }), null, "no scope after trailing comment");
+      doc.reindent({ start: { row: 0 }, end: { row: 6 } });
+      equal(doc.getLine(6), "options nocenter;", "no indentation after trailing comment");
+      ed.setValue(records, 1);
+      ed.selectAll();
+      ed.execCommand("autoindent");
+      equal(doc.getValue(), records, "preserve inline data during bulk indentation");
+      ed.setValue("data a;\n  " + header + ";", 1);
+      ed.insert("\n");
+      equal(doc.getLine(2), "", "start a new record at column zero");
+   }
+   checkProtected("title 'Hello\n    world';", 1, 1);
+   checkProtected("title 'first\nsecond';\nrun;", 0, 0);
+   checkProtected("* note\ncontinues here;", 0, 0);
+   checkProtected("%* note\ncontinues here;", 0, 0);
+   checkProtected('title "Hello %name\n    world";', 0, 0);
+   checkProtected("/* first\nmiddle\nlast */", 1, 1);
+   var title = 'title "Hello %name\n    world";';
+   ed.setValue(title, 1);
+   doc.reindent({ start: { row: 0 }, end: { row: 1 } });
+   equal(doc.getValue(), title, "preserve whitespace with a pending macro in a string");
+   ed.execCommand("autoindent");
+   equal(doc.getValue(), title, "bulk indent preserves whitespace in a string");
+   ed.setValue('data a;\nput "Helloworld";\nrun;', 1);
+   equal(doc.getMode().getNextLineIndent(doc.getState(1), 'put "Hello', "  ", 1), "",
+         "Shift+Enter inside a literal");
+   equal(doc.getMode().getNextLineIndent(doc.getState(1), "put ", "  ", 1), "  ",
+         "Shift+Enter in step code");
+   for (var message of [": data loaded", ": datalines", "/* status */ : data loaded", "/* status */ : datalines"])
+   {
+      ed.setValue("%put " + message + ";\nrun;", 1);
+      equal(model.getScopeTree().length, 0, "no scope in macro message " + message);
+      equal(doc.getTokens(1)[0].type, "keyword", "resume after macro message " + message);
+   }
+
+   ed.setOptions({ enableBasicAutocompletion: true, enableLiveAutocompletion: true,
+                   liveAutocompletionThreshold: 3, liveAutocompletionDelay: 0 });
+   var defaultCompleters = ed.completers;
+   ed.setValue("x=total-", 1);
+   ed.execCommand("insertstring", "sub");
+   ed.completer.insertMatch();
+   equal(ed.getValue(), "x=total-substr()", "complete after subtraction");
+   ed.setValue("x=gross-netPay;\ny=gross-", 1);
+   ed.execCommand("insertstring", "netP");
+   ed.completer.insertMatch();
+   equal(doc.getLine(1), "y=gross-netPay", "local completion after subtraction");
+   for (var mid of ["x=netPay;\ny=netP|ay;", "x=wei|ght;", "proc pri|nt;", "x=sub|str();",
+                    "%let limit=1;\nx=&li|mit.;", "%macro report;\n%mend;\n%rep|ort()"])
+   {
+      var before = mid.split("|")[0].split("\n");
+      ed.setValue(mid.replace("|", ""), 1);
+      ed.moveCursorTo(before.length - 1, before.pop().length);
+      ed.execCommand("startAutocomplete");
+      equal(ed.completer.activated, true, "offer a completion at " + mid);
+      if (ed.completer.activated)
+         ed.completer.insertMatch();
+      equal(ed.getValue(), mid.replace("|", ""), "replace the entire identifier at " + mid);
+   }
+   function popupItems(source)
+   {
+      ed.completer.detach();
+      ed.setValue(source, 1);
+      ed.execCommand("startAutocomplete");
+      return ed.completer.activated ? ed.completer.completions.filtered : [];
+   }
+   var operand = popupItems("x=gross-netPay;\ny=gross-").find(item => item.value === "netPay");
+   equal(!!operand, true, "explicit completion with no prefix after subtraction");
+   if (operand)
+      ed.completer.insertMatch(operand);
+   equal(doc.getLine(1), "y=gross-netPay", "preserve subtraction on explicit completion");
+   ed.setValue("x=netPay;\ny=gross-netPay;", 1);
+   ed.moveCursorTo(1, 8);
+   ed.execCommand("startAutocomplete");
+   ed.completer.insertMatch(ed.completer.completions.filtered.find(item => item.value === "netPay"));
+   equal(doc.getLine(1), "y=gross-netPay;", "replace an existing operand after subtraction");
+   for (var action of ["move", "delete", "multi"])
+   {
+      ed.setValue("y=weight+10;\ny=wei+10;", 1);
+      ed.moveCursorTo(0, 5);
+      if (action === "multi")
+         ed.selection.addRange(new (require("ace/range").Range)(1, 5, 1, 5));
+      ed.execCommand("startAutocomplete");
+      if (action === "move")
+         ed.navigateRight(1);
+      if (action === "delete")
+         ed.remove("right");
+      ed.completer.insertMatch(ed.completer.completions.filtered.find(item => item.value === "weight"));
+      equal(doc.getLine(0), "y=weight+10;", "keep the operator after " + action);
+      equal(doc.getLine(1), action === "multi" ? "y=weight+10;" : "y=wei+10;", "second line " + action);
+      ed.exitMultiSelectMode();
+   }
+   for (var source of ["%macro example;\n%let limit=10;\n%mend;\n&li", "/* %let limit=1; */\n&li",
+                       "/* %macro limit; */\n%lim", "data a;\ncards;\nlimit\n;\nrun;\nlim",
+                       "limit=1;\n/* lim", "limit=1;\ntitle 'lim", "limit=1;\ncards;\nlim"])
+      equal(popupItems(source).some(item => item.value === "limit"), false, "suppress local in " + source);
+   equal(popupItems("%let limit=10;\n&li").map(item => item.value), ["limit"], "in-scope reference");
+   ed.completer.detach();
+   ed.setSession(ace.createEditSession(""));
+   equal(ed.completers === defaultCompleters, true, "restore default completion on session change");
+   ed.setSession(doc);
+   ed.setValue("x = ", 1);
+   ed.execCommand("insertstring", "sub");
+   ed.completer.insertMatch();
+   equal(ed.getValue(), "x = substr()", "insert a function");
+   equal(ed.getCursorPosition().column, 11, "cursor inside the parentheses");
+   ed.setValue("x = (name, 1)", 1);
+   ed.moveCursorTo(0, 4);
+   ed.execCommand("insertstring", "sub");
+   ed.completer.insertMatch();
+   equal(ed.getValue(), "x = substr(name, 1)", "reuse existing parentheses");
+   for (var start of ["%let a=1;\nif x &", 'title "Up 50%'])
+   {
+      ed.setValue(start.slice(0, -1), 1);
+      ed.execCommand("insertstring", start.slice(-1));
+      equal(ed.completer.activated, false, "no completion for a bare " + start.slice(-1));
+      if (!ed.onCommandKey({}, 0, 13))
+         ed.onTextInput("\n");
+      equal(ed.getValue(), start + "\n", "Enter inserts a newline after " + start);
+   }
+   ed.setValue("proc", 1);
+   ed.execCommand("insertstring", " ");
+   equal(ed.completer.activated, false, "no completion before a procedure name");
+   if (!ed.onCommandKey({}, 0, 13))
+      ed.onTextInput("\n");
+   equal([doc.getLength(), doc.getLine(0)], [2, "proc "], "Enter inserts a newline after proc");
+   ed.setValue("%let limit=1;\n%let LIMIT=2;\n", 1);
+   ed.execCommand("insertstring", "&");
+   ed.execCommand("insertstring", "l");
+   equal(ed.completer.completions.filtered.map(item => item.value), ["LIMIT"], "deduplicate macro variables");
+   ed.completer.insertMatch();
+   equal(doc.getLine(2), "&LIMIT", "preserve one ampersand");
+   ed.setValue("%macro report(ds);\n%mend;\n", 1);
+   ed.execCommand("insertstring", "%");
+   ed.execCommand("insertstring", "r");
+   ed.completer.insertMatch();
+   equal(doc.getLine(2), "%report", "insert a local macro with one percent sign");
+   ed.setValue("%macro report(ds);\n  set &", 1);
+   ed.execCommand("insertstring", "d");
+   ed.completer.insertMatch();
+   equal(doc.getLine(1), "  set &ds", "complete a macro parameter in its body");
+   doc.setMode(new (require("ace/mode/text").Mode)());
+   equal(ed.completers === defaultCompleters, true, "restore default completion on mode change");
+   ed.destroy();
+
+   document.getElementById("passed").textContent = passed;
+   document.getElementById("failed").textContent = failures.length;
+   document.getElementById("failures").textContent = failures.join("\n");
+</script>
+</body>
+</html>

@@ -18,7 +18,12 @@ import { assert } from 'chai';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
+import { performance } from 'perf_hooks';
 import { startupCheckpoint, startupTimingEnabled } from '../../../src/main/startup-timing';
+
+function performanceEpochMs(): number {
+  return performance.timeOrigin + performance.now();
+}
 
 describe('StartupTiming', () => {
   let dir: string;
@@ -50,9 +55,13 @@ describe('StartupTiming', () => {
     process.env.RSTUDIO_STARTUP_TIMING = file;
     assert.isTrue(startupTimingEnabled());
 
-    const before = Date.now();
+    // Date.now() can't bound a checkpoint: checkpoints are read from the
+    // performance clock, and the two have been seen close to 3 ms apart on
+    // Windows.
+    const before = performanceEpochMs();
     startupCheckpoint('first');
     startupCheckpoint('second');
+    const after = performanceEpochMs();
 
     const lines = readFileSync(file, 'utf8').trim().split('\n');
     assert.lengthOf(lines, 2);
@@ -64,7 +73,8 @@ describe('StartupTiming', () => {
       ['desktop', 'first', process.pid],
     );
     assert.equal(second.name, 'second');
-    assert.isAtLeast(first.t, before - 1);
+    assert.isAtLeast(first.t, before);
     assert.isAtLeast(second.t, first.t);
+    assert.isAtMost(second.t, after);
   });
 });

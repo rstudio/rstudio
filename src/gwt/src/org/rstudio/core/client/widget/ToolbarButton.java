@@ -278,22 +278,24 @@ public class ToolbarButton extends FocusWidget
       ClassIds.assignClassId(getElement(), displayClassId_);
    }
 
+   // Both cases go through setText(String), which subclasses may override.
    public void setText(boolean visible, String text)
    {
       if (visible)
       {
          setText(text);
-         Roles.getButtonRole().setAriaLabelProperty(getElement(), "");
+         return;
       }
-      else
-      {
-         setText("");
-         Roles.getButtonRole().setAriaLabelProperty(getElement(), text);
-      }
+
+      // setText(String) forgets any hidden label, so record this one after it
+      setText("");
+      hiddenLabel_ = StringUtil.isNullOrEmpty(text) ? null : text;
+      updateAriaLabel();
    }
 
    public void setText(String label)
    {
+      hiddenLabel_ = null;
       if (!StringUtil.isNullOrEmpty(label))
       {
          label_.setInnerText(label);
@@ -305,6 +307,7 @@ public class ToolbarButton extends FocusWidget
          label_.getStyle().setDisplay(Display.NONE);
          addStyleName(styles_.noLabel());
       }
+      updateAriaLabel();
    }
 
    public boolean hasLabel()
@@ -327,14 +330,38 @@ public class ToolbarButton extends FocusWidget
    
    public String getText()
    {
-      return StringUtil.notNull(label_.getInnerText());
+      return hiddenLabel_ != null ? hiddenLabel_ : StringUtil.notNull(label_.getInnerText());
    }
    
    public void setTitle(String title)
    {
       super.setTitle(title);
-      if (!StringUtil.isNullOrEmpty(title))
-         Roles.getButtonRole().setAriaLabelProperty(getElement(), title);
+      updateAriaLabel();
+   }
+
+   // Names the button in place of its label, for a label that needs context:
+   // "View: Grid" on a button showing "Grid". The name must contain the label
+   // (WCAG 2.5.3 Label in Name), so set it again whenever the label changes.
+   public void setAccessibleName(String name)
+   {
+      accessibleName_ = name;
+      updateAriaLabel();
+   }
+
+   // A visible label must be in the button's name (WCAG 2.5.3 Label in Name),
+   // so only a button without one, or with an accessible name of its own, gets
+   // an aria-label. The title stays as the accessible description either way.
+   private void updateAriaLabel()
+   {
+      String name = !StringUtil.isNullOrEmpty(accessibleName_) ? accessibleName_
+                  : hasLabel() ? null
+                  : !StringUtil.isNullOrEmpty(hiddenLabel_) ? hiddenLabel_
+                  : getTitle();
+
+      if (StringUtil.isNullOrEmpty(name))
+         Roles.getButtonRole().removeAriaLabelProperty(getElement());
+      else
+         Roles.getButtonRole().setAriaLabelProperty(getElement(), name);
    }
 
    /**
@@ -349,6 +376,13 @@ public class ToolbarButton extends FocusWidget
    // Class name displayed by Help / Diagnostics / Show DOM Elements command. A default value is
    // set in the constructor, but this can be updated to be more specific.
    private String displayClassId_;
+
+   // Label text hidden by setText(false, text). It names the button instead of
+   // its title, and getText returns it so the label can be shown again.
+   private String hiddenLabel_;
+
+   // Set by setAccessibleName; names the button whether or not its label shows.
+   private String accessibleName_;
 
    private boolean down_;
    

@@ -597,7 +597,8 @@ jobs:
           DOWNLOAD_URL: ${{ steps.resolve.outputs.url }}
           DOWNLOAD_FILENAME: ${{ steps.resolve.outputs.filename }}
         run: |
-          curl -fsSL --retry 3 --retry-delay 5 \
+          # --retry alone doesn't retry a connection reset mid-transfer (curl exit 56).
+          curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors \
             -o "$DOWNLOAD_FILENAME" \
             "$DOWNLOAD_URL"
 

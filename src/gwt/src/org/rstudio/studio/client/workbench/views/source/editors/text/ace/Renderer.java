@@ -111,6 +111,15 @@ public class Renderer extends JavaScriptObject
       return this.lineHeight;
    }-*/;
 
+   // The number of whole rows that fit in the view, or 0 for an editor that
+   // has not been measured yet.
+   public native final int getVisibleRowCount() /*-{
+      if (!(this.lineHeight > 0))
+         return 0;
+
+      return Math.floor(this.$size.scrollerHeight / this.lineHeight);
+   }-*/;
+
    public native final double getCharacterWidth() /*-{
       return this.characterWidth;
    }-*/;

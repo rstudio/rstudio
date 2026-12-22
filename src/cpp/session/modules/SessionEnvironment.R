@@ -830,7 +830,9 @@
    {
       if (identical(sys.frame(i), env))
       {
-         calldesc <- paste(deparse(sys.call(i)[[1]]), "()", sep="")
+         # use the name the session reports for the frame being debugged, so
+         # the environment menu can match its entry to the current environment
+         calldesc <- paste(.rs.functionNameFromCall(sys.call(i)), "()", sep="")
          result <- list(name = .rs.scalar(calldesc),
                         frame = .rs.scalar(i),
                         local = .rs.scalar(TRUE))

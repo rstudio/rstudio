@@ -27,11 +27,15 @@ namespace rstudio {
 namespace core {
 namespace collection {
 
-MruList::MruList(const FilePath& file, size_t maxSize, char dataSeparator)
+MruList::MruList(const FilePath& file,
+                 size_t maxSize,
+                 char dataSeparator,
+                 const ReadFilter& readFilter)
    : file_(file),
      maxSize_(maxSize),
      haveExtraData_(true),
-     separator_(dataSeparator)
+     separator_(dataSeparator),
+     readFilter_(readFilter)
 {
 }
 
@@ -79,6 +83,9 @@ Error MruList::initialize()
    error = readCollectionFromFile<std::list<std::string>>(file_, &contents_, parseString);
    if (error)
       return error;
+
+   if (readFilter_)
+      contents_ = readFilter_(contents_);
 
    // resize the list if necessary
    if (contents_.size() > maxSize_)

@@ -35,6 +35,25 @@
         cursor: pointer;
         text-decoration: none;
       }
+
+      /* the page shows the window's background, the theme's (see application.ts) */
+      @media (prefers-color-scheme: dark) {
+        body {
+          color: #e8e8e8;
+        }
+
+        .r-logo {
+          filter: brightness(1.2);
+        }
+
+        .warning-icon {
+          fill: #e8e8e8;
+        }
+
+        a:not(.reload) {
+          color: #a8c7fa;
+        }
+      }
     </style>
     <script>
       // When the page loads, inject the retry URL
@@ -54,6 +73,7 @@
     <div style="float: right; width: 144px; height: 112px; position: relative; margin-left: 20px">
       <!-- R logo -->
       <svg
+        class="r-logo"
         aria-hidden="true"
         xmlns="http://www.w3.org/2000/svg"
         xmlns:xlink="http://www.w3.org/1999/xlink"
@@ -103,6 +123,7 @@
       </svg>
       <!-- Warning icon -->
       <svg
+        class="warning-icon"
         aria-hidden="true"
         xmlns="http://www.w3.org/2000/svg"
         width="50"

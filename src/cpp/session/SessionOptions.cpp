@@ -271,6 +271,14 @@ core::ProgramStatus Options::read(int argc, char * const argv[], std::ostream& o
    // resolve home directory from env vars
    userHomePath_ = core::system::userHomePath("R_USER|HOME").getAbsolutePath();
 
+   // this has to agree with defaultHomeDir() in Xdg.cpp, and be read before HOME is
+   // changed below
+#ifdef _WIN32
+   userScratchHomePath_ = userHomePath_;
+#else
+   userScratchHomePath_ = core::system::userHomePath().getAbsolutePath();
+#endif
+
    // use XDG data directory (usually ~/.local/share/rstudio, or LOCALAPPDATA
    // on Windows) as the scratch path
    userScratchPath_ = core::system::xdg::userDataDir().getAbsolutePath();

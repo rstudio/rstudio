@@ -2,17 +2,14 @@
 const process = require("process");
 const { createRetryingDownloader } = require("./scripts/retrying-downloader");
 
-// The webpack dev-server and its multi-logger listen on fixed ports (the
-// electron-forge defaults are 3000 and 9000). Allow both to be overridden via
-// environment variables so an automated run -- e.g. the Playwright e2e harness,
-// which launches its own `npm run start` -- can pick distinct ports and not
-// collide with a developer's manually-launched dev instance. Unset leaves the
-// option undefined, which the webpack plugin treats as "use the default".
+// The webpack dev-server listens on a fixed port (the electron-forge default is
+// 3000). Allow it to be overridden via an environment variable so an automated
+// run -- e.g. the Playwright e2e harness, which launches its own `npm run start`
+// -- can pick a distinct port and not collide with a developer's
+// manually-launched dev instance. Unset leaves the option undefined, which the
+// webpack plugin treats as "use the default".
 const devServerPort = process.env.RSTUDIO_DESKTOP_DEV_PORT
   ? Number(process.env.RSTUDIO_DESKTOP_DEV_PORT)
-  : undefined;
-const devLoggerPort = process.env.RSTUDIO_DESKTOP_LOGGER_PORT
-  ? Number(process.env.RSTUDIO_DESKTOP_LOGGER_PORT)
   : undefined;
 
 const config = {
@@ -22,7 +19,6 @@ const config = {
       config: {
         mainConfig: './webpack.main.config.js',
         port: devServerPort,
-        loggerPort: devLoggerPort,
         renderer: {
           config: './webpack.renderer.config.js',
           entryPoints: [

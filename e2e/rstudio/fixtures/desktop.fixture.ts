@@ -641,17 +641,16 @@ async function launchRStudioOnce(existingConfigRoot?: string): Promise<DesktopSe
       // stays inside the sandboxed user-home (#18205).
       GITHUB_COPILOT_AUTH_TOKEN_ENCRYPTION: 'false',
       // Dev mode runs `npm run start` (electron-forge), whose webpack dev-server
-      // and logger otherwise bind the fixed defaults 3000 / 9000. Derive both
-      // from the per-worker CDP port so concurrent workers -- and a developer's
-      // own manually-launched dev instance on the defaults -- don't collide.
+      // otherwise binds the fixed default 3000. Derive it from the per-worker
+      // CDP port so concurrent workers -- and a developer's own
+      // manually-launched dev instance on the default -- don't collide.
       // CDP ports are fixed per worker (base + checkout offset + parallel
       // index), and the offset stays under 900, so with a realistic worker
-      // count the CDP / dev (+1000) / logger (+2000) bands stay disjoint and
-      // no two workers share a port.
-      // forge.config.js reads these; ignored by the installed-binary path.
+      // count the CDP / dev (+1000) bands stay disjoint and no two workers
+      // share a port.
+      // forge.config.js reads this; ignored by the installed-binary path.
       ...(DEV_MODE ? {
         RSTUDIO_DESKTOP_DEV_PORT: String(CDP_PORT + 1000),
-        RSTUDIO_DESKTOP_LOGGER_PORT: String(CDP_PORT + 2000),
       } : {}),
       USERPROFILE: launchHome,
     },
@@ -659,8 +658,10 @@ async function launchRStudioOnce(existingConfigRoot?: string): Promise<DesktopSe
   if (DEV_MODE) {
     spawnOptions.cwd = DEV_DESKTOP_DIR;
     // Surface webpack / electron-forge output so a compile failure isn't
-    // hidden behind a 180s opaque CDP timeout.
-    spawnOptions.stdio = 'inherit';
+    // hidden behind a 180s opaque CDP timeout. stdin is not inherited: with
+    // a TTY on both stdin and stdout, electron-forge replaces its log output
+    // with a full-screen terminal UI that would take over Playwright's output.
+    spawnOptions.stdio = ['ignore', 'inherit', 'inherit'];
     // POSIX: put the child in its own process group so killProcessTree
     // can take down electron-forge + webpack-dev-server + Electron via
     // a single negative-PID signal. Windows uses taskkill /F /T instead.

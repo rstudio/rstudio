@@ -308,7 +308,8 @@ public:
              (prefs::userPrefs().showPublishDiagnostics() ? ", logLevel = 'verbose'" : "") + 
              ")}";
 
-      pDeploy->start(cmd.c_str(), env, FilePath(), async_r::R_PROCESS_VANILLA);
+      pDeploy->start(cmd.c_str(), env, FilePath(),
+                     async_r::R_PROCESS_VANILLA | async_r::R_PROCESS_ORDERED_OUTPUT);
       *pDeployOut = pDeploy;
       return Success();
    }
