@@ -467,7 +467,7 @@ dependency(RWS
    COMMENT    "Fast, sharing-preserving serialization of R workspaces."
    VERSION    "0.2.0"
    REPOSITORY "https://github.com/kevinushey/rws"
-   REVISION   "723f066135874e2c52c632139c099d66a3402491" # pragma: allowlist secret
+   REVISION   "d3e27b63cdc4bd48f0242858e2d2d540f671336e" # pragma: allowlist secret
    LICENSE    "MIT AND BSD-3-Clause"
    LICENSE_PATH "LICENSE,inst/COPYRIGHTS"
    CUSTOM     TRUE

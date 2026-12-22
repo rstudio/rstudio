@@ -170,6 +170,22 @@ test_that("rws warns and keeps a failed promise without calling active bindings"
    expect_identical(suppressWarnings(loaded$value), 42)
 })
 
+test_that("a promise failure with a bytes-encoded message still saves the workspace", {
+   file <- tempfile()
+   on.exit(unlink(file), add = TRUE)
+
+   msg <- rawToChar(as.raw(255))
+   Encoding(msg) <- "bytes"
+   env <- new.env(parent = baseenv())
+   env$err <- simpleError(msg)
+   delayedAssign("broken", stop(err), eval.env = env, assign.env = env)
+
+   expect_warning(.rs.saveEnvironment(env, file), "cannot evaluate 'broken'")
+   expect_true(.rs.rws.isRwsFile(file))
+   loaded <- new.env(parent = baseenv())
+   expect_setequal(.rs.loadEnvironment(file, loaded), c("err", "broken"))
+})
+
 test_that("what rws fails to save is saved in R's own format", {
    file <- tempfile()
    on.exit(unlink(file), add = TRUE)
