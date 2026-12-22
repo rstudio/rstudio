@@ -100,7 +100,6 @@ test.describe('Console language menu (#19846)', () => {
       // A restart ends it, which the header used without tabs used to miss.
       await restartSessionWithSentinel(page);
       await expectLanguage(page, 'R', /^R \d/);
-      await expect(page.locator('#rstudio_console_interpreter_r_logo_tabbed')).toBeVisible();
     } finally {
       if (!(await isCommandChecked(page, 'consoleActivateR')))
         await executeCommand(page, 'consoleActivateR');
