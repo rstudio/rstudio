@@ -32,6 +32,7 @@
 - ([#20047](https://github.com/rstudio/rstudio/issues/20047)): [Accessibility] The Environment pane's view, language and environment menus now mark the current choice with a check mark that screen readers announce, and the buttons that open them are named for what they select, such as "View: Grid"
 - ([#20073](https://github.com/rstudio/rstudio/issues/20073)): Fixed an issue where lines in a code chunk could lose their background highlight after moving lines down (Alt+Down), or after typing with cursors on several lines
 - ([#8160](https://github.com/rstudio/rstudio/issues/8160)): Output in the Render, Background Jobs, Build and Deploy panes now appears in the order the process wrote it. Previously, error output written just before regular output could appear after it, such as knitr's "processing file:" message showing up below the first lines of its progress bar
+- ([#20081](https://github.com/rstudio/rstudio/pull/20081)): Fixed an error that could occur when preferences were saved while a popped-out window was reloading, e.g. Posit Assistant after the R session resumes. Other popped-out windows could then miss the change.
 
 ### Dependencies
 - Copilot Language Server 1.577.0
