@@ -113,6 +113,46 @@ test_that("an object is saved with rws, and one saved with saveRDS() can be read
    expect_equal(.rs.readObject(file), object)
 })
 
+test_that("a workspace keeps the value of a promise after its source file goes away", {
+   file <- tempfile()
+   source <- tempfile()
+   on.exit(unlink(c(file, source)), add = TRUE)
+
+   # Like a data set left by data() when its package is later updated or removed.
+   saveRDS(mtcars, source)
+   env <- new.env(parent = baseenv())
+   env$path <- source
+   delayedAssign("cars", readRDS(path), eval.env = env, assign.env = env)
+
+   .rs.saveEnvironment(env, file)
+   expect_true(.rs.rws.isRwsFile(file))
+   unlink(source)
+
+   loaded <- new.env(parent = baseenv())
+   .rs.loadEnvironment(file, loaded)
+   expect_identical(loaded$cars, mtcars)
+})
+
+test_that("rws warns and keeps a failed promise without calling active bindings", {
+   file <- tempfile()
+   on.exit(unlink(file), add = TRUE)
+
+   env <- new.env(parent = baseenv())
+   env$ready <- FALSE
+   delayedAssign("value", if (ready) 42 else stop("not ready"), eval.env = env, assign.env = env)
+   env$calls <- 0L
+   makeActiveBinding("active", evalq(function() calls <<- calls + 1L, env), env)
+
+   expect_warning(.rs.saveEnvironment(env, file), "cannot evaluate 'value'.*not ready")
+   expect_identical(env$calls, 0L)
+
+   loaded <- new.env(parent = baseenv())
+   .rs.loadEnvironment(file, loaded)
+   expect_true(bindingIsActive("active", loaded))
+   loaded$ready <- TRUE
+   expect_identical(suppressWarnings(loaded$value), 42)
+})
+
 test_that("rws compresses where save() would have", {
    saved <- options(save.defaults = NULL, save.image.defaults = NULL, rstudio.rws.compress = NULL)
    on.exit(options(saved), add = TRUE)

@@ -77,6 +77,7 @@ RWS_MODULE_EXPORT SEXP rs_init_rws()
 RWS_MODULE_EXPORT SEXP rs_save_rws(SEXP envSEXP, SEXP fileSEXP, SEXP compressSEXP)
 {
    rws_options options = saveOptions(compressSEXP);
+   options.force = 1; // evaluate workspace promises as save() does
    rws_save(envSEXP, asString(fileSEXP, "file"), &options);
    return R_NilValue;
 }
