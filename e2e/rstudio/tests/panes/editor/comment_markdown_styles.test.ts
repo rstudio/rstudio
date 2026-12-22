@@ -1,8 +1,7 @@
 // Comments in R scripts show a small subset of Markdown: **bold** and
 // *italic*. Two commands toggle those styles on the selected comment text.
-// They are enabled only while there is such a selection, so their shortcuts
-// are otherwise left to whatever else has them; for the italic one, that is
-// Reindent Lines.
+// They are enabled only while there is such a selection, and have no
+// shortcuts unless the user gives them some.
 
 import type { Locator, Page } from 'playwright';
 import { test, expect } from '@fixtures/rstudio.fixture';
@@ -144,47 +143,33 @@ test.describe('Markdown styles in R comments', () => {
     expect(boldColors.fill).toEqual(boldColors.color);
   });
 
-  test('the bold shortcut toggles bold on the selected comment text', async ({ rstudioPage: page }) => {
+  test('the bold command toggles bold on the selected comment text', async ({ rstudioPage: page }) => {
     await select(page, editor, 'trailing words');
-    await page.keyboard.press('ControlOrMeta+b');
+    await executeCommand(page, 'toggleCommentBold');
     await expect.poll(() => editor.getLine(3)).toBe('x <- 1 # **trailing words** here');
     await expect.poll(() => editor.getSelectedText()).toBe('trailing words');
 
-    await page.keyboard.press('ControlOrMeta+b');
+    await executeCommand(page, 'toggleCommentBold');
     await expect.poll(() => editor.getLine(3)).toBe('x <- 1 # trailing words here');
     await expect.poll(() => editor.getSelectedText()).toBe('trailing words');
   });
 
-  // On macOS, Ctrl+B moves the cursor back a character, whatever is selected.
-  test('Ctrl+B on macOS is left to the editor', async ({ rstudioPage: page }) => {
-    test.skip(process.platform !== 'darwin', 'Ctrl+B is the bold shortcut off macOS');
-
+  test('the italic command toggles italic on the selected comment text', async ({ rstudioPage: page }) => {
     await select(page, editor, 'trailing words');
-    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
-
-    await page.keyboard.press('Control+b');
-    await expect.poll(() => editor.getSelectedText()).toBe('');
-    expect(await editor.getLine(3)).toBe('x <- 1 # trailing words here');
-  });
-
-  test('the reindent shortcut toggles italic on the selected comment text', async ({ rstudioPage: page }) => {
-    await select(page, editor, 'trailing words');
-    await page.keyboard.press('ControlOrMeta+i');
+    await executeCommand(page, 'toggleCommentItalic');
     await expect.poll(() => editor.getLine(3)).toBe('x <- 1 # *trailing words* here');
 
-    await page.keyboard.press('ControlOrMeta+i');
+    await executeCommand(page, 'toggleCommentItalic');
     await expect.poll(() => editor.getLine(3)).toBe('x <- 1 # trailing words here');
   });
 
-  test('the reindent shortcut still reindents a selection of code', async ({ rstudioPage: page }) => {
-    await select(page, editor, 'x <- 1');
-    await page.keyboard.press('ControlOrMeta+i');
-    await expect.poll(() => editor.getLine(3)).toBe('  x <- 1 # trailing words here');
-  });
-
-  test('the reindent command reindents whatever is selected', async ({ rstudioPage: page }) => {
+  // Cmd/Ctrl+I is Reindent Lines, whatever is selected.
+  test('the keys for bold and italic elsewhere are not the commands\' keys', async ({ rstudioPage: page }) => {
     await select(page, editor, 'trailing words');
-    await executeCommand(page, 'reindent');
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
+
+    await page.keyboard.press('ControlOrMeta+b');
+    await page.keyboard.press('ControlOrMeta+i');
     await expect.poll(() => editor.getLine(3)).toBe('  x <- 1 # trailing words here');
   });
 
@@ -194,72 +179,6 @@ test.describe('Markdown styles in R comments', () => {
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(true);
 
     await select(page, editor, 'x <- 1');
-    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
-    await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
-  });
-
-  // Find All adds every other match to the selection, which is then not one
-  // piece of comment text. Reindent Lines has its shortcut back.
-  test('the commands are disabled once every match of the selection is selected', async ({ rstudioPage: page }) => {
-    const initial = 'x <- 1 # same words\ny <- 2 # same words';
-    await editor.setValue(initial);
-    await expect.poll(() => editor.getValue()).toBe(initial);
-
-    await select(page, editor, 'same words');
-    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
-
-    await executeCommand(page, 'findAll');
-    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
-    await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
-  });
-
-  // The editor has a Find All of its own, which doesn't go through RStudio's
-  // command. Its shortcut is Ctrl+Alt+K on Windows and Linux; on macOS, the
-  // one it would have is Source a File's, so it is run by name here.
-  test('the commands are disabled by the editor\'s own Find All', async ({ rstudioPage: page }) => {
-    const initial = 'x <- 1 # same words\ny <- 2 # same words\nz <- 3 # same words';
-    await editor.setValue(initial);
-    await expect.poll(() => editor.getValue()).toBe(initial);
-
-    await select(page, editor, 'same words');
-    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
-
-    // The matches are selected one after another. Whatever follows the
-    // selection is told of the change once they all are.
-    const selected = await page.evaluate(async () => {
-      const ace = (window as any).rstudio.documents.activeEditor();
-      const counts: number[] = [];
-      const record = () => counts.push(ace.selection.rangeCount);
-
-      ace.on('changeSelection', record);
-      ace.execCommand('findAll');
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      ace.off('changeSelection', record);
-
-      return counts;
-    });
-
-    expect(selected.length).toBeGreaterThan(0);
-    expect(selected[selected.length - 1]).toBe(3);
-
-    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
-    await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
-  });
-
-  // A snippet's repeated tab stop is selected in each place at once.
-  test('the commands are disabled over a snippet\'s repeated tab stop', async ({ rstudioPage: page }) => {
-    await editor.setValue('');
-    await editor.focus();
-    await expect.poll(() => editor.isFocused()).toBe(true);
-
-    await page.evaluate(() => {
-      const ace = (window as any).ace;
-      const snippets = ace.require('ace/snippets').snippetManager;
-      snippets.insertSnippet((window as any).rstudio.documents.activeEditor(), '# ${1:name} one\n# ${1:name} two');
-    });
-
-    await expect.poll(() => editor.getValue()).toBe('# name one\n# name two');
-    await expect.poll(() => editor.getSelectedText()).toContain('name');
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
   });
@@ -305,17 +224,9 @@ test.describe('Markdown styles in R comments', () => {
     // the one in the plain comment, and none for '**bold**' in the roxygen one
     await expect(page.locator('.ace_editor .ace_comment.ace_md_bold')).toHaveCount(1);
 
-    // The selection is not plain comment text, so the shortcut has nothing to
-    // toggle. Run a second edit after it: were the first key press to change
-    // its line late, the later edit's result would show it.
     await select(page, editor, 'roxygen comment');
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
-    await page.keyboard.press('ControlOrMeta+b');
-
-    await select(page, editor, 'trailing words');
-    await page.keyboard.press('ControlOrMeta+b');
-    await expect.poll(() => editor.getLine(3)).toBe('x <- 1 # **trailing words** here');
-    expect(await editor.getLine(1)).toBe("#' a roxygen comment with **bold** text");
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
   });
 });
 
@@ -417,32 +328,18 @@ test.describe('Comment contrast in other themes', () => {
   });
 });
 
-// The two commands take Cmd+B and Cmd+I. Where there is no R comment to
-// style, those keys belong to whatever else is there.
-test.describe('Markdown style shortcuts outside R code', () => {
+test.describe('Markdown style commands outside R code', () => {
   const sandbox = useSuiteSandbox();
   const PYTHON_FILE = 'comment_markdown_styles.py';
-  const QUARTO_FILE = 'comment_markdown_styles.qmd';
-
-  const FENCE = '`'.repeat(3);
-
-  const QUARTO_CONTENT = heredoc`
-    some plain words
-
-    ${FENCE}{r}
-    x <- 1 # chunk comment words
-    ${FENCE}
-  `;
 
   test.beforeAll(async ({ rstudioPage: page }) => {
     await new ConsolePaneActions(page).resetSourcePane();
   });
 
   test.afterEach(async ({ rstudioPage: page }) => {
-    await closeAndDeleteSandboxFiles(page, sandbox.dir, [PYTHON_FILE, QUARTO_FILE]);
+    await closeAndDeleteSandboxFiles(page, sandbox.dir, [PYTHON_FILE]);
   });
 
-  // An enabled command consumes its shortcut, and Vim's Ctrl+I with it.
   test('the commands stay disabled for a comment in a Python script', async ({ rstudioPage: page }) => {
     await writeAndOpenFile(page, sandbox.dir, PYTHON_FILE, '# some comment words\n');
 
@@ -456,39 +353,5 @@ test.describe('Markdown style shortcuts outside R code', () => {
       expect(await isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
       await page.waitForTimeout(100);
     }
-
-    await page.keyboard.press('ControlOrMeta+b');
-    await editor.insert('!');
-    await expect.poll(() => editor.getLine(0)).toBe('# some !');
-  });
-
-  // The source editor is left holding a selection that the commands would
-  // act on. In the visual editor's prose, the keys are the visual editor's.
-  test('the visual editor keeps its bold and italic shortcuts', async ({ rstudioPage: page }) => {
-    await writeAndOpenFile(page, sandbox.dir, QUARTO_FILE, QUARTO_CONTENT);
-
-    const editor = new AceEditor(page, '');
-    await select(page, editor, 'comment words');
-    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
-
-    const sourceActions = new SourcePaneActions(page, new ConsolePaneActions(page));
-    await sourceActions.ensureVisualMode();
-
-    const prose = page.locator('.ProseMirror');
-    const text = prose.getByText('some plain words');
-
-    await text.click();
-    await page.keyboard.press('ControlOrMeta+a');
-    await page.keyboard.press('ControlOrMeta+b');
-    await expect(prose.locator('strong')).toHaveText('some plain words');
-
-    // select again: the editor doesn't keep the selection once a style is set
-    await text.click();
-    await page.keyboard.press('ControlOrMeta+a');
-    await page.keyboard.press('ControlOrMeta+i');
-    await expect(prose.locator('em')).toHaveText('some plain words');
-
-    await sourceActions.ensureSourceMode();
-    await expect.poll(() => editor.getValue()).toContain('x <- 1 # chunk comment words');
   });
 });

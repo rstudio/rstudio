@@ -2839,9 +2839,7 @@ public class AceEditor implements DocDisplay
    }
 
    // The comment style commands are enabled only while the editor that
-   // commands are routed to has comment text selected. A disabled command
-   // leaves its shortcut alone, so Cmd+B and Cmd+I otherwise go to whatever
-   // else has them: Reindent Lines, the visual editor, Vim.
+   // commands are routed to has comment text selected.
    private static void syncCommentStyleCommands()
    {
       AceEditor editor = s_lastFocusedEditor;
