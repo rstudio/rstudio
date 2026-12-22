@@ -167,6 +167,18 @@ test.describe('Markdown styles in R comments', () => {
     await expect.poll(() => editor.getSelectedText()).toBe('trailing words');
   });
 
+  // On macOS, Ctrl+B moves the cursor back a character, whatever is selected.
+  test('Ctrl+B on macOS is left to the editor', async ({ rstudioPage: page }) => {
+    test.skip(process.platform !== 'darwin', 'Ctrl+B is the bold shortcut off macOS');
+
+    await select(page, editor, 'trailing words');
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
+
+    await page.keyboard.press('Control+b');
+    await expect.poll(() => editor.getSelectedText()).toBe('');
+    expect(await editor.getLine(3)).toBe('x <- 1 # trailing words here');
+  });
+
   test('the reindent shortcut toggles italic on the selected comment text', async ({ rstudioPage: page }) => {
     await select(page, editor, 'trailing words');
     await page.keyboard.press('ControlOrMeta+i');
@@ -322,7 +334,7 @@ test.describe('Markdown styles in R comments', () => {
 // Monokai is dark, draws comments faintly, and draws the console's input (with
 // syntax highlighting off) in a colour darker than the lightness comments are
 // lifted to. Katzenmilch is light, and its comments are faint by being partly
-// transparent, not by their lightness.
+// transparent, not by their lightness. Dawn's comments aren't faint.
 test.describe('Comment contrast in other themes', () => {
   const sandbox = useSuiteSandbox();
   let originalTheme: string;
@@ -372,6 +384,22 @@ test.describe('Comment contrast in other themes', () => {
     await expect(async () => {
       const consoleColors = await pieceColors(consoleText);
       expect(consoleColors.fill).toEqual(consoleColors.color);
+    }).toPass(THEME_POLL);
+  });
+
+  // Dawn's comments are easy enough to read as they are.
+  test('a comment colour with enough contrast is left as the theme has it', async ({ rstudioPage: page }) => {
+    await executeInConsole(page, '.rs.api.applyTheme("Dawn")', { wait: true });
+    await expectThemeStylesheet(page, 'dawn');
+    await writeAndOpenFile(page, sandbox.dir, FILE, CONTENT);
+
+    const line = page.locator('.ace_editor .ace_line', { hasText: 'plain' });
+    const text = line.locator('.ace_comment:not(.ace_md_hash)', { hasText: 'plain' });
+
+    await expect(async () => {
+      const drawn = await pieceColors(text);
+      expect(contrast(drawn.color, drawn.background)).toBeGreaterThanOrEqual(4.5);
+      expect(drawn.fill).toEqual(drawn.color);
     }).toPass(THEME_POLL);
   });
 

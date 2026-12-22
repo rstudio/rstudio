@@ -686,7 +686,9 @@ See `/src/gwt/tools/i18n-helpers/README.md`.
               is enabled only while comment text is selected (see AceEditor),
               and the key is 'reindent's the rest of the time. -->
          <shortcut refid="toggleCommentItalic" value="Cmd+I"/>
-         <shortcut refid="toggleCommentBold" value="Cmd+B" if="org.rstudio.core.client.BrowseCap.isMacintosh()"/>
+         <!-- 'Meta' on macOS: 'Cmd' there is Ctrl+B as well, which moves the
+              cursor back a character. -->
+         <shortcut refid="toggleCommentBold" value="Meta+B" if="org.rstudio.core.client.BrowseCap.isMacintosh()"/>
          <shortcut refid="toggleCommentBold" value="Cmd+B" if="!org.rstudio.core.client.BrowseCap.isMacintosh()" disableModes="vim,emacs"/>
          <shortcut refid="reflowComment" value="Ctrl+Shift+/" if="org.rstudio.core.client.BrowseCap.isMacintosh()"/>
          <shortcut refid="reflowComment" value="Cmd+Shift+/" if="!org.rstudio.core.client.BrowseCap.isMacintosh()"/>
