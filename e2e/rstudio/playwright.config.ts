@@ -1,5 +1,6 @@
 import { defineConfig, ReporterDescription } from '@playwright/test';
 import dotenv from 'dotenv';
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { TIMEOUTS } from './utils/constants';
@@ -173,9 +174,23 @@ const projects = a11y
       ...modeProjects,
     ];
 
-const testIgnore = (process.env.PW_TEST_IGNORE ?? '')
+const testIgnore: (string | RegExp)[] = (process.env.PW_TEST_IGNORE ?? '')
   .split(/\s+/)
   .filter(Boolean);
+
+// A sharded CI run leaves out the spec files that belong to the other shards.
+// scripts/shard-plan.mjs works out which those are, from the tests this run
+// selects and how long each file took before, and names them in a JSON file
+// (paths relative to ./tests). A file that cannot be read is an error: running
+// without it would run every shard's files in this one.
+const shardExcludeFile = process.env.PW_SHARD_EXCLUDE;
+if (shardExcludeFile) {
+  const excluded: string[] = JSON.parse(fs.readFileSync(shardExcludeFile, 'utf8'));
+  for (const file of excluded) {
+    const segments = file.split('/').map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    testIgnore.push(new RegExp(`[\\\\/]tests[\\\\/]${segments.join('[\\\\/]')}$`));
+  }
+}
 
 // Reporters common to every environment. The HTML report is also uploaded as
 // a CI artifact (view locally with `npx playwright show-report`).
