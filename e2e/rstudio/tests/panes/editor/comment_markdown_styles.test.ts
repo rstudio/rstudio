@@ -9,10 +9,13 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { SourcePaneActions } from '@actions/source_pane.actions';
 import { AceEditor } from '@pages/ace_editor.page';
+import { executeInConsole } from '@pages/console_pane.page';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { writeAndOpenFile, closeAndDeleteSandboxFiles } from '@utils/files';
-import { executeCommand, isCommandEnabled, setPref } from '@utils/commands';
+import { clearPref, executeCommand, getPref, isCommandEnabled, setPref } from '@utils/commands';
+import { setConsoleInput } from '@utils/console';
 import { heredoc } from '@utils/heredoc';
+import { THEME_POLL, expectThemeStylesheet } from '@utils/theme';
 
 const FILE = 'comment_markdown_styles.R';
 
@@ -26,7 +29,8 @@ const CONTENT = heredoc`
 
 // The colours a piece of a line is drawn in, as sRGB bytes: its text fill, its
 // own colour, and the editor's background. The browser converts each from
-// whatever colour syntax it computes to, through a canvas.
+// whatever colour syntax it computes to, by painting it on a canvas over the
+// background, which a partly transparent colour lets through.
 interface PieceColors {
   fill: number[];
   color: number[];
@@ -38,19 +42,22 @@ async function pieceColors(piece: Locator): Promise<PieceColors> {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
     const context = canvas.getContext('2d')!;
+    const style = getComputedStyle(el);
+    const background = getComputedStyle(el.closest('.ace_editor')!).backgroundColor;
+
     const rgb = (css: string) => {
       context.clearRect(0, 0, 1, 1);
+      context.fillStyle = background;
+      context.fillRect(0, 0, 1, 1);
       context.fillStyle = css;
       context.fillRect(0, 0, 1, 1);
       return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
     };
 
-    const style = getComputedStyle(el);
-    const editor = el.closest('.ace_editor')!;
     return {
       fill: rgb(style.getPropertyValue('-webkit-text-fill-color')),
       color: rgb(style.color),
-      background: rgb(getComputedStyle(editor).backgroundColor),
+      background: rgb(background),
     };
   });
 }
@@ -191,6 +198,21 @@ test.describe('Markdown styles in R comments', () => {
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
   });
 
+  // Find All adds every other match to the selection, which is then not one
+  // piece of comment text. Reindent Lines has its shortcut back.
+  test('the commands are disabled once every match of the selection is selected', async ({ rstudioPage: page }) => {
+    const initial = 'x <- 1 # same words\ny <- 2 # same words';
+    await editor.setValue(initial);
+    await expect.poll(() => editor.getValue()).toBe(initial);
+
+    await select(page, editor, 'same words');
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
+
+    await executeCommand(page, 'findAll');
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
+  });
+
   // The ')' after the bold text is comment text, not the ')' that closes the
   // call.
   test('reformatting code reads a bracket in a styled comment as comment text', async ({ rstudioPage: page }) => {
@@ -222,6 +244,62 @@ test.describe('Markdown styles in R comments', () => {
     await page.keyboard.press('ControlOrMeta+b');
     await expect.poll(() => editor.getLine(3)).toBe('x <- 1 # **trailing words** here');
     expect(await editor.getLine(1)).toBe("#' a roxygen comment with **bold** text");
+  });
+});
+
+// Monokai is dark, draws comments faintly, and draws the console's input (with
+// syntax highlighting off) in a colour darker than the lightness comments are
+// lifted to.
+test.describe('Comment contrast in a dark theme', () => {
+  const sandbox = useSuiteSandbox();
+  let originalTheme: string;
+
+  test.beforeAll(async ({ rstudioPage: page }) => {
+    await new ConsolePaneActions(page).resetSourcePane();
+    originalTheme = await getPref(page, 'editor_theme') as string;
+  });
+
+  test.afterAll(async ({ rstudioPage: page }) => {
+    await setConsoleInput(page, '');
+    await clearPref(page, 'show_invisibles');
+    await clearPref(page, 'syntax_color_console');
+    await executeInConsole(page, `.rs.api.applyTheme(${JSON.stringify(originalTheme)})`, { wait: true });
+    await closeAndDeleteSandboxFiles(page, sandbox.dir, [FILE]);
+  });
+
+  test('comment text is lifted, and only comment text', async ({ rstudioPage: page }) => {
+    await executeInConsole(page, '.rs.api.applyTheme("Monokai")', { wait: true });
+    await expectThemeStylesheet(page, 'monokai');
+    await setPref(page, 'show_invisibles', true);
+    await setPref(page, 'syntax_color_console', false);
+    await writeAndOpenFile(page, sandbox.dir, FILE, CONTENT);
+
+    // With whitespace shown, each space in the comment is a marker: a span
+    // of its own inside the span of the comment's text.
+    const line = page.locator('.ace_editor .ace_line', { hasText: 'plain' });
+    const text = line.locator('.ace_comment:not(.ace_md_hash)', { hasText: 'plain' });
+    const marker = text.locator('.ace_invisible').first();
+
+    // Retried whole: the theme's stylesheet arrives after its link does, and
+    // the editor draws its lines again (replacing these spans) as it settles.
+    await expect(async () => {
+      const drawn = await pieceColors(text);
+      expect(contrast(drawn.color, drawn.background)).toBeLessThan(4.5);
+      expect(contrast(drawn.fill, drawn.background)).toBeGreaterThanOrEqual(4.5);
+
+      const markerColors = await pieceColors(marker);
+      expect(markerColors.fill).toEqual(markerColors.color);
+      expect(markerColors.fill).not.toEqual(drawn.fill);
+    }).toPass(THEME_POLL);
+
+    // The console draws its input in one colour, comments included.
+    await setConsoleInput(page, 'x <- 1 # note');
+    const consoleText = page.locator('.ace_editor.nocolor .ace_comment:not(.ace_md_hash)', { hasText: 'note' });
+
+    await expect(async () => {
+      const consoleColors = await pieceColors(consoleText);
+      expect(consoleColors.fill).toEqual(consoleColors.color);
+    }).toPass(THEME_POLL);
   });
 });
 

@@ -365,6 +365,8 @@
     '# paste0("*", x, "*") and a[*, 1] and b[*, 2] and (*)',
     '# use *apply or map_* functions',
     '# .__NAMESPACE__. and f(*args, **kwargs)',
+    '# _R_CHECK_FORCE_SUGGESTS_=false and _R_CHECK_LENGTH_1_CONDITION_',
+    '# __my_var__ and __init__.py',
     '# unclosed **bold and *italic',
     '# **** and ** ** and * and _',
     '# ** spaced ** and * spaced *'
@@ -379,6 +381,14 @@
       "comment.md_hash:# | comment:" + notMarkdown[i].substring(1)
     );
   }
+
+  checkTokens(
+    "comment: a name inside emphasized text",
+    RHighlightRules,
+    ['# _see my_var here_'],
+    0,
+    "comment.md_hash:# | comment:  | comment.md_marker:_ | comment.md_italic:see my_var here | comment.md_marker:_"
+  );
 
   checkTokens(
     "comment: a span doesn't continue on the next line",
@@ -396,6 +406,17 @@
     "comment.sectionhead:# **Section** ----"
   );
 
+  var options = tokenize(RHighlightRules, ['#| echo: false', '# some **bold** text', '#| eval: true']);
+  check(
+    "comment: a plain comment below Quarto options is styled",
+    describe(CommentHighlight.styled(options.tokens[1])) ===
+      "comment.md_hash:# | comment: some  | comment.md_marker:** | comment.md_bold:bold | comment.md_marker:** | comment: text",
+    "got " + JSON.stringify(describe(CommentHighlight.styled(options.tokens[1])))
+  );
+  checkState("comment: state after Quarto options", options.states[0], "quarto-yaml-start");
+  checkState("comment: state after a comment below them", options.states[1], "start");
+  checkState("comment: state after options below a comment", options.states[2], "quarto-yaml-start");
+
   var roxygen = tokenize(RHighlightRules, ["#' some **bold** text", "x <- 1 # *done*"]);
   check(
     "comment: roxygen keeps its own rules",
@@ -408,6 +429,11 @@
   var rmd4 = tokenize(RMarkdownHighlightRules, [
     '```{r}',
     '# some **bold** text',
+    '```',
+    '',
+    '```{r}',
+    '#| echo: false',
+    '# some **bold** text',
     '```'
   ]);
 
@@ -418,6 +444,14 @@
     "got " + JSON.stringify(describe(CommentHighlight.styled(rmd4.tokens[1])))
   );
   checkState("rmd: state after a styled comment", rmd4.states[1], "r-start");
+
+  check(
+    "rmd: so is a comment below a chunk's options",
+    describe(CommentHighlight.styled(rmd4.tokens[6])) === describe(CommentHighlight.styled(rmd4.tokens[1])),
+    "got " + JSON.stringify(describe(CommentHighlight.styled(rmd4.tokens[6])))
+  );
+  checkState("rmd: state after a chunk's options", rmd4.states[5], "r-quarto-yaml-start");
+  checkState("rmd: state after a comment below them", rmd4.states[6], "r-start");
 
   // --- Markdown in comments: toggling a style ---
 
@@ -490,6 +524,14 @@
   // Markdown once wrapped: left as is
   checkToggle("bold", "# _[foo_ bar]", "# _[foo_ bar]");
   checkToggle("italic", "# glob [*.R] here", "# glob [*.R] here");
+
+  // R code in a C++ file is inside a block comment, which '*/' would end:
+  // a new span before a '/' is written with underscores, and a span isn't
+  // extended to end there
+  checkToggle("bold", "# [path]/to/file", "# __[path]__/to/file");
+  checkToggle("italic", "# [path]/to/file", "# _[path]_/to/file");
+  checkToggle("bold", "# __[path]__/to/file", "# [path]/to/file");
+  checkToggle("bold", "# **foo** [bar]/baz", "# **foo** [bar]/baz");
 
   // --- Markdown in comments: toggling a style on the editor's selection ---
 

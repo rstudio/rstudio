@@ -376,7 +376,7 @@ var YamlHighlightRules = require("mode/yaml_highlight_rules").YamlHighlightRules
             // make sure YAML rules exit when there's no leading #|
             self.$rules[state].unshift({
                token: "whitespace",
-               regex: "^\\s*(?!#)",
+               regex: "^(?!\\s*#[|])\\s*",
                onMatch: function(value, state, stack, line, context) {
                   var quarto = context.quarto;
                   if (quarto == null)
@@ -391,7 +391,7 @@ var YamlHighlightRules = require("mode/yaml_highlight_rules").YamlHighlightRules
          // make sure YAML rules exit when there's no leading #|
          self.$rules[prefix + "start"].unshift({
             token: "text",
-            regex: "^\\s*(?!#)",
+            regex: "^(?!\\s*#[|])\\s*",
             onMatch: function(value, state, stack, line, context) {
                var quarto = context.quarto;
                if (quarto == null)

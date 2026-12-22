@@ -25,7 +25,8 @@
 // Markdown, and often hold code. A delimiter only opens at the start of a
 // word or of something quoted or bracketed, and only closes at the end of
 // one (see parse). So 'a*b*c', '2 * 3 * 4', 'snake_case', '*.R', 'x[*, 1]'
-// and paste0("*", x, "*") are all left alone.
+// and paste0("*", x, "*") are all left alone, as are names written with
+// underscores at their ends: '_R_CHECK_FORCE_SUGGESTS_', '__init__.py'.
 define("mode/comment_highlight", ["require", "exports", "module"], function(require, exports, module)
 {
   var Range = require("ace/range").Range;
@@ -38,6 +39,10 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
 
   var reSpace = /\s/;
   var reWord = new RegExp("[\\p{L}\\p{N}]", "u");
+
+  // words joined by underscores: between '_' delimiters this is a name
+  // ('_R_CHECK_FORCE_SUGGESTS_', '__my_var__'), not emphasized text
+  var reSnakeCase = new RegExp("^[\\p{L}\\p{N}]+(?:_+[\\p{L}\\p{N}]+)+$", "u");
 
   // what may come before an opening delimiter (besides whitespace, or
   // another opening delimiter), and what may come after one (besides a word
@@ -87,6 +92,13 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
         var opener = openers[index];
         if (opener.ch !== text[start])
           continue;
+
+        // the end of a name: the '_' at its start didn't open anything
+        if (opener.ch === "_" && reSnakeCase.test(text.substring(opener.end, start)))
+        {
+          openers.length = index;
+          return length - remaining;
+        }
 
         if (opener.end - opener.start === remaining ||
             opener.end - opener.start === 3 ||
@@ -209,12 +221,16 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
           (prev == null || isSpace(prev) || beforeOpen.indexOf(prev) !== -1 || afterRole === OPEN) &&
           (isWord(next) || isDelimiter(next) || (next != null && afterOpen.indexOf(next) !== -1));
 
+        // '__init__.py' is a file's name, not bold text and then '.py'
+        var inName = ch === "_" && next === "." && isWord(text[end + 1]);
+
         var canClose =
           prev != null &&
           !isSpace(prev) &&
           beforeOpen.indexOf(prev) === -1 &&
           (!isDelimiter(prev) || afterRole === CLOSE) &&
-          !isWord(next);
+          !isWord(next) &&
+          !inName;
 
         if (canClose && closeRun(text, index, length, openers, spans) > 0)
         {
@@ -408,11 +424,15 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
           rightSpan = spans[i];
       }
 
+      // a new span that closes before a '/' is written with underscores:
+      // '**path**/to' would hold a '*/' (see below)
       marker = flag === BOLD ? "**" : "*";
       if (leftSpan != null)
         marker = comment.substring(leftSpan.openStart, leftSpan.openEnd);
       else if (rightSpan != null)
         marker = comment.substring(rightSpan.openStart, rightSpan.openEnd);
+      else if (comment[end] === "/")
+        marker = flag === BOLD ? "__" : "_";
 
       if (leftSpan == null)
         edits.push({ index: start, remove: 0, insert: marker });
@@ -463,6 +483,11 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
 
     shifts.fill(shift, offset);
     text += comment.substring(offset);
+
+    // R code in a C++ file sits in a block comment ('/*** R'), which a new
+    // '*/' would end
+    if (text.split("*/").length > comment.split("*/").length)
+      return unchanged;
 
     var actual = visible(text, parse(text));
     if (actual.length !== expected.length)

@@ -510,12 +510,16 @@ public class AceEditorNative extends JavaScriptObject
    public final native int findAll(String needle) /*-{
       // Ace merges these into the editor's persistent search options, so
       // set each one or a previous Find/Replace All's settings leak in.
-      return this.findAll(needle, {
+      var count = this.findAll(needle, {
          range: null,
          wholeWord: false,
          caseSensitive: true,
          regExp: false
       });
+
+      // Ace adds the ranges without announcing them
+      this.selection._signal("changeSelection");
+      return count;
    }-*/;
    
    public final native int findAll(
@@ -610,6 +614,9 @@ public class AceEditorNative extends JavaScriptObject
       this.multiSelect.toSingleRange(ranges[0]);
       for (var i = ranges.length; i--;)
          this.multiSelect.addRange(ranges[i], true);
+
+      // the ranges were added without announcing them
+      this.selection._signal("changeSelection");
       return ranges.length;
    }-*/;
    
