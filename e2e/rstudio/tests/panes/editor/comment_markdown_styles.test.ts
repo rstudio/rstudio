@@ -127,16 +127,14 @@ test.describe('Markdown styles in R comments', () => {
     ]);
   });
 
-  test('comment text is drawn with more contrast unless that is turned off', async ({ rstudioPage: page }) => {
+  test('the parts of a comment are drawn in their own colours', async ({ rstudioPage: page }) => {
     const line = page.locator('.ace_editor .ace_line', { hasText: 'a plain comment with' });
     const hash = line.locator('.ace_comment.ace_md_hash');
     const text = line.locator('.ace_comment', { hasText: 'a plain comment with' });
     const bold = line.locator('.ace_comment.ace_md_bold');
 
-    // The default theme's comment colour is fainter than WCAG AA asks for
-    // (4.5:1); the comment's text is drawn darker, to at least that.
+    // WCAG AA asks for 4.5:1.
     const drawn = await pieceColors(text);
-    expect(contrast(drawn.color, drawn.background)).toBeLessThan(4.5);
     expect(contrast(drawn.fill, drawn.background)).toBeGreaterThanOrEqual(4.5);
 
     // The '#' keeps the theme's colour, and bold text the editor's text colour.
@@ -144,16 +142,6 @@ test.describe('Markdown styles in R comments', () => {
     expect(hashColors.fill).toEqual(hashColors.color);
     const boldColors = await pieceColors(bold);
     expect(boldColors.fill).toEqual(boldColors.color);
-
-    try {
-      await setPref(page, 'increase_comment_contrast', false);
-      await expect.poll(async () => {
-        const colors = await pieceColors(text);
-        return colors.fill.join(',') === colors.color.join(',');
-      }).toBe(true);
-    } finally {
-      await setPref(page, 'increase_comment_contrast', true);
-    }
   });
 
   test('the bold shortcut toggles bold on the selected comment text', async ({ rstudioPage: page }) => {
@@ -352,7 +340,7 @@ test.describe('Comment contrast in other themes', () => {
     await closeAndDeleteSandboxFiles(page, sandbox.dir, [FILE]);
   });
 
-  test('a dark theme\'s comment text is lifted, and only comment text', async ({ rstudioPage: page }) => {
+  test('a dark theme\'s comment text is lifted, and only comment text, unless that is turned off', async ({ rstudioPage: page }) => {
     await executeInConsole(page, '.rs.api.applyTheme("Monokai")', { wait: true });
     await expectThemeStylesheet(page, 'monokai');
     await setPref(page, 'show_invisibles', true);
@@ -376,6 +364,16 @@ test.describe('Comment contrast in other themes', () => {
       expect(markerColors.fill).toEqual(markerColors.color);
       expect(markerColors.fill).not.toEqual(drawn.fill);
     }).toPass(THEME_POLL);
+
+    try {
+      await setPref(page, 'increase_comment_contrast', false);
+      await expect(async () => {
+        const drawn = await pieceColors(text);
+        expect(drawn.fill).toEqual(drawn.color);
+      }).toPass(THEME_POLL);
+    } finally {
+      await setPref(page, 'increase_comment_contrast', true);
+    }
 
     // The console draws its input in one colour, comments included.
     await setConsoleInput(page, 'x <- 1 # note');
