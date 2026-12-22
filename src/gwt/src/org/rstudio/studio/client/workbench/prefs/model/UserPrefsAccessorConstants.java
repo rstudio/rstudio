@@ -1932,6 +1932,14 @@ public interface UserPrefsAccessorConstants extends Constants {
    String showPanelFocusRectangleDescription();
 
    /**
+    * Pressing a pane's shortcut, such as Ctrl+2 for the Console, while focus is already in that pane minimizes the pane.
+    */
+   @DefaultStringValue("Pressing a pane's shortcut again minimizes the pane")
+   String focusShortcutMinimizesPaneTitle();
+   @DefaultStringValue("Pressing a pane's shortcut, such as Ctrl+2 for the Console, while focus is already in that pane minimizes the pane.")
+   String focusShortcutMinimizesPaneDescription();
+
+   /**
     * How to deal with changes to documents on idle.
     */
    @DefaultStringValue("Autosave mode on idle")

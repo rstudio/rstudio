@@ -275,6 +275,7 @@ public class UserPrefsAccessor extends Prefs
    public static final String TAB_KEY_MOVE_FOCUS = "tab_key_move_focus";
    public static final String FIND_PANEL_LEGACY_TAB_SEQUENCE = "find_panel_legacy_tab_sequence";
    public static final String SHOW_PANEL_FOCUS_RECTANGLE = "show_panel_focus_rectangle";
+   public static final String FOCUS_SHORTCUT_MINIMIZES_PANE = "focus_shortcut_minimizes_pane";
    public static final String AUTO_SAVE_ON_IDLE = "auto_save_on_idle";
    public static final String AUTO_SAVE_IDLE_MS = "auto_save_idle_ms";
    public static final String AUTO_SAVE_ON_BLUR = "auto_save_on_blur";
@@ -3570,6 +3571,18 @@ public class UserPrefsAccessor extends Prefs
    }
 
    /**
+    * Pressing a pane's shortcut, such as Ctrl+2 for the Console, while focus is already in that pane minimizes the pane.
+    */
+   public PrefValue<Boolean> focusShortcutMinimizesPane()
+   {
+      return bool(
+         "focus_shortcut_minimizes_pane",
+         _constants.focusShortcutMinimizesPaneTitle(), 
+         _constants.focusShortcutMinimizesPaneDescription(), 
+         false);
+   }
+
+   /**
     * How to deal with changes to documents on idle.
     */
    public PrefValue<String> autoSaveOnIdle()
@@ -5263,6 +5276,8 @@ public class UserPrefsAccessor extends Prefs
          findPanelLegacyTabSequence().setValue(layer, source.getBool("find_panel_legacy_tab_sequence"));
       if (source.hasKey("show_panel_focus_rectangle"))
          showPanelFocusRectangle().setValue(layer, source.getBool("show_panel_focus_rectangle"));
+      if (source.hasKey("focus_shortcut_minimizes_pane"))
+         focusShortcutMinimizesPane().setValue(layer, source.getBool("focus_shortcut_minimizes_pane"));
       if (source.hasKey("auto_save_on_idle"))
          autoSaveOnIdle().setValue(layer, source.getString("auto_save_on_idle"));
       if (source.hasKey("auto_save_idle_ms"))
@@ -5664,6 +5679,7 @@ public class UserPrefsAccessor extends Prefs
       prefs.add(tabKeyMoveFocus());
       prefs.add(findPanelLegacyTabSequence());
       prefs.add(showPanelFocusRectangle());
+      prefs.add(focusShortcutMinimizesPane());
       prefs.add(autoSaveOnIdle());
       prefs.add(autoSaveIdleMs());
       prefs.add(autoSaveOnBlur());

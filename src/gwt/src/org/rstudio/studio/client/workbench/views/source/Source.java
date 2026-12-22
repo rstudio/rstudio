@@ -313,9 +313,11 @@ public class Source implements InsertSourceEvent.Handler,
                  RnwWeaveRegistry rnwWeaveRegistry,
                  DependencyManager dependencyManager,
                  Provider<SourceWindowManager> pWindowManager,
+                 Provider<PaneManager> pPaneManager,
                  AssistantExplainer explainer)
    {
       explainer_ = explainer;
+      pPaneManager_ = pPaneManager;
       commands_ = commands;
       binder.bind(commands, this);
       columnManager_ = sourceColumnManager;
@@ -1527,14 +1529,39 @@ public class Source implements InsertSourceEvent.Handler,
       // when a source editor already holds focus and its document is split,
       // activating the source pane again toggles focus to the other view
       EditingTarget activeEditor = columnManager_.getActive().getActiveEditor();
+      boolean editorFocused = false;
       if (activeEditor instanceof TextEditingTarget)
       {
          TextEditingTarget target = (TextEditingTarget) activeEditor;
          if (target.focusOtherEditorSplitIfFocused())
             return;
+
+         editorFocused = target.isEditorContentFocused();
       }
 
+      if (minimizeFromFocusShortcut(editorFocused))
+         return;
+
       onActivateSource(columnManager_.getActive().getName(), null);
+   }
+
+   // PaneManager.minimizeFromFocusShortcut() for activateSource. Only the main
+   // window has panes: resolving PaneManager in a source window builds a second
+   // workbench around its editor. And only the main column is the Source
+   // quadrant; additional columns have no minimized state.
+   private boolean minimizeFromFocusShortcut(boolean editorFocused)
+   {
+      if (!SourceWindowManager.isMainSourceWindow())
+         return false;
+
+      PaneManager paneManager = pPaneManager_.get();
+      boolean mainColumn = StringUtil.equals(
+            columnManager_.getActive().getName(),
+            SourceColumnManager.MAIN_SOURCE_NAME);
+      return paneManager.minimizeFromFocusShortcut(
+            commands_.activateSource(),
+            mainColumn ? paneManager.getSourceLogicalWindow() : null,
+            editorFocused);
    }
 
    public void onActivateSource(String columnName, final Command afterActivation)
@@ -3483,6 +3510,7 @@ public class Source implements InsertSourceEvent.Handler,
    private boolean initialized_;
 
    private final Provider<SourceWindowManager> pWindowManager_;
+   private final Provider<PaneManager> pPaneManager_;
 
    private final DependencyManager dependencyManager_;
 
