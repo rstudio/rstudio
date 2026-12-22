@@ -19,6 +19,10 @@
 #include <string>
 #include <vector>
 
+#include <boost/shared_ptr.hpp>
+
+#include <core/FileSerializer.hpp>
+#include <core/collection/MruList.hpp>
 #include <shared_core/FilePath.hpp>
 #include <session/SessionConstants.hpp>
 
@@ -277,6 +281,106 @@ TEST(SessionListsTest, StoredEntries_ListsEachProjectOnce)
 
    // converting a stored list changes nothing, so it's only rewritten once
    EXPECT_EQ(expected, detail::storedProjectMruEntries(expected, home));
+}
+
+TEST(SessionListsTest, StoredEntries_AreKeptWhenHomeIsEmpty)
+{
+   std::string home = fakeHome().getAbsolutePath();
+   std::list<std::string> entries = {
+      withName(home + "/foo/foo.Rproj", "My Project"),
+      home + "/bar/bar.Rproj",
+      withName("~/baz/baz.Rproj", "Other Project"),
+      "~/qux/qux.Rproj",
+   };
+   EXPECT_EQ(entries, detail::storedProjectMruEntries(entries, FilePath()));
+
+   for (const std::string& entry : entries)
+      EXPECT_EQ(entry, detail::projectMruEntryForClient(entry, FilePath(), FilePath()));
+}
+
+#ifndef _WIN32
+TEST(SessionListsTest, Client_TildeIsTheSessionHomeAndInTheListItIsHome)
+{
+   // a session with R_USER set, which shares its list with sessions that don't have it
+   FilePath listHome = fakeHome();
+   FilePath sessionHome("/scratch/test");
+
+   struct
+   {
+      std::string client;
+      std::string stored;
+   } cases[] = {
+      { "~/foo/foo.Rproj", "/scratch/test/foo/foo.Rproj" },
+      { "/home/test/foo/foo.Rproj", "~/foo/foo.Rproj" },
+      { "/opt/projects/foo/foo.Rproj", "/opt/projects/foo/foo.Rproj" },
+   };
+
+   for (const auto& test : cases)
+   {
+      std::string client = withName(test.client, "My Project");
+      std::string stored = withName(test.stored, "My Project");
+      EXPECT_EQ(stored, detail::projectMruEntryFromClient(client, sessionHome, listHome));
+      EXPECT_EQ(client, detail::projectMruEntryForClient(stored, sessionHome, listHome));
+   }
+}
+#endif
+
+// A list file that another session rewrote, in its own spelling, while this one runs
+class ProjectMruListTest : public testing::Test
+{
+protected:
+   void SetUp() override
+   {
+      ASSERT_FALSE(FilePath::tempFilePath(".list", file_));
+   }
+
+   void TearDown() override
+   {
+      ASSERT_FALSE(file_.removeIfExists());
+   }
+
+   boost::shared_ptr<core::collection::MruList> readListWith(const std::list<std::string>& entries)
+   {
+      EXPECT_FALSE(core::writeCollectionToFile<std::list<std::string>>(
+         file_, entries, core::stringifyString));
+
+      auto list = detail::projectMruList(file_, 15, fakeHome());
+      EXPECT_FALSE(list->initialize());
+      return list;
+   }
+
+   std::string stored(const std::string& path)
+   {
+      return detail::storedProjectMruEntry(path, fakeHome());
+   }
+
+   FilePath file_;
+};
+
+TEST_F(ProjectMruListTest, FindsEntriesInAnySpelling)
+{
+   std::string bar = stored("~/bar/bar.Rproj");
+   std::string foo = stored("~/foo/foo.Rproj");
+
+   for (const std::string& path : spellingsOf("foo/foo.Rproj", fakeHome()))
+   {
+      std::list<std::string> entries = {"~/bar/bar.Rproj", withName(path, "My Project")};
+
+      // opening the project moves it to the front
+      auto list = readListWith(entries);
+      list->prepend(withName(foo, "My Project"));
+      EXPECT_EQ((std::list<std::string>{withName(foo, "My Project"), bar}), list->contents());
+
+      // renaming
+      list = readListWith(entries);
+      list->updateExtraData(withName(foo, "New Name"));
+      EXPECT_EQ((std::list<std::string>{bar, withName(foo, "New Name")}), list->contents());
+
+      // removing
+      list = readListWith(entries);
+      list->remove(foo);
+      EXPECT_EQ(std::list<std::string>{bar}, list->contents());
+   }
 }
 
 } // anonymous namespace

@@ -20,6 +20,7 @@
 #include <set>
 #include <sstream>
 
+#include <boost/make_shared.hpp>
 #include <boost/utility.hpp>
 #include <boost/bind/bind.hpp>
 
@@ -28,6 +29,7 @@
 #include <core/collection/MruList.hpp>
 
 #include <session/SessionModuleContext.hpp>
+#include <session/SessionOptions.hpp>
 
 using namespace rstudio::core;
 using namespace boost::placeholders;
@@ -88,8 +90,7 @@ Error readList(const std::string& name,
 
    // read the list from disk
    if (name == kProjectNameMru)
-      // project name list stores the optional project display name after separator character
-      pList->reset(new MruList(listPath(name), size, kProjectNameSepChar));
+      *pList = detail::projectMruList(listPath(name), size, options().userScratchHomePath());
    else
       pList->reset(new MruList(listPath(name), size));
    return (*pList)->initialize();
@@ -142,18 +143,22 @@ std::string removeCustomProjectName(const std::string& str)
       return str;
 }
 
-// File-local wrappers for the detail helpers. These pull the home path
-// from module_context so callers in this file don't need to thread it
-// through. The tested overloads in detail:: take an explicit homePath.
+// File-local wrappers for the detail helpers. These pull the home paths from
+// the session's options so callers in this file don't need to thread them
+// through. The tested functions in detail:: take explicit paths.
 
-std::string storedProjectMruEntry(const std::string& entry)
+std::string projectMruEntryFromClient(const std::string& entry)
 {
-   return detail::storedProjectMruEntry(entry, module_context::userHomePath());
+   return detail::projectMruEntryFromClient(entry,
+                                            module_context::userHomePath(),
+                                            options().userScratchHomePath());
 }
 
-std::string aliasProjectMruEntry(const std::string& entry)
+std::string projectMruEntryForClient(const std::string& entry)
 {
-   return detail::aliasProjectMruEntry(entry, module_context::userHomePath());
+   return detail::projectMruEntryForClient(entry,
+                                           module_context::userHomePath(),
+                                           options().userScratchHomePath());
 }
 
 // Serialize a named list's contents to JSON, aliasing project_name_mru paths
@@ -167,7 +172,7 @@ json::Array listContentsToJson(const std::string& name,
 
    json::Array jsonArray;
    for (const std::string& val : contents)
-      jsonArray.push_back(aliasProjectMruEntry(val));
+      jsonArray.push_back(projectMruEntryForClient(val));
    return jsonArray;
 }
 
@@ -190,7 +195,8 @@ Error syncLegacyProjectMru()
 }
 
 // Convert the on-disk project_name_mru file, which another version of RStudio may
-// have written, to the form that the RPC handlers below store and look up.
+// have written, to its stored form. readList() does the same to what it reads, but
+// Workbench reads the file itself, without a session.
 Error normalizeProjectMru()
 {
    FilePath mruPath = listPath(kProjectNameMru);
@@ -204,7 +210,7 @@ Error normalizeProjectMru()
       return error;
 
    std::list<std::string> normalized =
-      detail::storedProjectMruEntries(entries, module_context::userHomePath());
+      detail::storedProjectMruEntries(entries, options().userScratchHomePath());
    if (normalized == entries)
       return Success();
 
@@ -325,11 +331,14 @@ Error listSetContents(const json::JsonRpcRequest& request,
          continue;
       }
 
-      list.push_back(val.getString());
+      if (name == kProjectNameMru)
+         list.push_back(projectMruEntryFromClient(val.getString()));
+      else
+         list.push_back(val.getString());
    }
 
    if (name == kProjectNameMru)
-      list = detail::storedProjectMruEntries(list, module_context::userHomePath());
+      list = detail::storedProjectMruEntries(list, options().userScratchHomePath());
 
    return writeCollectionToFile<std::list<std::string> >(listPath(name), list, stringifyString);
 }
@@ -352,7 +361,7 @@ Error listInsertItem(bool prepend,
    // non-aliased forms of the same path don't produce duplicate entries --
    // see rstudio/rstudio#17225
    if (name == kProjectNameMru)
-      value = storedProjectMruEntry(value);
+      value = projectMruEntryFromClient(value);
 
    // do the insert
    if (prepend)
@@ -394,7 +403,7 @@ Error listUpdateItemExtraData(const json::JsonRpcRequest& request,
 
    // match the stored spelling of the path (see storedProjectMruEntry)
    if (name == kProjectNameMru)
-      value = storedProjectMruEntry(value);
+      value = projectMruEntryFromClient(value);
 
    list->updateExtraData(value);
 
@@ -420,7 +429,7 @@ Error listRemoveItem(const json::JsonRpcRequest& request,
 
    // match the stored spelling of the path (see storedProjectMruEntry)
    if (name == kProjectNameMru)
-      value = storedProjectMruEntry(value);
+      value = projectMruEntryFromClient(value);
 
    // remove it
    list->remove(value);
@@ -492,6 +501,10 @@ std::string canonicalizeProjectMruEntry(const std::string& entry,
    if (parts.first.empty())
       return entry;
 
+   // without a home directory, there's no telling what an aliased path refers to
+   if (homePath.isEmpty() && FilePath::isAliasedPath(parts.first))
+      return entry;
+
    // Resolve aliased paths against the supplied home path; treat any
    // other input as already absolute (or relative-to-cwd, which the
    // MRU path should never be in practice).
@@ -507,24 +520,24 @@ std::string canonicalizeProjectMruEntry(const std::string& entry,
 }
 
 std::string storedProjectMruEntry(const std::string& entry,
-                                  const FilePath& homePath)
+                                  const FilePath& listHomePath)
 {
-   std::string canonical = canonicalizeProjectMruEntry(entry, homePath);
+   std::string canonical = canonicalizeProjectMruEntry(entry, listHomePath);
 #ifdef _WIN32
    return canonical;
 #else
-   return aliasProjectMruEntry(canonical, homePath);
+   return aliasProjectMruEntry(canonical, listHomePath);
 #endif
 }
 
 std::list<std::string> storedProjectMruEntries(const std::list<std::string>& entries,
-                                               const FilePath& homePath)
+                                               const FilePath& listHomePath)
 {
    std::list<std::string> stored;
    std::set<std::string> seenPaths;
    for (const std::string& entry : entries)
    {
-      std::string storedEntry = storedProjectMruEntry(entry, homePath);
+      std::string storedEntry = storedProjectMruEntry(entry, listHomePath);
       if (seenPaths.insert(splitProjectMruEntry(storedEntry).first).second)
          stored.push_back(storedEntry);
    }
@@ -537,9 +550,44 @@ std::string aliasProjectMruEntry(const std::string& entry,
    auto parts = splitProjectMruEntry(entry);
    if (parts.first.empty() || FilePath::isAliasedPath(parts.first))
       return entry;
+
+   // every path counts as being within an empty one, and would be aliased to "~/"
+   if (homePath.isEmpty())
+      return entry;
+
    std::string aliasedPath =
       FilePath::createAliasedPath(FilePath(parts.first), homePath);
    return joinProjectMruEntry(aliasedPath, parts.second);
+}
+
+std::string projectMruEntryFromClient(const std::string& entry,
+                                      const FilePath& sessionHomePath,
+                                      const FilePath& listHomePath)
+{
+   return storedProjectMruEntry(canonicalizeProjectMruEntry(entry, sessionHomePath),
+                                listHomePath);
+}
+
+std::string projectMruEntryForClient(const std::string& entry,
+                                     const FilePath& sessionHomePath,
+                                     const FilePath& listHomePath)
+{
+   return aliasProjectMruEntry(canonicalizeProjectMruEntry(entry, listHomePath),
+                               sessionHomePath);
+}
+
+boost::shared_ptr<MruList> projectMruList(const FilePath& file,
+                                          std::size_t maxSize,
+                                          const FilePath& listHomePath)
+{
+   return boost::make_shared<MruList>(
+      file,
+      maxSize,
+      kProjectNameSepChar,
+      [listHomePath](const std::list<std::string>& entries)
+      {
+         return storedProjectMruEntries(entries, listHomePath);
+      });
 }
 
 } // namespace detail
