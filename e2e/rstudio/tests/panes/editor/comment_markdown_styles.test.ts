@@ -213,6 +213,22 @@ test.describe('Markdown styles in R comments', () => {
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
   });
 
+  // The editor has a Find All of its own, which doesn't go through RStudio's
+  // command. Its shortcut is Ctrl+Alt+K on Windows and Linux; on macOS, the
+  // one it would have is Source a File's, so it is run by name here.
+  test('the commands are disabled by the editor\'s own Find All', async ({ rstudioPage: page }) => {
+    const initial = 'x <- 1 # same words\ny <- 2 # same words';
+    await editor.setValue(initial);
+    await expect.poll(() => editor.getValue()).toBe(initial);
+
+    await select(page, editor, 'same words');
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
+
+    await page.evaluate(() => (window as any).rstudio.documents.activeEditor().execCommand('findAll'));
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
+  });
+
   // The same selection is comment text to style in an R script, and not in a
   // Python one.
   test('the commands follow a change of the document\'s language', async ({ rstudioPage: page }) => {
