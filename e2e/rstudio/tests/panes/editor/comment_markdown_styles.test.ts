@@ -310,9 +310,11 @@ test.describe('Comment contrast in other themes', () => {
       await setPref(page, 'increase_comment_contrast', true);
     }
 
-    // The console draws its input in one colour, comments included.
-    await setConsoleInput(page, 'x <- 1 # note');
+    // The console draws its input in one colour, comments and their
+    // delimiters included.
+    await setConsoleInput(page, 'x <- 1 # a **bold** note');
     const consoleText = page.locator('.ace_editor.nocolor .ace_comment:not(.ace_md_hash)', { hasText: 'note' });
+    await expect(page.locator('.ace_editor.nocolor .ace_md_marker').first()).toHaveCSS('opacity', '1');
 
     await expect(async () => {
       const consoleColors = await pieceColors(consoleText);

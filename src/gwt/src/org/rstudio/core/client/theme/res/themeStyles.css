@@ -438,6 +438,12 @@ pre {
    opacity: 0.5;
 }
 
+/* An editor that draws everything in one colour (the console, with syntax
+   highlighting off) draws the delimiters in it too. */
+.ace_editor.nocolor .ace_md_marker {
+   opacity: 1;
+}
+
 /* Comments drawn with more contrast (the 'increase_comment_contrast'
    preference; AceThemes sets the class). Many themes draw comments too faint
    to read comfortably, so a comment colour darker than a set lightness on a
