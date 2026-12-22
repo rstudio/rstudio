@@ -54,12 +54,6 @@ const char * const kCommandPaletteMru = "command_palette_mru";
 // path to lists dir
 FilePath s_listsPath;
 
-// When normalizeProjectMru() rewrites the project_name_mru file at startup,
-// the file watcher would otherwise fire a kListChanged event carrying the
-// same contents the client already received via allListsAsJson(). This holds
-// the path whose next change event should be suppressed.
-FilePath s_suppressNextChange;
-
 // registered lists
 typedef std::map<std::string, std::size_t> Lists;
 Lists s_lists;
@@ -243,21 +237,7 @@ Error normalizeProjectMru()
 
    LOG_INFO_MESSAGE("Normalizing project MRU list");
 
-   // Suppress the kListChanged event that would otherwise fire from the
-   // monitor as a result of this rewrite; the contents we'd send are
-   // identical to what the client receives via allListsAsJson() on init.
-   s_suppressNextChange = mruPath;
-
-   error = writeCollectionToFile<std::list<std::string>>(mruPath, normalized, stringifyString);
-   if (error)
-   {
-      // clear the suppression flag so a subsequent legitimate change
-      // is not eaten
-      s_suppressNextChange = FilePath();
-      return error;
-   }
-
-   return Success();
+   return writeCollectionToFile<std::list<std::string>>(mruPath, normalized, stringifyString);
 }
 
 void onListsFileChanged(const core::system::FileChangeEvent& fileChange)
@@ -278,13 +258,6 @@ void onListsFileChanged(const core::system::FileChangeEvent& fileChange)
    // known only to another version of RStudio)
    if (listSize(name.c_str()) == 0)
       return;
-
-   // swallow the single change event triggered by normalizeProjectMru()
-   if (!s_suppressNextChange.isEmpty() && filePath == s_suppressNextChange)
-   {
-      s_suppressNextChange = FilePath();
-      return;
-   }
 
    // ignore changes to the legacy project_mru file; we write to it whenever project_name_mru is
    // written, but never read it; it's kept updated so user doesn't lose their Projects MRU if
