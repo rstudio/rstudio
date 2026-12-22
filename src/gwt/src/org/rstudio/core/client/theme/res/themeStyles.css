@@ -3645,11 +3645,13 @@ body .rstudio-themes-alternate {
 }
 }
 
-/* AnimationHelper requires background to be set at -10 */
+/* AnimationHelper keeps panes at z-index -10. Any z-index here makes the container a
+   stacking context, so they stay above its background. Don't use a negative one: that
+   puts the container, and so the whole IDE, behind the body's own background. */
 .rstudio-animating .rstudio-themes-default,
 .rstudio-animating .rstudio-themes-dark-grey,
 .rstudio-animating .rstudio-themes-alternate {
-   z-index: -10;
+   z-index: 0;
 }
 
 /* Rainbow parentheses colors */
