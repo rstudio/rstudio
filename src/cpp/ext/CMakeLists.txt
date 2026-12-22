@@ -465,9 +465,9 @@ dependency(RAPIDJSON
 dependency(RWS
    DEPNAME    "rws"
    COMMENT    "Fast, sharing-preserving serialization of R workspaces."
-   VERSION    "0.2.0"
+   VERSION    "0.3.0"
    REPOSITORY "https://github.com/kevinushey/rws"
-   REVISION   "3141a9db4431caefa5cffa8c6020d35e38e8a15f" # pragma: allowlist secret
+   REVISION   "82f6146552a9e10041bbc11b94cf52b30f840646" # pragma: allowlist secret
    LICENSE    "MIT AND BSD-3-Clause"
    LICENSE_PATH "LICENSE,inst/COPYRIGHTS"
    CUSTOM     TRUE

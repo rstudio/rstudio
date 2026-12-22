@@ -41,5 +41,5 @@
 - Node.js 24.24.0 (GitHub Copilot, Posit Assistant)
 - OpenSSL 3.5.10 (macOS and Windows)
 - rig 0.11.1
-- rws 0.2.0
+- rws 0.3.0
 
