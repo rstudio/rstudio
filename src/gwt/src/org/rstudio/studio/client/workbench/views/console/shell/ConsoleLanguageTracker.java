@@ -301,6 +301,11 @@ public class ConsoleLanguageTracker
       // RPC. an error or interrupt that cut the input short reads the same.
       language_ = event.getPrompt().getLanguage();
       confirmed_ = StringUtil.equals(language_, expected_);
+
+      // a session that was suspended resumes in R, with no event from the
+      // REPL it was in
+      if (!StringUtil.equals(language_, activeLanguage_))
+         setActiveLanguage(language_);
    }
 
    @Override

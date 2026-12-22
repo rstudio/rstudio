@@ -34,6 +34,7 @@ import org.rstudio.studio.client.workbench.commands.Commands;
 import org.rstudio.studio.client.workbench.model.Session;
 import org.rstudio.studio.client.workbench.model.SessionInfo;
 import org.rstudio.studio.client.workbench.prefs.views.PythonInterpreter;
+import org.rstudio.studio.client.workbench.views.console.events.ConsolePromptEvent;
 import org.rstudio.studio.client.workbench.views.console.events.ConsoleRestartRCompletedEvent;
 import org.rstudio.studio.client.workbench.views.console.shell.ConsoleLanguageTracker;
 
@@ -54,7 +55,8 @@ public class ConsoleInterpreterVersion
    extends ToolbarMenuButton
    implements ReticulateEvent.Handler,
               JuliaEvent.Handler,
-              ConsoleRestartRCompletedEvent.Handler
+              ConsoleRestartRCompletedEvent.Handler,
+              ConsolePromptEvent.Handler
 
 {
    // Lists the languages available now (Julia's preference can change), and
@@ -141,6 +143,7 @@ public class ConsoleInterpreterVersion
       handlers_.add(events_.addHandler(ReticulateEvent.TYPE, this));
       handlers_.add(events_.addHandler(JuliaEvent.TYPE, this));
       handlers_.add(events_.addHandler(ConsoleRestartRCompletedEvent.TYPE, this));
+      handlers_.add(events_.addHandler(ConsolePromptEvent.TYPE, this));
    }
 
    @Override
@@ -244,6 +247,23 @@ public class ConsoleInterpreterVersion
    public void onRestartRCompleted(ConsoleRestartRCompletedEvent event)
    {
       adaptToR();
+   }
+
+   // Prompts correct the header where no REPL event did, as when a session
+   // suspended in Python resumes in R.
+   @Override
+   public void onConsolePrompt(ConsolePromptEvent event)
+   {
+      String language = event.getPrompt().getLanguage();
+      if (StringUtil.equals(language, language_))
+         return;
+
+      if (StringUtil.equals(language, ConsoleLanguageTracker.LANGUAGE_PYTHON))
+         showPython("Python");
+      else if (StringUtil.equals(language, ConsoleLanguageTracker.LANGUAGE_JULIA))
+         showJulia("Julia");
+      else
+         adaptToR();
    }
 
    private void refreshRVersion()

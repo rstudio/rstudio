@@ -8,7 +8,7 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { executeCommand, isCommandChecked } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
-import { restartSessionWithSentinel } from '@utils/project';
+import { restartSessionWithSentinel, waitForSessionRestart } from '@utils/project';
 
 // Only one of the two headers shows at a time: the toolbar's when the Console
 // has other tabs beside it, the window frame's when it doesn't.
@@ -31,6 +31,16 @@ async function expectLanguage(page: Page, language: 'R' | 'Python', label: RegEx
   await expect
     .poll(() => isCommandChecked(page, 'consoleActivatePython'))
     .toBe(language === 'Python');
+}
+
+async function skipWithoutPython(page: Page): Promise<void> {
+  const consoleActions = new ConsolePaneActions(page);
+  const missing = await consoleActions.ensurePackages(['reticulate']);
+  test.skip(missing.length > 0, `Missing: ${missing.join(', ')}`);
+  const pyAvailable = await consoleActions.evalRLogical(
+    'reticulate::py_available(initialize = TRUE)',
+  );
+  test.skip(pyAvailable !== true, 'No Python interpreter available');
 }
 
 test.describe('Console language menu (#19846)', () => {
@@ -66,13 +76,7 @@ test.describe('Console language menu (#19846)', () => {
   });
 
   test('the header and menus follow the language', async ({ rstudioPage: page }) => {
-    const consoleActions = new ConsolePaneActions(page);
-    const missing = await consoleActions.ensurePackages(['reticulate']);
-    test.skip(missing.length > 0, `Missing: ${missing.join(', ')}`);
-    const pyAvailable = await consoleActions.evalRLogical(
-      'reticulate::py_available(initialize = TRUE)',
-    );
-    test.skip(pyAvailable !== true, 'No Python interpreter available');
+    await skipWithoutPython(page);
 
     try {
       await languageButton(page).focus();
@@ -104,5 +108,19 @@ test.describe('Console language menu (#19846)', () => {
       if (!(await isCommandChecked(page, 'consoleActivateR')))
         await executeCommand(page, 'consoleActivateR');
     }
+  });
+
+  // The resumed session is in R, and nothing but its prompt says so. Desktop
+  // has no suspend.
+  test('the language is R after a suspend in Python', { tag: '@server_only' }, async ({
+    rstudioPage: page,
+  }) => {
+    await skipWithoutPython(page);
+    await executeCommand(page, 'consoleActivatePython');
+    await expectLanguage(page, 'Python', /^Python \d/);
+
+    await executeCommand(page, 'suspendSession');
+    await waitForSessionRestart(page);
+    await expectLanguage(page, 'R', /^R \d/);
   });
 });
