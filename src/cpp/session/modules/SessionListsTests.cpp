@@ -212,40 +212,35 @@ std::vector<std::string> spellingsOf(const std::string& homeRelativePath, const 
    };
 }
 
-TEST(SessionListsTest, Stored_ServerAliasesPathsInsideHome)
+TEST(SessionListsTest, Stored_PathsInsideHomeHaveOneSpelling)
 {
    FilePath home = fakeHome();
+#ifdef _WIN32
+   const std::string expected = home.getAbsolutePath() + "/foo/foo.Rproj";
+#else
+   const std::string expected = "~/foo/foo.Rproj";
+#endif
    for (const std::string& path : spellingsOf("foo/foo.Rproj", home))
    {
-      EXPECT_EQ("~/foo/foo.Rproj", detail::storedProjectMruEntry(path, home, true));
-      EXPECT_EQ(withName("~/foo/foo.Rproj", "My Project"),
-                detail::storedProjectMruEntry(withName(path, "My Project"), home, true));
+      EXPECT_EQ(expected, detail::storedProjectMruEntry(path, home));
+      EXPECT_EQ(withName(expected, "My Project"),
+                detail::storedProjectMruEntry(withName(path, "My Project"), home));
    }
 }
 
-TEST(SessionListsTest, Stored_ServerEntryResolvesUnderAnotherHomePath)
+#ifndef _WIN32
+TEST(SessionListsTest, Stored_EntryResolvesUnderAnotherHomePath)
 {
    // the session and the host have the same home directory mounted at different paths
    FilePath sessionHome = fakeHome();
    FilePath hostHome = sessionHome.getParent().completeChildPath("other");
    std::string absolute = sessionHome.completeChildPath("foo/foo.Rproj").getAbsolutePath();
 
-   std::string stored = detail::storedProjectMruEntry(absolute, sessionHome, true);
+   std::string stored = detail::storedProjectMruEntry(absolute, sessionHome);
    EXPECT_EQ(hostHome.completeChildPath("foo/foo.Rproj").getAbsolutePath(),
              FilePath::resolveAliasedPath(stored, hostHome).getAbsolutePath());
 }
-
-TEST(SessionListsTest, Stored_DesktopKeepsPathsInsideHomeAbsolute)
-{
-   FilePath home = fakeHome();
-   std::string absolute = home.getAbsolutePath() + "/foo/foo.Rproj";
-   for (const std::string& path : spellingsOf("foo/foo.Rproj", home))
-   {
-      EXPECT_EQ(absolute, detail::storedProjectMruEntry(path, home, false));
-      EXPECT_EQ(withName(absolute, "My Project"),
-                detail::storedProjectMruEntry(withName(path, "My Project"), home, false));
-   }
-}
+#endif
 
 TEST(SessionListsTest, Stored_PathsOutsideHomeAreAbsolute)
 {
@@ -254,9 +249,7 @@ TEST(SessionListsTest, Stored_PathsOutsideHomeAreAbsolute)
 #else
    const std::string outside = "/opt/projects/foo/foo.Rproj";
 #endif
-   FilePath home = fakeHome();
-   EXPECT_EQ(outside, detail::storedProjectMruEntry(outside, home, true));
-   EXPECT_EQ(outside, detail::storedProjectMruEntry(outside, home, false));
+   EXPECT_EQ(outside, detail::storedProjectMruEntry(outside, fakeHome()));
 }
 
 } // anonymous namespace

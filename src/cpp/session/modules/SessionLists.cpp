@@ -28,7 +28,6 @@
 #include <core/collection/MruList.hpp>
 
 #include <session/SessionModuleContext.hpp>
-#include <session/SessionOptions.hpp>
 
 using namespace rstudio::core;
 using namespace boost::placeholders;
@@ -149,10 +148,7 @@ std::string removeCustomProjectName(const std::string& str)
 
 std::string storedProjectMruEntry(const std::string& entry)
 {
-   return detail::storedProjectMruEntry(
-      entry,
-      module_context::userHomePath(),
-      options().programMode() == kSessionProgramModeServer);
+   return detail::storedProjectMruEntry(entry, module_context::userHomePath());
 }
 
 std::string aliasProjectMruEntry(const std::string& entry)
@@ -193,11 +189,11 @@ Error syncLegacyProjectMru()
    return Success();
 }
 
-// Convert the entries of the on-disk project_name_mru file to the form this
-// session stores (see detail::storedProjectMruEntry), and drop the duplicates
-// that resulted from the same project being recorded under both aliased and
-// absolute representations (see rstudio/rstudio#17225). New additions are
-// stored in the same form by storedProjectMruEntry on the RPC path.
+// Convert the entries of the on-disk project_name_mru file to their stored form
+// (see detail::storedProjectMruEntry), and drop the duplicates that resulted
+// from the same project being recorded under both aliased and absolute
+// representations (see rstudio/rstudio#17225). New additions are stored in the
+// same form by storedProjectMruEntry on the RPC path.
 Error normalizeProjectMru()
 {
    FilePath mruPath = listPath(kProjectNameMru);
@@ -546,11 +542,14 @@ std::string canonicalizeProjectMruEntry(const std::string& entry,
 }
 
 std::string storedProjectMruEntry(const std::string& entry,
-                                  const FilePath& homePath,
-                                  bool serverMode)
+                                  const FilePath& homePath)
 {
    std::string canonical = canonicalizeProjectMruEntry(entry, homePath);
-   return serverMode ? aliasProjectMruEntry(canonical, homePath) : canonical;
+#ifdef _WIN32
+   return canonical;
+#else
+   return aliasProjectMruEntry(canonical, homePath);
+#endif
 }
 
 std::string aliasProjectMruEntry(const std::string& entry,

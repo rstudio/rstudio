@@ -58,18 +58,20 @@ std::string canonicalizeProjectMruEntry(const std::string& entry,
                                         const core::FilePath& homePath);
 
 // The form in which a project_name_mru entry is written to disk: canonical, so
-// that each project has a single spelling, and in server mode aliased (~/...)
-// when it is within the home directory.
+// that each project has a single spelling, and aliased (~/...) when it is within
+// the home directory, except on Windows.
 //
 // A server user's home directory can be mounted at another path on another
 // machine (e.g. /home/alice where Workbench builds the homepage, but
 // /home/sagemaker-user in the session). Only the aliased form can be resolved on
-// both, and it's also how a session records the project it has open. On the
-// desktop, ~ can instead refer to different directories from one session to the
-// next, so entries there have to be absolute (see rstudio/rstudio#17225).
+// both, and it's also how a session records the project it has open. On Windows,
+// ~ can instead refer to different directories from one session to the next, so
+// entries there have to be absolute (see rstudio/rstudio#17225).
+//
+// Don't make this depend on the program mode: desktop and server sessions can
+// share a list, and have to agree on the spelling of its entries.
 std::string storedProjectMruEntry(const std::string& entry,
-                                  const core::FilePath& homePath,
-                                  bool serverMode);
+                                  const core::FilePath& homePath);
 
 // Alias the path portion of a project_name_mru entry against the given
 // home path. Paths within the home directory are rewritten to ~ form;
