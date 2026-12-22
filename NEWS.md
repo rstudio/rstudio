@@ -33,6 +33,7 @@
 - ([#20073](https://github.com/rstudio/rstudio/issues/20073)): Fixed an issue where lines in a code chunk could lose their background highlight after moving lines down (Alt+Down), or after typing with cursors on several lines
 - ([#8160](https://github.com/rstudio/rstudio/issues/8160)): Output in the Render, Background Jobs, Build and Deploy panes now appears in the order the process wrote it. Previously, error output written just before regular output could appear after it, such as knitr's "processing file:" message showing up below the first lines of its progress bar
 - ([#20080](https://github.com/rstudio/rstudio/pull/20080)): Fixed an issue where recent projects could not be found when a user's home directory was at a different path on another machine using the same storage. In Posit Workbench, the homepage showed such projects as not found, and listed their sessions under "(no project)". Lists already affected are corrected the next time a session starts on the machine that saved them.
+- ([#19490](https://github.com/rstudio/rstudio/issues/19490)): On Windows, `rstudioapi::terminalSend()` with text ending in `\n` now runs the command in Command Prompt, PowerShell and custom terminals. Previously the command was inserted but not run
 
 ### Dependencies
 - Copilot Language Server 1.577.0
