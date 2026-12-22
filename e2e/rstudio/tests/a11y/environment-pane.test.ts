@@ -17,7 +17,10 @@ const DISPLAY_TYPE: Record<View, number> = { List: 0, Grid: 1 };
 const EMPTY_MESSAGE = '#rstudio_env_empty';
 const ZOOM_COMMAND = 'layoutZoomEnvironment';
 // UI state changes only schedule a passive save, 5 s out (ClientStateUpdater).
-const STATE_SAVE_TIMEOUT = 15_000;
+// The wait starts before the change and must outlast it: switchView's own
+// timeouts add up to 50 s. Otherwise the restore could run while a slow click
+// is still pending.
+const STATE_SAVE_TIMEOUT = 2 * TIMEOUTS.action + 2 * TIMEOUTS.consoleReady + 15_000;
 // Four scans, four waited-for saves, and filling and clearing the environment.
 const STATES_BUDGET = 180_000;
 
