@@ -20,6 +20,7 @@
 #include <set>
 #include <sstream>
 
+#include <boost/make_shared.hpp>
 #include <boost/utility.hpp>
 #include <boost/bind/bind.hpp>
 
@@ -28,6 +29,7 @@
 #include <core/collection/MruList.hpp>
 
 #include <session/SessionModuleContext.hpp>
+#include <session/SessionOptions.hpp>
 
 using namespace rstudio::core;
 using namespace boost::placeholders;
@@ -52,12 +54,6 @@ const char * const kCommandPaletteMru = "command_palette_mru";
 
 // path to lists dir
 FilePath s_listsPath;
-
-// When normalizeProjectMru() rewrites the project_name_mru file at startup,
-// the file watcher would otherwise fire a kListChanged event carrying the
-// same contents the client already received via allListsAsJson(). This holds
-// the path whose next change event should be suppressed.
-FilePath s_suppressNextChange;
 
 // registered lists
 typedef std::map<std::string, std::size_t> Lists;
@@ -94,8 +90,7 @@ Error readList(const std::string& name,
 
    // read the list from disk
    if (name == kProjectNameMru)
-      // project name list stores the optional project display name after separator character
-      pList->reset(new MruList(listPath(name), size, kProjectNameSepChar));
+      *pList = detail::projectMruList(listPath(name), size, options().userScratchHomePath());
    else
       pList->reset(new MruList(listPath(name), size));
    return (*pList)->initialize();
@@ -148,18 +143,22 @@ std::string removeCustomProjectName(const std::string& str)
       return str;
 }
 
-// File-local wrappers for the detail helpers. These pull the home path
-// from module_context so callers in this file don't need to thread it
-// through. The tested overloads in detail:: take an explicit homePath.
+// File-local wrappers for the detail helpers. These pull the home paths from
+// the session's options so callers in this file don't need to thread them
+// through. The tested functions in detail:: take explicit paths.
 
-std::string canonicalizeProjectMruEntry(const std::string& entry)
+std::string projectMruEntryFromClient(const std::string& entry)
 {
-   return detail::canonicalizeProjectMruEntry(entry, module_context::userHomePath());
+   return detail::projectMruEntryFromClient(entry,
+                                            module_context::userHomePath(),
+                                            options().userScratchHomePath());
 }
 
-std::string aliasProjectMruEntry(const std::string& entry)
+std::string projectMruEntryForClient(const std::string& entry)
 {
-   return detail::aliasProjectMruEntry(entry, module_context::userHomePath());
+   return detail::projectMruEntryForClient(entry,
+                                           module_context::userHomePath(),
+                                           options().userScratchHomePath());
 }
 
 // Serialize a named list's contents to JSON, aliasing project_name_mru paths
@@ -173,7 +172,7 @@ json::Array listContentsToJson(const std::string& name,
 
    json::Array jsonArray;
    for (const std::string& val : contents)
-      jsonArray.push_back(aliasProjectMruEntry(val));
+      jsonArray.push_back(projectMruEntryForClient(val));
    return jsonArray;
 }
 
@@ -195,13 +194,9 @@ Error syncLegacyProjectMru()
    return Success();
 }
 
-// One-time migration: convert any aliased paths in the on-disk
-// project_name_mru file to absolute form and drop the duplicates that
-// resulted from the same project being recorded under both aliased and
-// absolute representations (see rstudio/rstudio#17225). After this runs
-// the file is canonical: every entry is an absolute path, optionally
-// followed by a name suffix. New additions are kept canonical by
-// canonicalizeProjectMruEntry on the RPC path.
+// Convert the on-disk project_name_mru file, which another version of RStudio may
+// have written, to its stored form. readList() does the same to what it reads, but
+// Workbench reads the file itself, without a session.
 Error normalizeProjectMru()
 {
    FilePath mruPath = listPath(kProjectNameMru);
@@ -214,48 +209,14 @@ Error normalizeProjectMru()
    if (error)
       return error;
 
-   std::list<std::string> normalized;
-   std::set<std::string> seenPaths;
-   bool changed = false;
-   for (const std::string& entry : entries)
-   {
-      std::string canonical = canonicalizeProjectMruEntry(entry);
-      if (canonical != entry)
-         changed = true;
-
-      // Dedupe by the canonical path; canonicalizeProjectMruEntry has
-      // already resolved aliased forms and normalized separators, so a
-      // string match here collapses the duplicates that motivated this
-      // pass.
-      std::string path = detail::splitProjectMruEntry(canonical).first;
-      if (!seenPaths.insert(path).second)
-      {
-         changed = true;
-         continue;
-      }
-      normalized.push_back(canonical);
-   }
-
-   if (!changed)
+   std::list<std::string> normalized =
+      detail::storedProjectMruEntries(entries, options().userScratchHomePath());
+   if (normalized == entries)
       return Success();
 
-   LOG_INFO_MESSAGE("Normalizing project MRU list to canonical (absolute) paths");
+   LOG_INFO_MESSAGE("Normalizing project MRU list");
 
-   // Suppress the kListChanged event that would otherwise fire from the
-   // monitor as a result of this rewrite; the contents we'd send are
-   // identical to what the client receives via allListsAsJson() on init.
-   s_suppressNextChange = mruPath;
-
-   error = writeCollectionToFile<std::list<std::string>>(mruPath, normalized, stringifyString);
-   if (error)
-   {
-      // clear the suppression flag so a subsequent legitimate change
-      // is not eaten
-      s_suppressNextChange = FilePath();
-      return error;
-   }
-
-   return Success();
+   return writeCollectionToFile<std::list<std::string>>(mruPath, normalized, stringifyString);
 }
 
 void onListsFileChanged(const core::system::FileChangeEvent& fileChange)
@@ -276,13 +237,6 @@ void onListsFileChanged(const core::system::FileChangeEvent& fileChange)
    // known only to another version of RStudio)
    if (listSize(name.c_str()) == 0)
       return;
-
-   // swallow the single change event triggered by normalizeProjectMru()
-   if (!s_suppressNextChange.isEmpty() && filePath == s_suppressNextChange)
-   {
-      s_suppressNextChange = FilePath();
-      return;
-   }
 
    // ignore changes to the legacy project_mru file; we write to it whenever project_name_mru is
    // written, but never read it; it's kept updated so user doesn't lose their Projects MRU if
@@ -368,10 +322,7 @@ Error listSetContents(const json::JsonRpcRequest& request,
    if (error)
       return error;
 
-   bool isProjectMru = (name == kProjectNameMru);
-
    std::list<std::string> list;
-   std::set<std::string> seenPaths;
    for (const json::Value& val : jsonList)
    {
       if (!json::isType<std::string>(val))
@@ -380,20 +331,14 @@ Error listSetContents(const json::JsonRpcRequest& request,
          continue;
       }
 
-      std::string entry = val.getString();
-      if (isProjectMru)
-      {
-         // canonicalize, then drop any later entries that resolve to the
-         // same project path -- mirrors the dedup pass in normalizeProjectMru
-         // so callers can't reintroduce the duplicates from #17225 through
-         // this RPC path
-         entry = canonicalizeProjectMruEntry(entry);
-         std::string path = detail::splitProjectMruEntry(entry).first;
-         if (!seenPaths.insert(path).second)
-            continue;
-      }
-      list.push_back(entry);
+      if (name == kProjectNameMru)
+         list.push_back(projectMruEntryFromClient(val.getString()));
+      else
+         list.push_back(val.getString());
    }
+
+   if (name == kProjectNameMru)
+      list = detail::storedProjectMruEntries(list, options().userScratchHomePath());
 
    return writeCollectionToFile<std::list<std::string> >(listPath(name), list, stringifyString);
 }
@@ -412,11 +357,11 @@ Error listInsertItem(bool prepend,
    if (error)
       return error;
 
-   // project paths are stored canonically (absolute, separator-normalized)
-   // so that aliased and non-aliased forms of the same path don't produce
-   // duplicate entries -- see rstudio/rstudio#17225
+   // each project path has a single stored spelling, so that aliased and
+   // non-aliased forms of the same path don't produce duplicate entries --
+   // see rstudio/rstudio#17225
    if (name == kProjectNameMru)
-      value = canonicalizeProjectMruEntry(value);
+      value = projectMruEntryFromClient(value);
 
    // do the insert
    if (prepend)
@@ -456,9 +401,9 @@ Error listUpdateItemExtraData(const json::JsonRpcRequest& request,
    if (error)
       return error;
 
-   // project paths are stored canonically (see canonicalizeProjectMruEntry)
+   // match the stored spelling of the path (see storedProjectMruEntry)
    if (name == kProjectNameMru)
-      value = canonicalizeProjectMruEntry(value);
+      value = projectMruEntryFromClient(value);
 
    list->updateExtraData(value);
 
@@ -482,9 +427,9 @@ Error listRemoveItem(const json::JsonRpcRequest& request,
    if (error)
       return error;
 
-   // project paths are stored canonically (see canonicalizeProjectMruEntry)
+   // match the stored spelling of the path (see storedProjectMruEntry)
    if (name == kProjectNameMru)
-      value = canonicalizeProjectMruEntry(value);
+      value = projectMruEntryFromClient(value);
 
    // remove it
    list->remove(value);
@@ -556,6 +501,10 @@ std::string canonicalizeProjectMruEntry(const std::string& entry,
    if (parts.first.empty())
       return entry;
 
+   // without a home directory, there's no telling what an aliased path refers to
+   if (homePath.isEmpty() && FilePath::isAliasedPath(parts.first))
+      return entry;
+
    // Resolve aliased paths against the supplied home path; treat any
    // other input as already absolute (or relative-to-cwd, which the
    // MRU path should never be in practice).
@@ -570,15 +519,75 @@ std::string canonicalizeProjectMruEntry(const std::string& entry,
    return joinProjectMruEntry(canonical, parts.second);
 }
 
+std::string storedProjectMruEntry(const std::string& entry,
+                                  const FilePath& listHomePath)
+{
+   std::string canonical = canonicalizeProjectMruEntry(entry, listHomePath);
+#ifdef _WIN32
+   return canonical;
+#else
+   return aliasProjectMruEntry(canonical, listHomePath);
+#endif
+}
+
+std::list<std::string> storedProjectMruEntries(const std::list<std::string>& entries,
+                                               const FilePath& listHomePath)
+{
+   std::list<std::string> stored;
+   std::set<std::string> seenPaths;
+   for (const std::string& entry : entries)
+   {
+      std::string storedEntry = storedProjectMruEntry(entry, listHomePath);
+      if (seenPaths.insert(splitProjectMruEntry(storedEntry).first).second)
+         stored.push_back(storedEntry);
+   }
+   return stored;
+}
+
 std::string aliasProjectMruEntry(const std::string& entry,
                                  const FilePath& homePath)
 {
    auto parts = splitProjectMruEntry(entry);
    if (parts.first.empty() || FilePath::isAliasedPath(parts.first))
       return entry;
+
+   // every path counts as being within an empty one, and would be aliased to "~/"
+   if (homePath.isEmpty())
+      return entry;
+
    std::string aliasedPath =
       FilePath::createAliasedPath(FilePath(parts.first), homePath);
    return joinProjectMruEntry(aliasedPath, parts.second);
+}
+
+std::string projectMruEntryFromClient(const std::string& entry,
+                                      const FilePath& sessionHomePath,
+                                      const FilePath& listHomePath)
+{
+   return storedProjectMruEntry(canonicalizeProjectMruEntry(entry, sessionHomePath),
+                                listHomePath);
+}
+
+std::string projectMruEntryForClient(const std::string& entry,
+                                     const FilePath& sessionHomePath,
+                                     const FilePath& listHomePath)
+{
+   return aliasProjectMruEntry(canonicalizeProjectMruEntry(entry, listHomePath),
+                               sessionHomePath);
+}
+
+boost::shared_ptr<MruList> projectMruList(const FilePath& file,
+                                          std::size_t maxSize,
+                                          const FilePath& listHomePath)
+{
+   return boost::make_shared<MruList>(
+      file,
+      maxSize,
+      kProjectNameSepChar,
+      [listHomePath](const std::list<std::string>& entries)
+      {
+         return storedProjectMruEntries(entries, listHomePath);
+      });
 }
 
 } // namespace detail
