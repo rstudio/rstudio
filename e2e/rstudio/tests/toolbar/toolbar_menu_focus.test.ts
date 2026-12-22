@@ -7,10 +7,12 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 import type { Page } from '@playwright/test';
 
 import { CANCEL_BTN } from '@pages/modals.page';
+import { executeCommand } from '@utils/commands';
 import { expectHoldsFor } from '@utils/expect-holds';
 
 const NEW_FILE_BUTTON = '#rstudio_new_file_menubutton';
 const PANE_LAYOUT_BUTTON = '#rstudio_panelayout_menubutton';
+const ENVIRONMENT_BUTTON = '#rstudio_mb_environment_list';
 const HELP_TAB = '#rstudio_workbench_tab_help';
 const HELP_TITLE_BUTTON = '#rstudio_workbench_panel_help [aria-haspopup="true"]';
 // A plain text box clear of both menus, so a click on it always lands and takes focus.
@@ -128,6 +130,39 @@ test.describe('Toolbar menu button focus (#19634)', () => {
   }) => {
     await openMenuFromKeyboard(page, PANE_LAYOUT_BUTTON);
     await clickAwayLeavesButtonUnfocused(page, PANE_LAYOUT_BUTTON);
+  });
+
+  // The environment menu loads its items first. Down pressed again meanwhile is
+  // meant to move into the menu, not to close it.
+  test('Down Arrow pressed twice while a menu loads leaves it open', async ({
+    rstudioPage: page,
+  }) => {
+    await executeCommand(page, 'activateEnvironment');
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let requests = 0;
+    await page.route('**/rpc/get_environment_names*', async (route) => {
+      requests++;
+      await held;
+      await route.continue();
+    });
+    try {
+      const button = page.locator(ENVIRONMENT_BUTTON);
+      await button.focus();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => requests).toBe(2);
+      release();
+
+      const item = page.getByRole('menuitemradio', { name: 'Global Environment', exact: true });
+      await expect(item).toBeVisible();
+      await expectHoldsFor(RESTORE_WINDOW_MS, async () => {
+        await expect(item).toBeVisible();
+      });
+    } finally {
+      release();
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    }
   });
 
   test.describe('Help pane topic title', () => {

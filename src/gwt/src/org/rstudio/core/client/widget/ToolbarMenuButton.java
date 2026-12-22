@@ -133,14 +133,16 @@ public class ToolbarMenuButton extends ToolbarButton
          if (ToolbarPopupMenu.focusLostOnClose(popupPanelCloseEvent))
             setFocus(true);
       });
-      // Down Arrow opens the menu too (APG menu button)
+      // Down Arrow opens the menu too (APG menu button). Like Enter, it also
+      // clicks the button, which is when some fill their menu.
       addKeyDownHandler(event ->
       {
          if (event.isDownArrow() && !event.isAnyModifierKeyDown() && !menuShowing_)
          {
             event.preventDefault();
             event.stopPropagation();
-            menuClick();
+            openMenu(true);
+            click();
          }
       });
       addKeyPressHandler(event ->
@@ -157,11 +159,23 @@ public class ToolbarMenuButton extends ToolbarButton
 
    private void menuClick()
    {
+      openMenu(false);
+   }
+
+   // Opens the menu. If it is showing by the time its items are ready, closes
+   // it instead, unless keepOpen: Down Arrow may be pressed again while a menu
+   // is still loading, to move into it.
+   private void openMenu(boolean keepOpen)
+   {
       // Some menus are rebuilt on every invocation. Ask the menu for
       // the most up-to-date version before proceeding.
       menu_.getDynamicPopupMenu(menu ->
       {
-         if (menuShowing_)
+         if (menuShowing_ && keepOpen)
+         {
+            return;
+         }
+         else if (menuShowing_)
          {
             removeStyleName(styles_.toolbarButtonPushed());
             menu.hide();
