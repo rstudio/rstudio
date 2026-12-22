@@ -527,11 +527,18 @@
 
   // R code in a C++ file is inside a block comment, which '*/' would end:
   // a new span before a '/' is written with underscores, and a span isn't
-  // extended to end there
+  // extended to end there (the selection gets a span of its own)
   checkToggle("bold", "# [path]/to/file", "# __[path]__/to/file");
   checkToggle("italic", "# [path]/to/file", "# _[path]_/to/file");
   checkToggle("bold", "# __[path]__/to/file", "# [path]/to/file");
-  checkToggle("bold", "# **foo** [bar]/baz", "# **foo** [bar]/baz");
+  checkToggle("bold", "# **foo** [bar]/baz", "# **foo** __[bar]__/baz");
+  checkToggle("bold", "# **foo[/bar]**/", "# **foo[/bar]**/");
+
+  // a span of the same style next to the selection is joined with it, unless
+  // a delimiter of the other style is in between
+  checkToggle("bold", "# **one** [two] three", "# **one [two]** three");
+  checkToggle("bold", "# **one** _[two] three_", "# **one** _**[two]** three_");
+  checkToggle("italic", "# __one [two]__ *three*", "# __one *[two]*__ *three*");
 
   // --- Markdown in comments: toggling a style on the editor's selection ---
 
@@ -555,10 +562,6 @@
     var start = doc.indexToPosition(text.indexOf("["));
     var end = doc.indexToPosition(text.indexOf("]") - 1);
     editor.selection.setSelectionRange(Range.fromPoints(start, end));
-
-    // a row's tokens depend on the state the rows above it end in
-    for (var row = 0; row < start.row; row++)
-      session.getTokens(row);
 
     var able = CommentHighlight.canToggleSelection(editor);
     var result = CommentHighlight.toggleSelection(editor, name);
@@ -686,6 +689,16 @@
     ['# [Section] ----']
   );
 
+  // nothing has asked for the rows above the selection's tokens yet: on its
+  // own, the second row here reads as a comment
+  checkToggleSelection(
+    "selection: text in a string that looks like a comment",
+    "bold",
+    ['x <- "', '# some [bold] text', '"'],
+    false,
+    ['x <- "', '# some [bold] text', '"']
+  );
+
   // one undo takes back the whole change
   var UndoManager = require("ace/undomanager").UndoManager;
   var undoSession = new EditSession('# **foo bar baz**', mode);
@@ -702,6 +715,25 @@
   check(
     "selection: undone in one step",
     editor.getValue() === '# **foo bar baz**',
+    "got " + JSON.stringify(editor.getValue())
+  );
+
+  // A preview shown within a row (a next edit suggestion) is one of the row's
+  // tokens, as RStudio's sessions return them, but takes up no columns in the
+  // document.
+  var previewSession = new EditSession('x <- 1 # scatter', mode);
+  previewSession.getTokens = function(row) {
+    var tokens = EditSession.prototype.getTokens.call(this, row).slice();
+    tokens.splice(tokens.length - 1, 0, { type: "ghost", value: "abc", synthetic: true });
+    return tokens;
+  };
+
+  editor.setSession(previewSession);
+  editor.selection.setSelectionRange(new Range(0, 10, 0, 13));
+  CommentHighlight.toggleSelection(editor, "bold");
+  check(
+    "selection: a preview before the comment doesn't move it",
+    editor.getValue() === 'x <- 1 # **scatter**',
     "got " + JSON.stringify(editor.getValue())
   );
 

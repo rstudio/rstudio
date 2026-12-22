@@ -213,6 +213,27 @@ test.describe('Markdown styles in R comments', () => {
     await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
   });
 
+  // The same selection is comment text to style in an R script, and not in a
+  // Python one.
+  test('the commands follow a change of the document\'s language', async ({ rstudioPage: page }) => {
+    const footer = new SourcePaneActions(page, new ConsolePaneActions(page)).sourcePane.footerTable;
+
+    await select(page, editor, 'trailing words');
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
+
+    await footer.getByText('R Script', { exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Python', exact: true }).click();
+    await expect(footer.getByText('Python', { exact: true })).toBeVisible();
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(false);
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(false);
+
+    await footer.getByText('Python', { exact: true }).click();
+    await page.getByRole('menuitem', { name: 'R Script', exact: true }).click();
+    await expect(footer.getByText('R Script', { exact: true })).toBeVisible();
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentBold')).toBe(true);
+    await expect.poll(() => isCommandEnabled(page, 'toggleCommentItalic')).toBe(true);
+  });
+
   // The ')' after the bold text is comment text, not the ')' that closes the
   // call.
   test('reformatting code reads a bracket in a styled comment as comment text', async ({ rstudioPage: page }) => {
@@ -249,8 +270,9 @@ test.describe('Markdown styles in R comments', () => {
 
 // Monokai is dark, draws comments faintly, and draws the console's input (with
 // syntax highlighting off) in a colour darker than the lightness comments are
-// lifted to.
-test.describe('Comment contrast in a dark theme', () => {
+// lifted to. Katzenmilch is light, and its comments are faint by being partly
+// transparent, not by their lightness.
+test.describe('Comment contrast in other themes', () => {
   const sandbox = useSuiteSandbox();
   let originalTheme: string;
 
@@ -267,7 +289,7 @@ test.describe('Comment contrast in a dark theme', () => {
     await closeAndDeleteSandboxFiles(page, sandbox.dir, [FILE]);
   });
 
-  test('comment text is lifted, and only comment text', async ({ rstudioPage: page }) => {
+  test('a dark theme\'s comment text is lifted, and only comment text', async ({ rstudioPage: page }) => {
     await executeInConsole(page, '.rs.api.applyTheme("Monokai")', { wait: true });
     await expectThemeStylesheet(page, 'monokai');
     await setPref(page, 'show_invisibles', true);
@@ -299,6 +321,21 @@ test.describe('Comment contrast in a dark theme', () => {
     await expect(async () => {
       const consoleColors = await pieceColors(consoleText);
       expect(consoleColors.fill).toEqual(consoleColors.color);
+    }).toPass(THEME_POLL);
+  });
+
+  test('a partly transparent comment colour is drawn opaque', async ({ rstudioPage: page }) => {
+    await executeInConsole(page, '.rs.api.applyTheme("Katzenmilch")', { wait: true });
+    await expectThemeStylesheet(page, 'katzenmilch');
+    await writeAndOpenFile(page, sandbox.dir, FILE, CONTENT);
+
+    const line = page.locator('.ace_editor .ace_line', { hasText: 'plain' });
+    const text = line.locator('.ace_comment:not(.ace_md_hash)', { hasText: 'plain' });
+
+    await expect(async () => {
+      const drawn = await pieceColors(text);
+      expect(contrast(drawn.color, drawn.background)).toBeLessThan(4.5);
+      expect(contrast(drawn.fill, drawn.background)).toBeGreaterThanOrEqual(4.5);
     }).toPass(THEME_POLL);
   });
 });

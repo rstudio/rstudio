@@ -267,6 +267,16 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
     return { spans: spans, styles: styles, markers: markers };
   }
 
+  // For each '/' in a piece of text, whether it ends a block comment ('*/').
+  function blockEnds(text)
+  {
+    var result = [];
+    for (var i = text.indexOf("/"); i !== -1; i = text.indexOf("/", i + 1))
+      result.push(text[i - 1] === "*");
+
+    return result;
+  }
+
   // The characters a reader sees as text (not delimiters, not whitespace),
   // each with its style: what an edit of the delimiters must leave as it
   // intends, and nothing else.
@@ -295,6 +305,21 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
   function toggle(comment, start, end, name)
   {
     var flag = flagNamed(name);
+
+    // a span of this style next to the selection is across a delimiter of the
+    // other style when it can't be joined, as with 'two' in '**one** _two
+    // three_'; the selection then gets a span of its own
+    var result = toggleSpans(comment, start, end, flag, true);
+    if (result != null && result.text === comment)
+      result = toggleSpans(comment, start, end, flag, false);
+
+    return result;
+  }
+
+  // 'join' is whether a new span takes in the spans of its style that are
+  // next to the selection (see below).
+  function toggleSpans(comment, start, end, flag, join)
+  {
     var parsed = parse(comment);
     var markers = parsed.markers;
 
@@ -359,7 +384,7 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
     var low = start;
     var high = end;
 
-    if (!styled)
+    if (!styled && join)
     {
       while (low > prefix && (isSpace(comment[low - 1]) || markers[low - 1] !== 0))
         low--;
@@ -485,9 +510,14 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
     text += comment.substring(offset);
 
     // R code in a C++ file sits in a block comment ('/*** R'), which a new
-    // '*/' would end
-    if (text.split("*/").length > comment.split("*/").length)
-      return unchanged;
+    // '*/' would end. The edits leave each '/' where it is among the others.
+    var endsBefore = blockEnds(comment);
+    var endsAfter = blockEnds(text);
+    for (i = 0; i < endsAfter.length; i++)
+    {
+      if (endsAfter[i] && !endsBefore[i])
+        return unchanged;
+    }
 
     var actual = visible(text, parse(text));
     if (actual.length !== expected.length)
@@ -517,6 +547,12 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
   // them starts at the comment's '#'.
   function commentColumn(session, row)
   {
+    // a row's tokens depend on the state the row above ends in, which the
+    // background tokenizer may not have got to yet
+    var tokenizer = session.bgTokenizer;
+    for (var above = tokenizer.currentLine; above < row; above++)
+      tokenizer.$tokenizeRow(above);
+
     var tokens = session.getTokens(row);
     var column = 0;
 
@@ -525,7 +561,10 @@ define("mode/comment_highlight", ["require", "exports", "module"], function(requ
       if (tokens[i].markdown)
         return column;
 
-      column += tokens[i].value.length;
+      // a preview shown within the row (a next edit suggestion) is among
+      // its tokens, but is not text in the document
+      if (!tokens[i].synthetic)
+        column += tokens[i].value.length;
     }
 
     return -1;

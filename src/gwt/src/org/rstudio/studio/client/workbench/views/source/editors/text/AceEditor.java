@@ -1373,6 +1373,10 @@ public class AceEditor implements DocDisplay
       applyTabSizes();
 
       handlers_.fireEvent(new EditorModeChangedEvent(getModeId()));
+
+      // whether the selection is one to style depends on the mode
+      if (this == s_lastFocusedEditor)
+         syncCommentStyleCommands();
    }
 
    @Override
