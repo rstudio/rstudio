@@ -720,6 +720,10 @@ if(UNIX)
            DESTINATION ${RSTUDIO_INSTALL_BIN})
 endif()
 
+# loaded at run time by rsession, and by the R processes of its script jobs
+add_subdirectory(rws)
+add_dependencies(rsession rstudio-rws)
+
 # install binary
 install(TARGETS rsession DESTINATION "${RSTUDIO_INSTALL_BIN}")
 if(WIN32)
