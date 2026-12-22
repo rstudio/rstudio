@@ -132,10 +132,16 @@ test.describe('Toolbar menu button focus (#19634)', () => {
     await clickAwayLeavesButtonUnfocused(page, PANE_LAYOUT_BUTTON);
   });
 
-  // The environment menu loads its items first. Down pressed meanwhile is
-  // meant to move into the menu, not to close it.
-  for (const key of ['ArrowDown', 'Enter']) {
-    test(`Down Arrow after ${key} while a menu loads leaves it open`, async ({
+  // The environment menu loads its items first. A key pressed meanwhile must
+  // not close it as soon as it opens.
+  for (const [first, second] of [
+    ['ArrowDown', 'ArrowDown'],
+    ['Enter', 'ArrowDown'],
+    ['ArrowDown', 'Enter'],
+    ['ArrowDown', 'Space'],
+    ['Space', 'Space'],
+  ]) {
+    test(`${first} then ${second} while a menu loads leaves it open`, async ({
       rstudioPage: page,
     }) => {
       await executeCommand(page, 'activateEnvironment');
@@ -150,8 +156,8 @@ test.describe('Toolbar menu button focus (#19634)', () => {
       try {
         const button = page.locator(ENVIRONMENT_BUTTON);
         await button.focus();
-        await page.keyboard.press(key);
-        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press(first);
+        await page.keyboard.press(second);
         await expect.poll(() => requests).toBeGreaterThan(0);
         release();
 

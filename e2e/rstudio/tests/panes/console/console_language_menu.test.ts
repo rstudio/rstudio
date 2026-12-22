@@ -33,6 +33,14 @@ async function expectLanguage(page: Page, language: 'R' | 'Python', label: RegEx
     .toBe(language === 'Python');
 }
 
+async function reloadAndWait(page: Page): Promise<void> {
+  await page.reload();
+  await page.waitForFunction(() => window.rstudio?.ready === true, null, {
+    timeout: TIMEOUTS.sessionRestart,
+    polling: 50,
+  });
+}
+
 async function skipWithoutPython(page: Page): Promise<void> {
   const consoleActions = new ConsolePaneActions(page);
   const missing = await consoleActions.ensurePackages(['reticulate']);
@@ -58,6 +66,20 @@ test.describe('Console language menu (#19846)', () => {
       await expect(button).toBeFocused();
     });
   }
+
+  // Assistive technology may activate a button with nothing but a click.
+  test('a click without a mouse opens the menu', async ({ rstudioPage: page }) => {
+    const button = languageButton(page);
+    await button.evaluate((el: HTMLElement) => el.click());
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await expect(radio(page, 'R')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(radio(page, 'R')).toBeHidden();
+
+    await button.click();
+    await expect(radio(page, 'R')).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
 
   // Desktop's main menu is native, out of Playwright's reach.
   test('the Session menu lists the console languages', { tag: '@server_only' }, async ({
@@ -94,11 +116,7 @@ test.describe('Console language menu (#19846)', () => {
       await page.keyboard.press('Escape');
 
       // The REPL outlives a reload, which used to put "R" back in the header.
-      await page.reload();
-      await page.waitForFunction(() => window.rstudio?.ready === true, null, {
-        timeout: TIMEOUTS.sessionRestart,
-        polling: 50,
-      });
+      await reloadAndWait(page);
       await expectLanguage(page, 'Python', /^Python/);
 
       // A restart ends it, which the header used without tabs used to miss.
@@ -119,8 +137,14 @@ test.describe('Console language menu (#19846)', () => {
     await executeCommand(page, 'consoleActivatePython');
     await expectLanguage(page, 'Python', /^Python \d/);
 
-    await executeCommand(page, 'suspendSession');
-    await waitForSessionRestart(page);
-    await expectLanguage(page, 'R', /^R \d/);
+    try {
+      await executeCommand(page, 'suspendSession');
+      await waitForSessionRestart(page);
+      await expectLanguage(page, 'R', /^R \d/);
+    } finally {
+      // The Environment pane still shows Python's environment, which later
+      // specs in this worker would inherit.
+      await reloadAndWait(page);
+    }
   });
 });
