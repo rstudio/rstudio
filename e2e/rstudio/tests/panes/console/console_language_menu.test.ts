@@ -1,6 +1,6 @@
 // The Console's language switcher (#19846): the button in the Console's header
-// opens a menu from the keyboard, and the button and that menu agree on the
-// current language.
+// opens a menu from the keyboard, and the button, that menu and the Session
+// menu's Console Language submenu agree on the current language.
 
 import type { Page } from '@playwright/test';
 
@@ -48,6 +48,18 @@ test.describe('Console language menu (#19846)', () => {
       await expect(button).toBeFocused();
     });
   }
+
+  test('the Session menu lists the console languages', async ({ rstudioPage: page }) => {
+    await page.getByRole('menuitem', { name: 'Session', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Console Language' }).hover();
+    await expect(radio(page, 'R')).toHaveAttribute('aria-checked', 'true');
+    await expect(radio(page, 'Python')).toHaveAttribute('aria-checked', 'false');
+
+    // Choosing the current language leaves it checked and goes to the Console.
+    await radio(page, 'R').click();
+    await expect(page.locator('#rstudio_console_input .ace_text-input')).toBeFocused();
+    expect(await isCommandChecked(page, 'consoleActivateR')).toBe(true);
+  });
 
   test('the header and menus follow the language', async ({ rstudioPage: page }) => {
     const consoleActions = new ConsolePaneActions(page);

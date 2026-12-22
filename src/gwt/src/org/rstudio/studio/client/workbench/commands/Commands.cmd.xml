@@ -427,6 +427,12 @@ See `/src/gwt/tools/i18n-helpers/README.md`.
             <cmd refid="setWorkingDir"/>
          </menu>
          <separator/>
+         <menu label="Console _Language">
+            <cmd refid="consoleActivateR"/>
+            <cmd refid="consoleActivatePython"/>
+            <cmd refid="consoleActivateJulia"/>
+         </menu>
+         <separator/>
          <cmd refid="loadWorkspace"/>
          <cmd refid="saveWorkspace"/>
          <separator/>
