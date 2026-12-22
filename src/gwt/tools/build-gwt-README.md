@@ -6,10 +6,17 @@ downloads a tarball from the `rstudio-buildtools` S3 bucket into
 `dependencies/common/gwtproject`, and `src/gwt/build.xml` uses the SDK in
 `gwtproject/gwt/gwt-rstudio`.
 
-The build checks that the installed SDK is the build named by `GWT_VERSION` in `install-gwt`,
-and stops with a message when it is not: rerun the install script after pulling a change to
-`GWT_VERSION`. The check is skipped when `gwt.sdk` is set on the command line (see "Testing
-with RStudio" below).
+The build checks that the installed SDK is the build named by `GWT_VERSION` in `install-gwt`.
+When it is not, for example after pulling a change to `GWT_VERSION`, the build runs
+`install-gwt` first. It only replaces the SDK of the checkout being built, and not on Windows;
+otherwise it stops with a message that says what to run. A worktree using the main checkout's
+SDK can't replace it, since other worktrees may expect the build that is there, but it can
+install one of its own. The check is skipped when `gwt.sdk` is set on the command line (see
+"Testing with RStudio" below).
+
+When the SDK's build name, or the path in `gwt.sdk`, is not the one the Java sources were last
+compiled against, the build recompiles all of them. It can't tell when an SDK is rebuilt at the
+same path; delete `src/gwt/bin` for that.
 
 ## Branches
 
