@@ -147,6 +147,13 @@ include_directories(
    ${TESTS_INCLUDE_DIR}
 )
 
+# overlay sources: CMakeOverlaySources.txt, if present, may append to
+# SERVER_SOURCE_FILES and set SERVER_OVERLAY_TEST_FILES. Unlike CMakeOverlay.txt
+# below, it is included before the targets are defined, so it can add sources.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlaySources.txt")
+   include(CMakeOverlaySources.txt)
+endif()
+
 # define executable
 add_stripped_executable(rserver ServerMain.cpp ${SERVER_SOURCE_FILES} ${SERVER_HEADER_FILES})
 
@@ -299,6 +306,8 @@ if (RSTUDIO_UNIT_TESTS_ENABLED)
      ServerSessionManagerTests.cpp
      session/ServerSessionProxyTests.cpp
      ServerSetupDbTests.cpp)
+
+  list(APPEND SERVER_TEST_FILES ${SERVER_OVERLAY_TEST_FILES})
 
   list(APPEND SERVER_SOURCE_FILES ${SERVER_TEST_FILES})
 

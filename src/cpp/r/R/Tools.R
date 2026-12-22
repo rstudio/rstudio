@@ -457,18 +457,286 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
    package_version(v)
 })
 
-# save an environment to a file
-.rs.addFunction("saveEnvironment", function(env, filename)
+#' Load the rws Module
+#'
+#' RStudio saves suspended workspaces, job environments and other R objects
+#' that it reads back itself with rws (<https://github.com/kevinushey/rws>),
+#' which writes an object once however many others share it and restores it
+#' still shared. The files are RStudio's own, and are not read by R's `load()`
+#' or `readRDS()`.
+#'
+#' The routines are in a module installed beside rsession, which loads it when
+#' it starts. A script job runs in an R process of its own, which loads the
+#' same module. Users do not need the rws R package.
+#'
+#' @param path The path to the module.
+.rs.addFunction("rws.load", function(path)
 {
-   # suppress warnings emitted here, as they are not actionable
-   # by the user (and seem to be harmless)
-   suppressWarnings(
-      save(list = ls(envir = env, all.names = TRUE),
-           file = filename,
-           envir = env)
+   dyn.load(path)
+
+   # leave no module loaded that can't be used: see .rs.rws.loaded()
+   tryCatch(
+      .Call("rs_init_rws", PACKAGE = "rstudio-rws"),
+      error = function(e)
+      {
+         dyn.unload(path)
+         stop(e)
+      }
    )
 
+   invisible(path)
+})
+
+#' Is the rws Module Loaded?
+#'
+#' It is not if it is missing, or under a version of R that rws does not
+#' support.
+.rs.addFunction("rws.loaded", function()
+{
+   is.loaded("rs_save_rws", PACKAGE = "rstudio-rws")
+})
+
+#' Is rws Enabled?
+#'
+#' Set the `rstudio.rws.enabled` option to `FALSE` to write files with `save()`
+#' and `saveRDS()` instead, for instance while sessions that an older version
+#' of RStudio will resume are still being suspended. Whatever is in use when a
+#' file is written, either format can be read back.
+#'
+#' @return `TRUE` if files are written with rws.
+.rs.addFunction("rws.enabled", function()
+{
+   !identical(getOption("rstudio.rws.enabled"), FALSE) && .rs.rws.loaded()
+})
+
+#' Is a File Written by rws?
+#'
+#' @param filename The path to a file that exists.
+#' @return `TRUE` if the file starts with the signature of the rws format.
+.rs.addFunction("rws.isRwsFile", function(filename)
+{
+   signature <- as.raw(c(0x89, 0x52, 0x57, 0x53, 0x0d, 0x0a, 0x1a, 0x0a))
+   identical(readBin(filename, what = "raw", n = length(signature)), signature)
+})
+
+#' How Should rws Compress?
+#'
+#' Set the `rstudio.rws.compress` option to choose the mode: `"none"`,
+#' `"fast"`, `"balanced"` or `"compact"`, in order of the time spent to make a
+#' file smaller. It applies to everything written with rws, including what is
+#' otherwise not compressed, such as the workspace of a session that restarts.
+#'
+#' Without it, rws compresses where `save()` or `save.image()` would have, so
+#' that the options which already control that (set in ServerOptions.R, by
+#' `.rs.disableSaveCompression()`, or by an administrator) keep their meaning.
+#'
+#' @param defaults The option holding the defaults of the function that rws
+#'   stands in for: `"save.defaults"` or `"save.image.defaults"`.
+#' @return The name of the mode.
+.rs.addFunction("rws.compress", function(defaults = "save.defaults")
+{
+   modes <- c("none", "fast", "balanced", "compact")
+
+   mode <- getOption("rstudio.rws.compress")
+   if (is.character(mode) && length(mode) == 1L && mode %in% modes)
+      return(mode)
+
+   # not an error, which would lose the workspace being saved
+   if (!is.null(mode))
+   {
+      fmt <- "ignoring option 'rstudio.rws.compress': should be one of %s"
+      warning(sprintf(fmt, paste(dQuote(modes, FALSE), collapse = ", ")), call. = FALSE)
+   }
+
+   if (identical(getOption(defaults)[["compress"]], FALSE))
+      "none"
+   else
+      "balanced"
+})
+
+#' Write a File with rws
+#'
+#' @param filename The path of the file to write.
+#' @param call The call to the module that writes it, which is evaluated only if
+#'   rws is in use.
+#' @return `TRUE` if the file was written. `FALSE` if rws is not in use, or if
+#'   it failed, which is logged and leaves any file already there as it was. The
+#'   caller should then use R's own format, so that nothing is lost.
+.rs.addFunction("rws.write", function(filename, call)
+{
+   if (!.rs.rws.enabled())
+      return(FALSE)
+
+   # The module returns NULL on success. Errors before the writer starts
+   # (e.g. invalid arguments) cannot have replaced the file.
+   result <- tryCatch(force(call), error = function(e) list(FALSE, e))
+   if (is.null(result))
+      return(TRUE)
+
+   written <- result[[1L]]
+   fmt <- if (written)
+      "rws saved '%s' with a diagnostic: %s"
+   else
+      "rws could not write '%s', so R's own format is used instead: %s"
+   diagnostic <- sprintf(fmt, filename, conditionMessage(result[[2L]]))
+
+   # The R process of a script job has no log. A warning there could
+   # itself become an error and prevent the fallback.
+   if (exists(".rs.logWarningMessage"))
+      .rs.logWarningMessage("%s", diagnostic)
+   else
+      message(diagnostic)
+
+   written
+})
+
+#' Save an Environment with rws
+#'
+#' @inheritParams .rs.saveEnvironment
+#' @return `TRUE` if the file was written by rws. See `.rs.rws.write()`.
+.rs.addFunction("rws.saveEnvironment", function(env, filename, compress)
+{
+   .rs.rws.write(
+      filename,
+      .Call("rs_save_rws", env, path.expand(filename), compress, PACKAGE = "rstudio-rws")
+   )
+})
+
+#' Save an Environment
+#'
+#' Save every binding of an environment to a file that
+#' `.rs.loadEnvironment()` reads back.
+#'
+#' @param env The environment to save.
+#' @param filename The path of the file to write.
+#' @param compress The mode that rws compresses with, if it is in use.
+.rs.addFunction("saveEnvironment", function(env, filename, compress = .rs.rws.compress())
+{
+   if (!.rs.rws.saveEnvironment(env, filename, compress))
+   {
+      # suppress warnings emitted here, as they are not actionable
+      # by the user (and seem to be harmless)
+      suppressWarnings(
+         save(list = ls(envir = env, all.names = TRUE),
+              file = filename,
+              envir = env)
+      )
+   }
+
    invisible (NULL)
+})
+
+#' Read a File with rws
+#'
+#' The installed package may be able to read files the embedded module
+#' cannot, including when the module did not load.
+#'
+#' @param call The call to the embedded reader.
+#' @param fallback The corresponding call to the rws package.
+.rs.addFunction("rws.read", function(call, fallback)
+{
+   tryCatch(
+      force(call),
+      error = function(e)
+      {
+         if (!requireNamespace("rws", quietly = TRUE))
+            stop(e)
+
+         force(fallback)
+      }
+   )
+})
+
+#' Load an Environment
+#'
+#' Load the bindings saved by `.rs.saveEnvironment()`, or by `save()`, which
+#' is what earlier versions of RStudio wrote the same files with.
+#'
+#' @param filename The path of the file to read.
+#' @param env The environment to load into.
+#' @return The names of the bindings that were loaded, invisibly.
+.rs.addFunction("loadEnvironment", function(filename, env)
+{
+   if (.rs.rws.isRwsFile(filename))
+   {
+      loaded <- .rs.rws.read(
+         .Call("rs_load_rws", path.expand(filename), env, PACKAGE = "rstudio-rws"),
+         rws::rws_load(filename, env)
+      )
+   }
+   else
+      loaded <- load(filename, envir = env)
+
+   invisible(loaded)
+})
+
+#' Save the Global Environment
+#'
+#' Save the workspace of a session that is being suspended, to one of two files:
+#' each format has a name of its own (see kRwsEnvironmentFile in RSearchPath.hpp).
+#'
+#' @param rwsFilename The path of the file to write with rws.
+#' @param filename The path of the file to write in R's own format, if rws is
+#'   not in use or fails.
+#' @return `TRUE` if the workspace was saved with rws.
+.rs.addFunction("saveGlobalEnvironment", function(rwsFilename, filename)
+{
+   if (.rs.rws.saveEnvironment(globalenv(), rwsFilename, .rs.rws.compress("save.image.defaults")))
+      return(TRUE)
+
+   # save as R itself saves the workspace when it quits (R_SaveGlobalEnvToFile)
+   eval(call("sys.save.image", filename), envir = globalenv())
+   FALSE
+})
+
+#' Load the Global Environment
+#'
+#' Restore the workspace saved by `.rs.saveGlobalEnvironment()`.
+#'
+#' @param filename The path of the file to read.
+.rs.addFunction("loadGlobalEnvironment", function(filename)
+{
+   .rs.loadEnvironment(filename, globalenv())
+   invisible(NULL)
+})
+
+#' Save an Object
+#'
+#' Save a single object to a file that `.rs.readObject()` reads back.
+#'
+#' @param object The object to save.
+#' @param filename The path of the file to write.
+.rs.addFunction("saveObject", function(object, filename)
+{
+   written <- .rs.rws.write(
+      filename,
+      .Call("rs_write_rws", object, path.expand(filename), .rs.rws.compress(), PACKAGE = "rstudio-rws")
+   )
+
+   if (!written)
+      saveRDS(object, file = filename)
+
+   invisible(NULL)
+})
+
+#' Read an Object
+#'
+#' Read an object saved by `.rs.saveObject()`, or by `saveRDS()`, which is
+#' what earlier versions of RStudio wrote the same files with.
+#'
+#' @param filename The path of the file to read.
+#' @return The object.
+.rs.addFunction("readObject", function(filename)
+{
+   if (.rs.rws.isRwsFile(filename))
+   {
+      .rs.rws.read(
+         .Call("rs_read_rws", path.expand(filename), PACKAGE = "rstudio-rws"),
+         rws::rws_read(filename)
+      )
+   }
+   else
+      readRDS(filename)
 })
 
 .rs.addFunction("disableSaveCompression", function()
@@ -483,7 +751,22 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
       stop(gettextf("file '%s' not found", filename), domain = NA)
 
    .Internal(attach(NULL, pos, name))
-   load(filename, envir = as.environment(pos))
+   attached <- as.environment(pos)
+   tryCatch(
+      .rs.loadEnvironment(filename, attached),
+      error = function(e)
+      {
+         # Loading packages can change the positions on the search path.
+         for (i in seq_along(search()))
+            if (identical(as.environment(i), attached))
+            {
+               detach(pos = i)
+               break
+            }
+
+         stop(e)
+      }
+   )
 
    invisible (NULL)
 })

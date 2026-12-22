@@ -448,6 +448,13 @@ else()
    )
 endif()
 
+# overlay sources: CMakeOverlaySources.txt, if present, may append to
+# SESSION_SOURCE_FILES. Unlike CMakeOverlay.txt below, it is included before the
+# targets are defined, so it can add sources.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeOverlaySources.txt")
+   include(CMakeOverlaySources.txt)
+endif()
+
 # R files
 file(GLOB_RECURSE SESSION_R_FILES CONFIGURE_DEPENDS "modules/*.R")
 
@@ -712,6 +719,10 @@ if(UNIX)
    install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/r-ldpath
            DESTINATION ${RSTUDIO_INSTALL_BIN})
 endif()
+
+# loaded at run time by rsession, and by the R processes of its script jobs
+add_subdirectory(rws)
+add_dependencies(rsession rstudio-rws)
 
 # install binary
 install(TARGETS rsession DESTINATION "${RSTUDIO_INSTALL_BIN}")

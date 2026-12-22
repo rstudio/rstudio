@@ -114,6 +114,12 @@ public class ConsolePane extends WorkbenchPane
       shell_.getDisplay().focus();
    }
 
+   @Override
+   public boolean isInputFocused()
+   {
+      return shell_ != null && shell_.getDisplay().getInputEditorDisplay().isFocused();
+   }
+
    public void setIsTabPanel(boolean isTabPanel)
    {
       // only playing aria-tabpanel role when the console pane

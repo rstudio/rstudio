@@ -19,6 +19,13 @@
 #include <vector>
 #include <string>
 
+// The saved global environment. Each format has a name of its own, so that a
+// version of RStudio which can't read rws leaves that file alone instead of
+// replacing it. We keep only the one saved last: if both exist, such a version
+// has saved since (see state::setAsideSupersededEnvironment).
+#define kEnvironmentFile "environment"
+#define kRwsEnvironmentFile "environment.rws"
+
 namespace rstudio {
 namespace core {
    class Error;

@@ -11,6 +11,7 @@ export const OPTIONS_APPLY = '#rstudio_dlg_apply';
 export const SECTION_TABS = `${GLOBAL_OPTIONS_DIALOG} [id^="rstudio_label_"][id$="_options"]`;
 
 // Accessibility
+export const ACCESSIBILITY_TAB = '#rstudio_label_accessibility_options';
 export const ACCESSIBILITY_PANEL = '#rstudio_label_accessibility_options_panel';
 
 // Appearance

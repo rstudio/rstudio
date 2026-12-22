@@ -3640,6 +3640,22 @@ public interface CmdConstants extends Constants {
     @DefaultStringValue("Toggle Maximize Tab Group Two") // $NON-NLS-1$
     String maximizeTabSet2Label();
     
+    // minimizeConsole
+    @DefaultStringValue("Toggle Minimize Console Pane") // $NON-NLS-1$
+    String minimizeConsoleLabel();
+    
+    // minimizeSource
+    @DefaultStringValue("Toggle Minimize Source Pane") // $NON-NLS-1$
+    String minimizeSourceLabel();
+    
+    // minimizeTabSet1
+    @DefaultStringValue("Toggle Minimize Tab Group One") // $NON-NLS-1$
+    String minimizeTabSet1Label();
+    
+    // minimizeTabSet2
+    @DefaultStringValue("Toggle Minimize Tab Group Two") // $NON-NLS-1$
+    String minimizeTabSet2Label();
+    
     // debugBreakpoint
     @DefaultStringValue("Toggle Breakpoint on Current Line") // $NON-NLS-1$
     String debugBreakpointLabel();

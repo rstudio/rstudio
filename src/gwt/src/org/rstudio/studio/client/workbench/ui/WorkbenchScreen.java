@@ -20,6 +20,7 @@ import org.rstudio.core.client.SerializedCommand;
 import org.rstudio.core.client.SerializedCommandQueue;
 import org.rstudio.core.client.Size;
 import org.rstudio.core.client.TimeBufferedCommand;
+import org.rstudio.core.client.command.AppCommand;
 import org.rstudio.core.client.command.CommandBinder;
 import org.rstudio.core.client.command.Handler;
 import org.rstudio.core.client.dom.DomUtils;
@@ -116,6 +117,7 @@ public class WorkbenchScreen extends Composite
       eventBus_ = eventBus;
       session_ = session;
       edit_ = edit;
+      commands_ = commands;
       optionsLoader_ = optionsLoader;
 
       if (!BrowseCap.isMacintoshDesktop())
@@ -341,46 +343,61 @@ public class WorkbenchScreen extends Composite
    }
 
    @Handler
-   void onActivateEnvironment() { paneManager_.activateTab(Tab.Environment); }
+   void onActivateEnvironment() { showTab(commands_.activateEnvironment(), Tab.Environment); }
    @Handler
    void onActivateHistory()
    {
+      if (paneManager_.minimizeTabFromFocusShortcut(commands_.activateHistory(), Tab.History))
+         return;
+
       // Show History has always put focus in the search box. The pane can't do
       // that on being selected, or it would take focus from its own tab.
       paneManager_.activateTab(Tab.History);
       paneManager_.focusTab(Tab.History);
    }
    @Handler
-   void onActivateFiles() { paneManager_.activateTab(Tab.Files); }
+   void onActivateFiles() { showTab(commands_.activateFiles(), Tab.Files); }
    @Handler
-   void onActivatePlots() { paneManager_.activateTab(Tab.Plots); }
+   void onActivatePlots() { showTab(commands_.activatePlots(), Tab.Plots); }
    @Handler
-   void onActivatePackages() { paneManager_.activateTab(Tab.Packages); }
+   void onActivatePackages() { showTab(commands_.activatePackages(), Tab.Packages); }
    @Handler
    void onActivateHelp()
    {
+      if (paneManager_.minimizeTabFromFocusShortcut(commands_.activateHelp(), Tab.Help))
+         return;
+
       paneManager_.activateTab(Tab.Help);
       fireEventDelayed(new ActivateHelpEvent(), 200);
    }
    @Handler
-   void onActivateVcs() { paneManager_.activateTab(Tab.VCS); }
+   void onActivateVcs() { showTab(commands_.activateVcs(), Tab.VCS); }
    @Handler
-   void onActivateBuild() { paneManager_.activateTab(Tab.Build); }
+   void onActivateBuild() { showTab(commands_.activateBuild(), Tab.Build); }
    @Handler
-   void onActivatePresentation() { paneManager_.activateTab(Tab.Presentation); }
+   void onActivatePresentation() { showTab(commands_.activatePresentation(), Tab.Presentation); }
    @Handler
-   void onActivateViewer() { paneManager_.activateTab(Tab.Viewer); }
+   void onActivateViewer() { showTab(commands_.activateViewer(), Tab.Viewer); }
    @Handler
-   void onActivateConnections() { paneManager_.activateTab(Tab.Connections); }
+   void onActivateConnections() { showTab(commands_.activateConnections(), Tab.Connections); }
    @Handler
-   void onActivateTutorial() { paneManager_.activateTab(Tab.Tutorial); }
+   void onActivateTutorial() { showTab(commands_.activateTutorial(), Tab.Tutorial); }
    @Handler
    void onActivatePresentation2() 
    { 
+      if (paneManager_.minimizeTabFromFocusShortcut(commands_.activatePresentation2(), Tab.Presentations))
+         return;
+
       paneManager_.activateTab(Tab.Presentations); 
       paneManager_.focusTab(Tab.Presentations);
    }
 
+
+   private void showTab(AppCommand command, Tab tab)
+   {
+      if (!paneManager_.minimizeTabFromFocusShortcut(command, tab))
+         paneManager_.activateTab(tab);
+   }
 
    @Handler
    void onLayoutZoomEnvironment() { paneManager_.zoomTab(Tab.Environment); }
@@ -537,6 +554,7 @@ public class WorkbenchScreen extends Composite
    private WorkbenchMetrics lastMetrics_ = WorkbenchMetrics.create(0,0,0,0,1.0);
 
    private final GlobalDisplay globalDisplay_;
+   private final Commands commands_;
    private final EventBus eventBus_;
    private final Session session_;
    private final Shim edit_;

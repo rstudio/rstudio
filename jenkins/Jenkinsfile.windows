@@ -196,13 +196,16 @@ pipeline {
           environment {
             // rsession.dll carries the bulk of the session code and is loaded by
             // the rsession.exe / rsession-utf8.exe launcher stubs, so it needs a
-            // signature of its own; multiarch builds ship an x86 copy as well
+            // signature of its own. So does rstudio-rws.dll, which the session loads
+            // at run time. Multiarch builds ship x86 copies as well.
             EXECUTABLES = """^
               package\\win32\\build\\src\\cpp\\session\\rsession-utf8.exe ^
               package\\win32\\build\\src\\cpp\\session\\rsession.exe ^
               package\\win32\\build\\src\\cpp\\session\\rsession.dll ^
+              package\\win32\\build\\src\\cpp\\session\\rstudio-rws.dll ^
               package\\win32\\build\\src\\cpp\\session\\x86\\rsession.exe ^
               package\\win32\\build\\src\\cpp\\session\\x86\\rsession.dll ^
+              package\\win32\\build\\src\\cpp\\session\\x86\\rstudio-rws.dll ^
               package\\win32\\build\\src\\cpp\\session\\consoleio\\consoleio.exe ^
               package\\win32\\build\\src\\cpp\\session\\postback\\rpostback.exe ^
               package\\win32\\build\\src\\cpp\\diagnostics\\diagnostics.exe ^

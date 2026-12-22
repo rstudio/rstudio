@@ -48,7 +48,7 @@ test_that("R source files do not contain non-ASCII characters", {
 
 })
 
-test_that("R source files pass PACKAGE = \"(embedding)\" to .Call()", {
+test_that("R source files pass the right PACKAGE to .Call()", {
 
    # without PACKAGE, .Call() searches every loaded DLL for the routine
    # rather than resolving it against those registered by rsession
@@ -83,7 +83,9 @@ test_that("R source files pass PACKAGE = \"(embedding)\" to .Call()", {
          if (is.call(routine) && identical(routine[[1L]], as.name("::")))
             next
 
-         if (!identical(call[["PACKAGE"]], "(embedding)")) {
+         # the rws routines are in a module of their own (see .rs.rws.load)
+         package <- if (grepl("_rws$", routine)) "rstudio-rws" else "(embedding)"
+         if (!identical(call[["PACKAGE"]], package)) {
             line <- parseData$line1[parseData$id == callId]
             path <- sub(paste0(root, "/"), "", rFile, fixed = TRUE)
             offenders <- c(offenders, paste0(path, ":", line))
@@ -93,7 +95,7 @@ test_that("R source files pass PACKAGE = \"(embedding)\" to .Call()", {
    }
 
    failureMessage <- paste(
-      c(".Call() sites without PACKAGE = \"(embedding)\":", offenders),
+      c(".Call() sites with the wrong PACKAGE (\"rstudio-rws\" for rs_*_rws, or else \"(embedding)\"):", offenders),
       collapse = "\n"
    )
 

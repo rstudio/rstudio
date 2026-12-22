@@ -80,35 +80,26 @@ void ScriptJob::start()
 {
    Error error;
 
-   std::string importRdata = "NULL";
-   std::string exportRdata = "NULL";
-
-   if (spec_.importEnv())
+   std::string rwsModule;
+   if (spec_.importEnv() || !spec_.exportEnv().empty())
    {
-      // create temporary file to save/load the data
-      FilePath::tempFilePath(import_);
-      importRdata = "'" + string_utils::utf8ToSystem(import_.getAbsolutePath()) + "'";
+      if (spec_.importEnv())
+      {
+         FilePath::tempFilePath(import_);
+         setJobStatus(job_, "Preparing environment");
+      }
 
-      // prepare the environment for the script by exporting the current env
-      setJobStatus(job_, "Preparing environment");
-      r::exec::RFunction save("save.image");
-      save.addParam("file", import_.getAbsolutePath());
-      save.addParam("safe", false); // no need to write a temp file
-      error = save.call();
+      error = r::exec::RFunction(".rs.prepareJobEnvironment", import_.getAbsolutePath()).call(&rwsModule);
       if (error)
       {
          job_->addOutput("Error importing environment: " + error.getSummary() + "\n", true);
       }
 
-      // clear status in preparation for execution
-      setJobStatus(job_, "");
-   }
+      if (spec_.importEnv())
+         setJobStatus(job_, "");
 
-   if (!spec_.exportEnv().empty())
-   {
-      // if exporting, create a file to host the exported values
-      FilePath::tempFilePath(export_);
-      exportRdata = "'" + string_utils::utf8ToSystem(export_.getAbsolutePath()) + "'";
+      if (!spec_.exportEnv().empty())
+         FilePath::tempFilePath(export_);
    }
 
    std::string path;
@@ -143,29 +134,37 @@ void ScriptJob::start()
    
    // form the command to send to R
    constexpr auto fmt = R"EOF(
-      attach(NULL, name = 'tools:rstudio');
-      sys.source('{}', envir = as.environment('tools:rstudio'));
+      sys.source({}, envir = as.environment('tools:rstudio'));
       .rs.sourceWithProgress(
          script = '{}',
          encoding = '{}',
          con = stdout(),
          importRdata = {},
-         exportRdata = {}
+         exportRdata = {},
+         rwsModule = {}
       )
    )EOF";
    
-   std::string modulePath =  session::options()
+   std::string modulePath = session::options()
          .modulesRSourcePath()
          .completePath("SourceWithProgress.R")
          .getAbsolutePath();
    
+   auto rPath = [](const std::string& path) -> std::string
+   {
+      if (path.empty())
+         return "NULL";
+      return "'" + string_utils::utf8ToSystem(string_utils::singleQuotedStrEscape(path)) + "'";
+   };
+
    std::string command = fmt::format(
-            fmt,
-            string_utils::utf8ToSystem(string_utils::singleQuotedStrEscape(modulePath)),
-            string_utils::singleQuotedStrEscape(path),
-            encoding,
-            importRdata,
-            exportRdata);
+         fmt,
+         rPath(modulePath),
+         string_utils::singleQuotedStrEscape(path),
+         encoding,
+         rPath(import_.getAbsolutePath()),
+         rPath(export_.getAbsolutePath()),
+         rPath(rwsModule));
    
    core::system::Options environment;
    environment.push_back(std::make_pair("RSTUDIO_CHILD_PROCESS_PANE", "job"));
@@ -295,35 +294,23 @@ void ScriptJob::onStdout(const std::string& output)
 void ScriptJob::onCompleted(int exitStatus)
 {
    Error error;
-   r::sexp::Protect protect;
-   
+
    // export results if requested
    if (!spec_.exportEnv().empty() && export_.exists())
    {
       setJobStatus(job_, "Loading results");
-      r::exec::RFunction load("base:::load");
-      load.addParam("file", export_.getAbsolutePath());
-      if (spec_.exportEnv() == "R_GlobalEnv")
-      {
-         // user requested that results be loaded into the global environment
-         load.addParam("envir", R_GlobalEnv);
-      }
-      else
-      {
-         // user requested a named local environment
-         SEXP localEnv = R_NilValue;
-         error = r::exec::evaluateString(
-               "`" + spec_.exportEnv() + "` <- new.env(parent = emptyenv())",
-               &localEnv, &protect);
-         load.addParam("envir", localEnv);
-      }
-      if (!error)
-      {
-         error = load.call();
-      }
+      std::string diagnostic;
+      error = r::exec::RFunction(".rs.loadJobResults")
+            .addParam(export_.getAbsolutePath())
+            .addParam(spec_.exportEnv())
+            .call(&diagnostic);
       if (error)
+         diagnostic = "Error loading results: " + error.getSummary();
+
+      if (!diagnostic.empty())
       {
-         job_->addOutput("Error loading results: " + error.getSummary() + "\n", true);
+         job_->addOutput(diagnostic + "\n", true);
+         completed_ = false;
       }
       else
       {

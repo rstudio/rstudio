@@ -4397,6 +4397,17 @@ public class TextEditingTarget implements
       return view_.focusOtherEditorSplit();
    }
 
+   // Whether focus is in the document's text, where activateSource puts it:
+   // an editor view or the visual editor's content, not the find bar or a
+   // toolbar.
+   public boolean isEditorContentFocused()
+   {
+      if (isVisualModeActivated())
+         return visualMode_.isContentFocused();
+
+      return view_.isEditorViewFocused();
+   }
+
    // True when an editor split is requested for this document; the split
    // view itself may not have materialized yet (it waits on layout).
    public boolean isEditorSplitActive()

@@ -37,12 +37,15 @@
 #include <shared_core/FilePath.hpp>
 #include <shared_core/SafeConvert.hpp>
 #include <core/FileSerializer.hpp>
+#include <core/StringUtils.hpp>
 
 #define R_INTERNAL_FUNCTIONS
 #include <r/RInternal.hpp>
 #include <r/RExec.hpp>
 #include <r/RInterface.hpp>
+#include <r/RErrorCategory.hpp>
 
+#include <r/session/RSessionState.hpp>
 #include <r/session/RSessionUtils.hpp>
 
 using namespace rstudio::core;
@@ -58,27 +61,54 @@ namespace search_path {
 
 namespace {   
 
-const char * const kEnvironmentFile = "environment";
 const char * const kSearchPathDir = "search_path";
    
 const char * const kSearchPathElementsDir = "search_path_elements";
 const char * const kPackagePaths = "package_paths";
 const char * const kEnvDataDir = "environment_data";
 
-Error saveGlobalEnvironmentToFile(const FilePath& environmentFile)
+Error restoreGlobalEnvironment(const FilePath& statePath)
 {
-   std::string envPath =
-            string_utils::utf8ToSystem(environmentFile.getAbsolutePath());
-   return executeSafely(boost::bind(R_SaveGlobalEnvToFile, envPath.c_str()));
-}
-   
-Error restoreGlobalEnvironment(const core::FilePath& environmentFile)
-{
+   FilePath environmentFile = statePath.completePath(kEnvironmentFile);
+   bool isRwsFile = !environmentFile.exists();
+   if (isRwsFile)
+      environmentFile = statePath.completePath(kRwsEnvironmentFile);
+
    // tolerate no environment saved
    if (!environmentFile.exists())
       return Success();
 
-   return RFunction("base:::load", environmentFile.getAbsolutePath()).call();
+   Error error = RFunction(".rs.loadGlobalEnvironment", environmentFile.getAbsolutePath()).call();
+   if (!error || !isRwsFile)
+      return error;
+
+   // the rws package may be able to read what we can't, so keep the file from
+   // being replaced or removed along with the rest of the state
+   FilePath setAsidePath = state::setAsideFile(statePath, kRwsEnvironmentFile);
+   if (setAsidePath.isEmpty())
+      return error;
+
+   LOG_ERROR(error);
+
+   constexpr auto fmt = R"EOF(
+RStudio could not restore your workspace: {}
+It was kept in:
+
+    {}
+
+It will be removed after {} days. To load it, install the latest version of
+the rws package (https://github.com/kevinushey/rws) and run:
+
+    rws::rws_load('{}', globalenv())
+)EOF";
+
+   std::string message = fmt::format(
+      fmt,
+      string_utils::trimWhitespace(r::endUserErrorMessage(error)),
+      setAsidePath.getAbsolutePath(),
+      state::kSetAsideStateMaxAgeDays,
+      string_utils::singleQuotedStrEscape(setAsidePath.getAbsolutePath()));
+   return rCodeExecutionError(message, ERROR_LOCATION);
 }
 
 bool hasEnvironmentData(const std::string& elementName)
@@ -103,8 +133,7 @@ bool hasEnvironmentData(const std::string& elementName)
 Error save(const FilePath& statePath)
 {
    // save the global environment
-   FilePath environmentFile = statePath.completePath(kEnvironmentFile);
-   Error error = saveGlobalEnvironmentToFile(environmentFile);
+   Error error = saveGlobalEnvironment(statePath);
    if (error)
       return error;
    
@@ -206,7 +235,19 @@ Error save(const FilePath& statePath)
 Error saveGlobalEnvironment(const FilePath& statePath)
 {
    FilePath environmentFile = statePath.completePath(kEnvironmentFile);
-   return saveGlobalEnvironmentToFile(environmentFile);
+   FilePath rwsEnvironmentFile = statePath.completePath(kRwsEnvironmentFile);
+
+   bool savedWithRws = false;
+   Error error = RFunction(".rs.saveGlobalEnvironment")
+         .addParam(rwsEnvironmentFile.getAbsolutePath())
+         .addParam(environmentFile.getAbsolutePath())
+         .call(&savedWithRws);
+   if (error)
+      return error;
+
+   // not before the save has succeeded, as this is the last one that did
+   FilePath previousFile = savedWithRws ? environmentFile : rwsEnvironmentFile;
+   return previousFile.removeIfExists();
 }
 
 bool isBasePackage(const std::string& name)
@@ -313,8 +354,7 @@ Error restore(
    // restore global environment unless suppressed
    if (utils::restoreEnvironmentOnResume())
    {
-      FilePath environmentFile = statePath.completePath(kEnvironmentFile);
-      Error error = restoreGlobalEnvironment(environmentFile);
+      Error error = restoreGlobalEnvironment(statePath);
       if (error)
          return error;
    }

@@ -186,7 +186,7 @@
    lapply(ids, function(id) {
       file <- file.path(cacheDir, id)
       tryCatch(
-         saveRDS(cache[[id]], file = file),
+         .rs.saveObject(cache[[id]], file),
          error = warning
       )
    })
@@ -200,7 +200,7 @@
       tryCatch(
          {
             path <- file.path(cacheDir, id)
-            object <- readRDS(path)
+            object <- .rs.readObject(path)
             cache[[id]] <- object
          },
          
