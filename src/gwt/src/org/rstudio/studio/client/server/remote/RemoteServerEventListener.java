@@ -16,6 +16,7 @@ package org.rstudio.studio.client.server.remote;
 
 import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JsArray;
+import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.Window;
 import com.google.gwt.user.client.Window.ClosingEvent;
@@ -29,6 +30,7 @@ import org.rstudio.core.client.jsonrpc.RpcResponse;
 import org.rstudio.studio.client.application.events.*;
 import org.rstudio.studio.client.server.ServerError;
 import org.rstudio.studio.client.server.ServerRequestCallback;
+import org.rstudio.studio.client.server.VoidServerRequestCallback;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -50,14 +52,16 @@ class RemoteServerEventListener
          this.request = request;
          this.callback = callback;
          this.sessionProcess = sessionProcess;
+         this.sendCount = RpcRequest.getSendCount();
       }
 
       public final RpcRequest request;
       public final RpcRequestCallback callback;
 
       // the session process that is to send the result (null if it did not
-      // name itself)
+      // name itself), and how many requests had been sent when it said so
       public final String sessionProcess;
+      public final int sendCount;
    }
 
    public RemoteServerEventListener(RemoteServer server,
@@ -504,19 +508,10 @@ class RemoteServerEventListener
       RpcResponse response = asyncResponses_.remove(asyncHandle);
       if (response == null)
       {
-         if (sessionProcess != null && !sessionProcess.equals(sessionProcess_))
-         {
-            // The handle is of a process that has been replaced (see
-            // onSessionProcess): there is no result to wait for.
-            failAsyncRequest(request, callback);
-         }
-         else
-         {
-            // We don't have the response for this request--this is
-            // the normal case.
-            asyncRequests_.put(asyncHandle,
-                               new AsyncRequestInfo(request, callback, sessionProcess));
-         }
+         // We don't have the response for this request--this is
+         // the normal case.
+         asyncRequests_.put(asyncHandle,
+                            new AsyncRequestInfo(request, callback, sessionProcess));
       }
       else
       {
@@ -533,32 +528,23 @@ class RemoteServerEventListener
     * waiting for them fail here, as a request on its own connection does
     * when the session exits. Otherwise neither of their callbacks would ever
     * run (#20103).
+    *
+    * Responses can overtake each other on their way here, so the one that
+    * came last says nothing about which process is running. What does: a
+    * session is one process at a time, so a process that answers a request
+    * we sent after another gave us a handle has replaced that other.
     */
    public void onSessionProcess(String sessionProcess, RpcRequest request)
    {
-      int sendOrder = request.getSendOrder();
-      if (sessionProcess.equals(sessionProcess_))
-      {
-         sessionProcessSendOrder_ = Math.max(sessionProcessSendOrder_, sendOrder);
-         return;
-      }
-
-      // Responses can overtake each other on their way here, so the process
-      // that is running is the one that answered the request sent last, not
-      // the one whose response came last: this one was replaced already.
-      if (sessionProcess_ != null && sendOrder < sessionProcessSendOrder_)
-         return;
-
-      sessionProcess_ = sessionProcess;
-      sessionProcessSendOrder_ = sendOrder;
-
       // take them all out first: a callback can send a request of its own
       ArrayList<AsyncRequestInfo> orphaned = new ArrayList<>();
       Iterator<AsyncRequestInfo> it = asyncRequests_.values().iterator();
       while (it.hasNext())
       {
          AsyncRequestInfo req = it.next();
-         if (req.sessionProcess != null && !req.sessionProcess.equals(sessionProcess))
+         if (req.sessionProcess != null &&
+             !req.sessionProcess.equals(sessionProcess) &&
+             req.sendCount < request.getSendOrder())
          {
             orphaned.add(req);
             it.remove();
@@ -567,6 +553,21 @@ class RemoteServerEventListener
 
       for (AsyncRequestInfo req : orphaned)
          failAsyncRequest(req.request, req.callback);
+
+      // When the process that answers changes, a handle can be left that the
+      // response at hand did not settle: one that came late from the process
+      // replaced, say. Whichever process answers a request sent now does.
+      boolean changed = sessionProcess_ != null && !sessionProcess.equals(sessionProcess_);
+      sessionProcess_ = sessionProcess;
+      if (changed)
+      {
+         // deferred: the response at hand may be about to leave us a handle
+         Scheduler.get().scheduleDeferred(() ->
+         {
+            if (!asyncRequests_.isEmpty())
+               server_.ping(new VoidServerRequestCallback());
+         });
+      }
    }
 
    private void failAsyncRequest(RpcRequest request, RpcRequestCallback callback)
@@ -634,10 +635,8 @@ class RemoteServerEventListener
    // Stores async requests that expect to be completed later, oldest first.
    private final LinkedHashMap<String, AsyncRequestInfo> asyncRequests_ = new LinkedHashMap<>();
 
-   // The session process that is running, as far as its responses have told
-   // us, and the send order of the last request it is known to have answered.
+   // The session process that last named itself in a response.
    private String sessionProcess_;
-   private int sessionProcessSendOrder_;
 
    // Stores any async responses that didn't have matching requests at the
    // time they were received. This is to deal with any race conditions where

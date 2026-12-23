@@ -269,6 +269,15 @@ public class RpcRequest
       return sendOrder_;
    }
 
+   /**
+    * How many requests have been sent: a request sent from now on has a
+    * higher send order than this.
+    */
+   public static int getSendCount()
+   {
+      return sendCount_;
+   }
+
    // a request created before client_init returned has no client id; the
    // server layer holds such requests and fills the id in before sending
    public void setClientId(String clientId)

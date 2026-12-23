@@ -36,27 +36,16 @@ async function sessionProcess(page: Page): Promise<string> {
   return body.sessionProcess as string;
 }
 
-interface UnansweredRefresh {
-  /**
-   * Answer the refresh as a session whose main thread is busy does: with a
-   * handle, and the name of the process that is to send the result. Nothing
-   * ever sends one for `handle`.
-   */
-  answer(process: string, handle: string): Promise<void>;
-
-  /** How many refreshes the pane has sent since this one. */
-  sentSince(): number;
-}
+/**
+ * Answers a refresh as a session whose main thread is busy does: with a
+ * handle, and the name of the process that is to send the result. Nothing
+ * ever sends one for `handle`.
+ */
+type AnswerRefresh = (process: string, handle: string) => Promise<void>;
 
 /** Have the Environment pane send a refresh, and keep it from the session. */
-async function sendEnvironmentRefresh(page: Page): Promise<UnansweredRefresh> {
+async function sendEnvironmentRefresh(page: Page): Promise<AnswerRefresh> {
   let held: Route | undefined;
-  const sent: Request[] = [];
-  page.on('request', (request: Request) => {
-    if (GET_ENVIRONMENT_STATE.test(request.url()))
-      sent.push(request);
-  });
-
   await page.route(
     GET_ENVIRONMENT_STATE,
     (route) => {
@@ -73,11 +62,8 @@ async function sendEnvironmentRefresh(page: Page): Promise<UnansweredRefresh> {
   }).toPass({ timeout: TIMEOUTS.consoleReady });
   const route = held as Route;
 
-  return {
-    answer: (process, handle) =>
-      route.fulfill({ json: { asyncHandle: handle, sessionProcess: process, ep: 'false' } }),
-    sentSince: () => sent.filter((request) => request !== route.request()).length,
-  };
+  return (process, handle) =>
+    route.fulfill({ json: { asyncHandle: handle, sessionProcess: process, ep: 'false' } });
 }
 
 async function restartR(page: Page): Promise<void> {
@@ -110,15 +96,25 @@ test.describe.serial('R session restart with async requests outstanding', { tag:
     rstudioPage: page,
   }) => {
     const oldProcess = await sessionProcess(page);
-    const refresh = await sendEnvironmentRefresh(page);
-    await refresh.answer(oldProcess, 'e2e-result-never-sent');
+    const answer = await sendEnvironmentRefresh(page);
+    await answer(oldProcess, 'e2e-result-never-sent');
 
     // the pane took the handle, and is waiting for the result: were the
     // answer above seen as a failed request, this refresh would go out
-    await executeCommand(page, 'refreshEnvironment');
-    await expectHoldsFor(1000, async () => {
-      expect(refresh.sentSince(), 'the pane sends no refresh while it waits on one').toBe(0);
-    });
+    let sent = 0;
+    const onRequest = (request: Request): void => {
+      if (GET_ENVIRONMENT_STATE.test(request.url()))
+        sent++;
+    };
+    page.on('request', onRequest);
+    try {
+      await executeCommand(page, 'refreshEnvironment');
+      await expectHoldsFor(1000, async () => {
+        expect(sent, 'the pane sends no refresh while it waits on one').toBe(0);
+      });
+    } finally {
+      page.off('request', onRequest);
+    }
 
     await restartR(page);
     await expectEnvironmentToShowNew(page, 'e2e_result_never_sent_20103');
@@ -132,14 +128,14 @@ test.describe.serial('R session restart with async requests outstanding', { tag:
     rstudioPage: page,
   }) => {
     const oldProcess = await sessionProcess(page);
-    const refresh = await sendEnvironmentRefresh(page);
+    const answer = await sendEnvironmentRefresh(page);
     await restartR(page);
 
     // an answer can be overtaken on its way to the page by those of the
-    // session that replaced its sender. This one is to a request sent before
-    // any the new session has answered, so it does not make the old process
-    // the running one again
-    await refresh.answer(oldProcess, 'e2e-handle-arrived-late');
+    // session that replaced its sender. The request it answers was sent
+    // before the restart, so it does not show which process is running: the
+    // page has to ask
+    await answer(oldProcess, 'e2e-handle-arrived-late');
     await expectEnvironmentToShowNew(page, 'e2e_handle_arrived_late_20103');
   });
 });
