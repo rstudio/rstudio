@@ -150,12 +150,15 @@ async function restartUnderProgress(page: Page, event: object, progress: Locator
 
 test.describe.serial('R session restart without the old session\'s last events', { tag: ['@serial'] }, () => {
   test('a restart requested while R is busy finishes', async ({ rstudioPage: page }) => {
-    // R can't serve a request while it waits on a child process. A session
-    // answers a request that has waited on a busy main thread with a handle,
-    // and sends the result later as an event -- which must not happen to the
-    // request to restart, as that event would be among the ones lost here.
-    const busy =
-      'invisible(system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e", shQuote("Sys.sleep(8)"))))';
+    // A session answers a request that has waited on a busy main thread with a
+    // handle, and sends the result later as an event -- which must not happen
+    // to the request to restart, as that event would be among the ones lost
+    // here.
+    //
+    // R serves requests wherever it checks for an interrupt, so interrupts are
+    // suspended to keep it from serving this one. Waiting on a child process
+    // is not enough: on Windows, R serves requests while it waits.
+    const busy = 'suspendInterrupts(local({ end <- Sys.time() + 8; while (Sys.time() < end) {} }))';
     const restarting = page.getByText('Restarting R...', { exact: true });
 
     let answered = false;
