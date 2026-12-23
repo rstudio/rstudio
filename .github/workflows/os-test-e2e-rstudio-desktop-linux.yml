@@ -414,6 +414,10 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Select Ubuntu package mirror
+        if: inputs.os == 'ubuntu-24-x86_64'
+        run: bash .github/e2e-linux/ubuntu/select-mirror.sh
+
       # Distro-specific build prerequisites (repo enablement, runner-image
       # quirks); no-op for engines without a hook.
       - name: OS-specific build setup

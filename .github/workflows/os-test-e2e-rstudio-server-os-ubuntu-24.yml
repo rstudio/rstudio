@@ -203,6 +203,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Select Ubuntu package mirror
+        run: bash .github/e2e-linux/ubuntu/select-mirror.sh
+
       # Pre-built tool deps (Boost, SOCI, pandoc, quarto, GWT, node, panmirror,
       # copilot-language-server, sccache, etc.) all land under RSTUDIO_TOOLS_ROOT.
       # Restore-only; the matching Save steps after "Install build
