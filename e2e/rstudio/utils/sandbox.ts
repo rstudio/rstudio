@@ -6,9 +6,10 @@ import {
   ensureConsoleIdle,
   findRErrorAfter,
   CONSOLE_OUTPUT,
+  CONSOLE_SCROLLBACK,
   waitForConsoleIdle,
 } from '../pages/console_pane.page';
-import { sleep, TIMEOUTS } from './constants';
+import { TIMEOUTS } from './constants';
 import { assertAbsolutePath } from './paths';
 
 /**
@@ -106,31 +107,44 @@ export async function createSandbox(page: Page): Promise<string> {
 
   await executeInConsole(page, rCode);
 
-  const pattern = new RegExp(`${marker}\\s+(.*?)\\s+${marker}`);
-  const start = Date.now();
-  while (Date.now() - start < TIMEOUTS.consoleReady) {
-    await sleep(TIMEOUTS.pollInterval);
-    const output = await page.locator(CONSOLE_OUTPUT).innerText();
-    const match = output.match(pattern);
-    if (match) {
-      const dir = match[1].trim();
-      // Fail loudly if R handed back something unusable (empty / relative)
-      // rather than letting it flow downstream into a root-relative path.
-      assertAbsolutePath(dir, 'createSandbox: R returned workdir');
-      // If the workdir's parent isn't PW_SANDBOX, the adaptive rootExpr()
-      // chose the dirname(tempdir()) fallback on the rsession host -- meaning
-      // PW_SANDBOX doesn't exist there (remote-rsession Server mode). Surface
-      // that explicitly so it's clear the workdir won't be auto-cleaned.
-      const sandbox = process.env.PW_SANDBOX;
-      const normalize = (p: string) => p.replace(/\\/g, '/');
-      if (sandbox && !normalize(dir).startsWith(normalize(sandbox) + '/')) {
-        console.warn(
-          `[sandbox] R workdir ${dir} is not under PW_SANDBOX (${sandbox}); rsession appears to be on a different host. Workdir will not be auto-cleaned.`,
-        );
-      }
-      return dir;
+  // executeInConsole returns once R is back at its prompt, so the output is
+  // normally there already. Look for it inside the page: a wait that starts
+  // with a pause and then re-reads the whole panel from here cost every spec
+  // file half a second at best, and several seconds late in a CI shard.
+  const found = await page
+    .waitForFunction(
+      ({ selector, marker }) => {
+        const text = document.querySelector(selector)?.textContent ?? '';
+        const match = text.match(new RegExp(`${marker}\\s+(.*?)\\s+${marker}`));
+        return match ? { dir: match[1].trim() } : null;
+      },
+      { selector: CONSOLE_SCROLLBACK, marker },
+      { timeout: TIMEOUTS.consoleReady, polling: 50 },
+    )
+    .then((handle) => handle.jsonValue())
+    .catch(() => null);
+
+  if (found) {
+    const dir = found.dir;
+
+    // Fail loudly if R handed back something unusable (empty / relative)
+    // rather than letting it flow downstream into a root-relative path.
+    assertAbsolutePath(dir, 'createSandbox: R returned workdir');
+
+    // If the workdir's parent isn't PW_SANDBOX, the adaptive rootExpr()
+    // chose the dirname(tempdir()) fallback on the rsession host -- meaning
+    // PW_SANDBOX doesn't exist there (remote-rsession Server mode). Surface
+    // that explicitly so it's clear the workdir won't be auto-cleaned.
+    const sandbox = process.env.PW_SANDBOX;
+    const normalize = (p: string) => p.replace(/\\/g, '/');
+    if (sandbox && !normalize(dir).startsWith(normalize(sandbox) + '/')) {
+      console.warn(
+        `[sandbox] R workdir ${dir} is not under PW_SANDBOX (${sandbox}); rsession appears to be on a different host. Workdir will not be auto-cleaned.`,
+      );
     }
+    return dir;
   }
+
   // Marker timeout. Surface the underlying R error if this command raised
   // one, otherwise echo the console tail and the resolved root expression so
   // the failure is actionable. The command's echo holds the marker, so scan

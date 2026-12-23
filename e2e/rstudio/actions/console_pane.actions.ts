@@ -2,6 +2,7 @@ import type { Page } from 'playwright';
 import { expect } from '@playwright/test';
 import * as fs from 'fs';
 import {
+  clearConsole,
   ConsolePane,
   focusConsole,
   getConsolePromptCount,
@@ -125,9 +126,7 @@ export class ConsolePaneActions {
   }
 
   async clearConsole(): Promise<void> {
-    await focusConsole(this.page);
-    await this.page.keyboard.press('Control+l');
-    await sleep(500);
+    await clearConsole(this.page);
   }
 
   async closeAllBuffersWithoutSaving(): Promise<void> {
@@ -146,8 +145,8 @@ export class ConsolePaneActions {
    * keeps the pane in its NORMAL state throughout.
    */
   async resetSourcePane(): Promise<void> {
+    // resetSourcePaneState returns once the reset has landed.
     await resetSourcePaneState(this.page);
-    await sleep(500);
   }
 
   async getEnvironmentVersions(): Promise<EnvironmentVersions> {

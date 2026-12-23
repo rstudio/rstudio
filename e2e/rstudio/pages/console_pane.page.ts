@@ -573,12 +573,28 @@ export async function typeInConsole(page: Page, text: string, delayMs: number = 
     .pressSequentially(text, { delay: delayMs, timeout: typingTimeout(text, delayMs) });
 }
 
+/**
+ * Clear the console scrollback, leaving focus in the console input.
+ *
+ * Waits for the scrollback to be empty rather than for a fixed time. A clear
+ * that never shows is reported and not thrown: output that arrives right
+ * behind the clear (a background job, a late warning) leaves the scrollback
+ * non-empty without anything being wrong.
+ */
 export async function clearConsole(page: Page): Promise<void> {
   await focusConsole(page);
-  await page.locator(CONSOLE_INPUT).click({ force: true });
-  await sleep(200);
-  await page.keyboard.press('Control+l');
-  await sleep(500);
+
+  // Press on the input itself: page.keyboard goes to whatever holds focus by
+  // the time the key arrives.
+  await page.locator(CONSOLE_INPUT).press('Control+l');
+
+  await page
+    .waitForFunction(
+      (selector) => (document.querySelector(selector)?.textContent ?? '') === '',
+      CONSOLE_SCROLLBACK,
+      { timeout: 2000, polling: 50 },
+    )
+    .catch(() => console.warn('[console] clearConsole: the scrollback was not empty 2s after Ctrl+L'));
 }
 
 export async function closeAllBuffersWithoutSaving(page: Page): Promise<void> {

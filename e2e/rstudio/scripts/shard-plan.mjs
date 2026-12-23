@@ -30,12 +30,12 @@ const TIMINGS_FILE = path.join(HERE, '..', 'shard-timings.json');
 const SUPPORT_PROJECTS = new Set(['setup', 'auth-teardown']);
 
 // What a spec file costs beyond its tests: its beforeAll and afterAll hooks,
-// which Playwright leaves out of every test's duration. Measured from the gaps
-// between files in the shard logs (median, macOS and Linux Server).
-export const PER_FILE_OVERHEAD_SECONDS = 13;
+// which Playwright leaves out of every test's duration. The gaps between files
+// in the shard logs had a median of 13 seconds (macOS and Linux Server), 4 of
+// them a wait in the per-file sandbox hook that is gone since.
+export const PER_FILE_OVERHEAD_SECONDS = 9;
 
-// How long `playwright test --list` may take before the run falls back to
-// Playwright's own sharding.
+// How long `playwright test --list` may take before the shard gives up.
 const LIST_TIMEOUT_MS = 5 * 60 * 1000;
 
 /**
