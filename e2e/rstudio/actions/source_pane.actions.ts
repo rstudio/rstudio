@@ -1,5 +1,6 @@
 import type { Locator, Page } from 'playwright';
 import { errors, expect } from '@playwright/test';
+import type { AssistantRequestWatcher } from '../utils/assistant-requests';
 import { SourcePane } from '../pages/source_pane.page';
 import { ConsolePaneActions } from './console_pane.actions';
 import { TIMEOUTS, sleep } from '../utils/constants';
@@ -14,7 +15,11 @@ export class SourcePaneActions {
   readonly sourcePane: SourcePane;
   readonly consolePaneActions: ConsolePaneActions;
 
-  constructor(page: Page, consolePaneActions: ConsolePaneActions) {
+  constructor(
+    page: Page,
+    consolePaneActions: ConsolePaneActions,
+    private readonly assistantRequests?: AssistantRequestWatcher,
+  ) {
     this.page = page;
     this.sourcePane = new SourcePane(page);
     this.consolePaneActions = consolePaneActions;
@@ -88,25 +93,43 @@ export class SourcePaneActions {
    * nothing ever arrives.
    */
   async waitForSuggestion(indicator: Locator, timeout: number, rerequest: string): Promise<void> {
-    const deadline = Date.now() + timeout;
-    for (;;) {
-      const remaining = Math.max(deadline - Date.now(), 1000);
-      try {
-        await expect(indicator).toBeVisible({ timeout: Math.min(remaining, 10000) });
-        return;
-      } catch (err) {
-        if (Date.now() >= deadline)
-          throw err;
-        if (await this.sourcePane.statusBarNoCompletions.isVisible().catch(() => false)) {
-          console.log(`  No completions available -- re-requesting via ${rerequest}`);
-          // Don't let a momentarily-disabled command replace the real
-          // diagnostic; the loop's own failure is the one worth reporting.
-          await executeCommand(this.page, rerequest).catch((e) =>
-            console.log(`  re-request skipped: ${e}`),
-          );
-        }
+    const watcher = this.assistantRequests;
+    const { statusBarNoCompletions, statusBarCompletionPending } = this.sourcePane;
+    // Keep the previous limit of one retry per full 10s before the deadline.
+    // Without a watcher (e.g. the split-stdout test), keep the 10s cadence.
+    let retries = Math.ceil(timeout / 10000) - 1;
+    let nextRetry = Date.now() + 10000;
+    await expect.poll(async () => {
+      if (await indicator.isVisible()) return true;
+      if (retries <= 0 || !(watcher ? watcher.hasQuietAnswer() : Date.now() >= nextRetry))
+        return false;
+      if (!(await statusBarNoCompletions.isVisible()) || await statusBarCompletionPending.isVisible())
+        return false;
+
+      // The NES command accepts a visible edit. Check again immediately
+      // before dispatch, and consume this answer only once.
+      if (await indicator.isVisible()) return true;
+      if (watcher && !watcher.hasQuietAnswer()) return false;
+      // Don't queue a command behind an enablement wait. By then this
+      // answer may have been superseded, or the deadline may have passed.
+      const sent = await this.page.evaluate((id) => {
+        const command = window.rstudio?.commands[id];
+        if (!command || !command.isEnabled()) return false;
+        command();
+        return true;
+      }, rerequest);
+      if (sent) {
+        console.log(`  No completions available -- re-requesting via ${rerequest}`);
+        watcher?.markTrigger();
+        retries--;
+        nextRetry = Date.now() + 10000;
       }
-    }
+      return false;
+    }, {
+      message: `Waiting for a suggestion at ${indicator}`,
+      timeout,
+      intervals: [100, 250, 500],
+    }).toBe(true);
   }
 
   async waitForGhostText(timeout = TIMEOUTS.ghostText): Promise<void> {

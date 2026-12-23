@@ -67,6 +67,7 @@ export class AssistantRequestWatcher {
   private readonly sentAt = new Map<string, number>();
   private readonly settledAt = new Map<string, { cancelled: boolean; at: number }>();
   private readonly completed = new Set<string>();
+  private triggerStart = 0;
   private readonly listener = (response: Response): void => {
     void this.record(response, Date.now());
   };
@@ -89,6 +90,27 @@ export class AssistantRequestWatcher {
       }
     }
     return outcomes;
+  }
+
+  /** Discard earlier answers as evidence for retrying this edit. */
+  markTrigger(): void {
+    this.triggerStart = this.sentAt.size;
+  }
+
+  /**
+   * Only a new, uncancelled answer followed by a quiet interval can justify
+   * an early retry. A request outstanding when the edit began doesn't count,
+   * even if it completed afterwards. A fallback request resets the interval.
+   */
+  hasQuietAnswer(): boolean {
+    if (this.inFlight() !== 0) return false;
+    const handles = [...this.sentAt.keys()].slice(this.triggerStart);
+    for (const handle of handles.reverse()) {
+      const answer = this.settledAt.get(handle);
+      if (answer)
+        return !answer.cancelled && Date.now() - answer.at >= ANSWER_QUIET_MS;
+    }
+    return false;
   }
 
   /** How many requests the agent was asked have settled so far. */
