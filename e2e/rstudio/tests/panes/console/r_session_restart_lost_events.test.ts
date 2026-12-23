@@ -1,4 +1,4 @@
-import type { Locator, Page, Route } from '@playwright/test';
+import type { Locator, Page, Response, Route } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { executeInConsole, waitForConsoleIdle } from '@pages/console_pane.page';
 import { executeCommand } from '@utils/commands';
@@ -12,6 +12,11 @@ import { holdRpc } from '@utils/rpc';
 // must finish the restart without them (#20097).
 
 const GET_EVENTS = /\/events\/get_events(?:\?|$)/;
+const SUSPEND_FOR_RESTART = /\/rpc\/suspend_for_restart(?:\?|$)/;
+
+// session-async-rpc-timeout-ms: how long a request waits on a busy main
+// thread before the session answers it with a handle.
+const ASYNC_RPC_WAIT_MS = 200;
 
 // The client's own value: Application.onSessionSerialization shows the
 // progress of a suspend or a resume this long after it starts.
@@ -143,8 +148,15 @@ test.describe.serial('R session restart without the old session\'s last events',
     // and sends the result later as an event -- which must not happen to the
     // request to restart, as that event would be among the ones lost here.
     const busy =
-      'invisible(system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e", shQuote("Sys.sleep(3)"))))';
+      'invisible(system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e", shQuote("Sys.sleep(8)"))))';
     const restarting = page.getByText('Restarting R...', { exact: true });
+
+    let answered = false;
+    const onResponse = (response: Response): void => {
+      if (SUSPEND_FOR_RESTART.test(response.url()))
+        answered = true;
+    };
+    page.on('response', onResponse);
 
     const polls = await blockEventPolls(page);
     try {
@@ -152,10 +164,15 @@ test.describe.serial('R session restart without the old session\'s last events',
       await polls.blocked;
 
       await executeCommand(page, 'restartR');
+      await expectHoldsFor(ASYNC_RPC_WAIT_MS * 5, async () => {
+        expect(answered, 'the request to restart waits for R, which is still busy').toBe(false);
+      });
+
       await expect(restarting).toBeVisible({ timeout: TIMEOUTS.consoleReady });
       await expect(restarting, 'the restart finishes once the new session answers')
         .toBeHidden({ timeout: TIMEOUTS.sessionRestart });
     } finally {
+      page.off('response', onResponse);
       await polls.release();
     }
 
