@@ -6,7 +6,6 @@ import { executeCommand, numModalsShowing } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { withDeadline } from '@utils/deadline';
 import { expectHoldsFor } from '@utils/expect-holds';
-import { waitForRpcResponse } from '@utils/rpc';
 
 // A session answers a request that has waited on a busy main thread with a
 // handle, and sends the result later, as an event. A session that restarts
@@ -83,10 +82,17 @@ async function restartR(page: Page): Promise<void> {
   await waitForConsoleIdle(page);
 }
 
-/** The pane shows an object once it has refreshed after `name` was assigned. */
+/**
+ * The pane shows an object once it has refreshed after `name` was assigned.
+ * Keep asking for that refresh: the pane skips one while another is
+ * outstanding, as after a restart, and only a pane that is stuck skips all.
+ */
 async function expectEnvironmentToShowNew(page: Page, name: string): Promise<void> {
   await executeInConsole(page, `${name} <- 1`);
-  await expect(page.locator(ENV_PANEL)).toContainText(name);
+  await expect(async () => {
+    await executeCommand(page, 'refreshEnvironment');
+    await expect(page.locator(ENV_PANEL)).toContainText(name, { timeout: 1000 });
+  }).toPass({ timeout: TIMEOUTS.consoleReady });
 
   // a refresh that fails as one cut off by a restart does is not reported
   expect(await numModalsShowing(page)).toBe(0);
@@ -117,12 +123,7 @@ test.describe.serial('R session restart with async requests outstanding', { tag:
       page.off('request', onRequest);
     }
 
-    // the restart itself frees the pane to refresh. Wait for the result, or
-    // it could replace that of the refresh below
-    await Promise.all([
-      waitForRpcResponse(page, 'get_environment_state', { timeout: 60000 }),
-      restartR(page),
-    ]);
+    await restartR(page);
     await expectEnvironmentToShowNew(page, 'e2e_result_never_sent_20103');
 
     // only now: a ping of our own before this would have the page give up on
@@ -145,15 +146,6 @@ test.describe.serial('R session restart with async requests outstanding', { tag:
       page.waitForResponse(PING, { timeout: TIMEOUTS.consoleReady }),
       answer(oldProcess, 'e2e-handle-arrived-late'),
     ]);
-
-    // the pane is no longer waiting on the old session: it can refresh.
-    // Wait for the result, or it could replace that of the refresh below
-    await expect(async () => {
-      await Promise.all([
-        waitForRpcResponse(page, 'get_environment_state', { timeout: 2000 }),
-        executeCommand(page, 'refreshEnvironment'),
-      ]);
-    }).toPass({ timeout: TIMEOUTS.consoleReady });
     await expectEnvironmentToShowNew(page, 'e2e_handle_arrived_late_20103');
   });
 });
