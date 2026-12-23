@@ -422,11 +422,57 @@ TEST(SocketOwnershipTest, LocalhostAsyncClientRejectsPeerWithMismatchedUid)
    pClient->request().setUri("/");
 
    bool rejected = false;
+   core::Error rejection;
    pClient->execute(
       [&](const core::http::Response&) { /* must not reach here */ },
-      [&](const core::Error&) { rejected = true; });
+      [&](const core::Error& error) { rejected = true; rejection = error; });
    io.run();
    EXPECT_TRUE(rejected); // verifyConnectedPeer failed -> error handler, no write
+   // the tag is what makes /p/ answer 403 (see ServerSessionProxyTests.cpp)
+   EXPECT_EQ("1", rejection.getProperty(kPortOwnershipRejectedProperty)) << rejection.asString();
+}
+
+// The /p6/ form of the test above: /p6/ proxies to "::1" (ServerSessionProxy.cpp),
+// and must refuse a port owned by another uid just as /p/ does.
+TEST(SocketOwnershipTest, LocalhostAsyncClientRejectsIPv6PeerWithMismatchedUid)
+{
+   // see LocalhostAsyncClientRejectsPeerWithMismatchedUid for why this skips
+   if (probeOwnershipCheckMode() == OwnershipCheckMode::Disabled)
+   {
+      GTEST_SKIP() << "NETLINK_SOCK_DIAG is not available in this environment; "
+                      "verifyConnectedPeer() enforcement is disabled, so this "
+                      "reject-path test is not exercisable here";
+   }
+
+   boost::asio::io_context io;
+   using boost::asio::ip::tcp;
+   boost::system::error_code ec;
+   tcp::acceptor acceptor(io);
+   acceptor.open(tcp::v6(), ec);
+   if (!ec)
+      acceptor.bind(tcp::endpoint(boost::asio::ip::make_address("::1"), 0), ec);
+   if (!ec)
+      acceptor.listen(boost::asio::socket_base::max_listen_connections, ec);
+   if (ec)
+      GTEST_SKIP() << "IPv6 loopback (::1) is not available in this environment: " << ec.message();
+   int appPort = acceptor.local_endpoint().port();
+
+   auto pClient = boost::make_shared<server_core::http::LocalhostAsyncClient>(
+                     io, "::1", std::to_string(appPort));
+   pClient->setIpv6(true);
+   pClient->setExpectedPeerUid(::getuid() + 1); // deliberate mismatch
+   pClient->setRequestTimeout(boost::posix_time::seconds(5));
+   pClient->request().setMethod("GET");
+   pClient->request().setUri("/");
+
+   bool rejected = false;
+   core::Error rejection;
+   pClient->execute(
+      [&](const core::http::Response&) { /* must not reach here */ },
+      [&](const core::Error& error) { rejected = true; rejection = error; });
+   io.run();
+   EXPECT_TRUE(rejected);
+   EXPECT_EQ("1", rejection.getProperty(kPortOwnershipRejectedProperty)) << rejection.asString();
 }
 
 TEST(SocketOwnershipTest, LocalhostAsyncClientAllowsPeerWithMatchingUid)

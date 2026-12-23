@@ -24,11 +24,21 @@ public class HorizontalCenterPanel extends DockPanel
    public HorizontalCenterPanel(Widget widget, int verticalOffset)
    {
       widget_ = widget;
-      VerticalPanel verticalPadWidget = new VerticalPanel();
-      add(verticalPadWidget, DockPanel.NORTH);
-      setCellHeight(verticalPadWidget, verticalOffset + "px");
+      verticalPadWidget_ = new VerticalPanel();
+      add(verticalPadWidget_, DockPanel.NORTH);
+      setCellHeight(verticalPadWidget_, verticalOffset + "px");
       add(widget_, DockPanel.CENTER);
       setCellHorizontalAlignment(widget, DockPanel.ALIGN_CENTER);   
+   }
+   
+   /**
+    * Center the widget vertically too, instead of placing it at the vertical
+    * offset. The panel needs a height of its own for this to have an effect.
+    */
+   public void centerVertically()
+   {
+      remove(verticalPadWidget_);
+      setCellVerticalAlignment(widget_, DockPanel.ALIGN_MIDDLE);
    }
    
    protected Widget getWidget()
@@ -37,4 +47,5 @@ public class HorizontalCenterPanel extends DockPanel
    }
    
    private final Widget widget_;
+   private final VerticalPanel verticalPadWidget_;
 }

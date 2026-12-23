@@ -33,6 +33,8 @@
 #include <session/SessionOptions.hpp>
 #include <session/SessionPersistentState.hpp>
 
+#include "SessionRpc.hpp"
+
 namespace rstudio {
 namespace session {
 namespace tests {
@@ -40,7 +42,7 @@ namespace tests {
 namespace {
 
 // a request that has been waiting in the main connection queue for a while;
-// counts the responses sent on it
+// counts the responses sent on it, and keeps the last json-rpc one
 class QueuedConnection : public HttpConnection
 {
 public:
@@ -65,7 +67,11 @@ public:
 
    const core::http::Request& request() override { return request_; }
    void sendResponse(const core::http::Response&) override { ++responses; }
-   void sendJsonRpcResponse(core::json::JsonRpcResponse&) override { ++responses; }
+   void sendJsonRpcResponse(core::json::JsonRpcResponse& response) override
+   {
+      ++responses;
+      lastResponse = response.getRawResponse();
+   }
    void close() override {}
    std::string requestId() const override { return std::string(); }
    void setUploadHandler(const core::http::UriAsyncUploadHandlerFunction&) override {}
@@ -73,6 +79,7 @@ public:
    std::chrono::steady_clock::time_point receivedTime() const override { return received_; }
 
    int responses = 0;
+   core::json::Object lastResponse;
 
 private:
    core::http::Request request_;
@@ -92,6 +99,23 @@ TEST(SessionOfflineServiceTest, StaleRpcIsAnsweredWithAnAsyncHandle)
    ASSERT_TRUE(pConverted);
    EXPECT_TRUE(pConverted->isAsyncRpc());
    EXPECT_EQ(1, pConnection->responses);
+}
+
+TEST(SessionOfflineServiceTest, AnAsyncHandleNamesTheSessionProcess)
+{
+   // the result is sent later, as an event of this process: a client that
+   // finds another process answering knows not to wait for it
+   auto pConnection = boost::make_shared<QueuedConnection>(
+            "ping", persistentState().activeClientId());
+
+   ASSERT_TRUE(asyncConnectionConverter(pConnection, std::chrono::steady_clock::now()));
+
+   std::string sessionProcess;
+   core::Error error = core::json::readObject(
+            pConnection->lastResponse, kSessionProcess, sessionProcess);
+   ASSERT_FALSE(error) << error.asString();
+   EXPECT_FALSE(sessionProcess.empty());
+   EXPECT_EQ(rpc::sessionProcessId(), sessionProcess);
 }
 
 TEST(SessionOfflineServiceTest, StaleClientInitIsLeftForTheMainThread)

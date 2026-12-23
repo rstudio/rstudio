@@ -235,4 +235,46 @@ test.describe('Environment pane', () => {
       await envPane.listViewOption.click();
     }
   });
+
+  test('loading spinner is centered in the area below the toolbars', async ({ rstudioPage: page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    // hold the refresh open, so the spinner stays up while it is measured
+    await page.route('**/rpc/get_environment_state*', async (route) => {
+      await held;
+      await route.continue();
+    });
+
+    const spinner = envPane.panel.getByRole('img', { name: 'Busy' });
+    try {
+      await executeCommand(page, 'refreshEnvironment');
+      await expect(spinner).toBeVisible();
+
+      const offset = await spinner.evaluate((el) => {
+        // the pane's layout positions the area below the toolbars absolutely
+        let area = el.parentElement!;
+        while (getComputedStyle(area).position !== 'absolute')
+          area = area.parentElement!;
+
+        const inner = el.getBoundingClientRect();
+        const outer = area.getBoundingClientRect();
+        return {
+          x: (inner.left + inner.right - outer.left - outer.right) / 2,
+          y: (inner.top + inner.bottom - outer.top - outer.bottom) / 2,
+        };
+      });
+
+      expect(Math.abs(offset.x)).toBeLessThanOrEqual(3);
+      expect(Math.abs(offset.y)).toBeLessThanOrEqual(3);
+    } finally {
+      release();
+      // unroute only once the held request is through: removing the route
+      // first makes its continue() throw
+      await expect(spinner).toBeHidden();
+      await page.unroute('**/rpc/get_environment_state*');
+    }
+  });
 });

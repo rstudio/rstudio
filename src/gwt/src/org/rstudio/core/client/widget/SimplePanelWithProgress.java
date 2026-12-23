@@ -54,6 +54,11 @@ public class SimplePanelWithProgress extends SimplePanel
       
    }
 
+   public void centerProgressVertically()
+   {
+      loadProgressPanel_.centerVertically();
+   }
+
    public void showProgress(int delayMs)
    {
       showProgress(delayMs, null);

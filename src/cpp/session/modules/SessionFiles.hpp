@@ -47,6 +47,12 @@ bool handleFileUploadRequestForTesting(const core::http::Request& request,
                                        bool complete,
                                        const core::http::UriHandlerFunctionContinuation& cont);
 
+// the /files/ and /export handlers, exposed for tests
+void handleFilesRequestForTesting(const core::http::Request& request,
+                                  core::http::Response* pResponse);
+void handleFileExportRequestForTesting(const core::http::Request& request,
+                                       core::http::Response* pResponse);
+
 // write an /upload response (result or error) in the form FileUploadDialog
 // can read; exposed for tests
 core::Error setUploadJsonRpcResponse(const core::json::JsonRpcResponse& jsonRpcResponse,

@@ -12,6 +12,7 @@
 
 ### Fixed
 - ([#20097](https://github.com/rstudio/rstudio/issues/20097)): Fixed an issue where restarting R could leave the "Restarting R..." or "Backing up R session..." progress on screen after the session had restarted, most often when R was busy as the restart was requested. While "Restarting R..." was stuck, later requests to restart R were ignored
+- ([#20103](https://github.com/rstudio/rstudio/issues/20103)): Fixed an issue where the Environment pane could stop refreshing, with its progress spinner left on, after R was restarted while busy. More generally, a request that R was too busy to answer before a restart no longer leaves the part of RStudio that sent it waiting for good
 - ([#20102](https://github.com/rstudio/rstudio/pull/20102)): Toolbar buttons with an icon beside their label, or with a dropdown arrow, now leave more room between the icon or arrow and the edge of the button's hover highlight. Previously, both sat tight against the highlight's edge, as on the project menu button
 - ([#20090](https://github.com/rstudio/rstudio/issues/20090)): Fixed an issue where Go to File/Function found nothing, and package diagnostics fell back to the search path, in a project located inside a directory that RStudio does not index (e.g. a git worktree in `.claude/worktrees`, or a project under a `node_modules` or `venv` directory)
 - ([#19893](https://github.com/rstudio/rstudio/issues/19893)): Fixed an issue where `$HOME`, `$USER` and `$HOSTNAME` in a configured XDG path (e.g. `XDG_DATA_HOME=/data/$USER`) were expanded incorrectly when the value contained a backslash or a `$`; for example, a user named `CORP\user` gave `/data/CORPSer`
@@ -43,6 +44,7 @@
 - ([#8729](https://github.com/rstudio/rstudio/issues/8729)): A suspended session that RStudio sets aside because restoring it crashed R is now kept for 30 days, as the message in the console says. Previously, quitting R deleted it
 - ([#19490](https://github.com/rstudio/rstudio/issues/19490)): On Windows, `rstudioapi::terminalSend()` with text ending in `\n` now runs the command in Command Prompt, PowerShell and custom terminals. Previously the command was inserted but not run
 - ([#19846](https://github.com/rstudio/rstudio/issues/19846)): [Accessibility] The language switcher in the Console pane's header is now a button that can be reached and opened from the keyboard, is announced with the current language and version, and marks the current language in its menu. Down Arrow now also opens the menu of any toolbar menu button. The switcher no longer shows R after reloading the page while Python is active, or Python after restarting R when the Console is the only tab in its pane
+- ([#20109](https://github.com/rstudio/rstudio/pull/20109)): The loading spinner in the Environment, Packages, Files and Plots panes is now vertically centered in the pane, rather than a fixed distance from the top
 
 ### Dependencies
 - Copilot Language Server 1.577.0
