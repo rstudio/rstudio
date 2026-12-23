@@ -492,23 +492,21 @@ public class DocUpdateSentinel
 
          public void clearProgress()
          {
-            if (autosaver_ != null)
-               autosaver_.resume();
+            resumeAutosave();
             if (progress != null)
                progress.clearProgress();
          }
 
          public void onCompleted()
          {
-            if (autosaver_!= null)
-               autosaver_.resume();
+            resumeAutosave();
             if (progress != null)
                progress.onCompleted();
          }
 
          public void onError(String message)
          {
-            resumeAfterError();
+            resumeAutosave();
             if (progress != null)
                progress.onError(message);
          }
@@ -516,17 +514,18 @@ public class DocUpdateSentinel
          @Override
          public void onFileInUseError(String message)
          {
-            resumeAfterError();
+            resumeAutosave();
             if (progress != null)
                progress.onFileInUseError(message);
          }
 
-         private void resumeAfterError()
+         private void resumeAutosave()
          {
             if (autosaver_ != null)
                autosaver_.resume();
 
-            // suspending the autosaver cancelled the backup that was due
+            // suspending the autosaver cancelled the backup that was due, and
+            // kept edits made since from scheduling one
             backUpPendingChanges();
          }
       });
@@ -536,7 +535,7 @@ public class DocUpdateSentinel
    // would be sent one after another.
    private void backUpPendingChanges()
    {
-      if (changesPending_ && autosaver_ != null)
+      if (!stopped_ && changesPending_ && autosaver_ != null)
          autosaver_.nudge();
    }
 
@@ -650,13 +649,8 @@ public class DocUpdateSentinel
                   // Always log save errors.
                   Debug.logError(error);
 
-                  // Before the indicator is told, as it may retry the backup.
-                  // Compare rather than assume that there are changes: this may
-                  // have been a save to the file of edits already backed up.
-                  changesPending_ = !sessionHas(
-                        docDisplay_.getCode(),
-                        getEditorFoldSpec(),
-                        chunkDefProvider_.getChunkDefs());
+                  // before the indicator is told, as it may retry the backup
+                  updateChangesPending();
 
                   // Report errors to indicator.
                   String errorMessage = constants_.errorSavingPathPlusMessage(
@@ -675,10 +669,11 @@ public class DocUpdateSentinel
                   try
                   {
                      if (path != null)
-                     {
                         eventBus_.fireEvent(new SaveFailedEvent(path, getId()));
-                        onSaveFailed(errorMessage);
-                     }
+
+                     // Backups too: a command left waiting would run after a
+                     // later one, which can be in an R session started since.
+                     onSaveFailed(errorMessage);
                   }
                   catch (Exception e)
                   {
@@ -810,7 +805,6 @@ public class DocUpdateSentinel
                                    String fileType,
                                    String encoding)
    {
-      changesPending_ = false;
       sourceDoc_.setContents(contents);
       sourceDoc_.setHash(hash);
       if (path != null)
@@ -824,6 +818,18 @@ public class DocUpdateSentinel
       }
       if (encoding != null)
          sourceDoc_.setEncoding(encoding);
+
+      updateChangesPending();
+   }
+
+   // For when a save is over. Edits made while it was in flight were not part
+   // of it, and one that failed may have had nothing in it to back up.
+   private void updateChangesPending()
+   {
+      changesPending_ = !sessionHas(
+            docDisplay_.getCode(),
+            getEditorFoldSpec(),
+            chunkDefProvider_.getChunkDefs());
    }
 
    public boolean hasPendingChanges()
@@ -1057,13 +1063,10 @@ public class DocUpdateSentinel
 
    public void stop()
    {
+      stopped_ = true;
+
       if (autosaver_ != null)
-      {
-         // Drop it as well: a save still in flight resumes the autosaver, and
-         // if it fails would back up a document the session no longer has.
          autosaver_.suspend();
-         autosaver_ = null;
-      }
 
       if (closeHandlerReg_ != null)
       {
@@ -1158,6 +1161,10 @@ public class DocUpdateSentinel
 
    private int suspendDetectChanges_ = 0;
    private boolean changesPending_ = false;
+
+   // The session no longer has the document, though a save can be in flight.
+   private boolean stopped_ = false;
+
    private final ChangeTracker changeTracker_;
    private final SourceServerOperations server_;
    private final DocDisplay docDisplay_;
