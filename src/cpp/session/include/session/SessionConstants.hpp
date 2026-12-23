@@ -18,6 +18,7 @@
 #define SESSION_CONSTANTS_HPP
 
 #define kEventsPending                    "ep"
+#define kSessionProcess                   "sessionProcess"
 
 #define kRStudioUserIdentity              "RSTUDIO_USER_IDENTITY"
 #define kRStudioSystemUserIdentity        "X-RStudioSystemUserIdentity"

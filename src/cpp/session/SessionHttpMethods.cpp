@@ -1459,7 +1459,11 @@ void handleConnection(boost::shared_ptr<HttpConnection> ptrConnection,
             }
             else
             {
-               ptrConnection->sendJsonRpcResponse();
+               // a restart is over once the new session answers a ping, which
+               // is when the client gives up on what the old one still owed it
+               json::JsonRpcResponse response;
+               response.setField(kSessionProcess, rpc::sessionProcessId());
+               ptrConnection->sendJsonRpcResponse(response);
             }
          }
 

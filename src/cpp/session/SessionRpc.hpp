@@ -89,6 +89,11 @@ core::Error initialize();
 
 bool isOfflineableRequest(boost::shared_ptr<HttpConnection> ptrConnection);
 
+// An id for this session process: a restarted session has a new one. A response that carries
+// it (kSessionProcess) tells the client which process answered, and the client gives up on the
+// results it is still owed by any other: they were lost when that process exited (#20103).
+const std::string& sessionProcessId();
+
 void sendJsonAsyncPendingResponse(const core::json::JsonRpcRequest &request,
                                   boost::shared_ptr<HttpConnection> ptrConnection,
                                   std::string &asyncHandle);
