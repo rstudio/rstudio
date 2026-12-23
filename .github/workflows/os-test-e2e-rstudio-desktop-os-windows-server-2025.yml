@@ -667,6 +667,11 @@ jobs:
         with:
           fetch-depth: 1
 
+      # Overlap the feature install with Node, R and RStudio. os-e2e-deps
+      # still checks the result and handles any failed background launch.
+      - name: Start Windows Media Foundation install
+        run: ./.github/actions/os-e2e-deps/start-media-foundation.ps1
+
       - name: Enable Windows long paths
         run: |
           $ErrorActionPreference = 'Stop'
