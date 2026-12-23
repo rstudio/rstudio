@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { ConsolePaneActions } from '@actions/console_pane.actions';
+import { SourcePaneActions } from '@actions/source_pane.actions';
 import {
   AssistantRequestWatcher,
   SLOW_ASSISTANT_ANSWER_MS,
@@ -100,25 +102,247 @@ test.describe('AssistantRequestWatcher', () => {
       completion('handle-chat_doc_focused', { cancelled: true }),
       completion('handle-assistant_status', null),
       { type: 'console_output', data: { handle: 'handle-assistant_did_show_completion' } },
-      completion('handle-assistant_next_edit_suggestions', { cancelled: true }),
+      completion('handle-assistant_next_edit_suggestions', { cancelled: false }),
     ]);
     await post(page, '/events/get_events');
 
     // The one relayed request settling proves the batch has been read.
     await expect.poll(() => watcher.outcomes().length).toBe(1);
-    expect(watcher.outcomes()[0].cancelled).toBe(true);
+    expect(watcher.outcomes()[0].cancelled).toBe(false);
+    watcher.stop();
+  });
+
+  test('an earlier answer cannot trigger a retry for a later edit', async ({ page }) => {
+    const watcher = new AssistantRequestWatcher(page);
+    await post(page, '/rpc/assistant_generate_completions');
+    eventBatches.push([completion('handle-assistant_generate_completions', { cancelled: false })]);
+    await post(page, '/events/get_events');
+    await expect.poll(() => watcher.hasQuietAnswer()).toBe(true);
+    watcher.markTrigger();
+    expect(watcher.hasQuietAnswer()).toBe(false);
+    watcher.stop();
+  });
+
+  test('an acknowledgement after the next edit still belongs to the earlier request', async ({ page }) => {
+    let now = 0;
+    const watcher = new AssistantRequestWatcher(page, () => now);
+    const method = 'assistant_generate_completions';
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`**/rpc/${method}`, async route => {
+      await held;
+      await route.fallback();
+    });
+
+    const sending = post(page, `/rpc/${method}`);
+    try {
+      await expect.poll(() => watcher.requestCount).toBe(1);
+      watcher.markTrigger();
+    } finally {
+      release();
+      await sending;
+    }
+    eventBatches.push([completion(`handle-${method}`, { cancelled: false })]);
+    await post(page, '/events/get_events');
+    await expect.poll(() => watcher.outcomes().length).toBe(1);
+    now += 1000;
+    expect(watcher.hasQuietAnswer()).toBe(false);
+    watcher.stop();
+  });
+
+  test('an early answer only settles when its acknowledgement arrives', async ({ page }) => {
+    let now = 0;
+    const watcher = new AssistantRequestWatcher(page, () => now);
+    await post(page, '/rpc/assistant_next_edit_suggestions');
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/rpc/assistant_generate_completions', async route => {
+      await held;
+      await route.fallback();
+    });
+    const sending = post(page, '/rpc/assistant_generate_completions');
+    try {
+      await expect.poll(() => watcher.requestCount).toBe(2);
+      // A second answer proves the whole batch has been processed before
+      // advancing the clock and releasing the held acknowledgement.
+      eventBatches.push([
+        completion('handle-assistant_generate_completions', { cancelled: false }),
+        completion('handle-assistant_next_edit_suggestions', { cancelled: true }),
+      ]);
+      await post(page, '/events/get_events');
+      await expect.poll(() => watcher.outcomes()).toEqual([cancelled(0)]);
+      now = 16000;
+      expect(watcher.hasQuietAnswer()).toBe(false);
+    } finally {
+      release();
+      await sending;
+    }
+    await expect.poll(() => watcher.outcomes()).toEqual([cancelled(0), answered(16000)]);
+    expect(watcher.hasQuietAnswer()).toBe(false);
+    now += 500;
+    expect(watcher.hasQuietAnswer()).toBe(true);
+    watcher.stop();
+  });
+
+  test('quiet starts after both requests settle, even in reverse order', async ({ page }) => {
+    let now = 0;
+    const watcher = new AssistantRequestWatcher(page, () => now);
+    await post(page, '/rpc/assistant_generate_completions');
+    await post(page, '/rpc/assistant_next_edit_suggestions');
+    eventBatches.push([completion('handle-assistant_next_edit_suggestions', { cancelled: false })]);
+    await post(page, '/events/get_events');
+    await expect.poll(() => watcher.outcomes().length).toBe(1);
+    now += 1000;
+    expect(watcher.hasQuietAnswer()).toBe(false);
+
+    eventBatches.push([completion('handle-assistant_generate_completions', { cancelled: true })]);
+    await post(page, '/events/get_events');
+    await expect.poll(() => watcher.outcomes().length).toBe(2);
+    expect(watcher.hasQuietAnswer()).toBe(false);
+    now += 500;
+    expect(watcher.hasQuietAnswer()).toBe(true);
+    watcher.stop();
+  });
+
+  test('next-edit retries wait for both the deadline and a quiet fallback', async ({ page }) => {
+    let now = 0;
+    const watcher = new AssistantRequestWatcher(page, () => now);
+    const deadline = 10000;
+    await post(page, '/rpc/assistant_generate_completions');
+    now = deadline;
+    eventBatches.push([completion('handle-assistant_generate_completions', { cancelled: false })]);
+    await post(page, '/events/get_events');
+    await expect.poll(() => watcher.outcomes().length).toBe(1);
+    expect(watcher.canRetry(deadline, false)).toBe(false);
+
+    // Copilot schedules its automatic fallback 20ms after the empty answer.
+    now += 20;
+    await post(page, '/rpc/assistant_next_edit_suggestions');
+    now += 1000;
+    expect(watcher.canRetry(deadline, false)).toBe(false);
+    eventBatches.push([completion('handle-assistant_next_edit_suggestions', { cancelled: false })]);
+    await post(page, '/events/get_events');
+    await expect.poll(() => watcher.outcomes().length).toBe(2);
+    expect(watcher.canRetry(deadline, false)).toBe(false);
+    now += 500;
+    expect(watcher.canRetry(deadline, false)).toBe(true);
+    expect(watcher.canRetry(now + 10000, false)).toBe(false);
+    expect(watcher.canRetry(now + 10000, true)).toBe(true);
+
+    // If the command produces no RPC the regular cadence still applies.
+    watcher.markTrigger();
+    const next = now + 10000;
+    expect(watcher.canRetry(next, true)).toBe(false);
+    now = next;
+    expect(watcher.canRetry(next, false)).toBe(true);
+    watcher.stop();
+  });
+
+  test('a cancelled manual completion can retry only at the normal deadline', async ({ page }) => {
+    let now = Date.now();
+    const watcher = new AssistantRequestWatcher(page, () => now);
+    const source = new SourcePaneActions(page, new ConsolePaneActions(page), watcher);
+    await page.setContent(`
+      <span>No completions available</span>
+      <script>
+        const retry = () => document.body.insertAdjacentHTML('beforeend', '<b>suggestion</b>');
+        retry.isEnabled = () => true;
+        window.rstudio = { commands: { assistantRequestCompletions: retry } };
+      </script>
+    `);
+    source.sourcePane.statusBarNoCompletions = page.locator('span');
+    await post(page, '/rpc/assistant_generate_completions');
+    eventBatches.push([completion('handle-assistant_generate_completions', { cancelled: true })]);
+    await post(page, '/events/get_events');
+    await expect.poll(() => watcher.outcomes().length).toBe(1);
+    now += 1000;
+    expect(watcher.hasQuietAnswer()).toBe(false);
+    expect(watcher.canRetry(now + 9000, true)).toBe(false);
+    now += 30000;
+    await source.waitForSuggestion(page.locator('b'), 30000, 'assistantRequestCompletions');
+    await expect(page.locator('b')).toHaveCount(1);
+    watcher.stop();
+  });
+
+  test('a retry request sent before its command returns can trigger the next retry', async ({ page }) => {
+    test.setTimeout(8000);
+    const watcher = new AssistantRequestWatcher(page);
+    const source = new SourcePaneActions(page, new ConsolePaneActions(page), watcher);
+    await page.setContent(`
+      <span>No completions available</span>
+      <script>
+        let calls = 0;
+        const retry = () => {
+          if (++calls === 1) {
+            // Synchronous only in this fake, to force request-before-return.
+            const rpc = new XMLHttpRequest();
+            rpc.open('POST', '/rpc/assistant_next_edit_suggestions', false);
+            rpc.send();
+            fetch('/events/get_events');
+          } else {
+            document.body.insertAdjacentHTML('beforeend', '<b>suggestion</b>');
+          }
+        };
+        retry.isEnabled = () => true;
+        window.rstudio = { commands: { assistantRequestCompletions: retry } };
+      </script>
+    `);
+    source.sourcePane.statusBarNoCompletions = page.locator('span');
+    await post(page, '/rpc/assistant_generate_completions');
+    eventBatches.push(
+      [completion('handle-assistant_generate_completions', { cancelled: false })],
+      [completion('handle-assistant_next_edit_suggestions', { cancelled: false })],
+    );
+    await post(page, '/events/get_events');
+    await source.waitForSuggestion(page.locator('b'), 30000, 'assistantRequestCompletions');
+    expect(watcher.requestCount).toBe(2);
+    expect(watcher.hasQuietAnswer()).toBe(false);
+    watcher.stop();
+  });
+
+  test('an empty answer retries once as soon as it settles', async ({ page }) => {
+    test.setTimeout(8000);
+    const watcher = new AssistantRequestWatcher(page);
+    const source = new SourcePaneActions(page, new ConsolePaneActions(page), watcher);
+    await page.setContent(`
+      <div class="rstudio_source_panel">
+        <div role="tabpanel">
+          <div class="rstudio-themes-background">
+            <span class="gwt-Label">No completions available</span>
+          </div>
+        </div>
+      </div>
+      <script>
+        const retry = () => {
+          document.body.insertAdjacentHTML('beforeend', '<i>retried</i>');
+          setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<b>suggestion</b>'), 250);
+        };
+        retry.isEnabled = () => true;
+        window.rstudio = { commands: { assistantRequestCompletions: retry } };
+      </script>
+    `);
+    await post(page, '/rpc/assistant_generate_completions');
+    eventBatches.push([completion('handle-assistant_generate_completions', { cancelled: false })]);
+    await post(page, '/events/get_events');
+
+    await source.waitForSuggestion(page.locator('b'), 30000, 'assistantRequestCompletions');
+    await expect(page.locator('i')).toHaveCount(1);
+    expect(watcher.hasQuietAnswer()).toBe(false);
     watcher.stop();
   });
 
   test('records nothing once stopped', async ({ page }) => {
     const stopped = new AssistantRequestWatcher(page);
-    stopped.stop();
     const running = new AssistantRequestWatcher(page);
     await post(page, '/rpc/assistant_generate_completions');
+    expect(stopped.requestCount).toBe(1);
+    stopped.stop();
     eventBatches.push([completion('handle-assistant_generate_completions', { cancelled: false })]);
     await post(page, '/events/get_events');
 
     await expect.poll(() => running.outcomes().length).toBe(1);
+    await post(page, '/rpc/assistant_next_edit_suggestions');
+    expect(stopped.requestCount).toBe(1);
     expect(stopped.outcomes()).toEqual([]);
     running.stop();
   });

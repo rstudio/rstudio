@@ -19,15 +19,14 @@ import type { Page, Locator } from 'playwright';
 async function previewUntil(
   page: Page,
   previewBtn: Locator,
-  ready: () => Promise<void>,
+  ready: Locator,
   attempts = 3,
 ): Promise<void> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     await previewBtn.click();
-    await installDepIfPrompted(page, 2000);
     try {
-      await ready();
+      await installDepIfPrompted(page, ready, 20000);
       return;
     } catch (error) {
       lastError = error;
@@ -110,9 +109,13 @@ test.describe('R Notebook', () => {
     // preview of a freshly opened notebook often does nothing).
     await sourceActions.sourcePane.formatOptions.click();
     await sourceActions.sourcePane.viewerPaneOption.click();
-    await previewUntil(page, sourceActions.sourcePane.previewBtn, async () => {
-      await expect(page.locator(VIEWER_FRAME)).toBeVisible({ timeout: 20000 });
-    });
+    const viewerFrame = switchToViewerFrame(page);
+    await previewUntil(
+      page,
+      sourceActions.sourcePane.previewBtn,
+      viewerFrame.locator(MAIN_CONTAINER).filter({ hasText: 'Friends, Romans, countrymen' }).first(),
+    );
+    await expect(page.locator(VIEWER_FRAME)).toBeVisible();
 
     // Viewer pane shows the rendered notebook.
     await expect(page.locator(VIEWER_TAB)).toBeVisible({ timeout: 30000 });
@@ -120,7 +123,6 @@ test.describe('R Notebook', () => {
 
     // First preview: the chunk hasn't run, so there's no cached plot output --
     // the title renders but no image exists yet.
-    const viewerFrame = switchToViewerFrame(page);
     await expect(viewerFrame.locator(MAIN_CONTAINER).first()).toContainText('R Notebook', { timeout: 30000 });
     // The body prose renders even before the chunk runs; the title only proves
     // the YAML header parsed, so assert the paragraph text too.
@@ -137,9 +139,7 @@ test.describe('R Notebook', () => {
     await expect(sourceActions.sourcePane.chunkImage).toBeVisible({ timeout: 30000 });
 
     // Preview again: the regenerated notebook now carries the cached plot.
-    await previewUntil(page, sourceActions.sourcePane.previewBtn, async () => {
-      await expect(switchToViewerFrame(page).locator(CONTAINER_IMG).first()).toBeVisible({ timeout: 20000 });
-    });
+    await previewUntil(page, sourceActions.sourcePane.previewBtn, viewerFrame.locator(CONTAINER_IMG).first());
     await expect(switchToViewerFrame(page).locator(MAIN_CONTAINER).first()).toContainText('R Notebook');
 
     // Cleanup: close the tab, delete the .Rmd and the .nb.html preview artifact.

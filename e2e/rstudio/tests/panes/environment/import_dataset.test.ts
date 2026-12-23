@@ -144,9 +144,8 @@ async function openReadrCsvPreview(
   // The presenter wraps the dialog in a dependency check; accept the install
   // prompt if readr (or a transitive dep) isn't already on the library path.
   await executeCommand(page, 'importDatasetFromCsvUsingReadr');
-  await installDepIfPrompted(page);
-
   const dialog = page.locator(IMPORT_DIALOG);
+  await installDepIfPrompted(page, dialog);
   await expect(dialog).toBeVisible({ timeout: TIMEOUTS.fileOpen });
 
   // Set the path on the file chooser TextBox in one shot. The chooser polls
@@ -169,6 +168,10 @@ async function openReadrCsvPreview(
   // branch then converts to backslashes for the File API.
   const forwardPath = csvPath.replace(/\\/g, '/');
   const fillPath = os.platform() === 'win32' ? forwardPath.replace(/\//g, '\\') : forwardPath;
+  // The first chooser timer only records a baseline. Filling before that
+  // tick makes the new path the baseline and leaves Browse up forever.
+  // Schedule on the same event loop, behind the chooser's first 250ms tick.
+  await fileInput.evaluate(() => new Promise<void>(resolve => setTimeout(resolve, 250)));
   await fileInput.fill(fillPath);
 
   // Click "Update" to commit the path and kick off preview_data_import_async.

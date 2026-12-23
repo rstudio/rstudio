@@ -299,7 +299,10 @@ async function createProjectInNewDir(
   await waitForSessionRestart(page, type.restartTimeout);
 
   // R Package creation may prompt to install build-tools (devtools/roxygen2).
-  await installDepIfPrompted(page, 3000);
+  if (type === R_PACKAGE && type.expectedFile) {
+    const source = new SourcePane(page);
+    await installDepIfPrompted(page, source.selectedTab.filter({ hasText: type.expectedFile }));
+  }
 }
 
 async function closeCurrentProject(page: Page): Promise<void> {

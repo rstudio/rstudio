@@ -24,14 +24,13 @@
  */
 
 import { test, expect } from '@fixtures/rstudio.fixture';
-import { CHAT_PROVIDERS } from '@utils/constants';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { ChatPaneActions } from '@actions/chat_pane.actions';
 import { ChatPane } from '@pages/chat_pane.page';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { createAndOpenProject } from '@utils/project';
 import { requireAiCredentials } from '@utils/ai-credentials';
-import { createChatActions } from './_chat-setup';
+import { createChatActions, selectPositChatProvider } from './_chat-setup';
 
 const TS = Date.now();
 const PROJECT_NAME = 'guardrail_test_project';
@@ -98,11 +97,7 @@ test.describe.serial('Filesystem Guardrails (#17122)', { tag: ['@ai', '@chat', '
   let sandboxR = '';
 
   test.beforeAll(async ({ rstudioPage: page }) => {
-    const initial = createChatActions(page);
-    consoleActions = initial.consoleActions;
-    chatActions = initial.chatActions;
-    chatPane = initial.chatPane;
-    const assistantActions = initial.assistantActions;
+    ({ consoleActions, chatActions, chatPane } = createChatActions(page));
 
     sandboxR = sandbox.dir.replace(/\\/g, '/');
 
@@ -113,7 +108,7 @@ test.describe.serial('Filesystem Guardrails (#17122)', { tag: ['@ai', '@chat', '
     ({ consoleActions, chatActions, chatPane } = createChatActions(page));
 
     await consoleActions.clearConsole();
-    await assistantActions.setChatProvider(CHAT_PROVIDERS['posit-assistant']);
+    await selectPositChatProvider(page);
     await chatActions.openChatPane();
     await chatActions.dismissSetupPrompts();
   });

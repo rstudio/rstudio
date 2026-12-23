@@ -74,6 +74,7 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
       await page.keyboard.press('Enter');
       await expect.poll(async () => (await cursor()).row).toBe(endRow + 1);
 
+      assistantRequests?.markTrigger();
       await page.keyboard.type(trigger);
 
       const popup = page.locator('#rstudio_popup_completions');
@@ -102,9 +103,9 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
       if (!assistantRequests)
         throw new Error('withAssistantAnswer: no request watcher; call it from a test');
 
-      const settledBefore = assistantRequests.settledCount();
+      assistantRequests.markTrigger();
       await step();
-      await assistantRequests.answeredSince(settledBefore, cap);
+      await assistantRequests.waitForAnswer(cap);
     };
 
     // A suggestion that never arrived is a real failure only while the
@@ -146,13 +147,11 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
     test.beforeAll(async ({ rstudioPage: page }) => {
       consoleActions = new ConsolePaneActions(page);
       assistantActions = new AssistantOptionsActions(page, consoleActions);
-      sourceActions = new SourcePaneActions(page, consoleActions);
-      sourcePane = sourceActions.sourcePane;
 
       // beforeAll runs before the beforeEach gate; skip the assistant setup
       // (which can spend a minute on install prompts against a dead network)
-      // when the tests are going to be skipped anyway. The objects above are
-      // still constructed: afterAll's cleanup uses them either way.
+      // when the tests are going to be skipped anyway. The cleanup in
+      // afterAll still needs the console actions.
       if (!(await hasAiCredentials(aiProvider))) {
         return;
       }
@@ -192,6 +191,8 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
     // goes out as the trigger text is typed, before the wait starts.
     test.beforeEach(async ({ rstudioPage: page }) => {
       assistantRequests = new AssistantRequestWatcher(page);
+      sourceActions = new SourcePaneActions(page, consoleActions, assistantRequests);
+      sourcePane = sourceActions.sourcePane;
     });
 
     test.afterEach(async () => {

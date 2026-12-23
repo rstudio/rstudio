@@ -1,5 +1,6 @@
-import type { Page } from 'playwright';
+import type { Locator, Page, Response } from 'playwright';
 import { expect } from '@playwright/test';
+import { waitForRpcResponse } from '../utils/rpc';
 import { sleep } from '../utils/constants';
 
 // Selectors
@@ -14,24 +15,78 @@ export const SPELLING_MODAL = "div.gwt-DialogBox[aria-label='Check Spelling']";
 // Raised by SourceColumn.newDoc when the new_document RPC fails.
 export const NEW_DOCUMENT_ERROR_MODAL = 'div.gwt-DialogBox[aria-label="Error Creating New Document"]';
 
-// Actions
-export async function installDepIfPrompted(page: Page, detectTimeout: number = 5000, installTimeout: number = 500000): Promise<void> {
-  try {
-    await page.locator(YES_BTN).click({ timeout: detectTimeout });
-    console.log('Clicked Yes to install dependencies');
-    // Wait for interrupt button flicker to settle
-    await sleep(5000);
-    // Wait for interrupt button to disappear (install complete)
-    await expect(page.locator("[id^='rstudio_tb_interruptr']")).not.toBeVisible({ timeout: installTimeout });
-    // The IDE installs dependencies in a background job, which has its own stop button.
-    const installJobStop = page.locator(
-      "[id^='rstudio_job_stop_'][id*='_dependencies']:visible, [id^='rstudio_job_stop_install_']:visible",
-    );
-    await installJobStop.first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
-    await expect(installJobStop).toHaveCount(0, { timeout: installTimeout });
-  } catch {
-    // No dependency install dialog appeared
+// Values from JobConstants.java.
+const JOB_SUCCEEDED = 3;
+const JOB_CANCELLED = 4;
+const JOB_FAILED = 5;
+
+/**
+ * Wait for the command to resume, accepting a dependency install if offered.
+ * The result can be inside the Viewer iframe, so it can't be combined with
+ * the workbench prompt using Locator.or(). Require content from this command
+ * in that case, since the Viewer itself can already be open.
+ *
+ * Pass null if the package is known to need an update but the command
+ * creates its tab before it checks dependencies (newD3Doc).
+ */
+export async function installDepIfPrompted(
+  page: Page,
+  ready: Locator | null,
+  timeout = 30000,
+): Promise<void> {
+  const yes = page.locator('.gwt-DialogBox, [role="alertdialog"]')
+    .filter({ hasText: /Install Required Packages|Install Shiny Package/ })
+    .locator(YES_BTN);
+  if (ready) {
+    await expect.poll(async () => (await yes.isVisible()) || (await ready.isVisible()), {
+      message: `Waiting for a dependency prompt or ${ready}`,
+      timeout,
+      intervals: [50, 100, 250],
+    }).toBe(true);
+    if (!(await yes.isVisible())) return;
+  } else {
+    await expect(yes).toBeVisible({ timeout });
   }
+
+  // A failed or cancelled install never resumes the command. Watch the same
+  // job as DependencyManager, buffering its events even before we know its id.
+  const states = new Map<string, number>();
+  const onResponse = async (response: Response) => {
+    if (!/\/events\/get_events(?:\?|$)/.test(response.url())) return;
+    const body = await response.json().catch(() => null);
+    if (!Array.isArray(body?.result)) return;
+    for (const event of body.result) {
+      const job = event?.data?.job;
+      if (event?.type === 'job_updated' && job?.id && [JOB_SUCCEEDED, JOB_CANCELLED, JOB_FAILED].includes(job.state))
+        states.set(job.id, job.state);
+    }
+  };
+  page.on('response', onResponse);
+  // Building from source can outlast the CI no-output watchdog.
+  const progress = setInterval(() => console.log('Waiting for R package installation...'), 60000);
+  try {
+    // Expanding package dependencies can query remote repositories before
+    // install_dependencies returns a job id. Both phases share one budget.
+    const timeoutMs = 500000;
+    const deadline = Date.now() + timeoutMs;
+    const [{ result: id }] = await Promise.all([
+      waitForRpcResponse(page, 'install_dependencies', { timeout: timeoutMs }),
+      yes.click(),
+    ]);
+    if (typeof id !== 'string' || !id) throw new Error('Dependency install returned no job id');
+    await expect.poll(() => states.get(id), {
+      message: `Waiting for dependency installation job ${id}`,
+      timeout: Math.max(1, deadline - Date.now()),
+    }).toBeDefined();
+    const state = states.get(id);
+    if (state !== JOB_SUCCEEDED)
+      throw new Error(`Dependency installation job ${id} ${state === JOB_CANCELLED ? 'cancelled' : 'failed'}`);
+  } finally {
+    clearInterval(progress);
+    page.off('response', onResponse);
+  }
+
+  if (ready) await expect(ready, 'Command did not resume after dependency installation').toBeVisible({ timeout });
 }
 
 export async function clickConfirmIfVisible(page: Page, timeout: number = 15000): Promise<void> {

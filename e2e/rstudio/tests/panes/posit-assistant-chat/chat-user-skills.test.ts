@@ -2,16 +2,14 @@ import * as path from 'path';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { requireAiCredentials } from '@utils/ai-credentials';
 import { isExternalServerRun } from '@utils/auth';
-import { CHAT_PROVIDERS } from '@utils/constants';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
-import { AssistantOptionsActions } from '@actions/assistant_options.actions';
 import { ChatPaneActions } from '@actions/chat_pane.actions';
 import { ChatPane } from '@pages/chat_pane.page';
 import type { EnvironmentVersions } from '@pages/console_pane.page';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { closeProjectIfOpen, createAndOpenProject } from '@utils/project';
 import { getPref, setPref } from '@utils/commands';
-import { createChatActions, annotateVersions } from './_chat-setup';
+import { createChatActions, annotateVersions, selectPositChatProvider } from './_chat-setup';
 
 // ---------------------------------------------------------------------------
 // Project-level skill, in <project>/.posit/assistant/skills/ of a sandbox
@@ -92,13 +90,12 @@ test.describe.serial('User-Added Skills', { tag: ['@ai', '@chat', '@serial'] }, 
   let chatPane: ChatPane;
   let chatActions: ChatPaneActions;
   let consoleActions: ConsolePaneActions;
-  let assistantActions: AssistantOptionsActions;
   let versions: EnvironmentVersions;
   let projectSkillDir = '';
   let projectSkillPath = '';
 
   test.beforeAll(async ({ rstudioPage: page }) => {
-    ({ consoleActions, assistantActions, chatActions, chatPane } = createChatActions(page));
+    ({ consoleActions, chatActions, chatPane } = createChatActions(page));
 
     await consoleActions.clearConsole();
 
@@ -113,7 +110,7 @@ test.describe.serial('User-Added Skills', { tag: ['@ai', '@chat', '@serial'] }, 
     projectSkillPath = `${projectSkillDir}/SKILL.md`;
 
     // Re-create actions after session restart
-    ({ consoleActions, assistantActions, chatActions, chatPane } = createChatActions(page));
+    ({ consoleActions, chatActions, chatPane } = createChatActions(page));
     await consoleActions.clearConsole();
     versions = await consoleActions.getEnvironmentVersions();
 
@@ -204,7 +201,7 @@ test.describe.serial('User-Added Skills', { tag: ['@ai', '@chat', '@serial'] }, 
     // The new backend process runs DatabotCore.initialize() → discoverSkills()
     // which picks up our newly created skill files.
     // -----------------------------------------------------------------------
-    await assistantActions.setChatProvider(CHAT_PROVIDERS['posit-assistant']);
+    await selectPositChatProvider(page);
 
     // -----------------------------------------------------------------------
     // Step 6: Open the chat pane and wait for the UI to be ready

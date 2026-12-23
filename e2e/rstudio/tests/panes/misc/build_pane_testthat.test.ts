@@ -65,10 +65,8 @@ test.describe('Build pane', () => {
 
     // testTestthatFile checks devtools is current and prompts to install if
     // not; click Yes (no-op if no prompt appears).
-    await installDepIfPrompted(page);
-
     const buildOutput = page.locator('#rstudio_workbench_panel_build .ace_editor');
-    await expect(buildOutput).toContainText('Test complete', { timeout: 90000 });
+    await installDepIfPrompted(page, buildOutput.filter({ hasText: 'Test complete' }), 90000);
 
     // testthat prints results with ANSI colors; RStudio renders them via
     // xtermColor-class spans, so a non-color run would have no xtermColor in

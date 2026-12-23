@@ -1,12 +1,11 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { requireAiCredentials } from '@utils/ai-credentials';
-import { CHAT_PROVIDERS } from '@utils/constants';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { ChatPaneActions } from '@actions/chat_pane.actions';
 import { ChatPane } from '@pages/chat_pane.page';
 import type { EnvironmentVersions } from '@pages/console_pane.page';
 import { executeCommand } from '@utils/commands';
-import { createChatActions, annotateVersions } from './_chat-setup';
+import { createChatActions, annotateVersions, selectPositChatProvider } from './_chat-setup';
 
 test.describe('Open Chat Pane', { tag: ['@ai', '@chat'] }, () => {
   requireAiCredentials(test, 'positai');
@@ -24,7 +23,7 @@ test.describe('Open Chat Pane', { tag: ['@ai', '@chat'] }, () => {
 
     versions = await consoleActions.getEnvironmentVersions();
     await consoleActions.clearConsole();
-    await actions.assistantActions.setChatProvider(CHAT_PROVIDERS['posit-assistant']);
+    await selectPositChatProvider(page);
   });
 
   test.beforeEach(async () => {
