@@ -50,7 +50,7 @@ function rootExpr(): string {
  * Create a fresh workdir subdirectory via R and return its absolute path.
  * The R session's working directory is set to the new subdirectory.
  */
-export async function createSandbox(page: Page): Promise<string> {
+export async function createSandbox(page: Page, idleTimeout?: number): Promise<string> {
   const marker = `__SANDBOX_${Date.now()}__`;
 
   // Gate on R actually being ready to receive input before submitting the
@@ -73,7 +73,7 @@ export async function createSandbox(page: Page): Promise<string> {
     // real failure rather than blocking the suite on the readiness wait.
   });
   try {
-    await waitForConsoleIdle(page);
+    await waitForConsoleIdle(page, idleTimeout);
   } catch (err) {
     // The console is busy with something no test is waiting on -- a prior
     // test leaked a long-running command (e.g. a shiny app its teardown
