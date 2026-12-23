@@ -67,7 +67,7 @@ ten minutes or so -- rather than on a schedule. Take the merged
 report a PR run publishes, and carries every platform) and run, from
 `e2e/rstudio`:
 
-    node scripts/update-shard-timings.mjs path/to/test-results.json
+    node scripts/update-shard-timings.mjs < path/to/test-results.json
 
 A platform with no timings of its own borrows the mean of the others in
 its mode (`desktop-*` or `server-*`).

@@ -29,6 +29,10 @@ const TIMINGS_FILE = path.join(HERE, '..', 'shard-timings.json');
 // Projects that only prepare or clean up for the tests; every shard runs them.
 const SUPPORT_PROJECTS = new Set(['setup', 'auth-teardown']);
 
+// Windows caps one environment variable at 32,767 characters. The list of
+// the other shards' files is about 10,000 for 250 spec files.
+const MAX_ENV_VALUE_LENGTH = 32000;
+
 // What a spec file costs beyond its tests: its beforeAll and afterAll hooks,
 // which Playwright leaves out of every test's duration. The gaps between files
 // in the shard logs had a median of 13 seconds (macOS and Linux Server), 4 of
@@ -239,8 +243,9 @@ export function resolveShardRun(cli, cliArgs, env) {
 
   const mine = plan[shard - 1];
   const others = plan.flatMap((entry, index) => (index === shard - 1 ? [] : entry.files));
-  const excludeFile = path.join(workDir, 'exclude.json');
-  fs.writeFileSync(excludeFile, JSON.stringify(others));
+  const exclude = JSON.stringify(others);
+  if (exclude.length > MAX_ENV_VALUE_LENGTH)
+    throw new Error(`the ${others.length} files of the other shards no longer fit in PW_SHARD_EXCLUDE (${exclude.length} characters)`);
 
   const minutes = plan.map((entry) => (entry.seconds / 60).toFixed(0)).join(', ');
   console.log(`[shard-plan] ${selected.length} files as ${total} shards for ${label}; estimated minutes per shard: ${minutes}`);
@@ -249,7 +254,7 @@ export function resolveShardRun(cli, cliArgs, env) {
     console.log(`[shard-plan]   ${file}`);
 
   return {
-    env: { PW_SHARD_EXCLUDE: excludeFile },
+    env: { PW_SHARD_EXCLUDE: exclude },
     // A selection smaller than the shard count leaves some shards with
     // nothing to do, which Playwright reports as an error unless told.
     args: mine.files.length > 0 ? [] : ['--pass-with-no-tests'],

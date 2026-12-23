@@ -5,7 +5,10 @@
 // full run (the PR run's merged report carries every platform, so one report
 // refreshes them all):
 //
-//   node scripts/update-shard-timings.mjs path/to/test-results.json
+//   node scripts/update-shard-timings.mjs < path/to/test-results.json
+//
+// The report is read from standard input, so no path given on the command
+// line is ever opened.
 //
 // See .github/e2e/README.md for where to get one and when to refresh.
 //
@@ -22,13 +25,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TIMINGS_FILE = path.join(HERE, '..', 'shard-timings.json');
 const SUPPORT_PROJECTS = new Set(['setup', 'auth-teardown']);
 
-const reportFile = process.argv[2];
-if (!reportFile) {
-  console.error('usage: node scripts/update-shard-timings.mjs <test-results.json>');
+if (process.stdin.isTTY || process.argv.length > 2) {
+  console.error('usage: node scripts/update-shard-timings.mjs < test-results.json');
   process.exit(2);
 }
 
-const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
+const report = JSON.parse(fs.readFileSync(0, 'utf8'));
 
 /** @type {Map<string, Map<string, { ms: number, tests: number }>>} */
 const files = new Map();

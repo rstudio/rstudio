@@ -686,6 +686,8 @@ Include sets the candidate pool; exclude trims it. When both apply, exclude wins
 | `PW_HEARTBEAT_TIMEOUT_SECONDS` | Both | No | Idle window (no output), in seconds, after which the heartbeat run-wrapper treats the run as hung and kills it. Default: `300`. |
 | `PW_STOP_GRACE_MS` | Both | No | Grace period (ms) for a spawned process to exit on stop before it's force-killed. Default: `30000`. |
 | `PW_PROJECT_LABEL` | Both | No | Label for this run in report/blob file names (e.g. `desktop-macos`, `server-linux`). Defaults to the resolved mode. |
+| `PW_SHARD`, `PW_SHARD_TOTAL` | Both | No | CI only. Which slice of the run this job is (`2` of `6`). `scripts/run-with-heartbeat.mjs` narrows the run to that slice's spec files, dealt by recorded duration (`scripts/shard-plan.mjs`, `shard-timings.json`); see `.github/e2e/README.md`. Don't pass `--shard` as well. `PW_SHARD` also names the shard's blob report. |
+| `PW_SHARD_EXCLUDE` | Both | No | Set by `scripts/run-with-heartbeat.mjs`, not by hand: a JSON list of the spec files the other shards run, which `playwright.config.ts` adds to `testIgnore`. |
 | `CONNECT_API_KEY` | Both | No | CI only. API key the E2E Test Insights reporter sends with its uploads; the engine workflows set it. A missing or rejected key only logs a warning. |
 | `E2E_INSIGHTS_API_URL` | Both | No | CI only. Address the E2E Test Insights reporter sends results to. On sharded CI runs (`PW_SHARD`), the reporter is added only when this is set; it also needs `CONNECT_API_KEY`. |
 | `PW_PROJECT` | Both | No | **Deprecated.** No longer used; it logs a warning and is ignored. Use `--project=desktop\|server` or `PW_RSTUDIO_MODE` instead. |

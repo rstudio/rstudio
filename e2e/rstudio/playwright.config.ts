@@ -180,13 +180,24 @@ const testIgnore: (string | RegExp)[] = (process.env.PW_TEST_IGNORE ?? '')
 
 // A sharded CI run leaves out the spec files that belong to the other shards.
 // scripts/shard-plan.mjs works out which those are, from the tests this run
-// selects and how long each file took before, and names them in a JSON file
-// (paths relative to ./tests). A file that cannot be read is an error: running
-// without it would run every shard's files in this one.
-const shardExcludeFile = process.env.PW_SHARD_EXCLUDE;
-if (shardExcludeFile) {
-  const excluded: string[] = JSON.parse(fs.readFileSync(shardExcludeFile, 'utf8'));
-  for (const file of excluded) {
+// selects and how long each file took before, and lists them here as JSON
+// (paths relative to ./tests).
+//
+// The patterns are built from the names found on disk, not from the list: it
+// only picks which of them to ignore. A listed file that is not there is an
+// error, since running on would run it in no shard, or every shard's files in
+// this one.
+const shardExclude = process.env.PW_SHARD_EXCLUDE;
+if (shardExclude) {
+  const excluded = new Set<string>(JSON.parse(shardExclude));
+  const testsDir = path.join(__dirname, 'tests');
+  const onDisk = (fs.readdirSync(testsDir, { recursive: true }) as string[])
+    .map((file) => file.split(path.sep).join('/'))
+    .filter((file) => excluded.has(file));
+  if (onDisk.length !== excluded.size)
+    throw new Error(`PW_SHARD_EXCLUDE lists ${excluded.size} spec files, but ${onDisk.length} of them are under ${testsDir}`);
+
+  for (const file of onDisk) {
     const segments = file.split('/').map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     testIgnore.push(new RegExp(`[\\\\/]tests[\\\\/]${segments.join('[\\\\/]')}$`));
   }
