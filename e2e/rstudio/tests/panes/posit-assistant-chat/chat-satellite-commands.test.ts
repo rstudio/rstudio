@@ -1,6 +1,5 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { requireAiCredentials } from '@utils/ai-credentials';
-import { CHAT_PROVIDERS } from '@utils/constants';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { ChatPaneActions } from '@actions/chat_pane.actions';
 import { clearPref, executeCommand } from '@utils/commands';
@@ -34,7 +33,7 @@ test.describe.serial('Chat satellite -- commands', { tag: ['@ai', '@chat', '@des
     chatActions = actions.chatActions;
 
     await consoleActions.clearConsole();
-    await actions.assistantActions.setChatProvider(CHAT_PROVIDERS['posit-assistant']);
+    await selectPositChatProvider(page);
 
     await chatActions.openChatPane();
     // Wait for iframe; don't dismiss setup prompts -- command wiring works

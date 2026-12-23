@@ -1,12 +1,12 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { requireAiCredentials } from '@utils/ai-credentials';
-import { sleep, CHAT_PROVIDERS, TIMEOUTS } from '@utils/constants';
+import { sleep, TIMEOUTS } from '@utils/constants';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { ChatPaneActions } from '@actions/chat_pane.actions';
 import { restartSessionWithSentinel } from '@utils/project';
 import { executeCommand } from '@utils/commands';
 import type { Page } from 'playwright';
-import { createChatActions } from './_chat-setup';
+import { createChatActions, selectPositChatProvider } from './_chat-setup';
 
 const CHAT_IFRAME = "iframe[title='Posit Assistant']";
 const PREFS_OK_BTN = '#rstudio_preferences_confirm';
@@ -50,7 +50,7 @@ test.describe.serial('Chat pane persistence', { tag: ['@ai', '@chat'] }, () => {
     chatActions = actions.chatActions;
 
     await consoleActions.clearConsole();
-    await actions.assistantActions.setChatProvider(CHAT_PROVIDERS['posit-assistant']);
+    await selectPositChatProvider(page);
   });
 
   // The restart test's observer and marker live on a page shared with every

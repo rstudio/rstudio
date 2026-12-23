@@ -1,12 +1,11 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { requireAiCredentials } from '@utils/ai-credentials';
-import { CHAT_PROVIDERS } from '@utils/constants';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { ChatPaneActions } from '@actions/chat_pane.actions';
 import { ChatPane } from '@pages/chat_pane.page';
 import type { EnvironmentVersions } from '@pages/console_pane.page';
 import type { Response } from 'playwright';
-import { createChatActions, annotateVersions } from './_chat-setup';
+import { createChatActions, annotateVersions, selectPositChatProvider } from './_chat-setup';
 
 test.describe('Chat WebSocket URL', { tag: ['@ai', '@chat'] }, () => {
   requireAiCredentials(test, 'positai');
@@ -33,7 +32,7 @@ test.describe('Chat WebSocket URL', { tag: ['@ai', '@chat'] }, () => {
     // backend; the "ready" response includes the url field built by
     // buildWebSocketUrl() -- the value that was broken in #17249.
     //
-    // The listener must be registered before setChatProvider because
+    // The listener must be registered before selectPositChatProvider because
     // setting the provider triggers the backend startup and RPC flow.
     page.on('response', async (response: Response) => {
       try {
@@ -48,7 +47,7 @@ test.describe('Chat WebSocket URL', { tag: ['@ai', '@chat'] }, () => {
       }
     });
 
-    await actions.assistantActions.setChatProvider(CHAT_PROVIDERS['posit-assistant']);
+    await selectPositChatProvider(page);
   });
 
   test.beforeEach(async () => {

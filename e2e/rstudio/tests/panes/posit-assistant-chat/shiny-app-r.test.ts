@@ -1,18 +1,22 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
-import { requireAiCredentials } from '@utils/ai-credentials';
-import { CHAT_PROVIDERS } from '@utils/constants';
+import { hasAiCredentials, requireAiCredentials } from '@utils/ai-credentials';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { ChatPaneActions } from '@actions/chat_pane.actions';
 import { ChatPane } from '@pages/chat_pane.page';
 import { VIEWER_FRAME } from '@pages/viewer_pane.page';
-import { ensureConsoleIdle, waitForConsoleIdle } from '@pages/console_pane.page';
+import { ensureConsoleIdle, executeInConsoleChecked, waitForConsoleIdle } from '@pages/console_pane.page';
 import type { EnvironmentVersions } from '@pages/console_pane.page';
+import { useSuiteSandbox } from '@utils/sandbox';
+import { createAndOpenProject, closeProjectIfOpen } from '@utils/project';
+import { rPathLiteral } from '@utils/r';
 import { executeCommand, setPref } from '@utils/commands';
-import { createChatActions, annotateVersions } from './_chat-setup';
+import { createChatActions, annotateVersions, selectPositChatProvider } from './_chat-setup';
 
 test.describe.serial('R Shiny Tip Calculator via Posit Assistant', { tag: ['@ai', '@chat'] }, () => {
   requireAiCredentials(test, 'positai');
+  const sandbox = useSuiteSandbox();
 
+  let startedProject = false;
   let chatPane: ChatPane;
   let chatActions: ChatPaneActions;
   let consoleActions: ConsolePaneActions;
@@ -22,9 +26,8 @@ test.describe.serial('R Shiny Tip Calculator via Posit Assistant', { tag: ['@ai'
   // The launch.browser prohibition is load-bearing: left to its own devices
   // the assistant sets options(shiny.launch.browser) to a window/external
   // launcher, which overrides the shiny_viewer_type pref set below and routes
-  // the app away from the Viewer pane this test asserts on. The app.R name is
-  // load-bearing too -- the cleanup hooks unlink that exact file. So is the
-  // console-launch instruction: once the assistant chose
+  // the app away from the Viewer pane this test asserts on. The console
+  // launch instruction matters too. Once the assistant chose
   // `later::later(function() shiny::runApp("app.R"))` "to keep the console
   // free", which ran the app on the idle event loop, where (before #19236)
   // the session served no requests and took no interrupt; the cleanup below
@@ -49,9 +52,19 @@ test.describe.serial('R Shiny Tip Calculator via Posit Assistant', { tag: ['@ai'
   const ASSISTANT_TURN_BUDGET_MS = 240000;
 
   test.beforeAll(async ({ rstudioPage: page }) => {
+    if (!(await hasAiCredentials('positai'))) return;
+
     // A cold-cache package install can outlast the global per-test timeout;
     // keep the headroom this install hook's ensurePackages() budget assumes.
     test.setTimeout(300000);
+    // Chat uses the session's initial working directory. setwd() alone
+    // leaves its file tools and the R console looking in different places.
+    const projectDir = await createAndOpenProject(page, sandbox.dir, 'shiny-tip');
+    startedProject = true;
+    await executeInConsoleChecked(
+      page,
+      `stopifnot(identical(normalizePath(getwd()), normalizePath(${rPathLiteral(projectDir)})))`,
+    );
     const actions = createChatActions(page);
     consoleActions = actions.consoleActions;
     chatActions = actions.chatActions;
@@ -68,9 +81,6 @@ test.describe.serial('R Shiny Tip Calculator via Posit Assistant', { tag: ['@ai'
     // the bridge -- no settling needed).
     await setPref(page, 'shiny_viewer_type', 'pane');
 
-    // Clean up any leftover files from previous runs
-    await consoleActions.executeInConsole('unlink("app.R")', { wait: true });
-
     // Clear the Viewer pane so we don't get false positives from previous content.
     // viewerClearAll may show a confirmation dialog; wait for it to either
     // surface or settle.
@@ -81,13 +91,15 @@ test.describe.serial('R Shiny Tip Calculator via Posit Assistant', { tag: ['@ai'
       await expect(clearViewerYes).not.toBeVisible({ timeout: 5000 });
     }
 
-    await actions.assistantActions.setChatProvider(CHAT_PROVIDERS['posit-assistant']);
+    await selectPositChatProvider(page);
 
     await chatActions.openChatPane();
     await chatActions.dismissSetupPrompts();
   });
 
   test.afterAll(async ({ rstudioPage: page }) => {
+    if (!startedProject) return;
+
     // A timed-out poll leaves only seconds of the no-output watchdog's window,
     // and the cleanup below can outlast them; announcing it restarts the clock.
     console.log('[shiny-app-r] cleanup: stopping the assistant turn and the app');
@@ -129,15 +141,12 @@ test.describe.serial('R Shiny Tip Calculator via Posit Assistant', { tag: ['@ai'
     // of the shard). ensureConsoleIdle interrupts regardless of what the
     // Viewer shows, escalating to the "Terminate R" dialog if R is stuck.
     await ensureConsoleIdle(page);
+  });
 
-    // Clean up created file(s)
-    await consoleActions
-      .executeInConsole('unlink("app.R")', { wait: true })
-      .catch((err) => {
-        console.warn(
-          `[shiny-app-r] cleanup unlink failed (R may be stuck): ${(err as Error).message}`,
-        );
-      });
+  // Run even if stopping the app failed. The whole project, including app.R,
+  // belongs to the suite sandbox.
+  test.afterAll(async ({ rstudioPage: page }) => {
+    if (startedProject) await closeProjectIfOpen(page);
   });
 
   test.beforeEach(async () => {

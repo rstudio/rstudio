@@ -1,5 +1,4 @@
 import { test } from '@fixtures/rstudio.fixture';
-import { CHAT_PROVIDERS } from '@utils/constants';
 import { setPref } from '@utils/commands';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { AssistantOptionsActions } from '@actions/assistant_options.actions';
@@ -43,7 +42,7 @@ export async function setupPositAssistantChat(
   const actions = createChatActions(page);
   const versions = await actions.consoleActions.getEnvironmentVersions();
   await actions.consoleActions.clearConsole();
-  await actions.assistantActions.setChatProvider(CHAT_PROVIDERS['posit-assistant']);
+  await selectPositChatProvider(page);
   await actions.chatActions.openChatPane();
   await actions.chatActions.dismissSetupPrompts();
   return { ...actions, versions };
