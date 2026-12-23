@@ -416,7 +416,7 @@ export async function findFreePort(
 }
 
 /**
- * Claim a port the caller asked for explicitly. Without this an explicit
+ * Validate a port the caller asked for explicitly. Without this an explicit
  * --port would skip the scan above and could land on top of a server that is
  * already running (see isPortUnused).
  */
@@ -426,8 +426,12 @@ export async function requirePortFree(
   address: string,
   label: string,
 ): Promise<number> {
-  if (!(await takePort(port, address))) {
-    fail(tag, `${label} port ${port} is in use, or claimed by another start; choose another or stop what is using it.`);
+  // Claimed so that a scan passes it over. A claim that fails is no reason to
+  // refuse a port that was asked for: an unrelated UDP socket could be on it.
+  await claimPort(port);
+
+  if (!(await isPortUnused(port, address))) {
+    fail(tag, `${label} port ${port} is already in use; choose another or stop what is using it.`);
   }
 
   return port;
