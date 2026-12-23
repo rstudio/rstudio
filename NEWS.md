@@ -11,6 +11,7 @@
 - ([#19846](https://github.com/rstudio/rstudio/issues/19846)): Added a Console Language submenu to the Session menu, for switching the Console between R, Python and Julia
 
 ### Fixed
+- ([#20102](https://github.com/rstudio/rstudio/pull/20102)): Toolbar buttons with an icon beside their label, or with a dropdown arrow, now leave more room between the icon or arrow and the edge of the button's hover highlight. Previously, both sat tight against the highlight's edge, as on the project menu button
 - ([#20090](https://github.com/rstudio/rstudio/issues/20090)): Fixed an issue where Go to File/Function found nothing, and package diagnostics fell back to the search path, in a project located inside a directory that RStudio does not index (e.g. a git worktree in `.claude/worktrees`, or a project under a `node_modules` or `venv` directory)
 - ([#19893](https://github.com/rstudio/rstudio/issues/19893)): Fixed an issue where `$HOME`, `$USER` and `$HOSTNAME` in a configured XDG path (e.g. `XDG_DATA_HOME=/data/$USER`) were expanded incorrectly when the value contained a backslash or a `$`; for example, a user named `CORP\user` gave `/data/CORPSer`
 - ([#19987](https://github.com/rstudio/rstudio/pull/19987)): RStudio Desktop now expands `$HOME`, `$USER` and `$HOSTNAME` in each entry of an `XDG_CONFIG_DIRS` search path, as the R session does. Previously the two could read `logging.conf` from different directories

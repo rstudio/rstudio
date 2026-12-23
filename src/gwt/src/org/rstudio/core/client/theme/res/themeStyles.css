@@ -1902,6 +1902,38 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    white-space: nowrap;
 }
 
+/* A label's margins set it in from the button's edge, where the hover
+   highlight ends. An icon beside a label, and a menu button's caret, would
+   sit against that edge without margins of their own. An empty left image
+   has no src. */
+.toolbar .toolbarButton > table img.toolbarButtonLeftImage[src],
+.primaryWindowFrameHeader .toolbarButton > table img.toolbarButtonLeftImage[src] {
+   margin-left: 2px;
+}
+
+.toolbar .toolbarButtonMenu > table .toolbarButtonRightImage,
+.primaryWindowFrameHeader .toolbarButtonMenu > table .toolbarButtonRightImage {
+   margin-right: 4px;
+}
+
+/* A button with only an icon keeps it centered in its 24px. */
+.toolbar .toolbarButton.noLabel > table img.toolbarButtonLeftImage[src],
+.primaryWindowFrameHeader .toolbarButton.noLabel > table img.toolbarButtonLeftImage[src] {
+   margin-left: 0;
+}
+
+/* An icon with a caret is not centered, so it takes the margin again. */
+.toolbar .toolbarButtonMenu.noLabel > table img.toolbarButtonLeftImage[src],
+.primaryWindowFrameHeader .toolbarButtonMenu.noLabel > table img.toolbarButtonLeftImage[src] {
+   margin-left: 2px;
+}
+
+/* A latching button pads its own frame. */
+.toolbar .toolbarButton.toolbarButtonLatchable > table img.toolbarButtonLeftImage[src],
+.primaryWindowFrameHeader .toolbarButton.toolbarButtonLatchable > table img.toolbarButtonLeftImage[src] {
+   margin-left: 0;
+}
+
 .toolbarButtonInfoLabel {
    color: #636363;
 }

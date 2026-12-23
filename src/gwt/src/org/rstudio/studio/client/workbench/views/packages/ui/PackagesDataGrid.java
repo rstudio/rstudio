@@ -205,7 +205,10 @@ public class PackagesDataGrid extends RStudioDataGrid<PackageInfo>
    protected void onFocus()
    {
       super.onFocus();
-      if (keyboardFocusHandler_ != null)
+
+      // GWT also calls this as it redraws a grid that has asked for focus,
+      // before focus arrives, and even once another grid has replaced it.
+      if (keyboardFocusHandler_ != null && hasKeyboardFocus())
          keyboardFocusHandler_.execute();
    }
 
