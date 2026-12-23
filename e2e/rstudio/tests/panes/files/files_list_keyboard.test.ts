@@ -78,6 +78,27 @@ async function pressAndExpectFocus(
   await expect.poll(() => focusedCell(page)).toEqual(expect.objectContaining(expected));
 }
 
+// An element's box in the viewport. The grid draws a folder's rows and then
+// draws them again, and a row replaced while it is being measured has no box,
+// so this measures until it gets one.
+async function viewportBox(locator: Locator): Promise<DOMRect> {
+  const measured: { box?: DOMRect } = {};
+  await expect.poll(async () => {
+    measured.box = await locator.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
+    return measured.box.width;
+  }).toBeGreaterThan(0);
+  return measured.box!;
+}
+
+// Waits for keyboard focus to be inside an open menu. A menu is visible a tick
+// before it takes focus, and a key pressed in between goes to the file list.
+async function expectFocusInMenu(menu: Locator): Promise<void> {
+  await expect.poll(
+    () => menu.evaluate((el) => el.contains(document.activeElement)),
+    'focus is in the menu',
+  ).toBe(true);
+}
+
 // Moves keyboard focus down the Name column to the named row.
 async function arrowDownTo(page: Page, name: string): Promise<void> {
   for (let i = 0; i < 5; i++) {
@@ -237,7 +258,7 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
       // A click still shows the menu at the pointer. The menu's content sits
       // a few pixels inside its popup's frame.
       const link = filesPanel.locator('div[title="page.html"]');
-      const linkBox = (await link.boundingBox())!;
+      const linkBox = await viewportBox(link);
       await link.click({ position: { x: 5, y: 5 } });
       await expect(menu).toBeVisible();
       const clickedBox = (await menu.boundingBox())!;
@@ -259,8 +280,7 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
         .toBeLessThanOrEqual(8);
       expect(Math.abs(menuBox.x - nameBox.left), 'menu left from name left, px')
         .toBeLessThanOrEqual(8);
-      await expect.poll(() => menu.evaluate((el) => el.contains(document.activeElement)),
-        'focus is in the menu').toBe(true);
+      await expectFocusInMenu(menu);
 
       // Escape returns focus to the name the menu was opened from.
       await page.keyboard.press('Escape');
@@ -271,6 +291,7 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
       // The first item is highlighted, so Enter chooses Open in Editor.
       await page.keyboard.press('Enter');
       await expect(menu).toBeVisible();
+      await expectFocusInMenu(menu);
       await page.keyboard.press('Enter');
       await expect.poll(() => page.evaluate(() =>
         window.rstudio?.documents.active()?.path?.replace(/\\/g, '/') ?? null))
@@ -317,8 +338,11 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
       const row = filesPanel.locator('tbody tr').filter({ has: page.locator('div[title="zzz.html"]') });
 
       // A click on the name would open it, so focus the row through its Size
-      // cell and move to the name.
+      // cell and move to the name. The grid focuses a clicked cell a tick
+      // after the click, and a key pressed before then goes nowhere.
       await row.locator('td').nth(SIZE_COLUMN).click();
+      await expect.poll(() => focusedCell(page))
+        .toEqual(expect.objectContaining({ name: 'zzz.html', column: SIZE_COLUMN }));
       await pressAndExpectFocus(page, 'ArrowLeft', { name: 'zzz.html', column: NAME_COLUMN });
       expect((await focusedCell(page))!.row, 'a row past the ones the grid can look up')
         .toBeGreaterThan(450);
@@ -328,6 +352,7 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
       });
       await page.keyboard.press('Enter');
       await expect(menu).toBeVisible();
+      await expectFocusInMenu(menu);
       await page.keyboard.press('Escape');
       await expect(menu).toHaveCount(0);
       await expect.poll(() => focusedCell(page))
@@ -349,11 +374,15 @@ test.describe('Files pane file list keyboard use (#19858)', () => {
     try {
       const filesPanel = await showTestFolder(page, consoleActions);
       const dialog = page.locator('.gwt-DialogBox[aria-label="Import Text Data"]');
+      const menu = page.locator('.popupContent:visible').filter({
+        has: page.getByRole('menuitem', { name: 'Import Dataset...' }),
+      });
       for (const pass of ['first', 'with dependencies checked']) {
         await tabIntoList(page, filesPanel);
         await arrowDownTo(page, 'data.csv');
         await page.keyboard.press('Enter');
-        await expect(page.getByRole('menuitem', { name: 'Import Dataset...' })).toBeVisible();
+        await expect(menu, pass).toBeVisible();
+        await expectFocusInMenu(menu);
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('Enter');
         await expect(dialog, pass).toBeVisible({ timeout: TIMEOUTS.fileOpen });

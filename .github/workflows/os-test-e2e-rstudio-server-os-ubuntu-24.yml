@@ -432,8 +432,8 @@ jobs:
         # The accessibility suite is a few state scans, each in its own
         # session; one shard runs them all. Otherwise the count is declared
         # once in .github/e2e/shards.json (see .github/e2e/README.md); the
-        # test step derives --shard=N/M from strategy.job-total, and
-        # e2e-merge prints the same count.
+        # test step passes it on as PW_SHARD_TOTAL, and e2e-merge prints
+        # the same count.
         shard: ${{ fromJSON(inputs.a11y && '[1]' || needs.shards.outputs.matrix) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -836,6 +836,10 @@ jobs:
           PW_A11Y_WCAG_VERSION: ${{ inputs.a11y_wcag_version }}
           # Tells playwright.config.ts to switch to blob reporter for this shard.
           PW_SHARD: ${{ matrix.shard }}
+          # With PW_SHARD, tells scripts/run-with-heartbeat.mjs which slice of the
+          # run is this job's. It picks the slice's spec files by how long they
+          # take (scripts/shard-plan.mjs), in place of Playwright's --shard.
+          PW_SHARD_TOTAL: ${{ strategy.job-total }}
           # E2E Test Insights reporter: posts per-shard results to the dashboard.
           CONNECT_API_KEY: ${{ secrets.CONNECT_API_KEY }}
           # An e2e-playwright environment secret that callers pass by name. The
@@ -857,7 +861,6 @@ jobs:
           if [ -n "$PW_GREP_INVERT" ]; then
             ARGS+=(--grep-invert "$PW_GREP_INVERT")
           fi
-          ARGS+=(--shard="${{ matrix.shard }}/${{ strategy.job-total }}")
           # Run Playwright under our own Xvfb and exec the watchdog as the step's
           # main process, so a job cancellation's SIGTERM reaches the watchdog
           # (which forwards it to Playwright's process group as SIGINT -- its

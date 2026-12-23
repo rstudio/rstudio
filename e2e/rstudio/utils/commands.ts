@@ -64,7 +64,7 @@ type VersionInfo = {
   r: string;
 };
 
-type ActiveDocument = {
+export type ActiveDocument = {
   id: string;
   /** Absolute file path, or null for an untitled document. */
   path: string | null;
@@ -320,7 +320,14 @@ export async function executeCommand(page: Page, commandId: string): Promise<voi
         : `Command "${commandId}" never became available within ${ENABLE_TIMEOUT}ms`,
     );
   }
-  await page.evaluate((id) => {
+
+  // The command runs once the timers already due in the page have had their
+  // turn. The IDE finishes some of what a click starts from a zero-delay
+  // timer -- Ace hands an editor's input the focus again that way after a
+  // mousedown -- and a command sent straight after the click can run ahead
+  // of it, to have what it did (moving focus elsewhere, say) undone.
+  await page.evaluate(async (id) => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     const r = window.rstudio!;
     const cmd = r.commands[id];
     cmd();
@@ -583,6 +590,31 @@ export async function waitForActiveDocument(
     expectedPath,
     { timeout, polling: 100 },
   );
+}
+
+/**
+ * Run newSourceDoc and return the document it creates, once that document is
+ * active with a live editor. The command only dispatches: the document is
+ * created over an RPC, and until it lands `documents.active()` and the
+ * visible editor still belong to the outgoing document. That one is often
+ * untitled too, so only its id tells the two apart.
+ */
+export async function newSourceDocument(page: Page, timeout = 20000): Promise<ActiveDocument> {
+  const previousId = await page.evaluate(() => window.rstudio?.documents.active()?.id ?? null);
+
+  await executeCommand(page, 'newSourceDoc');
+
+  const handle = await page.waitForFunction(
+    (prevId) => {
+      const doc = window.rstudio?.documents.active() ?? null;
+      if (doc === null || doc.id === prevId || window.rstudio?.documents.activeEditor() == null)
+        return null;
+      return doc;
+    },
+    previousId,
+    { timeout, polling: 50 },
+  );
+  return (await handle.jsonValue()) as ActiveDocument;
 }
 
 /**

@@ -39,6 +39,10 @@ async function openAddinsPopup(page: Page): Promise<Locator> {
       await search.clear();
     await expect(popup.getByRole('menuitem').nth(MIN_ADDINS - 1)).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 60_000 });
+
+  // The menu shows a tick before its search box takes focus, and a key
+  // pressed in between goes to the Addins button.
+  await expect(popup.getByRole('combobox', { name: SEARCH_LABEL })).toBeFocused();
   return popup;
 }
 
@@ -167,6 +171,12 @@ test.describe('Addins toolbar menu (#19552)', () => {
     const button = page.locator(ADDINS_BUTTON);
     await expect(button).toBeFocused();
 
+    // The button counts its menu as showing until a deferred command that
+    // follows the close, and would take the Enter below as one to close the
+    // menu. GWT runs deferred commands from a 1ms timer set as it handled
+    // the Escape, so a page timer set now runs after them.
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 5)));
+
     await page.evaluate(() => {
       const focus = HTMLElement.prototype.focus;
       (window as unknown as { __pwFocus: typeof focus }).__pwFocus = focus;
@@ -197,11 +207,16 @@ test.describe('Addins toolbar menu (#19552)', () => {
       const firstId = await items.first().getAttribute('id');
       await expect(search).toHaveAttribute('aria-activedescendant', firstId!);
 
-      // From nothing highlighted, Up starts at the end instead
+      // From nothing highlighted, Up starts at the end instead. The button
+      // counts its menu as showing until a deferred command that follows the
+      // close, and takes a press before then as one to close the menu, so
+      // press until the menu opens.
       await page.keyboard.press('Escape');
       await expect(button).toBeFocused();
-      await page.keyboard.press('Enter');
-      await expect(search).toBeFocused();
+      await expect(async () => {
+        await page.keyboard.press('Enter');
+        await expect(search).toBeFocused({ timeout: 1000 });
+      }).toPass();
       await page.keyboard.press('ArrowUp');
       const lastId = await items.last().getAttribute('id');
       await expect(search).toHaveAttribute('aria-activedescendant', lastId!);

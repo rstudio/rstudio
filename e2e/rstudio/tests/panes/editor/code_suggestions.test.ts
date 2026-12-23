@@ -57,19 +57,54 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
     // window (fixtures/server.fixture.ts) whose page viewport is shorter than
     // the desktop Electron client area (fixtures/desktop.fixture.ts).
     const typeTriggerOnNewLine = async (page: Page, trigger: string) => {
+      const cursor = () => page.evaluate(() => {
+        const editor = window.rstudio?.documents.activeEditor() ?? null;
+        if (!editor) throw new Error('No active source editor');
+        return { row: editor.getCursorPosition().row, lastRow: editor.session.getLength() - 1 };
+      });
+
+      // Each key is sent once the editor shows the one before it has landed.
       await sourceActions.goToEnd();
-      await sleep(500);
+      await expect.poll(async () => {
+        const { row, lastRow } = await cursor();
+        return row === lastRow;
+      }).toBe(true);
+
+      const { row: endRow } = await cursor();
       await page.keyboard.press('Enter');
-      await sleep(200);
+      await expect.poll(async () => (await cursor()).row).toBe(endRow + 1);
+
       await page.keyboard.type(trigger);
 
       const popup = page.locator('#rstudio_popup_completions');
       await popup.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {});
       if (await popup.isVisible().catch(() => false)) {
+        // One Escape, and no insisting that the popup went: a suggestion that
+        // is already on its way can take the key, and a second one would
+        // dismiss the ghost text the caller is about to look for. The popup
+        // does not hide ghost text, so the caller's own check decides.
         await page.keyboard.press('Escape');
-        await sleep(500);
-        console.log('  Dismissed autocomplete popup (pre-ghost-text)');
+        const dismissed = await popup
+          .waitFor({ state: 'hidden', timeout: 500 })
+          .then(() => true, () => false);
+        console.log(dismissed
+          ? '  Dismissed autocomplete popup (pre-ghost-text)'
+          : '  Autocomplete popup still open after Escape (pre-ghost-text)');
       }
+    };
+
+    // Runs `step` -- opening a document, or an edit -- and waits for the
+    // assistant to answer the request it sets off, in place of pausing for as
+    // long as an answer might take. `cap` is that pause: when no request goes
+    // out, or its answer is late, this costs what the pause did and no more.
+    // What the test looks for next decides it either way.
+    const withAssistantAnswer = async (step: () => Promise<void>, cap = 5000) => {
+      if (!assistantRequests)
+        throw new Error('withAssistantAnswer: no request watcher; call it from a test');
+
+      const settledBefore = assistantRequests.settledCount();
+      await step();
+      await assistantRequests.answeredSince(settledBefore, cap);
     };
 
     // A suggestion that never arrived is a real failure only while the
@@ -127,7 +162,6 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
       // run and surface an ENOENT "Save File" dialog whose popup-glass blocks
       // every subsequent click.
       await resetSourcePaneState(page);
-      await sleep(1000);
 
       // Delete all possible test files in a single R command
       const testFiles = [
@@ -150,7 +184,6 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
       ];
       const unlinkExpr = testFiles.map(f => `"${f}"`).join(', ');
       await consoleActions.executeInConsole(`for (f in c(${unlinkExpr})) unlink(f)`);
-      await sleep(2000);
 
       await assistantActions.setupAssistantOptions(provider);
     });
@@ -177,8 +210,7 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         '\n' +
         'result <- calculate_total(100, 0.08)\n';
 
-      await sourceActions.createAndOpenFile(fileName, fileContent);
-      await sleep(1000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileName, fileContent), 1000);
 
       await typeTriggerOnNewLine(page, 'x <- func');
 
@@ -208,13 +240,11 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         'result <- calculate_total(100, 0.08)\n' +
         'print(result)\n';
 
-      await sourceActions.createAndOpenFile(fileName, fileContent);
-      await sleep(5000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileName, fileContent));
       await sourceActions.dismissSuggestionsFromOpen();
 
       await sourceActions.selectInEditor('calculate_total', 6, 0, 6);
-      await sourcePane.aceTextInput.pressSequentially('final_result');
-      await sleep(2000);
+      await withAssistantAnswer(() => sourcePane.aceTextInput.pressSequentially('final_result'), 2000);
 
       await sourceActions.acceptNesRename();
 
@@ -235,8 +265,7 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         'total_price <- calculate_total(100, 0.08)\n' +
         'print(total_price)\n';
 
-      await sourceActions.createAndOpenFile(fileName, fileContent);
-      await sleep(5000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileName, fileContent));
       await sourceActions.dismissSuggestionsFromOpen();
 
       await sourceActions.selectInEditor('total_price', 6, 0, 11);
@@ -244,10 +273,25 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
       const selectedText = await sourceActions.getSelectedText('total_price');
       console.log('Selected text: "' + selectedText + '"');
 
-      await sourcePane.aceTextInput.pressSequentially('final_price');
-      await sleep(5000);
+      await withAssistantAnswer(() => sourcePane.aceTextInput.pressSequentially('final_price'));
 
-      await sourceActions.acceptNesRename();
+      // Accepting sets off a request for the next suggestion, and that request
+      // is when the Posit AI agent adds the accepted edit to the edit history
+      // it shows the model; a file closed first takes the edit with it. The
+      // history is shared by every file, and the model has not offered "NES
+      // gap rename" below its suggestion without this rename in it, so let
+      // the request go out before the file is closed.
+      if (aiProvider === 'positai') {
+        await sourceActions.waitForNesSuggestion();
+        await withAssistantAnswer(
+          async () => {
+            await sourceActions.acceptNesRename();
+          },
+          3000,
+        );
+      } else {
+        await sourceActions.acceptNesRename();
+      }
 
       await expect(sourcePane.contentPane).toContainText('print(final_price)', { timeout: 5000 });
       await expect(sourcePane.contentPane).not.toContainText('total_price', { timeout: 5000 });
@@ -269,8 +313,7 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         'discount <- 0.10\n' +
         'print(order_total)\n';
 
-      await sourceActions.createAndOpenFile(fileName, fileContent);
-      await sleep(5000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileName, fileContent));
       await sourceActions.dismissSuggestionsFromOpen();
 
       await sourceActions.selectInEditor('order_total', 6, 0, 11);
@@ -278,8 +321,7 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
       const selectedText = await sourceActions.getSelectedText('order_total');
       console.log('Selected text: "' + selectedText + '"');
 
-      await sourcePane.aceTextInput.pressSequentially('final_total');
-      await sleep(5000);
+      await withAssistantAnswer(() => sourcePane.aceTextInput.pressSequentially('final_total'));
 
       await sourceActions.acceptNesRename();
 
@@ -304,14 +346,12 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         'summary(score)\n' +
         'message(score)\n';
 
-      await sourceActions.createAndOpenFile(fileName, fileContent);
-      await sleep(5000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileName, fileContent));
       await sourceActions.dismissSuggestionsFromOpen();
 
       await sourceActions.selectInEditor('summary(score)', 6, 0, 5);
 
-      await sourcePane.aceTextInput.pressSequentially('final_score');
-      await sleep(5000);
+      await withAssistantAnswer(() => sourcePane.aceTextInput.pressSequentially('final_score'));
 
       const occurrences = ['print', 'cat', 'summary', 'message'];
       // Call sites still holding the old name. Checking for the absence of
@@ -373,14 +413,12 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         '  list(mean = mean_val, sd = sd_val, range = range_val)\n' +
         '}\n';
 
-      await sourceActions.createAndOpenFile(fileName, fileContent);
-      await sleep(5000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileName, fileContent));
       await sourceActions.dismissSuggestionsFromOpen();
 
       // Rename parameter in signature to trigger multiline NES in body
       await sourceActions.selectInEditor('nums', 1, 22, 26);
-      await sourcePane.aceTextInput.pressSequentially('measurements');
-      await sleep(5000);
+      await withAssistantAnswer(() => sourcePane.aceTextInput.pressSequentially('measurements'));
 
       await expectSuggestionIndicator();
 
@@ -424,16 +462,14 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         '  list(mean = mean_val, sd = sd_val, range = range_val)\n' +
         '}\n';
 
-      await sourceActions.createAndOpenFile(fileName, fileContent);
-      await sleep(5000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileName, fileContent));
       await sourceActions.dismissSuggestionsFromOpen();
 
       // Rename parameter in signature to trigger multiline NES in body
       // 'nums' starts at column 22: summarize <- function(nums) {
       await sourceActions.selectInEditor('nums', 1, 22, 26);
       // Use .first() because leaked NES diff view (#17361) may add a second readonly textarea
-      await sourcePane.aceTextInput.first().pressSequentially('measurements');
-      await sleep(5000);
+      await withAssistantAnswer(() => sourcePane.aceTextInput.first().pressSequentially('measurements'));
 
       // Wait for any NES indicator, re-asking if the provider came back empty
       await expectSuggestionIndicator();
@@ -475,8 +511,7 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         '\n' +
         'result <- calculate_total(100, 0.08)\n';
 
-      await sourceActions.createAndOpenFile(fileName, fileContent);
-      await sleep(1000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileName, fileContent), 1000);
 
       await typeTriggerOnNewLine(page, 'x <- func');
 
@@ -512,8 +547,7 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         '\n' +
         'result <- calculate_total(100, 0.08)\n';
 
-      await sourceActions.createAndOpenFile(fileName, fileContent);
-      await sleep(1000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileName, fileContent), 1000);
 
       await typeTriggerOnNewLine(page, 'x <- func');
 
@@ -550,14 +584,12 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         'result <- calculate_total(100, 0.08)\n' +
         'print(result)\n';
 
-      await sourceActions.createAndOpenFile(fileName, fileContent);
-      await sleep(5000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileName, fileContent));
       await sourceActions.dismissSuggestionsFromOpen();
 
       // Rename to trigger NES
       await sourceActions.selectInEditor('calculate_total', 6, 0, 6);
-      await sourcePane.aceTextInput.pressSequentially('final_result');
-      await sleep(2000);
+      await withAssistantAnswer(() => sourcePane.aceTextInput.pressSequentially('final_result'), 2000);
 
       await expectSuggestionIndicator();
 
@@ -596,22 +628,19 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         'discount <- 0.10\n' +
         'print(order_total)\n';
 
-      await sourceActions.createAndOpenFile(fileName, fileContent);
-      await sleep(5000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileName, fileContent));
       await sourceActions.dismissSuggestionsFromOpen();
 
       // Rename variable on line 7 to trigger NES on line 10
       await sourceActions.selectInEditor('order_total', 7, 0, 11);
-      await sourcePane.aceTextInput.pressSequentially('final_total');
-      await sleep(5000);
+      await withAssistantAnswer(() => sourcePane.aceTextInput.pressSequentially('final_total'));
 
       await expectSuggestionIndicator();
       console.log('  NES suggestion visible — editing unrelated line');
 
       // Edit an unrelated line (the placeholder comment on line 6)
       await sourceActions.selectInEditor('# placeholder line', 6, 0, 18);
-      await sourcePane.aceTextInput.pressSequentially('# edited comment');
-      await sleep(2000);
+      await withAssistantAnswer(() => sourcePane.aceTextInput.pressSequentially('# edited comment'), 2000);
 
       // Verify NES suggestion is still visible after unrelated edit
       const stillVisible = await sourcePane.nesApply.first().isVisible().catch(() => false)
@@ -644,14 +673,12 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         'print(order_total)\n';
 
       // --- File A: trigger and accept NES ---
-      await sourceActions.createAndOpenFile(fileNameA, originalCode);
-      await sleep(5000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileNameA, originalCode));
       await sourceActions.dismissSuggestionsFromOpen();
 
       // Pre-edit: rename order_total on line 1
       await sourceActions.selectInEditor('order_total', 1, 0, 11);
-      await sourcePane.aceTextInput.pressSequentially('final_total');
-      await sleep(5000);
+      await withAssistantAnswer(() => sourcePane.aceTextInput.pressSequentially('final_total'));
 
       // Accept the NES suggestion (post-edit)
       await sourceActions.acceptNesRename();
@@ -661,11 +688,9 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
       // Close File A without saving -- the file is in the per-suite sandbox
       // and a save here would race that sandbox's later teardown.
       await resetSourcePaneState(page);
-      await sleep(2000);
 
       // --- File B: same original code, no edits ---
-      await sourceActions.createAndOpenFile(fileNameB, originalCode);
-      await sleep(5000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileNameB, originalCode));
 
       // Check for leaked NES suggestion — none should appear
       const leaked = await sourcePane.nesApply.first().isVisible().catch(() => false)
@@ -683,7 +708,6 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
 
       await sourceActions.closeSourceAndDeleteFile(fileNameB);
       await consoleActions.executeInConsole(`unlink("${fileNameA}")`);
-      await sleep(500);
     });
 
     test('status bar navigates to most recent completion on click', async ({ rstudioPage: page }) => {
@@ -707,8 +731,7 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
 
       const fileContent = lines.join('\n');
 
-      await sourceActions.createAndOpenFile(fileName, fileContent);
-      await sleep(1000);
+      await withAssistantAnswer(() => sourceActions.createAndOpenFile(fileName, fileContent), 1000);
 
       await typeTriggerOnNewLine(page, 'x <- calc');
 
@@ -732,7 +755,7 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         var editor = window.rstudio && window.rstudio.documents.activeEditor();
         if (editor) editor.scrollToLine(0, false);
       })()`);
-      await sleep(1000);
+      await expect.poll(() => sourceActions.getFirstVisibleRow()).toBe(0);
 
       const rowBefore = await sourceActions.getFirstVisibleRow();
       console.log(`  After scrolling viewport to top: first visible row = ${rowBefore}`);
@@ -747,15 +770,12 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
       console.log(`  Status bar cursor style: ${cursor}`);
 
       await sourcePane.statusBarCompletionReceived.click({ force: true });
-      await sleep(1000);
-
-      const rowAfterClick = await sourceActions.getFirstVisibleRow();
-      console.log(`  After clicking status bar: first visible row = ${rowAfterClick}`);
 
       // The click handler scrolls to completion.range.start.line - 5.
       // The completion could be near the top or the end of the file, but
       // either way the scroll position should change from the middle.
-      expect(rowAfterClick).not.toBe(rowBefore);
+      await expect.poll(() => sourceActions.getFirstVisibleRow()).not.toBe(rowBefore);
+      console.log(`  After clicking status bar: first visible row = ${await sourceActions.getFirstVisibleRow()}`);
 
       await sourceActions.closeSourceAndDeleteFile(fileName);
     });
@@ -873,7 +893,6 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
       // afterAll, so saving races the directory removal and surfaces an
       // "Error Saving File" dialog whose popup-glass blocks the shutdown.
       await resetSourcePaneState(page);
-      await sleep(1000);
 
       const testFiles = [
         `${prefix}_ghost_text_accept.R`,
@@ -895,7 +914,6 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
       ];
       const unlinkExpr = testFiles.map(f => `"${f}"`).join(', ');
       await consoleActions.executeInConsole(`for (f in c(${unlinkExpr})) unlink(f)`);
-      await sleep(2000);
     });
   });
 }

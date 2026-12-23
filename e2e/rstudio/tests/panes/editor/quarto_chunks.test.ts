@@ -17,6 +17,12 @@ import { executeCommand, isCommandEnabled, saveDocument } from '@utils/commands'
 import { openFile } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
 
+interface SelectionWindow {
+  // empty once the visual editor has heard of a selection move, or what the
+  // selection was when the wait gave up; see moveSelection
+  selectionHeard?: Promise<string>;
+}
+
 test.describe.serial('Quarto chunks', { tag: ['@serial'] }, () => {
   useSuiteSandbox();
   let consoleActions: ConsolePaneActions;
@@ -44,6 +50,74 @@ test.describe.serial('Quarto chunks', { tag: ['@serial'] }, () => {
   // the last pass clears the marks.
   const awaitFindSettled = (proseMirror: Locator) =>
     expect(proseMirror.locator('.pm-find-text.pm-selected-text')).toHaveCount(1);
+
+  // Run `move` -- a click or a key that has the browser move the selection
+  // within `paragraph` -- and wait until the visual editor has heard of it.
+  // The editor learns of such a move from the selectionchange event that
+  // follows a few milliseconds later, and a key it handles before then puts
+  // the selection back where the editor last had it: in the YAML block, with
+  // focus, after a switch from source mode. The selection reads as wanted
+  // before that event, so this waits for an event that finds it so. `want`
+  // is the text the selection should hold and the text between it and the
+  // paragraph's end; either can be left out.
+  const moveSelection = async (
+    page: Page,
+    paragraph: Locator,
+    move: () => Promise<void>,
+    want: { selected?: string; after?: string },
+  ) => {
+    await paragraph.evaluate((el, want) => {
+      const read = () => {
+        const selection = window.getSelection();
+        if (selection === null || selection.rangeCount === 0 || !el.contains(selection.focusNode))
+          return null;
+
+        const range = selection.getRangeAt(0);
+        const rest = el.ownerDocument.createRange();
+        rest.selectNodeContents(el);
+        rest.setStart(range.endContainer, range.endOffset);
+        return { selected: selection.toString(), after: rest.toString() };
+      };
+
+      (window as SelectionWindow).selectionHeard = new Promise<string>((resolve) => {
+        const finish = (problem: string) => {
+          document.removeEventListener('selectionchange', listener);
+          clearTimeout(timer);
+          resolve(problem);
+        };
+
+        const listener = () => {
+          const now = read();
+          if (now === null)
+            return;
+          if (want.selected !== undefined && now.selected !== want.selected)
+            return;
+          if (want.after !== undefined && now.after !== want.after)
+            return;
+          finish('');
+        };
+
+        const timer = setTimeout(() => finish(`the selection is ${JSON.stringify(read())}`), 5000);
+        document.addEventListener('selectionchange', listener);
+      });
+    }, want);
+
+    await move();
+
+    const problem = await page.evaluate(() => (window as SelectionWindow).selectionHeard);
+    expect(problem, `wanted the selection to be ${JSON.stringify(want)}`).toBe('');
+  };
+
+  // Put the cursor at the end of a paragraph of prose. (The click goes to
+  // the paragraph's first character, so that End has somewhere to move the
+  // cursor from: a key that moves nothing has no event to wait for.)
+  const cursorToEndOf = async (page: Page, paragraph: Locator) => {
+    const box = await paragraph.boundingBox();
+    expect(box).not.toBeNull();
+
+    await moveSelection(page, paragraph, () => paragraph.click({ position: { x: 1, y: box!.height / 2 } }), {});
+    await moveSelection(page, paragraph, () => page.keyboard.press('End'), { selected: '', after: '' });
+  };
 
   // Each editor tab owns a copy of the visual toolbar. Resolve the button
   // through the tab panel containing the ProseMirror instance under test so
@@ -548,8 +622,7 @@ test.describe.serial('Quarto chunks', { tag: ['@serial'] }, () => {
 
       // Cursor at the end of the paragraph, so the chunk follows it rather
       // than splitting it.
-      await proseMirror.getByText('Some prose.').click();
-      await page.keyboard.press('End');
+      await cursorToEndOf(page, proseMirror.getByText('Some prose.'));
 
       await executeCommand(page, 'activateHistory');
       const history = page.getByRole('listbox', { name: 'Console History', exact: true });
@@ -647,11 +720,16 @@ test.describe.serial('Quarto chunks', { tag: ['@serial'] }, () => {
       // Select the paragraph's last word. A new chunk replaces the
       // selection, which would delete the word. (A clicked image is selected
       // too, as a node, and would be deleted the same way.)
-      await proseMirror.getByText('Some selected prose.').click();
-      await page.keyboard.press('End');
-      for (let i = 0; i < 'prose.'.length; i++)
-        await page.keyboard.press('Shift+ArrowLeft');
-      await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('prose.');
+      const paragraph = proseMirror.getByText('Some selected prose.');
+      await cursorToEndOf(page, paragraph);
+      for (let i = 1; i <= 'prose.'.length; i++) {
+        await moveSelection(
+          page,
+          paragraph,
+          () => page.keyboard.press('Shift+ArrowLeft'),
+          { selected: 'prose.'.slice(-i) },
+        );
+      }
 
       await executeCommand(page, 'activateHistory');
       const history = page.getByRole('listbox', { name: 'Console History', exact: true });
@@ -1041,16 +1119,25 @@ test.describe.serial('Quarto chunks', { tag: ['@serial'] }, () => {
         .last();
       await expect(consoleSentinel).toBeVisible();
 
+      // The selection is made again on each look that finds another in its
+      // place, and counts once a later look finds it still there: the editor
+      // or the find bar can still be selecting the search term after the
+      // step before this has returned, and that replaces a selection made
+      // here in the meantime.
       const selectConsoleSentinel = async () => {
-        await consoleSentinel.evaluate((element) => {
-          const range = document.createRange();
-          range.selectNodeContents(element);
-          const selection = window.getSelection();
-          selection?.removeAllRanges();
-          selection?.addRange(range);
-        });
         await expect
-          .poll(() => page.evaluate(() => (window.getSelection()?.toString() ?? '').trim()))
+          .poll(() => consoleSentinel.evaluate((element) => {
+            const selection = window.getSelection();
+            const found = (selection?.toString() ?? '').trim();
+            if (found === 'Console Sentinel')
+              return found;
+
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+            return found;
+          }))
           .toBe('Console Sentinel');
       };
 

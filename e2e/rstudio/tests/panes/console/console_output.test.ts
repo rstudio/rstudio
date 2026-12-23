@@ -18,8 +18,8 @@ import {
   executeInConsole,
   executeInConsoleChecked,
   findRErrorAfter,
+  sourceActiveDocument,
   waitForConsoleFocus,
-  waitForConsoleIdle,
 } from '@pages/console_pane.page';
 import { heredoc } from '@utils/heredoc';
 
@@ -295,8 +295,7 @@ test.describe('Error output after caught try()', () => {
     ` + '\n';
     await writeAndOpenFile(page, sandbox.dir, FILE, contents);
 
-    await executeCommand(page, 'sourceActiveDocument');
-    await waitForConsoleIdle(page);
+    await sourceActiveDocument(page);
 
     await consoleActions.clearConsole();
     await consoleActions.executeInConsole('foo()');

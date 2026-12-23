@@ -257,9 +257,22 @@ test.describe('Tutorial pane filter', () => {
     } finally {
       // Home leaves the tutorial's job running; stop it so it doesn't outlive
       // the test (Stop is only offered while the tutorial itself is shown).
+      const job = await consoleActions.evalRString('.rs.tutorial.registryGet("hello", "learnr")[["job"]]');
       await consoleActions.executeInConsole(
         'invisible(tryCatch(.rs.tutorial.stopTutorial("hello", "learnr"), error = function(e) NULL))',
       );
+
+      // The stop is only a request. A job still running is something the
+      // IDE asks about before it will leave the session ("Terminate Running
+      // Jobs"), which a later spec does not expect.
+      if (job !== null) {
+        await expect
+          .poll(
+            () => consoleActions.evalRLogical(`!identical(.rs.api.getJobState("${job}"), "running")`),
+            { timeout: TUTORIAL_START_TIMEOUT },
+          )
+          .toBe(true);
+      }
     }
   });
 });

@@ -6,7 +6,7 @@ import { useSuiteSandbox } from '@utils/sandbox';
 import { TIMEOUTS } from '@utils/constants';
 import { executeCommand } from '@utils/commands';
 import { heredoc } from '@utils/heredoc';
-import { waitForConsoleIdle } from '@pages/console_pane.page';
+import { sourceActiveDocument } from '@pages/console_pane.page';
 
 const sandbox = useSuiteSandbox();
 
@@ -123,8 +123,7 @@ test.describe('R debugger', () => {
       // Source first so the function is in scope — that way the gutter
       // click produces an ACTIVE (.ace_breakpoint) marker rather than a
       // pending / inactive one that wouldn't satisfy our locator.
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
 
       // Set breakpoint on the brace-expression line (line 3).
       await debuggerActions.setBreakpoint(3);
@@ -154,8 +153,7 @@ test.describe('R debugger', () => {
 
       await writeAndOpen(fileName, content);
       // Source so the toggled breakpoint becomes ACTIVE rather than INACTIVE.
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
 
       // Place the cursor on line 2 via the goToLine command.
       await consoleActions.goToLine(2);
@@ -203,8 +201,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       await debuggerActions.setBreakpoint(2);
       await consoleActions.executeInConsole('step_next_fn()');
 
@@ -228,8 +225,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       // Breakpoint on the line that calls inner() (line 5).
       await debuggerActions.setBreakpoint(5);
       await consoleActions.executeInConsole('outer()');
@@ -268,8 +264,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       await debuggerActions.setBreakpoint(2);
       await consoleActions.executeInConsole('step_finish_fn()');
 
@@ -295,8 +290,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       await debuggerActions.setBreakpoint(2);
       await debuggerActions.setBreakpoint(5);
       await consoleActions.executeInConsole('step_continue_fn()');
@@ -318,8 +312,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       await debuggerActions.setBreakpoint(2);
       await consoleActions.executeInConsole('step_stop_fn()');
 
@@ -344,8 +337,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       for (const line of [2, 3, 4, 5, 6, 7]) {
         await debuggerActions.setBreakpoint(line);
       }
@@ -397,8 +389,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       await consoleActions.executeInConsole('browser_entry_fn()');
 
       await debuggerActions.waitForDebugMode();
@@ -421,8 +412,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       await consoleActions.executeInConsole('browser_continue_fn()');
 
       await debuggerActions.waitForDebugMode();
@@ -497,8 +487,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       await consoleActions.executeInConsole('rerun_fn()');
 
       // The error widget — and the "Rerun with Debug" link inside it —
@@ -535,8 +524,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       await consoleActions.executeInConsole('env_locals_fn()');
 
       await debuggerActions.waitForDebugMode();
@@ -557,8 +545,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       await consoleActions.executeInConsole('tb_f()');
 
       await debuggerActions.waitForDebugMode();
@@ -602,8 +589,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       await consoleActions.executeInConsole('fr_f()');
 
       await debuggerActions.waitForDebugMode();
@@ -652,8 +638,7 @@ test.describe('R debugger', () => {
       `;
 
       await writeAndOpen(fileName, content);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
       await consoleActions.executeInConsole('ti_outer()');
 
       await debuggerActions.waitForDebugMode();

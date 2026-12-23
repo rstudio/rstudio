@@ -142,7 +142,6 @@ async function recordVersions(page: Page, mode: Mode): Promise<void> {
   const versions = await collectRunVersions(page, mode);
   console.log(`Run under test: ${runVersionsKey(versions)} · ${formatRunVersions(versions)}`);
   publishRunVersions(versions);
-  await clearConsole(page);
 }
 
 /**

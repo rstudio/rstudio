@@ -115,6 +115,12 @@ test.describe('Build pane for a Makefile project', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.locator(BUILD_DIR_FIELD)).toHaveValue(/confproj$/);
 
+    // A modal dialog focuses its first control, the arguments here, 100ms
+    // after it shows (ModalDialogBase.showModal). A fill types into whatever
+    // has the focus, so one under way just then puts the build directory in
+    // the arguments.
+    await expect(dialog.locator(CONFIGURE_ARGS_FIELD)).toBeFocused();
+
     await dialog.locator(BUILD_DIR_FIELD).fill(buildDir);
     await dialog.locator(CONFIGURE_ARGS_FIELD).fill('--with-greeting=bonjour');
     await dialog.locator(CONFIRM_BTN).click();

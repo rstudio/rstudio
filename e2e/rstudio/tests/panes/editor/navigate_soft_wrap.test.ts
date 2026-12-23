@@ -192,8 +192,14 @@ test.describe('Navigating to a line in a soft-wrapped file (#20057)', () => {
     await documentOpen(page, file);
     let rows = visibleRows(await readView(page, MIDDLE_LINE));
     try {
-      for (let height = originalSize.height; rows > NEAR_TOP_ROWS && height > 250; height -= 40) {
+      for (let height = originalSize.height - 40; rows > NEAR_TOP_ROWS && height > 250; height -= 40) {
+        const before = await readView(page, MIDDLE_LINE);
         await page.setViewportSize({ width: originalSize.width, height });
+
+        // The editor takes its new height when the IDE next lays out its
+        // panes, which is after the window has its new size.
+        await expect.poll(async () => (await readView(page, MIDDLE_LINE)).scrollerHeight)
+          .toBeLessThan(before.scrollerHeight);
         rows = visibleRows(await readView(page, MIDDLE_LINE));
       }
       expect(rows).toBeLessThanOrEqual(NEAR_TOP_ROWS);

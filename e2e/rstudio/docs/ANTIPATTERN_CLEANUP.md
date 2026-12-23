@@ -40,8 +40,11 @@ memory `feedback_avoid_blind_sleeps.md`.
 
 Hot-spot test files:
 
-- [ ] `tests/panes/editor/code_suggestions.test.ts` -- 38 `await sleep()`
-      calls; 22 are `sleep(5000)`. Single highest-leverage file.
+- [x] `tests/panes/editor/code_suggestions.test.ts` -- was 38 `await sleep()`
+      calls, 22 of them `sleep(5000)`. The pauses for the assistant now wait
+      for its answer (`AssistantRequestWatcher.answeredSince`). Three remain,
+      in the visual-mode spec: two one-second settles, and the ten seconds
+      that spec waits to show no request goes out.
 - [ ] `tests/panes/layout/panes.test.ts` -- 21 `sleep(TIMEOUTS.layoutSettle)`
       calls. See the "layout-settle signal" item under **Should**.
 - [ ] `tests/panes/misc/s4_unloaded_package.test.ts:168` -- `sleep(5000)`
@@ -55,8 +58,8 @@ Hot-spot test files:
 Shared infrastructure (each removal cascades through many tests):
 
 - [ ] `actions/chat_pane.actions.ts` -- 15 sleeps in lines 90-230
-- [ ] `actions/console_pane.actions.ts` -- 10 sleeps
-      (150, 158, 170, 179, 182, 197, 221, 240, 298, 316)
+- [ ] `actions/console_pane.actions.ts` -- 3 sleeps left, in
+      `closeAllBuffersWithoutSaving` and `goToLine`
 - [ ] `actions/assistant_options.actions.ts` -- 11 sleeps in lines 37-116
 - [ ] `actions/autocomplete.actions.ts` -- 9 sleeps
 - [ ] `actions/source_pane.actions.ts` -- 5 sleeps (line 242: `sleep(2000)`)
@@ -64,8 +67,9 @@ Shared infrastructure (each removal cascades through many tests):
       (`sleep(5000)`) and line 551 (`sleep(3000)`)
 - [ ] `fixtures/server.fixture.ts` -- 7 sleeps (line 288: `sleep(2000)`;
       line 300 manual race timeout may be OK)
-- [ ] `pages/console_pane.page.ts` -- 6 sleeps in `typeInConsole`,
-      `clearConsole`, `goToLine`, `closeAllBuffersWithoutSaving`
+- [ ] `pages/console_pane.page.ts` -- sleeps in `typeInConsole`, `goToLine`,
+      `closeAllBuffersWithoutSaving` and the busy-console recovery
+      (`clearConsole` now waits for the empty scrollback)
 - [ ] `pages/modals.page.ts:21,33` -- `sleep(5000)` then `sleep(1000)`
 - [ ] `pages/environment_pane.page.ts:65,67`
 - [ ] `utils/project.ts` -- 6 sleeps (3000, 2000, 1500, others)
@@ -142,7 +146,7 @@ Single worst file in the suite (38 sleeps, ~40 `console.log` calls, several
 `if (await ...)` branches, two `force: true` clicks). Worth a dedicated
 pass.
 
-- [ ] Replace sleeps with measurable waits
+- [x] Replace sleeps with measurable waits
 - [ ] Strip step-narration `console.log` calls (lines 84, 137, 143, 176,
       226, 229, 270, 286, 289, 329, 340, 343, 346, 373, 384, 419, 433, 469,
       483, 486, 518, 536, 538, 587, 593, 597, 619, 628, 634)

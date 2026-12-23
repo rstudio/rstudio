@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Page } from '@playwright/test';
-import { executeInConsole, clearConsole, CONSOLE_OUTPUT } from '../pages/console_pane.page';
+import { executeInConsole, clearConsole, CONSOLE_SCROLLBACK } from '../pages/console_pane.page';
 import { getVersion } from './commands';
 
 /**
@@ -36,15 +36,17 @@ const VERSIONS_FILE = 'run-versions.json';
  * The marker is split across cat() arguments so the literal string never appears
  * in the submitted command: the command echo travels the same output stream this
  * reads back, so an unsplit marker would match the echo whether or not R ran it.
+ * That also makes it safe to read without clearing the console first.
+ *
+ * Leaves the console empty, startup banner included.
  */
 async function readReleaseName(page: Page): Promise<string> {
   try {
-    await clearConsole(page);
     await executeInConsole(
       page,
       `cat("[pw", "release:", .rs.api.versionInfo()$release_name, "]\n", sep = "")`,
     );
-    const output = await page.locator(CONSOLE_OUTPUT).innerText();
+    const output = (await page.locator(CONSOLE_SCROLLBACK).textContent()) ?? '';
     return output.match(/\[pwrelease:([^\]]*)\]/)?.[1]?.trim() ?? '';
   } catch (err) {
     console.warn(`WARNING: could not read the RStudio release name: ${err}`);
