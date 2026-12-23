@@ -2748,9 +2748,13 @@ test.describe.serial('Git diff markers in the editor gutter (#2846)', () => {
       await page.waitForFunction(() => window.rstudio?.ready === true, null, { timeout: 60000 });
       expect(await diffScriptLoaded()).toBe(false);
 
-      await executeCommand(page, 'activateVcs');
+      // Asked for as soon as the reloaded IDE is ready, the Git tab has been
+      // left unselected, so ask until it shows.
       const panel = page.locator(GIT_PANEL);
-      await expect(panel).toBeVisible({ timeout: 15000 });
+      await expect(async () => {
+        await executeCommand(page, 'activateVcs');
+        await expect(panel).toBeVisible({ timeout: 2000 });
+      }).toPass({ timeout: 15000 });
       await panel.getByRole('button', { name: 'Open late.R at its first change', exact: true }).press('Enter');
       await expect(page.locator(SELECTED_DOC_TAB)).toContainText('late.R', { timeout: 15000 });
       await expect.poll(() => gutterMarkers(page), { timeout: 30000 }).toEqual({ 2: [ADDED] });
