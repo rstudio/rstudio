@@ -198,7 +198,8 @@ TEST(SlideRequestHandlerIsPathWithin, RejectsSymlinkEscape)
 // another site could run code. The handler now serves only files inside the open
 // presentation's folder, named by a relative ?doc=, and refuses cross-site
 // requests. Each test below has a plain-text help doc the handler does serve,
-// so a 404 shows the check refused the request (and nothing else did).
+// and the tests of URLs without ?doc= first open that doc, so a 404 shows the
+// check refused the request (and nothing else did).
 namespace {
 
 void requestPresentationHelp(const std::string& uri,
@@ -278,12 +279,20 @@ TEST_F(PresentationHelpRequestTest, RefusesAnAbsoluteDocPathEvenInsideThePresent
 
 TEST_F(PresentationHelpRequestTest, RefusesTheUrlsFromTheReport)
 {
+   // Open the help doc first, the way the IDE does, so URLs without ?doc= reach
+   // the check that keeps them inside its folder, and show a file in that folder
+   // is served.
+   ASSERT_EQ(http::status::Ok, presentationHelpStatus(docUri("notes.txt")));
+   ASSERT_EQ(http::status::Ok, presentationHelpStatus("/help/presentation/notes.txt"));
+
    std::string path = outsideRmd_.getAbsolutePath();
    const std::string attacks[] = {
       docUri(path),                                                      // absolute ?doc=
       docUri("../poc.Rmd"),                                              // relative, but outside
       "/help/presentation/?file=" + http::util::urlEncode(path, true),   // the report's ?file=
       "/help/presentation" + path,                                       // the path in the URL
+      "/help/presentation/%2E%2E%2Fpoc.Rmd",                             // encoded ../
+      "/help/presentation/" + http::util::urlEncode(path, true),         // encoded absolute path
    };
    for (const std::string& uri : attacks)
    {
