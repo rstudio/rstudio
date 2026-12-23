@@ -28,7 +28,9 @@
 
 #include <shared_core/json/Json.hpp>
 
+#include <session/SessionConstants.hpp>
 #include <session/SessionHttpConnection.hpp>
+#include <session/SessionOptions.hpp>
 #include <session/SessionPersistentState.hpp>
 
 namespace rstudio {
@@ -107,12 +109,16 @@ TEST(SessionOfflineServiceTest, StaleClientInitIsLeftForTheMainThread)
    EXPECT_EQ(0, pConnection->responses);
 }
 
-TEST(SessionOfflineServiceTest, StaleRequestsThatEndTheSessionAreLeftForTheMainThread)
+TEST(SessionOfflineServiceTest, StaleRequestsThatEndTheSessionAreHeldOnlyInDesktopMode)
 {
-   // the result of a converted rpc is sent as a client event, and a session
-   // exits without waiting for the client to collect its events: the client
-   // would never learn that a suspend for a restart went through (and would
-   // wait on the restart forever), or that a quit is under way
+   // the result of a converted rpc is sent as a client event, and a desktop
+   // session exits without waiting for the client to collect its events: the
+   // client would never learn that a suspend for a restart went through (and
+   // would wait on the restart forever), or that a quit is under way. a server
+   // session waits for them, and must not hold the request: a proxy in front
+   // of the server could time it out
+   bool desktop = options().programMode() == kSessionProgramModeDesktop;
+
    for (const char* method : { "suspend_for_restart", "quit_session", "suspend_session" })
    {
       SCOPED_TRACE(method);
@@ -122,8 +128,8 @@ TEST(SessionOfflineServiceTest, StaleRequestsThatEndTheSessionAreLeftForTheMainT
       boost::shared_ptr<HttpConnection> pConverted =
             asyncConnectionConverter(pConnection, std::chrono::steady_clock::now());
 
-      EXPECT_FALSE(pConverted);
-      EXPECT_EQ(0, pConnection->responses);
+      EXPECT_EQ(desktop, !pConverted);
+      EXPECT_EQ(desktop ? 0 : 1, pConnection->responses);
    }
 }
 

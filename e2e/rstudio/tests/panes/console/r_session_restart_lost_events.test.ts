@@ -6,10 +6,10 @@ import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
 import { holdRpc } from '@utils/rpc';
 
-// A session that restarts exits without waiting for the client to collect the
-// events it has queued (in desktop mode it does not wait at all), so the last
-// of them arrive only if an events poll happens to come in time. The client
-// must finish the restart without them (#20097).
+// A desktop session that restarts exits without waiting for the client to
+// collect the events it has queued, and a server session waits only a few
+// seconds, so the last of them arrive only if an events poll comes in time. The
+// client must finish the restart without them (#20097).
 
 const GET_EVENTS = /\/events\/get_events(?:\?|$)/;
 const SUSPEND_FOR_RESTART = /\/rpc\/suspend_for_restart(?:\?|$)/;
@@ -149,11 +149,16 @@ async function restartUnderProgress(page: Page, event: object, progress: Locator
 }
 
 test.describe.serial('R session restart without the old session\'s last events', { tag: ['@serial'] }, () => {
-  test('a restart requested while R is busy finishes', async ({ rstudioPage: page }) => {
+  // @desktop_only: a server session answers this request with a handle too, and
+  // waits for the client to collect the result. Event polls blocked for longer
+  // than it waits lose that result.
+  test('a restart requested while R is busy finishes', { tag: ['@desktop_only'] }, async ({
+    rstudioPage: page,
+  }) => {
     // A session answers a request that has waited on a busy main thread with a
-    // handle, and sends the result later as an event -- which must not happen
-    // to the request to restart, as that event would be among the ones lost
-    // here.
+    // handle, and sends the result later as an event -- which a desktop session
+    // must not do to the request to restart, as that event would be among the
+    // ones lost here.
     //
     // R serves requests wherever it checks for an interrupt, so interrupts are
     // suspended to keep it from serving this one. Waiting on a child process
