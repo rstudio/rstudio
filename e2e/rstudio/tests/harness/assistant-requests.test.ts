@@ -196,6 +196,42 @@ test.describe('AssistantRequestWatcher', () => {
     watcher.stop();
   });
 
+  test('a retry request sent before its command returns can trigger the next retry', async ({ page }) => {
+    test.setTimeout(8000);
+    const watcher = new AssistantRequestWatcher(page);
+    const source = new SourcePaneActions(page, new ConsolePaneActions(page), watcher);
+    await page.setContent(`
+      <span>No completions available</span>
+      <script>
+        let calls = 0;
+        const retry = () => {
+          if (++calls === 1) {
+            // Synchronous only in this fake, to force request-before-return.
+            const rpc = new XMLHttpRequest();
+            rpc.open('POST', '/rpc/assistant_next_edit_suggestions', false);
+            rpc.send();
+            fetch('/events/get_events');
+          } else {
+            document.body.insertAdjacentHTML('beforeend', '<b>suggestion</b>');
+          }
+        };
+        retry.isEnabled = () => true;
+        window.rstudio = { commands: { retry } };
+      </script>
+    `);
+    source.sourcePane.statusBarNoCompletions = page.locator('span');
+    await post(page, '/rpc/assistant_generate_completions');
+    eventBatches.push(
+      [completion('handle-assistant_generate_completions', { cancelled: false })],
+      [completion('handle-assistant_next_edit_suggestions', { cancelled: false })],
+    );
+    await post(page, '/events/get_events');
+    await source.waitForSuggestion(page.locator('b'), 30000, 'retry');
+    expect(watcher.requestCount).toBe(2);
+    expect(watcher.hasQuietAnswer()).toBe(false);
+    watcher.stop();
+  });
+
   test('an empty answer retries once as soon as it settles', async ({ page }) => {
     test.setTimeout(8000);
     const watcher = new AssistantRequestWatcher(page);
@@ -229,13 +265,16 @@ test.describe('AssistantRequestWatcher', () => {
 
   test('records nothing once stopped', async ({ page }) => {
     const stopped = new AssistantRequestWatcher(page);
-    stopped.stop();
     const running = new AssistantRequestWatcher(page);
     await post(page, '/rpc/assistant_generate_completions');
+    expect(stopped.requestCount).toBe(1);
+    stopped.stop();
     eventBatches.push([completion('handle-assistant_generate_completions', { cancelled: false })]);
     await post(page, '/events/get_events');
 
     await expect.poll(() => running.outcomes().length).toBe(1);
+    await post(page, '/rpc/assistant_next_edit_suggestions');
+    expect(stopped.requestCount).toBe(1);
     expect(stopped.outcomes()).toEqual([]);
     running.stop();
   });

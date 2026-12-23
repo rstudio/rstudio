@@ -1,5 +1,5 @@
-import type { Page, Request } from 'playwright';
-import { waitForRpcResponse } from '@utils/rpc';
+import type { Page, Request, Response } from 'playwright';
+import { asyncCompletions } from '@utils/rpc';
 
 /**
  * An agent answer slower than this counts as slow. Suggestions normally land
@@ -52,49 +52,78 @@ export function slowAssistantReason(outcomes: AssistantRequestOutcome[]): string
   );
 }
 
+interface Answer {
+  finished: number;
+  cancelled?: boolean;
+}
+
 interface SuggestionRequest {
   sent: number;
-  finished?: number;
-  cancelled?: boolean;
+  handle?: string;
+  answer?: Answer;
 }
 
 /**
  * Keep suggestion RPCs in send order. The acknowledgement (and its async
  * handle) can arrive after another edit, even after that edit's answer.
- * Only results with a cancelled flag represent a request relayed to the agent.
+ * Listen for the test's lifetime, since agent initialization alone can
+ * outlast the normal RPC timeout.
  */
 export class AssistantRequestWatcher {
   private readonly requests: SuggestionRequest[] = [];
+  private readonly completions = new Map<string, Answer>();
   private triggerStart = 0;
-  private readonly listener = (request: Request): void => {
-    const method = /\/rpc\/(assistant_generate_completions|assistant_next_edit_suggestions)(?:\?|$)/
-      .exec(request.url())?.[1];
-    if (!method || request.method() !== 'POST') return;
+  private stopped = false;
+
+  private answer(body: unknown): Answer {
+    const cancelled = (body as { result?: { cancelled?: unknown } } | null)?.result?.cancelled;
+    return { finished: this.now(), cancelled: typeof cancelled === 'boolean' ? cancelled : undefined };
+  }
+
+  private readonly onRequest = async (request: Request): Promise<void> => {
+    if (request.method() !== 'POST' ||
+        !/\/rpc\/(assistant_generate_completions|assistant_next_edit_suggestions)(?:\?|$)/.test(request.url()))
+      return;
 
     const entry: SuggestionRequest = { sent: this.now() };
     this.requests.push(entry);
-    // Install the listener synchronously, before the POST can be acknowledged.
-    void waitForRpcResponse(this.page, method, { request: candidate => candidate === request })
-      .then(({ result }) => {
-        const cancelled = (result as { cancelled?: unknown } | null)?.cancelled;
-        if (typeof cancelled === 'boolean') entry.cancelled = cancelled;
-      })
-      .catch(() => { /* A missing response cannot authorize a retry. */ })
-      .finally(() => { entry.finished = this.now(); });
+    const body = await request.response().then(response => response?.json()).catch(() => null);
+    if (this.stopped) return;
+    if (typeof body?.asyncHandle === 'string')
+      entry.handle = body.asyncHandle;
+    else
+      entry.answer = this.answer(body);
+  };
+
+  // A long-poll body can be read before the acknowledgement it completes.
+  private readonly onResponse = async (response: Response): Promise<void> => {
+    const completions = await asyncCompletions(response);
+    if (this.stopped) return;
+    for (const { handle, response: body } of completions)
+      this.completions.set(handle, this.answer(body));
   };
 
   constructor(private readonly page: Page, private readonly now = Date.now) {
-    page.on('request', this.listener);
+    page.on('request', this.onRequest);
+    page.on('response', this.onResponse);
   }
 
   stop(): void {
-    this.page.off('request', this.listener);
+    this.stopped = true;
+    this.page.off('request', this.onRequest);
+    this.page.off('response', this.onResponse);
+  }
+
+  private result(request: SuggestionRequest): Answer | undefined {
+    return request.handle === undefined ? request.answer : this.completions.get(request.handle);
   }
 
   outcomes(): AssistantRequestOutcome[] {
-    return this.requests.flatMap(({ sent, finished, cancelled }) =>
-      finished === undefined || cancelled === undefined ? [] : [{ cancelled, elapsedMs: finished - sent }],
-    );
+    return this.requests.flatMap(request => {
+      const answer = this.result(request);
+      return answer?.cancelled === undefined ? [] :
+        [{ cancelled: answer.cancelled, elapsedMs: answer.finished - request.sent }];
+    });
   }
 
   get requestCount(): number {
@@ -113,10 +142,12 @@ export class AssistantRequestWatcher {
   hasQuietAnswer(allowCancellationAt = Infinity): boolean {
     if (this.requestCount <= this.triggerStart) return false;
     const now = this.now();
-    const latest = this.requests[this.requestCount - 1];
-    return latest.cancelled !== undefined &&
-      (!latest.cancelled || now >= allowCancellationAt) &&
-      this.requests.every(r => r.finished !== undefined && now - r.finished >= ANSWER_QUIET_MS);
+    const latest = this.result(this.requests[this.requestCount - 1]);
+    if (latest?.cancelled === undefined || (latest.cancelled && now < allowCancellationAt)) return false;
+    return this.requests.every(request => {
+      const answer = this.result(request);
+      return answer !== undefined && now - answer.finished >= ANSWER_QUIET_MS;
+    });
   }
 
   /** An edit need not trigger a request. Leave the verdict to the caller. */
