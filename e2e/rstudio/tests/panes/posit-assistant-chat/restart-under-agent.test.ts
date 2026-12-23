@@ -1,10 +1,8 @@
-import * as fs from 'fs';
-import * as path from 'path';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { hasAiCredentials, requireAiCredentials } from '@utils/ai-credentials';
 import { CHAT_PROVIDERS } from '@utils/constants';
 import { useSuiteSandbox } from '@utils/sandbox';
-import { setPref } from '@utils/commands';
+import { getChatState, setPref } from '@utils/commands';
 import { createAndOpenProject, closeProjectIfOpen } from '@utils/project';
 import { createChatActions } from './_chat-setup';
 
@@ -34,21 +32,11 @@ test.describe.serial(
 
     const RESTART_CYCLES = 3;
 
-    test.beforeAll(async ({ rstudioPage: page, rstudioSession }) => {
+    test.beforeAll(async ({ rstudioPage: page }) => {
       if (!(await hasAiCredentials('positai'))) return;
       // The provider selection below can trigger the Posit Assistant install
       // flow on a cold worker; give the hook the headroom it needs.
       test.setTimeout(300000);
-
-      // Baseline the backend's log BEFORE enabling the provider: the log
-      // directory is the worker's data home, shared with every suite that
-      // ran before this one, so a positai.log from an earlier @chat suite
-      // may already exist. Only growth past this baseline proves the backend
-      // started for US.
-      const logDir = rstudioSession.logDir;
-      expect(logDir, 'desktop session should expose its log directory').toBeTruthy();
-      const backendLog = path.join(logDir!, 'positai.log');
-      const baselineSize = fs.existsSync(backendLog) ? fs.statSync(backendLog).size : -1;
 
       // Select Posit Assistant as the chat provider through the Options
       // dialog. This settles the install/update prompt, so it also guarantees
@@ -60,34 +48,17 @@ test.describe.serial(
       await chatActions.openChatPane();
       await chatActions.dismissSetupPrompts();
 
-      // Turn on the code assistant too: the chat provider starts the chat
-      // backend, this starts the NES agent. The wedged CI sessions ran both.
-      // (The agent has no bridge-observable startup artifact today, so unlike
-      // the backend below its startup is not independently verified.)
-      await setPref(page, 'assistant', 'posit');
+      // ChatPresenter publishes ready after chat_get_backend_status returns
+      // ready, and crashed if the backend dies. An existing, connected pane
+      // need not append anything to positai.log when reselected.
+      await expect.poll(() => getChatState(page), { timeout: 60000 }).toBe('ready');
 
-      // Guard against silently testing nothing: the chat backend appends to
-      // positai.log in the session's log directory as it starts. If the log
-      // never grows past the baseline, the backend isn't running and the
-      // loop below would just exercise plain restarts.
-      await expect
-        .poll(
-          () => {
-            try {
-              return fs.statSync(backendLog).size > baselineSize;
-            } catch {
-              return false;
-            }
-          },
-          {
-            message: `chat backend never started (${backendLog} did not grow)`,
-            timeout: 60000,
-          },
-        )
-        .toBe(true);
+      // The wedged sessions ran both the chat backend and the NES agent.
+      await setPref(page, 'assistant', 'posit');
     });
 
     test.afterAll(async ({ rstudioPage: page }) => {
+      if (!(await hasAiCredentials('positai'))) return;
       // On a real wedge any of these steps can fail; keep them independent so
       // a dead session still gets the provider prefs flipped back where
       // possible, and log instead of swallowing -- a failure here IS the
