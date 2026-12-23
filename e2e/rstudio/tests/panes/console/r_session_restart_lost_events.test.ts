@@ -86,13 +86,20 @@ async function answerNextEventPoll(page: Page, events: object[]): Promise<{ take
 }
 
 /**
- * Have the page take `events` as if the session had sent them. The console
- * can't be used for this under a restart's progress, but a session reports
- * its memory use after any request, which returns the poll in flight.
+ * Send the session a request. Console input can't be used for this under a
+ * restart's progress. Clearing the console sends a request whose failure the
+ * page only logs, where most commands answer one with an error dialog -- and
+ * a request sent while the session restarts can fail.
+ */
+const pokeSession = (page: Page): Promise<void> => executeCommand(page, 'consoleClear');
+
+/**
+ * Have the page take `events` as if the session had sent them. A session
+ * reports its memory use after any request, which returns the poll in flight.
  */
 async function sendEvents(page: Page, events: object[]): Promise<void> {
   const answer = await answerNextEventPoll(page, events);
-  await executeCommand(page, 'refreshFiles');
+  await pokeSession(page);
   await answer.taken;
 }
 
@@ -123,7 +130,7 @@ async function restartUnderProgress(page: Page, event: object, progress: Locator
 
     // a session starts on its first request, which a ping would have been
     await expect(async () => {
-      await executeCommand(page, 'refreshFiles');
+      await pokeSession(page);
       expect(await isReady(page)).toBe(true);
     }).toPass({ timeout: 60000 });
     await waitForConsoleIdle(page);
