@@ -819,8 +819,21 @@ std::vector<std::string> fileMonitorIgnoredComponents(const ProjectContext& cont
 
 bool isIgnoredMonitorPath(const std::string& path, const FileMonitorFilterContext& context)
 {
+   // Match only the part of the path beneath the monitored root. The root's
+   // own path can contain an ignored component -- a project checked out in
+   // .claude/worktrees, or living under a venv or node_modules directory --
+   // and matching it there would ignore every file in the project.
+   const std::string& root = context.rootPath;
+   bool isBeneathRoot =
+         path.size() > root.size() &&
+         path[root.size()] == '/' &&
+         boost::algorithm::starts_with(path, root);
+   auto relativePath = boost::make_iterator_range(
+         path.begin() + (isBeneathRoot ? root.size() : 0),
+         path.end());
+
    for (const std::string& component : context.ignoredComponents)
-      if (boost::algorithm::icontains(path, component))
+      if (boost::algorithm::icontains(relativePath, component))
          return true;
    return false;
 }
@@ -843,6 +856,7 @@ void eraseDirectoriesWithin(std::set<FilePath>* directories, const FilePath& pat
 FileMonitorFilterContext ProjectContext::createFileMonitorFilterContext() const
 {
    FileMonitorFilterContext context;
+   context.rootPath = directory().getAbsolutePath();
    context.ignoreObjectFiles = prefs::userPrefs().hideObjectFiles();
    context.ignoredComponents = fileMonitorIgnoredComponents(*this);
 
