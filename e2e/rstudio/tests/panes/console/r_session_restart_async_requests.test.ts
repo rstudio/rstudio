@@ -135,7 +135,18 @@ test.describe.serial('R session restart with async requests outstanding', { tag:
     // session that replaced its sender. The request it answers was sent
     // before the restart, so it does not show which process is running: the
     // page has to ask
-    await answer(oldProcess, 'e2e-handle-arrived-late');
+    await Promise.all([
+      page.waitForResponse(PING, { timeout: TIMEOUTS.consoleReady }),
+      answer(oldProcess, 'e2e-handle-arrived-late'),
+    ]);
+
+    // the pane is no longer waiting on the old session: it can refresh
+    await expect(async () => {
+      await Promise.all([
+        page.waitForRequest(GET_ENVIRONMENT_STATE, { timeout: 1000 }),
+        executeCommand(page, 'refreshEnvironment'),
+      ]);
+    }).toPass({ timeout: TIMEOUTS.consoleReady });
     await expectEnvironmentToShowNew(page, 'e2e_handle_arrived_late_20103');
   });
 });
