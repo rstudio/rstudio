@@ -353,7 +353,8 @@ Error run(const ROptions& options, const RCallbacks& callbacks)
    setSuspendPaths(
       sessionScratch.completePath("suspended-session-data"),              // session data
       s_options.userScratchPath.completePath("client-state"),             // client state
-      s_options.scopedScratchPath.completePath("pcs"));                   // project client state
+      s_options.scopedScratchPath.completePath("pcs"),                    // project client state
+      s_options.userScratchPath.completePath("unrestored-sessions"));     // session data set aside
 
    // one time migration of global suspend to default project suspend
    if (!suspendedSessionPath().exists() && oldSuspendedSessionPath.exists())

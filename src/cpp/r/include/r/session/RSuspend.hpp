@@ -28,7 +28,8 @@ struct RSuspendOptions;
 
 void setSuspendPaths(const core::FilePath& sessionPath, 
       const core::FilePath& clientStatePath, 
-      const core::FilePath& projectClientStatePath);
+      const core::FilePath& projectClientStatePath,
+      const core::FilePath& unrestoredSessionsPath);
 
 core::FilePath suspendedSessionPath();
 bool suspend(const RSuspendOptions& options,
