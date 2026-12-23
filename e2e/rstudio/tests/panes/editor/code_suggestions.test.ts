@@ -275,7 +275,23 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
 
       await withAssistantAnswer(() => sourcePane.aceTextInput.pressSequentially('final_price'));
 
-      await sourceActions.acceptNesRename();
+      // Accepting sets off a request for the next suggestion, and that request
+      // is when the Posit AI agent adds the accepted edit to the edit history
+      // it shows the model; a file closed first takes the edit with it. The
+      // history is shared by every file, and the model has not offered "NES
+      // gap rename" below its suggestion without this rename in it, so let
+      // the request go out before the file is closed.
+      if (aiProvider === 'positai') {
+        await sourceActions.waitForNesSuggestion();
+        await withAssistantAnswer(
+          async () => {
+            await sourceActions.acceptNesRename();
+          },
+          3000,
+        );
+      } else {
+        await sourceActions.acceptNesRename();
+      }
 
       await expect(sourcePane.contentPane).toContainText('print(final_price)', { timeout: 5000 });
       await expect(sourcePane.contentPane).not.toContainText('total_price', { timeout: 5000 });
