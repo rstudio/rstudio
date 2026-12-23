@@ -1115,9 +1115,12 @@ public class EnvironmentPresenter extends BasePresenter
    private void refreshView(boolean afterRestart)
    {
       // if we're currently waiting for a view refresh to come back, don't
-      // queue another server request
+      // queue another server request, but send one once it has: what comes
+      // back can be older than the change we were asked to show, or an error
       if (refreshingView_)
       {
+         refreshSkipped_ = true;
+         refreshSkippedAfterRestart_ |= afterRestart;
          return;
       }
 
@@ -1133,8 +1136,9 @@ public class EnvironmentPresenter extends BasePresenter
          @Override
          public void onResponseReceived(EnvironmentContextData data)
          {
-            view_.setProgress(false);
-            refreshingView_ = false;
+            // do this before showing the data, which sets the view's environment
+            // to the one the data is for: a skipped refresh can be for another
+            onRefreshFinished();
             initialized_ = true;
             eventBus_.fireEvent(new ContextDepthChangedEvent(data, false));
          }
@@ -1158,10 +1162,23 @@ public class EnvironmentPresenter extends BasePresenter
                globalDisplay_.showErrorMessage(constants_.errorListingObjects(),
                                                error.getUserMessage());
             }
-            view_.setProgress(false);
-            refreshingView_ = false;
+            onRefreshFinished();
          }
       });
+   }
+
+   private void onRefreshFinished()
+   {
+      view_.setProgress(false);
+      refreshingView_ = false;
+
+      if (refreshSkipped_)
+      {
+         boolean afterRestart = refreshSkippedAfterRestart_;
+         refreshSkipped_ = false;
+         refreshSkippedAfterRestart_ = false;
+         refreshView(afterRestart);
+      }
    }
 
    private void showImportFileDialog(FileSystemItem input, String varname)
@@ -1271,6 +1288,8 @@ public class EnvironmentPresenter extends BasePresenter
    private int contextDepth_;
    private int browseFrameDepth_;
    private boolean refreshingView_;
+   private boolean refreshSkipped_;
+   private boolean refreshSkippedAfterRestart_;
    private boolean initialized_;
    private DebugFilePosition currentBrowsePosition_;
    private int currentFunctionLineNumber_;

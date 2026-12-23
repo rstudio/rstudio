@@ -42,6 +42,7 @@
 - ([#8729](https://github.com/rstudio/rstudio/issues/8729)): A suspended session that RStudio sets aside because restoring it crashed R is now kept for 30 days, as the message in the console says. Previously, quitting R deleted it
 - ([#19490](https://github.com/rstudio/rstudio/issues/19490)): On Windows, `rstudioapi::terminalSend()` with text ending in `\n` now runs the command in Command Prompt, PowerShell and custom terminals. Previously the command was inserted but not run
 - ([#19846](https://github.com/rstudio/rstudio/issues/19846)): [Accessibility] The language switcher in the Console pane's header is now a button that can be reached and opened from the keyboard, is announced with the current language and version, and marks the current language in its menu. Down Arrow now also opens the menu of any toolbar menu button. The switcher no longer shows R after reloading the page while Python is active, or Python after restarting R when the Console is the only tab in its pane
+- ([#20106](https://github.com/rstudio/rstudio/issues/20106)): Fixed an issue where the Environment pane could keep showing an out-of-date list of objects, such as those from before R was restarted, until it was next refreshed
 
 ### Dependencies
 - Copilot Language Server 1.577.0
