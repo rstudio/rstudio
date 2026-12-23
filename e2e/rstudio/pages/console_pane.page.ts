@@ -466,13 +466,13 @@ export async function executeInConsole(
       // Retry: the previous Enter didn't submit, so some overlay (popup,
       // signature help, hover tooltip, ...) almost certainly intercepted
       // it. Send Escape unconditionally to cover the full set of
-      // Enter-intercepting overlays, then re-focus the editor since
-      // Escape can shift focus off it.
+      // Enter-intercepting overlays. Then show and focus the console again:
+      // Escape can shift focus off it, and another tab of the console's
+      // tabset may have come to the front since the command was typed (the
+      // Terminal does as a new terminal starts), hiding the input so that
+      // it cannot take the key at all.
       await page.keyboard.press('Escape');
-      await page.evaluate(() => {
-        const e = document.getElementById('rstudio_console_input') as AceEditorElement | null;
-        e?.env?.editor?.focus();
-      });
+      await focusConsole(page);
     }
     // Press Enter on the console-input textarea explicitly.
     // `page.keyboard.press` delivers to the focused element; relying on

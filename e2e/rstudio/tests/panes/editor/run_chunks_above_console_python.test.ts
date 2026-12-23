@@ -61,7 +61,7 @@ test.describe('Run All Chunks with console chunk output', () => {
     test.skip(missingPackages.length > 0, `Missing: ${missingPackages.join(', ')}`);
     // reticulate may be installed without a usable interpreter (e.g. Windows
     // CI); py_available() reports that rather than erroring.
-    const pyAvailable = await consoleActions.evalRLogical('reticulate::py_available(initialize = TRUE)');
+    const pyAvailable = await consoleActions.pythonAvailable();
     test.skip(pyAvailable !== true, 'No Python interpreter available');
 
     await setPref(page, 'rmd_chunk_output_inline', false);
