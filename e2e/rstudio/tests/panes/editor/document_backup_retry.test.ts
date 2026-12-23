@@ -10,12 +10,14 @@ import { waitForConsoleIdle } from '@pages/console_pane.page';
 import {
   clearPref,
   dismissAllModals,
+  documentCloseAllNoSave,
   executeCommand,
   numModalsShowing,
   resetSourcePaneState,
   setPref,
 } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
+import { expectHoldsFor } from '@utils/expect-holds';
 import { openFile, seedSandboxFile } from '@utils/files';
 import { waitForRpcResponse } from '@utils/rpc';
 import { useSuiteSandbox } from '@utils/sandbox';
@@ -41,6 +43,18 @@ async function holdNextSave(page: Page): Promise<{ sent: Promise<Route> }> {
 
 async function refuse(page: Page, save: Route): Promise<void> {
   await Promise.all([page.waitForResponse(SAVE), save.fulfill({ json: REFUSED })]);
+}
+
+/**
+ * Wait for a backup with `edit` in it that the session applied. It answers a
+ * diff against another version than its own without an error, but with no hash.
+ */
+async function waitForBackup(page: Page, edit: string, timeout?: number): Promise<void> {
+  const body = await waitForRpcResponse(page, 'save_document_diff', {
+    timeout,
+    request: (request) => isBackup(request) && (request.postData() ?? '').includes(edit),
+  });
+  expect(body.result, 'the session took the edit').toEqual(expect.any(String));
 }
 
 async function dismissError(page: Page, caption: string): Promise<void> {
@@ -87,7 +101,7 @@ test.describe('Backup of a document after a failed save', { tag: ['@serial'] }, 
     await dismissError(page, 'Error Autosaving File');
     expect(await asksBeforeClosing(page), 'the backup failed').toBe(true);
 
-    const backedUp = waitForRpcResponse(page, 'save_document_diff', { request: isBackup });
+    const backedUp = waitForBackup(page, 'second');
     await source.sendText('second');
     await backedUp;
     await expect.poll(() => asksBeforeClosing(page), 'the next backup went through').toBe(false);
@@ -111,10 +125,35 @@ test.describe('Backup of a document after a failed save', { tag: ['@serial'] }, 
       expect(isBackup(refused.request()), 'the save came before the backup').toBe(false);
 
       await refuse(page, refused);
-      await waitForRpcResponse(page, 'save_document_diff', { request: isBackup });
+      await waitForBackup(page, 'edit');
       await dismissError(page, 'Error Saving File');
     } finally {
       await clearPref(page, 'auto_save_idle_ms');
+    }
+  });
+
+  test('a document closed while its save fails is not backed up', async ({ rstudioPage: page }) => {
+    const save = await holdNextSave(page);
+    await source.sendText('edit');
+    await executeCommand(page, 'saveSourceDoc');
+    const outstanding = await save.sent;
+    await documentCloseAllNoSave(page);
+    await expect.poll(() => page.evaluate(() => window.rstudio?.documents.active()?.path ?? null)).toBeNull();
+
+    let sent = 0;
+    const onRequest = (request: Request): void => {
+      if (SAVE.test(request.url()))
+        sent++;
+    };
+    page.on('request', onRequest);
+    try {
+      await refuse(page, outstanding);
+      // longer than the delay before a backup
+      await expectHoldsFor(2000, async () => {
+        expect(sent).toBe(0);
+      });
+    } finally {
+      page.off('request', onRequest);
     }
   });
 
@@ -130,7 +169,7 @@ test.describe('Backup of a document after a failed save', { tag: ['@serial'] }, 
     await Promise.all([page.waitForRequest(/\/rpc\/suspend_for_restart/), executeCommand(page, 'restartR')]);
     await refuse(page, cutOff);
 
-    await waitForRpcResponse(page, 'save_document_diff', { request: isBackup, timeout: TIMEOUTS.sessionRestart });
+    await waitForBackup(page, 'edit', TIMEOUTS.sessionRestart);
     expect(await numModalsShowing(page), 'a failure due to a restart is not reported').toBe(0);
 
     await expect

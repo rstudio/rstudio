@@ -1058,7 +1058,12 @@ public class DocUpdateSentinel
    public void stop()
    {
       if (autosaver_ != null)
+      {
+         // Drop it as well: a save still in flight resumes the autosaver, and
+         // if it fails would back up a document the session no longer has.
          autosaver_.suspend();
+         autosaver_ = null;
+      }
 
       if (closeHandlerReg_ != null)
       {
