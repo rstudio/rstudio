@@ -53,7 +53,7 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
     // every fixture here ends with -- inferred, not directly observed.
     //
     // The two windows are sized in different units, so compare the fixtures
-    // rather than the raw numbers: the server engine runs a headed browser
+    // rather than the raw numbers: the server engine runs a browser
     // window (fixtures/server.fixture.ts) whose page viewport is shorter than
     // the desktop Electron client area (fixtures/desktop.fixture.ts).
     const typeTriggerOnNewLine = async (page: Page, trigger: string) => {
