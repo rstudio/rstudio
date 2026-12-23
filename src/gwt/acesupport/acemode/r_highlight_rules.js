@@ -47,6 +47,10 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
   // label trimming and fold-range computation; must be used with the 'u' flag.
   var reSectionDelimChars = "\\p{Pd}\\u0023\\u002d\\u003d\\u2500\\u2501";
 
+  // A plain comment that opens with a TODO marker: the leading '#'s and
+  // whitespace, the marker, and the rest of the line.
+  var reTodoComment = "(#+\\s*)(TODO|FIXME)\\b(.*)$";
+
   var RoxygenHighlightRules = function()
   {
     var rules = {};
@@ -190,8 +194,12 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
 
   oop.inherits(RoxygenHighlightRules, TextHighlightRules);
 
-  var RHighlightRules = function()
+  // 'options.markdownComments' is whether plain comments are marked as
+  // taking Markdown styling (see comment_highlight.js); it defaults to true.
+  var RHighlightRules = function(options)
   {
+    var markdown = !options || options.markdownComments !== false;
+
     // NOTE: The backslash character is an alias for the 'function' symbol,
     // and can be used for defining short-hand functions, e.g.
     //
@@ -233,6 +241,8 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
       "(" : ")"
     };
 
+    var reTodoCommentParts = new RegExp("^" + reTodoComment);
+
     var rules = {};
 
     // Define rule sub-blocks that can be included to create
@@ -243,6 +253,13 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
         regex   : "#+(?!').*(?:[" + reSectionDelimChars + "]{4,})\\s*$",
         next    : "start",
         unicode : true
+      },
+      {
+        // A shebang names a program and its arguments: not prose, and not
+        // somewhere to write Markdown delimiters.
+        token : "comment",
+        regex : "^#!.*$",
+        next  : "start"
       },
       {
         // Begin Roxygen with todo
@@ -258,14 +275,29 @@ define("mode/r_highlight_rules", ["require", "exports", "module"], function(requ
       },
       {
         // todo in plain comment
-        token : ["comment", "comment.keyword.operator", "comment"],
-        regex : "(#+\\s*)(TODO|FIXME)\\b(.*)$",
-        next  : "start"
+        token   : "comment",
+        regex   : reTodoComment,
+        next    : "start",
+        onMatch : function(value, state, stack, line) {
+          var match = reTodoCommentParts.exec(value);
+          var tokens = [
+            { type: this.token, value: match[1], markdown: markdown },
+            { type: "comment.keyword.operator", value: match[2] }
+          ];
+
+          if (match[3].length > 0)
+            tokens.push({ type: this.token, value: match[3], markdown: markdown });
+
+          return tokens;
+        }
       },
       {
-        token : "comment",
-        regex : "#.*$",
-        next  : "start"
+        token   : "comment",
+        regex   : "#.*$",
+        next    : "start",
+        onMatch : function(value, state, stack, line) {
+          return [{ type: this.token, value: value, markdown: markdown }];
+        }
       }
     ];
 

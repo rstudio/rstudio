@@ -829,6 +829,16 @@
    clear = function() { .rs.clearUserPref("highlight_r_function_calls") }
 )
 
+# Increase contrast of comments
+#
+# Whether to draw comments with more contrast against the editor background when
+# the editor theme's comment color is faint.
+.rs.uiPrefs$increaseCommentContrast <- list(
+   get = function() { .rs.getUserPref("increase_comment_contrast") },
+   set = function(value) { .rs.setUserPref("increase_comment_contrast", value) },
+   clear = function() { .rs.clearUserPref("increase_comment_contrast") }
+)
+
 # Enable preview of named and hexadecimal colors
 #
 # Whether to show preview for named and hexadecimal colors.
