@@ -17,12 +17,9 @@ const TABSET1_PANE = '#rstudio_TabSet1_pane';
 const TABSET2_PANE = '#rstudio_TabSet2_pane';
 const CONSOLE_PANE = '#rstudio_Console_pane';
 const SOURCE_PANE = '#rstudio_Source_pane';
-const SOURCE1_PANE = '#rstudio_Source1_pane';
 // Any additional source column, whatever number its pane id carries; the main
 // Source pane (#rstudio_Source_pane) is excluded.
 const EXTRA_SOURCE_COLUMN_PANES = '[id^="rstudio_Source"][id$="_pane"]:not(#rstudio_Source_pane)';
-const SOURCE2_PANE = '#rstudio_Source2_pane';
-const SOURCE3_PANE = '#rstudio_Source3_pane';
 const SIDEBAR_PANE = '#rstudio_Sidebar_pane';
 const CUSTOMIZE_PANES_BUTTON = '#rstudio_customize_panes';
 const SIDEBAR_CLOSE_BTN = '.rstudio_panel_close_btn_sidebar';
@@ -92,6 +89,31 @@ async function waitForStableWidth(
 
 async function elementExists(page: Page, selector: string): Promise<boolean> {
   return (await page.locator(selector).count()) > 0;
+}
+
+// Runs newSourceColumn and returns the selector of the pane it added. The
+// column is found by being new, not by number: SourceColumnManager's column
+// counter only climbs within a client session, so which SourceN a fresh
+// column gets depends on the specs that ran earlier in this RStudio launch.
+async function addSourceColumn(page: Page): Promise<string> {
+  const panes = page.locator(EXTRA_SOURCE_COLUMN_PANES);
+  const before = await panes.evaluateAll((els) => els.map((el) => el.id));
+
+  await executeCommand(page, 'newSourceColumn');
+
+  let added: string[] = [];
+  await expect.poll(
+    async () => {
+      const ids = await panes.evaluateAll((els) => els.map((el) => el.id));
+      added = ids.filter((id) => !before.includes(id));
+      return added.length;
+    },
+    { timeout: 10000 },
+  ).toBe(1);
+
+  const selector = `#${added[0]}`;
+  await expect(page.locator(selector)).toBeVisible({ timeout: 10000 });
+  return selector;
 }
 
 async function isPlotsTabSelected(page: Page): Promise<boolean> {
@@ -382,9 +404,7 @@ test.describe('Pane and column management', () => {
     expect(await elementExists(page, SOURCE_PANE)).toBe(true);
 
     expect(await elementExists(page, SIDEBAR_PANE)).toBe(false);
-    expect(await elementExists(page, SOURCE1_PANE)).toBe(false);
-    expect(await elementExists(page, SOURCE2_PANE)).toBe(false);
-    expect(await elementExists(page, SOURCE3_PANE)).toBe(false);
+    expect(await elementExists(page, EXTRA_SOURCE_COLUMN_PANES)).toBe(false);
     expect(await elementExists(page, CUSTOMIZE_PANES_BUTTON)).toBe(false);
 
     expect(await getOffsetWidth(page, TABSET1_PANE)).toBeGreaterThan(0);
@@ -419,59 +439,30 @@ test.describe('Pane and column management', () => {
       console.log(`[panes:250 ${tag}] ${JSON.stringify(detail)}`);
     };
 
-    // Ensure each new source column has at least one editor tab. RStudio
-    // removes a source column only when its last tab is closed (via
-    // LastSourceDocClosedEvent firing from SourceColumn.closeTabIndex);
-    // columns that never had a tab persist through closeAllSourceDocs.
-    // newSourceColumn does auto-create an Untitled in the FIRST new column
-    // (the "always have a source doc when source view is shown" invariant),
-    // but subsequent ones come up empty. Click each pane after creating it
-    // to make it the active column, then run newSourceDoc -- now every
-    // column has something for closeAllSourceDocs to close, and every
-    // column ends up cleaned up.
-    //
-    // The click-to-activate dependency is undocumented product behavior:
-    // clicking the outer pane container happens to focus the column today
-    // (SourceColumnManager.setActive is invoked off a focus event chain we
-    // don't directly observe). If a future change to focus routing or pane
-    // hierarchy breaks this, ensureDoc will silently create the new doc in
-    // the wrong column and the toHaveCount(1) assertion below will fail
-    // even though newSourceDoc succeeded. The right long-term fix is to
-    // expose window.rstudio.source.setActiveColumn(name) and use it here.
-    const ensureDoc = async (paneSelector: string) => {
-      await page.locator(paneSelector).click();
-      const startedEmpty = await page.locator(`${paneSelector} .gwt-TabLayoutPanelTabs > *`).count() === 0;
-      if (startedEmpty) {
-        await executeCommand(page, 'newSourceDoc');
-        await expect(
-          page.locator(`${paneSelector} .gwt-TabLayoutPanelTabs > *`),
-        ).toHaveCount(1, { timeout: 10000 });
-      }
+    // A column shown with no documents opens an Untitled one, through an RPC
+    // (SourceColumn.onBeforeShow). Wait for it: closeAllSourceDocs removes a
+    // column only when its last tab closes, so one closed before its document
+    // lands would stay behind.
+    const addColumnWithDoc = async (): Promise<string> => {
+      const pane = await addSourceColumn(page);
+      await expect(
+        page.locator(`${pane} .gwt-TabLayoutPanelTabs > *`),
+      ).toHaveCount(1, { timeout: 10000 });
+      return pane;
     };
 
     await dumpState('start');
 
-    await executeCommand(page, 'newSourceColumn');
-    await expect(page.locator(SOURCE1_PANE)).toBeVisible({ timeout: 10000 });
-    await ensureDoc(SOURCE1_PANE);
-    await dumpState('after-newSourceColumn-1');
+    const columns: string[] = [];
+    for (let i = 1; i <= 3; i++) {
+      columns.push(await addColumnWithDoc());
+      await dumpState(`after-newSourceColumn-${i}`);
+    }
 
-    await executeCommand(page, 'newSourceColumn');
-    await expect(page.locator(SOURCE2_PANE)).toBeVisible({ timeout: 10000 });
-    await ensureDoc(SOURCE2_PANE);
-    await dumpState('after-newSourceColumn-2');
-
-    await executeCommand(page, 'newSourceColumn');
-    await expect(page.locator(SOURCE3_PANE)).toBeVisible({ timeout: 10000 });
-    await ensureDoc(SOURCE3_PANE);
-    await dumpState('after-newSourceColumn-3');
-
-    expect(await getOffsetWidth(page, SOURCE1_PANE)).toBeGreaterThan(0);
-    expect(await getOffsetHeight(page, SOURCE1_PANE)).toBeGreaterThan(0);
-    expect(await getOffsetWidth(page, SOURCE2_PANE)).toBeGreaterThan(0);
-    expect(await getOffsetHeight(page, SOURCE2_PANE)).toBeGreaterThan(0);
-    expect(await getOffsetWidth(page, SOURCE3_PANE)).toBeGreaterThan(0);
-    expect(await getOffsetHeight(page, SOURCE3_PANE)).toBeGreaterThan(0);
+    for (const column of columns) {
+      expect(await getOffsetWidth(page, column)).toBeGreaterThan(0);
+      expect(await getOffsetHeight(page, column)).toBeGreaterThan(0);
+    }
 
     // closeAllSourceDocs closes every editor; the LastSourceDocClosedEvent
     // fired by each column's final tab-close then prompts WorkbenchScreen
@@ -479,9 +470,7 @@ test.describe('Pane and column management', () => {
     await executeCommand(page, 'closeAllSourceDocs');
     await dumpState('after-closeAllSourceDocs-immediate');
     try {
-      await expect(page.locator(SOURCE1_PANE)).toHaveCount(0, { timeout: 10000 });
-      await expect(page.locator(SOURCE2_PANE)).toHaveCount(0, { timeout: 10000 });
-      await expect(page.locator(SOURCE3_PANE)).toHaveCount(0, { timeout: 10000 });
+      await expect(page.locator(EXTRA_SOURCE_COLUMN_PANES)).toHaveCount(0, { timeout: 10000 });
     } finally {
       await dumpState('final');
     }
@@ -1316,8 +1305,7 @@ test.describe('Pane and column management', () => {
   test('Adding a source column while a pane is zoomed ends the zoom (#18448)', async ({ rstudioPage: page }) => {
     await zoomConsolePane(page);
 
-    await executeCommand(page, 'newSourceColumn');
-    await expect(page.locator(SOURCE1_PANE)).toBeVisible({ timeout: 10000 });
+    const column = await addSourceColumn(page);
 
     try {
       await waitForStableWidth(page, TABSET1_PANE, { min: 50 });
@@ -1342,9 +1330,9 @@ test.describe('Pane and column management', () => {
     } finally {
       // newSourceColumn auto-creates an Untitled doc in the new column; close
       // it so the column is removed and later tests see the default layout.
-      await page.locator(SOURCE1_PANE).click();
+      await page.locator(column).click();
       await executeCommand(page, 'closeSourceDoc');
-      await expect(page.locator(SOURCE1_PANE)).toHaveCount(0, { timeout: 10000 });
+      await expect(page.locator(column)).toHaveCount(0, { timeout: 10000 });
     }
   });
 

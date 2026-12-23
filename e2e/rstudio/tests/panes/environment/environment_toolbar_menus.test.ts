@@ -188,9 +188,7 @@ test.describe('Environment pane toolbar menus (#20047)', () => {
     const consoleActions = new ConsolePaneActions(page);
     const missing = await consoleActions.ensurePackages(['reticulate']);
     test.skip(missing.length > 0, `Missing: ${missing.join(', ')}`);
-    const pyAvailable = await consoleActions.evalRLogical(
-      'reticulate::py_available(initialize = TRUE)',
-    );
+    const pyAvailable = await consoleActions.pythonAvailable();
     test.skip(pyAvailable === false, 'No Python interpreter available');
 
     const languageMenu = page.locator('#rstudio_mb_env_language');

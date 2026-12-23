@@ -180,10 +180,11 @@ runs:
         github-token: ${{ inputs.github-token }}
 
     # Release-gate floor, last so the reporting above still runs. A run that
-    # executed nothing must not report green: Playwright suppresses its own
-    # "no tests found" error whenever --shard is passed (which every engine
-    # does), and requireAiCredentials turns a credential lapse into skips --
-    # both leave a zero-passed run looking clean.
+    # executed nothing must not report green: a sharded run passes
+    # --pass-with-no-tests to a shard with nothing to do (see
+    # e2e/rstudio/scripts/shard-plan.mjs), so a selection that matches no
+    # test exits clean, and requireAiCredentials turns a credential lapse
+    # into skips -- both leave a zero-passed run looking clean.
     - name: Require the run to have executed tests
       if: always() && inputs.require-tests-passed == 'true'
       shell: bash

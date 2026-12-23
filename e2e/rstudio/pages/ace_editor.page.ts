@@ -275,17 +275,33 @@ export class AceEditor extends PageObject {
     return this.run((editor) => editor.getLastVisibleRow());
   }
 
+  // Ace tokenizes a row from the state the row above it ended in, and works
+  // those states out in the background. Asked for a row it has not reached,
+  // it starts from the mode's initial state instead: an R line in a chunk
+  // comes back as one token of prose. So the token readers below first
+  // tokenize every row above the one they want.
   async getTokens(row: number): Promise<AceToken[]> {
     return this.run(
-      (editor, r: number) => editor.session.getTokens(r) as AceToken[],
+      (editor, r: number) => {
+        const tokenizer = (editor.session as any).bgTokenizer;
+        for (let i = tokenizer.currentLine; i < r; i++)
+          tokenizer.$tokenizeRow(i);
+
+        return editor.session.getTokens(r) as AceToken[];
+      },
       row,
     );
   }
 
   async getTokenAt(row: number, column: number): Promise<AceToken | null> {
     return this.run(
-      (editor, pos: { row: number; column: number }) =>
-        editor.session.getTokenAt(pos.row, pos.column) as AceToken | null,
+      (editor, pos: { row: number; column: number }) => {
+        const tokenizer = (editor.session as any).bgTokenizer;
+        for (let i = tokenizer.currentLine; i < pos.row; i++)
+          tokenizer.$tokenizeRow(i);
+
+        return editor.session.getTokenAt(pos.row, pos.column) as AceToken | null;
+      },
       { row, column },
     );
   }
@@ -438,6 +454,16 @@ export class AceEditor extends PageObject {
       const renderer = (editor as unknown as { renderer?: { $ghostText?: unknown } }).renderer;
       return renderer?.$ghostText != null;
     });
+  }
+
+  /**
+   * True when Ace's background tokenizer has no pass left to run. A pass
+   * rebuilds its rows' tokens from the text, which drops a token added to a
+   * row in the meantime: renderer ghost text set before the pass that follows
+   * a file's opening stays set but is never painted.
+   */
+  async isTokenizerIdle(): Promise<boolean> {
+    return this.run((editor) => !(editor.session as any).bgTokenizer.running);
   }
 
   /** Execute a built-in Ace editor command by name (e.g. 'addCursorBelow'). */

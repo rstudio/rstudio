@@ -9,6 +9,13 @@ import { asyncCompletions } from '@utils/rpc';
  */
 export const SLOW_ASSISTANT_ANSWER_MS = 5000;
 
+/**
+ * How long nothing may be in flight before answeredSince() calls the agent
+ * done. An answer can lead straight to another request: Copilot's empty
+ * completion falls back to a next-edit request.
+ */
+const ANSWER_QUIET_MS = 500;
+
 /** How the session settled one assistant request. */
 export interface AssistantRequestOutcome {
   /** True when the session gave up waiting on the agent and cancelled it. */
@@ -59,6 +66,7 @@ export function slowAssistantReason(outcomes: AssistantRequestOutcome[]): string
 export class AssistantRequestWatcher {
   private readonly sentAt = new Map<string, number>();
   private readonly settledAt = new Map<string, { cancelled: boolean; at: number }>();
+  private readonly completed = new Set<string>();
   private readonly listener = (response: Response): void => {
     void this.record(response, Date.now());
   };
@@ -83,6 +91,48 @@ export class AssistantRequestWatcher {
     return outcomes;
   }
 
+  /** How many requests the agent was asked have settled so far. */
+  settledCount(): number {
+    return this.settledAt.size;
+  }
+
+  /**
+   * Wait until the agent has answered a request made since `settledBefore`
+   * was read from settledCount(), and nothing more is in flight. For use in
+   * place of a pause that sits out the longest an answer might take.
+   *
+   * Returns false when `timeout` passes first -- no request went out, or one
+   * is still unanswered. That is not a failure here: what the caller goes on
+   * to look for decides the test.
+   */
+  async answeredSince(settledBefore: number, timeout: number): Promise<boolean> {
+    const deadline = Date.now() + timeout;
+    let quietSince: number | null = null;
+
+    while (Date.now() < deadline) {
+      const quiet = this.settledAt.size > settledBefore && this.inFlight() === 0;
+      if (!quiet)
+        quietSince = null;
+      else if (quietSince === null)
+        quietSince = Date.now();
+      else if (Date.now() - quietSince >= ANSWER_QUIET_MS)
+        return true;
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    return false;
+  }
+
+  private inFlight(): number {
+    let count = 0;
+    for (const handle of this.sentAt.keys()) {
+      if (!this.completed.has(handle))
+        count++;
+    }
+    return count;
+  }
+
   // `at` is taken when the response arrives, before its body is read. For
   // the RPC itself that stands in for the send time: the handle comes back
   // within milliseconds.
@@ -97,6 +147,7 @@ export class AssistantRequestWatcher {
     }
 
     for (const completion of await asyncCompletions(response)) {
+      this.completed.add(completion.handle);
       const body = completion.response as { result?: { cancelled?: unknown } } | undefined;
       const cancelled = body?.result?.cancelled;
       if (typeof cancelled === 'boolean') {

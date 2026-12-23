@@ -39,9 +39,7 @@ test.describe('Python REPL completions', () => {
     // Skip the test if there is no Python interpreter available; reticulate
     // may be installed but py_available(initialize = TRUE) can return FALSE
     // when no suitable Python is found (e.g. Windows CI environments).
-    const pyAvailable = await consoleActions.evalRLogical(
-      'reticulate::py_available(initialize = TRUE)',
-    );
+    const pyAvailable = await consoleActions.pythonAvailable();
     test.skip(pyAvailable === false, 'No Python interpreter available');
   });
 

@@ -18,7 +18,11 @@
 // there we fall back to a forceful taskkill.
 //
 // Everything after `--` is forwarded to the Playwright CLI, e.g.
-//   node run-with-heartbeat.mjs -- test --shard 1/2
+//   node run-with-heartbeat.mjs -- test --grep @ai
+//
+// A sharded run (PW_SHARD of PW_SHARD_TOTAL) is narrowed to this shard's files
+// first; see shard-plan.mjs. Do not also pass --shard: Playwright would then
+// split this shard's slice a second time.
 //
 // Idle window: PW_HEARTBEAT_TIMEOUT_SECONDS (default 300).
 // Grace window: PW_STOP_GRACE_MS (default 30000).
@@ -26,6 +30,7 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { resolveShardRun } from './shard-plan.mjs';
 
 const IDLE_SECONDS = Number(process.env.PW_HEARTBEAT_TIMEOUT_SECONDS || '300');
 const IDLE_MS = IDLE_SECONDS * 1000;
@@ -49,9 +54,18 @@ const isWindows = process.platform === 'win32';
 // On POSIX, put the child in its own process group so we can signal the entire
 // tree (Playwright's workers plus the RStudio/Electron process it launches). On
 // Windows we tear the tree down with `taskkill /T` instead.
-const child = spawn(process.execPath, [cli, ...cliArgs], {
+let shardRun;
+try {
+  shardRun = resolveShardRun(cli, cliArgs, process.env);
+} catch (err) {
+  console.error(`::error::run-with-heartbeat: could not plan this shard: ${err instanceof Error ? err.message : err}`);
+  process.exit(1);
+}
+
+const child = spawn(process.execPath, [cli, ...cliArgs, ...shardRun.args], {
   stdio: ['ignore', 'pipe', 'pipe'],
   detached: !isWindows,
+  env: { ...process.env, ...shardRun.env },
 });
 
 let timer;

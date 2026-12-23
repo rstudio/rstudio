@@ -152,6 +152,14 @@ test.describe.serial('Global Appearance pane project theme override', () => {
     await projectDialog.locator(APPEARANCE_TAB).click();
     const projectSelect = projectDialog.locator(PROJECT_THEME_SELECT);
     await expect(projectSelect).toBeVisible({ timeout: 5000 });
+
+    // The placeholder is there from the start, so it can be selected before
+    // the themes arrive -- and when they do, the pane selects the project's
+    // theme over it. Wait for the pane to show that theme first.
+    await expect(projectSelect.locator('option:checked')).toHaveText(PROJECT_THEME, {
+      timeout: 15000,
+    });
+
     await projectSelect.selectOption({ label: DEFAULT_OPTION_LABEL });
     await projectSelect.dispatchEvent('change');
     await projectDialog.locator(PREFERENCES_OK).click();

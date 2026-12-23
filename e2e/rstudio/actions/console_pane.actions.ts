@@ -2,18 +2,17 @@ import type { Page } from 'playwright';
 import { expect } from '@playwright/test';
 import * as fs from 'fs';
 import {
+  clearConsole,
   ConsolePane,
+  executeInConsole,
   focusConsole,
-  getConsolePromptCount,
   waitForConsoleBusy,
-  waitForConsoleCommandComplete,
   waitForConsoleIdle,
   type EnvironmentVersions,
   type ExecuteInConsoleOptions,
 } from '../pages/console_pane.page';
 import { CRAN_REPOS, sleep, TIMEOUTS, typingTimeout } from '../utils/constants';
 import { documentCloseAllNoSave, executeCommand, getPref, getVersion, resetSourcePaneState } from '../utils/commands';
-import { setConsoleInput } from '../utils/console';
 import { heredoc } from '../utils/heredoc';
 
 let cachedInstallRepos: string | null = null;
@@ -74,38 +73,14 @@ export class ConsolePaneActions {
   }
 
   /**
-   * Submit an R expression to the console. Writes the text directly into the
-   * console's Ace editor and presses Enter -- no per-key typing -- so it
-   * doesn't race with autocomplete popups or other live-edit UI that can
-   * swallow characters. Prefer this when you just need code to run; use
-   * `typeInConsole` only when a test is exercising actual typing behavior.
+   * Submit an R expression to the console. This is the page-level
+   * executeInConsole, and must stay it: that one checks that Enter was taken
+   * and presses it again if not. A command typed as another tab comes in
+   * front of the console (a render job's, Find in Files' results) otherwise
+   * stays in the input, and the wait for its prompt times out.
    */
   async executeInConsole(command: string, opts: ExecuteInConsoleOptions = {}): Promise<void> {
-    // Focus the console via the activateConsole command rather than
-    // clicking the console tab. The tab-click path was clicking the
-    // same element repeatedly across executeInConsole + clearConsole
-    // calls; using the command keeps focus changes deterministic and
-    // avoids any tab-level click side effects. focusConsole re-issues
-    // the command until focus sticks, since other UI (e.g. the assistant
-    // pane's trust-prompt iframe load after a project open) can steal
-    // focus after a single dispatch.
-    await focusConsole(this.page);
-    await setConsoleInput(this.page, command);
-    // Capture the prompt count before submitting so the wait keys off a new
-    // prompt (command completed), not a sampled busy class -- read it before
-    // pressing Enter, while R is still at the prior prompt.
-    const promptCountBefore = await getConsolePromptCount(this.page);
-    if (await this.page.locator('#rstudio_popup_completions').isVisible()) {
-      await this.page.keyboard.press('Escape');
-    }
-    // Press Enter on the console-input textarea explicitly. `page.keyboard.press`
-    // delivers to the focused element; relying on editor.focus() above is racy --
-    // focus can shift between the evaluate() returning and the key press,
-    // leaving the text in the buffer but never submitted.
-    await this.consolePane.consoleInput.press('Enter');
-    if (opts.wait ?? true) {
-      await waitForConsoleCommandComplete(this.page, promptCountBefore, opts.timeout);
-    }
+    await executeInConsole(this.page, command, opts);
   }
 
   /**
@@ -125,9 +100,7 @@ export class ConsolePaneActions {
   }
 
   async clearConsole(): Promise<void> {
-    await focusConsole(this.page);
-    await this.page.keyboard.press('Control+l');
-    await sleep(500);
+    await clearConsole(this.page);
   }
 
   async closeAllBuffersWithoutSaving(): Promise<void> {
@@ -146,8 +119,8 @@ export class ConsolePaneActions {
    * keeps the pane in its NORMAL state throughout.
    */
   async resetSourcePane(): Promise<void> {
+    // resetSourcePaneState returns once the reset has landed.
     await resetSourcePaneState(this.page);
-    await sleep(500);
   }
 
   async getEnvironmentVersions(): Promise<EnvironmentVersions> {
@@ -175,12 +148,22 @@ export class ConsolePaneActions {
    * the test wants the R value, not the console rendering. The expression must
    * evaluate to a single (length-1) logical.
    */
-  async evalRLogical(expr: string): Promise<boolean | null> {
+  async evalRLogical(expr: string, opts: { timeout?: number } = {}): Promise<boolean | null> {
     await this.clearConsole();
-    await this.executeInConsole(`(${expr})`);
+    await this.executeInConsole(`(${expr})`, { timeout: opts.timeout });
     const output = await this.consolePane.consoleOutput.innerText();
     const match = output.match(/\[1\]\s+(TRUE|FALSE)/);
     return match ? match[1] === 'TRUE' : null;
+  }
+
+  /**
+   * Whether reticulate can start Python (null if the answer couldn't be
+   * read). The first call in a session may download and set up an
+   * interpreter, which takes longer than a console command is otherwise
+   * given, so every spec that needs Python asks through here.
+   */
+  async pythonAvailable(): Promise<boolean | null> {
+    return this.evalRLogical('reticulate::py_available(initialize = TRUE)', { timeout: 90000 });
   }
 
   /**

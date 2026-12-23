@@ -4,8 +4,9 @@
 suite splits into. The `os-e2e-shards` composite action reads it and
 republishes the value as job outputs, so each workflow declares its shard
 count exactly once -- here -- and derives everything else from it: the
-`strategy.matrix` (via `fromJSON`), the `--shard=N/M` argument (via
-`strategy.job-total`), and the shard count printed in the PR comment.
+`strategy.matrix` (via `fromJSON`), the `PW_SHARD_TOTAL` the test step
+plans its slice from (via `strategy.job-total`), and the shard count
+printed in the PR comment.
 
     .github/e2e/shards.json                           # { "<platform>": <count>, ... }
     .github/actions/os-e2e-shards                     # reads it; outputs count + matrix
@@ -29,29 +30,67 @@ directly.
 The Linux Server accessibility run (`a11y: true`) ignores the count and
 runs its handful of state scans in one shard.
 
+## How files are assigned to shards
+
+Playwright's own `--shard` splits the spec files into runs of equal test
+count, in path order. Tests differ in length by two orders of magnitude and
+the long ones sit together, so that left one shard's test step at 48
+minutes beside a sibling's 23.
+
+The engines do not pass `--shard`. Each shard job sets `PW_SHARD` and
+`PW_SHARD_TOTAL`, and `e2e/rstudio/scripts/run-with-heartbeat.mjs` asks
+`scripts/shard-plan.mjs` for its slice before it starts Playwright:
+
+1. `playwright test --list`, with the run's own arguments, names the
+   tests this run selects -- so a tag filter or a test selector is
+   balanced as well as the whole suite is.
+2. Each selected file is weighed by how long it took in an earlier run
+   (`e2e/rstudio/shard-timings.json`, per platform), plus a fixed cost per
+   file for its `beforeAll` and `afterAll` hooks.
+3. The files are dealt to the shards heaviest first, each to the lightest
+   shard so far. Every shard computes the same plan from the same
+   checkout and keeps its own slice; the rest reach `playwright.config.ts`
+   as `PW_SHARD_EXCLUDE`.
+
+The plan and the slice's files are printed at the top of the test step. A
+spec file with no timing yet is weighed by its test count, so a new file
+needs nothing done for it. A shard that cannot list the tests fails:
+running Playwright's own slice instead would leave this shard's planned
+files running nowhere.
+
+### Refreshing the timings
+
+The plan only needs the timings to be roughly right, so refresh them when
+the suite has shifted -- shard times in a run drifting apart by more than
+ten minutes or so -- rather than on a schedule. Take the merged
+`test-results.json` of a full run (it sits beside `index.html` in the
+report a PR run publishes, and carries every platform) and run, from
+`e2e/rstudio`:
+
+    node scripts/update-shard-timings.mjs < path/to/test-results.json
+
+A platform with no timings of its own borrows the mean of the others in
+its mode (`desktop-*` or `server-*`).
+
 ## Choosing a count
 
-Playwright shards by spec file, not by duration, so shards stay somewhat
-unbalanced: a shard that lands the heavy file clusters (Posit Assistant
-chat, data viewer) runs longest, and bumping the count alone does not
-split such a cluster. Per-shard setup (checkout, R, RStudio, test deps) is
-about four to five minutes on every platform, so extra shards convert
-nearly 1:1 into wall-clock savings until the per-shard test time
-approaches that overhead.
+With the files dealt by duration, shards come out within a minute or two
+of each other, so a count sets the test time per shard almost directly:
+the suite is about 190 runner-minutes on macOS and Windows and 160 to 175
+on Linux. Per-shard setup (checkout, R, RStudio, test deps) is about four
+to five minutes on the desktop platforms and eight on Linux Server, so
+extra shards convert nearly 1:1 into wall-clock savings until the
+per-shard test time approaches that overhead.
 
 - macOS: 6. At 2 shards the test step ran 79 and 101 minutes against a
-  120 minute job timeout; at 6 most shards run 10 to 30 minutes of tests,
-  with the shard that lands the heavy cluster at 40 to 50. The org's
-  enterprise plan allows 50 concurrent macOS jobs, so runner concurrency
-  is not the limit.
-- Windows: 6. At 4 shards the slowest shard ran ~30 minutes of tests
-  against ~22 for its siblings and was the long pole of the PR-triggered
-  run; at 6 most shards run 15 to 25 minutes of tests, with the shard
-  that lands the heavy cluster at 30 to 40.
-- Linux Desktop and Linux Server: 4. At 2 shards the slower shard ran
-  roughly 50 to 78 minutes of tests on both platforms (Linux Server's
-  second shard was 67 to 76 minutes against ~45 for its sibling), so a
-  runner with a slow setup phase pushed a shard past the 120 minute job
-  timeout with the tests themselves still passing. Four is also the
-  floor for any platform: no shard should sit close enough to the
-  timeout that a bad runner hour fails the job.
+  120 minute job timeout. The org's enterprise plan allows 50 concurrent
+  macOS jobs, so runner concurrency is not the limit.
+- Windows: 6. At 4 shards the slowest shard was the long pole of the
+  PR-triggered run.
+- Linux Desktop and Linux Server: 6. At 4, Linux Server was the long pole
+  of the PR-triggered run even with even shards: it has the slowest build
+  and the longest per-shard setup, and its shards would still carry about
+  43 minutes of tests each.
+
+Four is the floor for any platform: no shard should sit close enough to
+the 120 minute job timeout that a bad runner hour fails the job.

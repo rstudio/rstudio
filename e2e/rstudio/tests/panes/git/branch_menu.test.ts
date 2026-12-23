@@ -41,6 +41,10 @@ async function openBranchMenu(page: Page, currentBranch: string): Promise<Locato
     await page.keyboard.press('Escape');
   await button.click();
   await expect(popup.getByRole('menuitem').first()).toBeVisible({ timeout: 10000 });
+
+  // The menu shows a tick before its search box takes focus, and a key
+  // pressed in between goes to the branch button.
+  await expect(popup.getByRole('combobox', { name: SEARCH_LABEL })).toBeFocused();
   return popup;
 }
 

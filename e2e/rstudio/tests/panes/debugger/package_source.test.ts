@@ -4,8 +4,7 @@ import { DebuggerActions } from '@actions/debugger.actions';
 import type { AceEditorElement } from '@utils/ace';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { writeAndOpenFile } from '@utils/files';
-import { executeCommand } from '@utils/commands';
-import { waitForConsoleIdle } from '@pages/console_pane.page';
+import { sourceActiveDocument } from '@pages/console_pane.page';
 import { TIMEOUTS } from '@utils/constants';
 import { heredoc } from '@utils/heredoc';
 
@@ -39,8 +38,7 @@ test.describe('Package function source (#18754)', () => {
           );
         } else {
           await writeAndOpenFile(page, sandbox.dir, 'fit_lm.R', wrapper);
-          await executeCommand(page, 'sourceActiveDocument');
-          await waitForConsoleIdle(page);
+          await sourceActiveDocument(page);
         }
       }
 
@@ -96,8 +94,7 @@ test.describe('Package function source (#18754)', () => {
         }, new.env())
       }
     ` + '\n');
-    await executeCommand(page, 'sourceActiveDocument');
-    await waitForConsoleIdle(page);
+    await sourceActiveDocument(page);
     await consoleActions.executeInConsole('run_eval()');
     await debuggerActions.waitForDebugMode();
 

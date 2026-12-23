@@ -10,16 +10,21 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Page } from 'playwright';
 import { test, expect } from '@fixtures/rstudio.fixture';
+import { AceEditor } from '@pages/ace_editor.page';
 import { executeInConsole } from '@pages/console_pane.page';
 import { CONFIRM_BTN } from '@pages/modals.page';
-import { SourcePane } from '@pages/source_pane.page';
-import { clearPref, documentOpen, executeCommand, setPref, waitForActiveDocument } from '@utils/commands';
+import {
+  type ActiveDocument,
+  clearPref,
+  documentOpen,
+  newSourceDocument,
+  setPref,
+  waitForActiveDocument,
+} from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { seedSandboxFile } from '@utils/files';
 import { rPathLiteral } from '@utils/r';
 import { useSuiteSandbox } from '@utils/sandbox';
-
-type ActiveDocument = { id: string; path: string | null };
 
 const ERROR_DIALOG = 'div.gwt-DialogBox[aria-label="Error while opening file"]';
 
@@ -41,12 +46,6 @@ async function waitForNewActiveDocument(page: Page, previousId: string | null): 
     { timeout: TIMEOUTS.fileOpen, polling: 50 },
   );
   return (await handle.jsonValue()) as ActiveDocument;
-}
-
-async function openNewScript(page: Page): Promise<ActiveDocument> {
-  const previousId = await activeDocumentId(page);
-  await executeCommand(page, 'newSourceDoc');
-  return waitForNewActiveDocument(page, previousId);
 }
 
 // The vim module loads lazily, and RStudio registers its ex commands and
@@ -76,13 +75,13 @@ async function waitForVim(page: Page): Promise<void> {
   );
 }
 
-// In Vim normal mode Ace parks its hidden textarea offscreen, so click the
-// visible editor content to focus it, then make sure we're in normal mode.
+// Focus the editor through Ace, not with a click: after a mouse press Ace
+// focuses its textarea again on a timer, and a `:` typed before that timer
+// fires opens a command line that the refocus then closes, leaving the rest
+// of the command to run as normal-mode keys.
 async function focusVimEditor(page: Page): Promise<void> {
   await waitForVim(page);
-  const contentPane = new SourcePane(page).contentPane;
-  await expect(contentPane).toBeVisible({ timeout: TIMEOUTS.fileOpen });
-  await contentPane.click({ force: true });
+  await new AceEditor(page, '').focus();
   await page.keyboard.press('Escape');
 }
 
@@ -111,7 +110,7 @@ test.describe('Vim commands that open documents', () => {
   test(':e <file> opens the file relative to the working directory', async ({ rstudioPage: page }) => {
     const fileName = 'vim_edit_target.R';
     const fullPath = await seedSandboxFile(page, sandbox.dir, fileName, '# edit target\n');
-    await openNewScript(page);
+    await newSourceDocument(page);
 
     // the sandbox is R's working directory; the document path must come back
     // resolved, not as the relative name that was typed
@@ -121,7 +120,7 @@ test.describe('Vim commands that open documents', () => {
 
   test(':e creates a missing file, and takes escaped spaces and e!', async ({ rstudioPage: page }) => {
     const existing = await seedSandboxFile(page, sandbox.dir, 'vim_bang_target.R', '# bang target\n');
-    await openNewScript(page);
+    await newSourceDocument(page);
 
     // Vim escapes a space in a file name with a backslash
     const created = path.join(sandbox.dir, 'vim new file.R');
@@ -149,7 +148,7 @@ test.describe('Vim commands that open documents', () => {
     // so a symlink created by the test runner fails with EACCES
     const link = path.join(sandbox.dir, 'vim_link.R');
     await executeInConsole(page, `stopifnot(file.symlink(${rPathLiteral(target)}, ${rPathLiteral(link)}))`);
-    await openNewScript(page);
+    await newSourceDocument(page);
 
     await runExCommand(page, 'e vim_link.R');
     await waitForActiveDocument(page, link, TIMEOUTS.fileOpen);
@@ -157,7 +156,7 @@ test.describe('Vim commands that open documents', () => {
 
   test(':e reports a file it cannot open instead of doing nothing', async ({ rstudioPage: page }) => {
     await seedSandboxFile(page, sandbox.dir, path.join('vim_folder', 'keep.R'), '');
-    const untitled = await openNewScript(page);
+    const untitled = await newSourceDocument(page);
 
     const cases = [
       // Vim's current and alternate file names, which RStudio doesn't expand
@@ -183,7 +182,7 @@ test.describe('Vim commands that open documents', () => {
   });
 
   test(':e with no file opens a new R script', async ({ rstudioPage: page }) => {
-    const untitled = await openNewScript(page);
+    const untitled = await newSourceDocument(page);
 
     await runExCommand(page, 'e');
     const created = await waitForNewActiveDocument(page, untitled.id);

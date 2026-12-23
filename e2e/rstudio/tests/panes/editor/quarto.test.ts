@@ -60,6 +60,10 @@ test.describe('Quarto', () => {
     await sourceActions.sourcePane.formatOptions.click();
     await sourceActions.sourcePane.viewerPaneOption.click();
 
+    // The shortcut is meant for the IDE, not for the menu: let the menu
+    // close before pressing it.
+    await expect(sourceActions.sourcePane.viewerPaneOption).toBeHidden();
+
     // Render via Cmd+Shift+K / Ctrl+Shift+K
     await page.keyboard.press('ControlOrMeta+Shift+k');
     await installDepIfPrompted(page);

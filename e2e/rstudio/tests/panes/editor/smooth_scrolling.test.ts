@@ -194,11 +194,20 @@ test.describe.serial('Smooth scrolling pref', () => {
       )).toBeGreaterThan(0);
 
       for (const key of ['ArrowDown', 'ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowUp']) {
-        const before = await page.evaluate((key) => {
+        const before = await page.evaluate(async (key) => {
           const editor = window.rstudio!.documents.activeEditor()!;
           const row = key.endsWith('ArrowDown') ? editor.getLastVisibleRow() : editor.getFirstVisibleRow();
           editor.selection.setRange({ start: { row, column: 0 }, end: { row, column: 0 } });
           editor.focus();
+
+          // A selection set outside a command opens an operation of its own,
+          // which Ace ends from a timer. A key that arrives sooner runs inside
+          // it, and Ace scrolls the cursor into view only when the operation
+          // that ends is one a command opened.
+          const session = editor.session as unknown as { curOp: object | null };
+          while (session.curOp !== null)
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
           return { row, scrollTop: editor.renderer.scrollTop };
         }, key);
         await startScrollProbe(page);
