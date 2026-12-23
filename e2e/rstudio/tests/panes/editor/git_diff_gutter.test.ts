@@ -4670,8 +4670,19 @@ test.describe.serial('Git diff markers in the editor gutter (#2846)', () => {
         };
       });
 
+    // 'tail': the base's last line, document row 7. The sides are level once
+    // the padding for the removed lines is in, and the bar is placed by it.
+    const rowTop = (view: Locator, row: number) =>
+      view.evaluate((el, row) => {
+        type Measured = { renderer: { textToScreenCoordinates(row: number, column: number): { pageY: number } } };
+        const editor = (el as AceEditorElement).env?.editor as unknown as Measured;
+        return Math.round(editor.renderer.textToScreenCoordinates(row, 0).pageY);
+      }, row);
+    const level = async () => (await rowTop(base, head.length + 100 + tail.length - 1)) - (await rowTop(live, 7));
+
     try {
       await expect.poll(() => viewLines(base), { timeout: 30000 }).toHaveLength(head.length + 100 + tail.length + 1);
+      await expect.poll(level, { timeout: 10000 }).toBe(0);
 
       await editor.gotoLine(7);
       await executeCommand(page, 'vcsShowChange');

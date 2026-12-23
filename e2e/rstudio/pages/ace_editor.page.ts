@@ -456,6 +456,16 @@ export class AceEditor extends PageObject {
     });
   }
 
+  /**
+   * True when Ace's background tokenizer has no pass left to run. A pass
+   * rebuilds its rows' tokens from the text, which drops a token added to a
+   * row in the meantime: renderer ghost text set before the pass that follows
+   * a file's opening stays set but is never painted.
+   */
+  async isTokenizerIdle(): Promise<boolean> {
+    return this.run((editor) => !(editor.session as any).bgTokenizer.running);
+  }
+
   /** Execute a built-in Ace editor command by name (e.g. 'addCursorBelow'). */
   async execCommand(name: string): Promise<void> {
     await this.run((editor, cmd: string) => editor.execCommand(cmd), name);
