@@ -24,7 +24,13 @@ import { waitForRpcResponse } from '@utils/rpc';
 import { useSuiteSandbox } from '@utils/sandbox';
 
 const SAVE = /\/rpc\/save_document_diff(?:\?|$)/;
-const REFUSED = { error: { code: 100, message: 'refused by the test' } };
+const EXECUTION_ERROR = 100;
+// what a restarted session answers a request made before the restart
+const INVALID_CLIENT_ID = 4;
+
+// Long enough to save the file, or answer a held request, before the backup of
+// an edit is due.
+const BACKUP_DELAY_MS = 3000;
 
 /** Whether `request` saves to the session only, and not to the file. */
 function isBackup(request: Request): boolean {
@@ -42,8 +48,9 @@ async function holdNextSave(page: Page): Promise<{ sent: Promise<Route> }> {
   return { sent };
 }
 
-async function refuse(page: Page, save: Route): Promise<void> {
-  await Promise.all([page.waitForResponse(SAVE), save.fulfill({ json: REFUSED })]);
+async function refuse(page: Page, save: Route, code = EXECUTION_ERROR): Promise<void> {
+  const json = { error: { code, message: 'refused by the test' } };
+  await Promise.all([page.waitForResponse(SAVE), save.fulfill({ json })]);
 }
 
 /**
@@ -74,14 +81,14 @@ async function asksBeforeClosing(page: Page): Promise<boolean> {
   });
 }
 
-/** Restart R, and fail `save` as the session exits. */
-async function restartDuring(page: Page, save: Route): Promise<void> {
+/** Restart R, and fail `save` with `code` as the session exits. */
+async function restartDuring(page: Page, save: Route, code?: number): Promise<void> {
   await page.evaluate(() => {
     if (window.rstudio)
       window.rstudio.ready = false;
   });
   await Promise.all([page.waitForRequest(/\/rpc\/suspend_for_restart/), executeCommand(page, 'restartR')]);
-  await refuse(page, save);
+  await refuse(page, save, code);
 }
 
 async function waitForRestart(page: Page): Promise<void> {
@@ -101,11 +108,22 @@ test.describe('Backup of a document after a failed save', { tag: ['@serial'] }, 
     await openFile(page, await seedSandboxFile(page, sandbox.dir, name, contents));
   }
 
-  test.beforeEach(({ rstudioPage: page }) => {
+  async function editAndHoldSave(page: Page): Promise<Route> {
+    const save = await holdNextSave(page);
+    await source.sendText('edit');
+    await executeCommand(page, 'saveSourceDoc');
+    const held = await save.sent;
+    expect(isBackup(held.request()), 'the save came before the backup').toBe(false);
+    return held;
+  }
+
+  test.beforeEach(async ({ rstudioPage: page }) => {
     source = new SourcePaneActions(page, new ConsolePaneActions(page));
+    await setPref(page, 'auto_save_idle_ms', BACKUP_DELAY_MS);
   });
 
   test.afterEach(async ({ rstudioPage: page }) => {
+    await clearPref(page, 'auto_save_idle_ms');
     await dismissAllModals(page);
     await resetSourcePaneState(page);
   });
@@ -147,60 +165,38 @@ test.describe('Backup of a document after a failed save', { tag: ['@serial'] }, 
     expect(await asksBeforeClosing(page), 'nothing is left to back up').toBe(false);
   });
 
-  test.describe('when saving to the file', () => {
-    const BACKUP_DELAY_MS = 3000;
+  test('edits are backed up when saving them to the file fails', async ({ rstudioPage: page }) => {
+    await openDocument(page, 'backup_save_fails.txt');
+    const save = await editAndHoldSave(page);
 
-    // leave time to save the file before the edit is backed up
-    test.beforeEach(async ({ rstudioPage: page }) => {
-      await setPref(page, 'auto_save_idle_ms', BACKUP_DELAY_MS);
-    });
+    await refuse(page, save);
+    await waitForBackup(page, 'edit');
+    await dismissError(page, 'Error Saving File');
+  });
 
-    test.afterEach(async ({ rstudioPage: page }) => {
-      await clearPref(page, 'auto_save_idle_ms');
-    });
+  test('a document closed before the save fails is not backed up', async ({ rstudioPage: page }) => {
+    await openDocument(page, 'backup_closed.txt');
+    const save = await editAndHoldSave(page);
 
-    async function editAndHoldSave(page: Page): Promise<Route> {
-      const save = await holdNextSave(page);
-      await source.sendText('edit');
-      await executeCommand(page, 'saveSourceDoc');
-      const held = await save.sent;
-      expect(isBackup(held.request()), 'the save came before the backup').toBe(false);
-      return held;
-    }
+    const closed = waitForRpcResponse(page, 'close_document');
+    await executeCommand(page, 'closeSourceDoc');
+    await page.locator(NO_BTN).click();
+    await closed;
 
-    test('edits are backed up when the save fails', async ({ rstudioPage: page }) => {
-      await openDocument(page, 'backup_save_fails.txt');
-      const save = await editAndHoldSave(page);
-
+    let sent = 0;
+    const onRequest = (request: Request): void => {
+      if (SAVE.test(request.url()))
+        sent++;
+    };
+    page.on('request', onRequest);
+    try {
       await refuse(page, save);
-      await waitForBackup(page, 'edit');
-      await dismissError(page, 'Error Saving File');
-    });
-
-    test('a document closed before the save fails is not backed up', async ({ rstudioPage: page }) => {
-      await openDocument(page, 'backup_closed.txt');
-      const save = await editAndHoldSave(page);
-
-      const closed = waitForRpcResponse(page, 'close_document');
-      await executeCommand(page, 'closeSourceDoc');
-      await page.locator(NO_BTN).click();
-      await closed;
-
-      let sent = 0;
-      const onRequest = (request: Request): void => {
-        if (SAVE.test(request.url()))
-          sent++;
-      };
-      page.on('request', onRequest);
-      try {
-        await refuse(page, save);
-        await expectHoldsFor(BACKUP_DELAY_MS + 1000, async () => {
-          expect(sent).toBe(0);
-        });
-      } finally {
-        page.off('request', onRequest);
-      }
-    });
+      await expectHoldsFor(BACKUP_DELAY_MS + 1000, async () => {
+        expect(sent).toBe(0);
+      });
+    } finally {
+      page.off('request', onRequest);
+    }
   });
 
   test('a backup that a restart of R cut off is made after the restart', async ({ rstudioPage: page }) => {
@@ -235,7 +231,7 @@ test.describe('Backup of a document after a failed save', { tag: ['@serial'] }, 
     const cutOff = await backup.sent;
     await executeCommand(page, 'executeCurrentChunk');
 
-    await restartDuring(page, cutOff);
+    await restartDuring(page, cutOff, INVALID_CLIENT_ID);
     await waitForBackup(page, 'edit', TIMEOUTS.sessionRestart);
     await waitForRestart(page);
     await expectHoldsFor(1000, async () => {

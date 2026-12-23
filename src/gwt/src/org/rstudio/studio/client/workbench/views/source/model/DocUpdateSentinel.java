@@ -261,8 +261,17 @@ public class DocUpdateSentinel
       // No backup is made while R restarts, and one that was in flight fails.
       restartStatusHandlerReg_ = events.addHandler(RestartStatusEvent.TYPE, event ->
       {
-         if (event.getStatus() == RestartStatusEvent.RESTART_COMPLETED)
+         if (event.getStatus() == RestartStatusEvent.RESTART_INITIATED)
+         {
+            // These can send code to R, and were meant for the R session that
+            // is about to exit. Don't leave this to the save's error callback:
+            // RemoteServer drops some errors during a restart.
+            saveCommands_.clear();
+         }
+         else if (event.getStatus() == RestartStatusEvent.RESTART_COMPLETED)
+         {
             backUpPendingChanges();
+         }
       });
    }
    
@@ -669,11 +678,10 @@ public class DocUpdateSentinel
                   try
                   {
                      if (path != null)
+                     {
                         eventBus_.fireEvent(new SaveFailedEvent(path, getId()));
-
-                     // Backups too: a command left waiting would run after a
-                     // later one, which can be in an R session started since.
-                     onSaveFailed(errorMessage);
+                        onSaveFailed(errorMessage);
+                     }
                   }
                   catch (Exception e)
                   {
@@ -820,6 +828,10 @@ public class DocUpdateSentinel
          sourceDoc_.setEncoding(encoding);
 
       updateChangesPending();
+
+      // An edit undone while this save was in flight looked backed up when its
+      // own backup was due, as the session did not have the edit yet.
+      backUpPendingChanges();
    }
 
    // For when a save is over. Edits made while it was in flight were not part
