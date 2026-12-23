@@ -39,6 +39,7 @@ import org.rstudio.studio.client.server.ServerError;
 import org.rstudio.studio.client.server.ServerErrorCause;
 import org.rstudio.studio.client.server.ServerRequestCallback;
 import org.rstudio.studio.client.server.VoidResponse;
+import org.rstudio.studio.client.workbench.WorkbenchContext;
 import org.rstudio.studio.client.workbench.events.LastChanceSaveEvent;
 import org.rstudio.studio.client.workbench.model.ChangeTracker;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
@@ -260,9 +261,10 @@ public class DocUpdateSentinel
    }
    
    @Inject
-   private void initialize(ApplicationQuit quit)
+   private void initialize(ApplicationQuit quit, WorkbenchContext workbenchContext)
    {
       quit_ = quit;
+      workbenchContext_ = workbenchContext;
    }
 
    // Runs a command the user asked for once the session has what the editor
@@ -288,13 +290,25 @@ public class DocUpdateSentinel
 
    private void reportSaveError(String message)
    {
-      // expected of a save that is cut off by one of these
-      if (quit_.isQuitting() || quit_.isSuspendingAndRestarting())
+      // Expected of a save that is cut off by one of these. quit_ knows about a
+      // restart only in the window that began it, which a popped out one isn't.
+      if (quit_.isQuitting() || workbenchContext_.isRestartInProgress())
          return;
 
-      RStudioGinjector.INSTANCE.getGlobalDisplay().showErrorMessage(
-            editorsTextConstants_.errorSavingFile(),
-            message);
+      showSaveError(editorsTextConstants_.errorSavingFile(), message);
+   }
+
+   // The autosave and every command waiting for a save are told of its failure
+   // one after the other. Only the first to report it is shown.
+   private void showSaveError(String caption, String message)
+   {
+      if (saveErrorShown_)
+         return;
+
+      saveErrorShown_ = true;
+      Scheduler.get().scheduleDeferred(() -> saveErrorShown_ = false);
+
+      RStudioGinjector.INSTANCE.getGlobalDisplay().showErrorMessage(caption, message);
    }
 
    private void withSavedDocImpl(final boolean retryWrite,
@@ -412,7 +426,7 @@ public class DocUpdateSentinel
                {
                   loggedAutosaveError_ = true;
 
-                  RStudioGinjector.INSTANCE.getGlobalDisplay().showErrorMessage(
+                  showSaveError(
                         constants_.errorAutosavingFile(),
                         constants_.rStudioUnableToAutosave());
                }
@@ -1161,6 +1175,7 @@ public class DocUpdateSentinel
    private DebouncedCommand autosaver_;
    private final UserPrefs prefs_;
    private ApplicationQuit quit_;
+   private WorkbenchContext workbenchContext_;
    private HandlerRegistration closeHandlerReg_;
    private HandlerRegistration lastChanceSaveHandlerReg_;
    private boolean isSaving_;
@@ -1168,6 +1183,7 @@ public class DocUpdateSentinel
    private final HashMap<String, ValueChangeHandlerManager<String>> propertyChangeHandlers_;
    private final ChunkDefinition.Provider chunkDefProvider_;
    private boolean loggedAutosaveError_ = false;
+   private boolean saveErrorShown_ = false;
 
    public final static String PROPERTY_TRUE = "true";
    public final static String PROPERTY_FALSE = "false";
