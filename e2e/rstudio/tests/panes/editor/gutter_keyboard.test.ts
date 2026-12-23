@@ -100,8 +100,14 @@ test.describe('Editor gutter keyboard access', () => {
 
     const fileName = `gutter_keyboard_${Date.now()}.R`;
     await sourceActions.createAndOpenFile(fileName, FILE_CONTENT);
-    await sourceActions.sourcePane.aceTextInput.click({ force: true });
-    await page.evaluate(() => window.rstudio?.documents.activeEditor()?.gotoLine(6, 0));
+    // Focused through Ace and not with a click: after a mousedown Ace gives
+    // its text input the focus again from a timer, and that can run after
+    // the keys below have moved focus to the gutter.
+    await page.evaluate(() => {
+      const editor = window.rstudio?.documents.activeEditor();
+      editor?.focus();
+      editor?.gotoLine(6, 0);
+    });
     await expect.poll(() => focusedItem(page)).toBe('text input');
 
     await page.keyboard.press('Escape');

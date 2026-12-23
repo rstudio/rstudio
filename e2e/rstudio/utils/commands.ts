@@ -320,7 +320,14 @@ export async function executeCommand(page: Page, commandId: string): Promise<voi
         : `Command "${commandId}" never became available within ${ENABLE_TIMEOUT}ms`,
     );
   }
-  await page.evaluate((id) => {
+
+  // The command runs once the timers already due in the page have had their
+  // turn. The IDE finishes some of what a click starts from a zero-delay
+  // timer -- Ace hands an editor's input the focus again that way after a
+  // mousedown -- and a command sent straight after the click can run ahead
+  // of it, to have what it did (moving focus elsewhere, say) undone.
+  await page.evaluate(async (id) => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     const r = window.rstudio!;
     const cmd = r.commands[id];
     cmd();
