@@ -6,6 +6,7 @@ import { executeCommand, numModalsShowing } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { withDeadline } from '@utils/deadline';
 import { expectHoldsFor } from '@utils/expect-holds';
+import { waitForRpcResponse } from '@utils/rpc';
 
 // A session answers a request that has waited on a busy main thread with a
 // handle, and sends the result later, as an event. A session that restarts
@@ -140,10 +141,11 @@ test.describe.serial('R session restart with async requests outstanding', { tag:
       answer(oldProcess, 'e2e-handle-arrived-late'),
     ]);
 
-    // the pane is no longer waiting on the old session: it can refresh
+    // the pane is no longer waiting on the old session: it can refresh.
+    // Wait for the result, or it could replace that of the refresh below
     await expect(async () => {
       await Promise.all([
-        page.waitForRequest(GET_ENVIRONMENT_STATE, { timeout: 1000 }),
+        waitForRpcResponse(page, 'get_environment_state', { timeout: 2000 }),
         executeCommand(page, 'refreshEnvironment'),
       ]);
     }).toPass({ timeout: TIMEOUTS.consoleReady });
