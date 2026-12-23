@@ -295,6 +295,22 @@ export async function waitForConsoleCommandComplete(
 }
 
 /**
+ * Source the active document and wait for R to be done with it. The command
+ * only starts the source (a save, then the source() call sent to the
+ * console), so the console still reads idle right after it, and a wait for
+ * idle returns before R has defined anything. The prompt count moves when
+ * the call returns, or stops at a breakpoint.
+ */
+export async function sourceActiveDocument(
+  page: Page,
+  timeout: number = TIMEOUTS.sessionRestart,
+): Promise<void> {
+  const promptCountBefore = await getConsolePromptCount(page);
+  await executeCommand(page, 'sourceActiveDocument');
+  await waitForConsoleCommandComplete(page, promptCountBefore, timeout);
+}
+
+/**
  * Wait for the console input to gain its "busy" class -- i.e. for R to start
  * processing submitted code. Pairs with waitForConsoleIdle to bracket an
  * asynchronously-dispatched job (e.g. executeCurrentChunk) whose work doesn't

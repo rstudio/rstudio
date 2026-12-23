@@ -323,9 +323,12 @@ test.describe('Choose Directory dialog', () => {
     // the breadcrumb gains a current location.
     await expect(chooser.locator(CURRENT_LOCATION)).toBeVisible({ timeout: TIMEOUTS.fileOpen });
     await expect(page.getByRole('alertdialog', { name: 'Error', exact: true })).toHaveCount(0);
-    const fallback = await chooser.locator('#file_dialog_name_prompt').inputValue();
-    expect(fallback).not.toBe('');
-    expect(fallback.endsWith(goneName)).toBe(false);
+
+    // The folder name is filled in after the breadcrumb, and until then still
+    // holds the folder that was asked for.
+    const folderName = chooser.locator('#file_dialog_name_prompt');
+    await expect(folderName).toHaveValue(new RegExp(`^(?!.*${goneName}$).+$`));
+    const fallback = await folderName.inputValue();
 
     // The fallback is a real folder, so choosing it works.
     await chooser.locator(CHOOSE_BTN).click();

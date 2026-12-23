@@ -20,7 +20,7 @@ import { useSuiteSandbox } from '@utils/sandbox';
 import { writeAndOpenFile } from '@utils/files';
 import { TIMEOUTS, sleep } from '@utils/constants';
 import { executeCommand } from '@utils/commands';
-import { waitForConsoleFocus, waitForConsoleIdle } from '@pages/console_pane.page';
+import { sourceActiveDocument, waitForConsoleFocus } from '@pages/console_pane.page';
 import { heredoc } from '@utils/heredoc';
 
 const sandbox = useSuiteSandbox();
@@ -122,8 +122,7 @@ test.describe('R debugger extras', () => {
       ` + '\n';
       await writeAndOpenFile(page, sandbox.dir, fileName, content);
 
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
 
       await consoleActions.executeInConsole('multiline_fn()');
       await debuggerActions.waitForDebugMode();
@@ -280,8 +279,7 @@ test.describe('R debugger extras', () => {
 
       // Breakpoint on the body of the S7 method (line 3 = the print() call).
       await debuggerActions.setBreakpoint(3);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
 
       // Dispatch through the S3 generic into the S7 method.
       await consoleActions.executeInConsole(
@@ -317,8 +315,7 @@ test.describe('R debugger extras', () => {
 
       // Breakpoint on the body of the S7 method (line 4 = the print() call).
       await debuggerActions.setBreakpoint(4);
-      await executeCommand(consoleActions.page, 'sourceActiveDocument');
-      await waitForConsoleIdle(consoleActions.page);
+      await sourceActiveDocument(consoleActions.page);
 
       // Dispatch through the S7 generic into the method.
       await consoleActions.executeInConsole('s7generic(s7class())');
