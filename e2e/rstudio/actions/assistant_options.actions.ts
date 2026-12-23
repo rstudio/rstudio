@@ -1,9 +1,18 @@
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { expect } from '@playwright/test';
 import { AssistantOptions } from '../pages/assistant_options.page';
 import { ConsolePaneActions } from './console_pane.actions';
 import { sleep } from '../utils/constants';
 import { executeCommand } from '../utils/commands';
+import { waitForRpcResponse } from '../utils/rpc';
+
+// How long the Posit Assistant install/update check may take: a network
+// manifest fetch.
+const INSTALL_CHECK_TIMEOUT = 30000;
+
+// How long the install prompt may trail the check's answer. The prompt opens
+// in the handler of that answer, so this only covers the page getting to it.
+const INSTALL_PROMPT_GRACE = 3000;
 
 export class AssistantOptionsActions {
   readonly page: Page;
@@ -18,8 +27,8 @@ export class AssistantOptionsActions {
 
   /** Accept the Posit Assistant install/update prompt if it is showing, then dismiss "Installation Complete" */
   private async acceptUpdateDialog(): Promise<void> {
-    // Snapshot: acts only if the prompt is already rendered. Callers that need
-    // to wait for it to appear use settleInstallPrompt().
+    // Snapshot: acts only if the prompt is already rendered. selectProvider()
+    // waits for it to appear.
     const updateBtn = this.page.locator('#rstudio_dlg_yes');
     if (!(await updateBtn.isVisible())) {
       return;
@@ -37,20 +46,40 @@ export class AssistantOptionsActions {
   }
 
   /**
-   * Wait for the Posit Assistant install/update prompt to appear and complete
-   * the install. Selecting a Posit provider kicks off an async check that pops
-   * this prompt; the check can take several seconds (a network manifest fetch).
-   * If the addon is already installed and current, no prompt appears and the
-   * wait expires -- that's expected, so we just return. Settling the install
-   * here keeps the prompt's modal from intercepting later configuration clicks.
+   * Select `label` in one of the provider dropdowns. Choosing a Posit provider
+   * starts an asynchronous install/update check that can end in an install
+   * prompt; see the check through and complete the install, so the prompt's
+   * modal cannot intercept later configuration clicks (issue #18350).
+   *
+   * With the addon installed and current the check ends without showing
+   * anything, which waiting for the prompt can only learn by timing out. So
+   * wait for the check's own answer (chat_check_for_updates), and give the
+   * prompt a moment to follow it.
    */
-  private async settleInstallPrompt(): Promise<void> {
-    const updateBtn = this.page.locator('#rstudio_dlg_yes');
-    try {
-      await updateBtn.waitFor({ state: 'visible', timeout: 30000 });
-    } catch {
+  private async selectProvider(select: Locator, label: string): Promise<void> {
+    // The check runs from the dropdown's change handler: no change, no check.
+    const selected = (await select.locator('option:checked').textContent())?.trim();
+    const startsCheck = label.startsWith('Posit') && selected !== label;
+    const check = startsCheck
+      ? waitForRpcResponse(this.page, 'chat_check_for_updates', { timeout: INSTALL_CHECK_TIMEOUT })
+        .then(() => true, () => false)
+      : null;
+
+    await select.selectOption({ label });
+    await sleep(1000);
+
+    if (check === null) {
       return;
     }
+
+    // An unanswered check has had its 30 seconds; either way the prompt is
+    // now due at once or not at all. confirmOptions() still accepts one that
+    // turns up later.
+    await check;
+    await this.page
+      .locator('#rstudio_dlg_yes')
+      .waitFor({ state: 'visible', timeout: INSTALL_PROMPT_GRACE })
+      .catch(() => {});
     await this.acceptUpdateDialog();
   }
 
@@ -102,15 +131,7 @@ export class AssistantOptionsActions {
     if (!matchedLabel) {
       throw new Error(`No code assistant option starting with "${provider}"`);
     }
-    await this.assistantOptions.codeAssistantSelect.selectOption({ label: matchedLabel });
-    await sleep(1000);
-
-    // Only Posit providers trigger the addon install/update check. Settle its
-    // prompt before configuring the rest, so the modal can't block the controls
-    // below (issue #18350).
-    if (provider.startsWith('Posit')) {
-      await this.settleInstallPrompt();
-    }
+    await this.selectProvider(this.assistantOptions.codeAssistantSelect, matchedLabel);
 
     await this.assistantOptions.showCodeSuggestionsSelect.selectOption({ label: 'Automatically' });
     await sleep(1000);
@@ -133,14 +154,7 @@ export class AssistantOptionsActions {
     await sleep(1000);
 
     console.log(`Setting chat provider: ${provider}`);
-    await this.assistantOptions.chatProviderSelect.selectOption({ label: provider });
-    await sleep(1000);
-
-    // A Posit chat provider triggers the addon install/update check; settle its
-    // prompt before confirming so OK is not blocked (issue #18350).
-    if (provider.startsWith('Posit')) {
-      await this.settleInstallPrompt();
-    }
+    await this.selectProvider(this.assistantOptions.chatProviderSelect, provider);
     await this.confirmOptions();
 
     // Toggle sidebar twice to refresh a potentially stale chat pane

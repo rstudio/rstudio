@@ -4,8 +4,7 @@ import { DebuggerActions } from '@actions/debugger.actions';
 import { EnvironmentPane } from '@pages/environment_pane.page';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { writeAndOpenFile } from '@utils/files';
-import { executeCommand } from '@utils/commands';
-import { waitForConsoleIdle } from '@pages/console_pane.page';
+import { sourceActiveDocument } from '@pages/console_pane.page';
 import { heredoc } from '@utils/heredoc';
 
 const sandbox = useSuiteSandbox();
@@ -42,8 +41,7 @@ test.describe('Source locations inside wrapper calls', () => {
           }${handler})
         }
       ` + '\n');
-      await executeCommand(page, 'sourceActiveDocument');
-      await waitForConsoleIdle(page);
+      await sourceActiveDocument(page);
       await consoleActions.executeInConsole('wrapped_debug()');
       await debuggerActions.waitForDebugMode();
 
@@ -70,8 +68,7 @@ test.describe('Source locations inside wrapper calls', () => {
         inner_debug()
       }
     ` + '\n');
-    await executeCommand(page, 'sourceActiveDocument');
-    await waitForConsoleIdle(page);
+    await sourceActiveDocument(page);
     await consoleActions.executeInConsole('outer_debug()');
     await debuggerActions.waitForDebugMode();
     await debuggerActions.waitForActiveDebugLineRowToBe(2);
@@ -96,8 +93,7 @@ test.describe('Source locations inside wrapper calls', () => {
         y <- 2
       }
     ` + '\n');
-    await executeCommand(page, 'sourceActiveDocument');
-    await waitForConsoleIdle(page);
+    await sourceActiveDocument(page);
     await consoleActions.executeInConsole(
       'descend_debug <- function(n) { if (n > 0) descend_debug(n - 1) else deep_debug() }',
     );

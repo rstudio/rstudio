@@ -295,6 +295,45 @@ export async function waitForConsoleCommandComplete(
 }
 
 /**
+ * The prompt count to measure a submission against. A page that has just
+ * loaded -- after a reload, or a project switch -- reports ready before the
+ * session has sent it the prompt R is waiting at, and that prompt would
+ * count as the answer to a command submitted ahead of it. So a count of zero
+ * is given a moment to move first. (It stays at zero when R is busy as the
+ * page loads, which is why this does not insist.)
+ */
+async function promptCountBeforeSubmit(page: Page): Promise<number | null> {
+  const count = await getConsolePromptCount(page);
+  if (count !== 0)
+    return count;
+
+  await page
+    .waitForFunction(
+      () => (window.rstudio?.console?.promptCount ?? 0) > 0,
+      null,
+      { timeout: 2000, polling: 20 },
+    )
+    .catch(() => {});
+  return getConsolePromptCount(page);
+}
+
+/**
+ * Source the active document and wait for R to be done with it. The command
+ * only starts the source (a save, then the source() call sent to the
+ * console), so the console still reads idle right after it, and a wait for
+ * idle returns before R has defined anything. The prompt count moves when
+ * the call returns, or stops at a breakpoint.
+ */
+export async function sourceActiveDocument(
+  page: Page,
+  timeout: number = TIMEOUTS.sessionRestart,
+): Promise<void> {
+  const promptCountBefore = await promptCountBeforeSubmit(page);
+  await executeCommand(page, 'sourceActiveDocument');
+  await waitForConsoleCommandComplete(page, promptCountBefore, timeout);
+}
+
+/**
  * Wait for the console input to gain its "busy" class -- i.e. for R to start
  * processing submitted code. Pairs with waitForConsoleIdle to bracket an
  * asynchronously-dispatched job (e.g. executeCurrentChunk) whose work doesn't
@@ -444,7 +483,7 @@ export async function executeInConsole(
   // key off a *new* prompt (command completed) rather than sampling the busy
   // class. Must be read before any Enter press, while R is still at the prior
   // prompt.
-  const promptCountBefore = await getConsolePromptCount(page);
+  const promptCountBefore = await promptCountBeforeSubmit(page);
   // Try the Enter dispatch a few times. Ace can briefly route the keystroke
   // to an autocomplete / signature-help popup (selecting an entry instead of
   // submitting). The completion wait below can't catch that case on its own:
@@ -466,13 +505,13 @@ export async function executeInConsole(
       // Retry: the previous Enter didn't submit, so some overlay (popup,
       // signature help, hover tooltip, ...) almost certainly intercepted
       // it. Send Escape unconditionally to cover the full set of
-      // Enter-intercepting overlays, then re-focus the editor since
-      // Escape can shift focus off it.
+      // Enter-intercepting overlays. Then show and focus the console again:
+      // Escape can shift focus off it, and another tab of the console's
+      // tabset may have come to the front since the command was typed (the
+      // Terminal does as a new terminal starts), hiding the input so that
+      // it cannot take the key at all.
       await page.keyboard.press('Escape');
-      await page.evaluate(() => {
-        const e = document.getElementById('rstudio_console_input') as AceEditorElement | null;
-        e?.env?.editor?.focus();
-      });
+      await focusConsole(page);
     }
     // Press Enter on the console-input textarea explicitly.
     // `page.keyboard.press` delivers to the focused element; relying on
@@ -573,12 +612,35 @@ export async function typeInConsole(page: Page, text: string, delayMs: number = 
     .pressSequentially(text, { delay: delayMs, timeout: typingTimeout(text, delayMs) });
 }
 
+/**
+ * Clear the console scrollback, leaving focus in the console input.
+ *
+ * Waits for the scrollback to be empty rather than for a fixed time. A clear
+ * that never shows is reported and not thrown: output that arrives right
+ * behind the clear (a background job, a late warning) leaves the scrollback
+ * non-empty without anything being wrong.
+ */
 export async function clearConsole(page: Page): Promise<void> {
   await focusConsole(page);
-  await page.locator(CONSOLE_INPUT).click({ force: true });
-  await sleep(200);
-  await page.keyboard.press('Control+l');
-  await sleep(500);
+
+  // Press on the input itself: page.keyboard goes to whatever holds focus by
+  // the time the key arrives.
+  await page.locator(CONSOLE_INPUT).press('Control+l');
+
+  await page
+    .waitForFunction(
+      (selector) => (document.querySelector(selector)?.textContent ?? '') === '',
+      CONSOLE_SCROLLBACK,
+      { timeout: 2000, polling: 50 },
+    )
+    .catch(() => console.warn('[console] clearConsole: the scrollback was not empty 2s after Ctrl+L'));
+
+  // The clear also hands focus back to the console input, from a deferred
+  // command (Shell.onConsoleClear). Nothing shows when that has run, and a
+  // caller that focuses something else before it loses the focus again. GWT
+  // runs deferred commands from a 1ms timer set as it handled the key, so a
+  // timer set in the page now runs after them.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 5)));
 }
 
 export async function closeAllBuffersWithoutSaving(page: Page): Promise<void> {

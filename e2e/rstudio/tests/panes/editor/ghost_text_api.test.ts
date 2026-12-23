@@ -49,6 +49,7 @@ test.describe('Ghost text (rstudioapi::setGhostText injection)', () => {
     const sourcePane = new SourcePane(page);
 
     await editor.gotoLine(1, MARKER.length);
+    await expect.poll(() => editor.isTokenizerIdle()).toBe(true);
     await consoleActions.executeInConsole('.rs.api.setGhostText("hello world")');
 
     await expect(sourcePane.ghostText.first()).toBeVisible();
@@ -69,6 +70,7 @@ test.describe('Ghost text (rstudioapi::setGhostText injection)', () => {
     const sourcePane = new SourcePane(page);
 
     await editor.gotoLine(1, MARKER.length);
+    await expect.poll(() => editor.isTokenizerIdle()).toBe(true);
     await consoleActions.executeInConsole('.rs.api.setGhostText("hello world")');
 
     await expect(sourcePane.ghostText.first()).toBeVisible();

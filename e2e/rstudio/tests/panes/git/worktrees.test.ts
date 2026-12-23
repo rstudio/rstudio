@@ -298,11 +298,24 @@ test.describe.serial('Git pane worktrees', () => {
 
     const confirm = page.getByRole('alertdialog', { name: 'Remove Worktree' });
     await expect(confirm).toBeVisible({ timeout: 10000 });
-    await confirm.getByRole('button', { name: 'Yes' }).click();
 
-    // The progress dialog closes itself once git exits successfully. Wait for
-    // that before touching the keyboard: Escape on that dialog means Stop, and
-    // would interrupt the removal.
+    // The progress dialog shows once the request to remove has been answered,
+    // and closes itself once git exits successfully. Wait for both before
+    // touching the keyboard: Escape on that dialog means Stop, and would
+    // interrupt the removal. Its arrival is watched from inside the page, so
+    // that a dialog that comes and goes between two looks is not missed.
+    const progressShown = page.evaluate(() => new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (document.querySelector('[role="dialog"][aria-label="Git Worktree Remove"]') === null)
+          return;
+
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['aria-label'] });
+    }));
+    await confirm.getByRole('button', { name: 'Yes' }).click();
+    await progressShown;
     await expect(page.getByRole('dialog', { name: 'Git Worktree Remove' })).toBeHidden({ timeout: 60000 });
 
     // the menu drops the worktree once the status refresh has run; the branch
