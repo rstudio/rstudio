@@ -93,10 +93,12 @@ export class SourcePaneActions {
    * nothing ever arrives.
    */
   async waitForSuggestion(indicator: Locator, timeout: number, rerequest: string): Promise<void> {
-    const watcher = this.assistantRequests;
+    // Only ghost text benefits from immediate retries. On the live next-edit
+    // service two rapid retries exhausted the budget before a useful answer
+    // (run 51412072258). Keep next edits and unobserved requests 10s apart.
+    const watcher = rerequest === 'assistantRequestCompletions' ? this.assistantRequests : undefined;
     const { statusBarNoCompletions, statusBarCompletionPending } = this.sourcePane;
     // Keep the previous limit of one retry per full 10s before the deadline.
-    // Without a watcher (e.g. the split-stdout test), keep the 10s cadence.
     let retries = Math.ceil(timeout / 10000) - 1;
     let nextRetry = Date.now() + 10000;
     const readyToRetry = () => watcher ? watcher.hasQuietAnswer(nextRetry) : Date.now() >= nextRetry;

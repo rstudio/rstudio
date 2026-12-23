@@ -59,7 +59,7 @@ interface Answer {
 
 interface SuggestionRequest {
   sent: number;
-  handle?: string;
+  ack?: { handle: string; received: number };
   answer?: Answer;
 }
 
@@ -90,7 +90,7 @@ export class AssistantRequestWatcher {
     const body = await request.response().then(response => response?.json()).catch(() => null);
     if (this.stopped) return;
     if (typeof body?.asyncHandle === 'string')
-      entry.handle = body.asyncHandle;
+      entry.ack = { handle: body.asyncHandle, received: this.now() };
     else
       entry.answer = this.answer(body);
   };
@@ -115,7 +115,11 @@ export class AssistantRequestWatcher {
   }
 
   private result(request: SuggestionRequest): Answer | undefined {
-    return request.handle === undefined ? request.answer : this.completions.get(request.handle);
+    // RemoteServerEventListener buffers early answers until it knows their
+    // handle. Only then can the editor act on the result or start a fallback.
+    if (!request.ack) return request.answer;
+    const answer = this.completions.get(request.ack.handle);
+    return answer && { ...answer, finished: Math.max(answer.finished, request.ack.received) };
   }
 
   outcomes(): AssistantRequestOutcome[] {

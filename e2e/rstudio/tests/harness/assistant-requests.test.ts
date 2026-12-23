@@ -150,6 +150,40 @@ test.describe('AssistantRequestWatcher', () => {
     watcher.stop();
   });
 
+  test('an early answer only settles when its acknowledgement arrives', async ({ page }) => {
+    let now = 0;
+    const watcher = new AssistantRequestWatcher(page, () => now);
+    await post(page, '/rpc/assistant_next_edit_suggestions');
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/rpc/assistant_generate_completions', async route => {
+      await held;
+      await route.fallback();
+    });
+    const sending = post(page, '/rpc/assistant_generate_completions');
+    try {
+      await expect.poll(() => watcher.requestCount).toBe(2);
+      // A second answer proves the whole batch has been processed before
+      // advancing the clock and releasing the held acknowledgement.
+      eventBatches.push([
+        completion('handle-assistant_generate_completions', { cancelled: false }),
+        completion('handle-assistant_next_edit_suggestions', { cancelled: true }),
+      ]);
+      await post(page, '/events/get_events');
+      await expect.poll(() => watcher.outcomes()).toEqual([cancelled(0)]);
+      now = 16000;
+      expect(watcher.hasQuietAnswer()).toBe(false);
+    } finally {
+      release();
+      await sending;
+    }
+    await expect.poll(() => watcher.outcomes()).toEqual([cancelled(0), answered(16000)]);
+    expect(watcher.hasQuietAnswer()).toBe(false);
+    now += 500;
+    expect(watcher.hasQuietAnswer()).toBe(true);
+    watcher.stop();
+  });
+
   test('quiet starts after both requests settle, even in reverse order', async ({ page }) => {
     let now = 0;
     const watcher = new AssistantRequestWatcher(page, () => now);
@@ -179,7 +213,7 @@ test.describe('AssistantRequestWatcher', () => {
       <script>
         const retry = () => document.body.insertAdjacentHTML('beforeend', '<b>suggestion</b>');
         retry.isEnabled = () => true;
-        window.rstudio = { commands: { retry } };
+        window.rstudio = { commands: { assistantRequestCompletions: retry } };
       </script>
     `);
     source.sourcePane.statusBarNoCompletions = page.locator('span');
@@ -191,7 +225,7 @@ test.describe('AssistantRequestWatcher', () => {
     expect(watcher.hasQuietAnswer()).toBe(false);
     expect(watcher.hasQuietAnswer(now + 9000)).toBe(false);
     now += 30000;
-    await source.waitForSuggestion(page.locator('b'), 30000, 'retry');
+    await source.waitForSuggestion(page.locator('b'), 30000, 'assistantRequestCompletions');
     await expect(page.locator('b')).toHaveCount(1);
     watcher.stop();
   });
@@ -216,7 +250,7 @@ test.describe('AssistantRequestWatcher', () => {
           }
         };
         retry.isEnabled = () => true;
-        window.rstudio = { commands: { retry } };
+        window.rstudio = { commands: { assistantRequestCompletions: retry } };
       </script>
     `);
     source.sourcePane.statusBarNoCompletions = page.locator('span');
@@ -226,7 +260,7 @@ test.describe('AssistantRequestWatcher', () => {
       [completion('handle-assistant_next_edit_suggestions', { cancelled: false })],
     );
     await post(page, '/events/get_events');
-    await source.waitForSuggestion(page.locator('b'), 30000, 'retry');
+    await source.waitForSuggestion(page.locator('b'), 30000, 'assistantRequestCompletions');
     expect(watcher.requestCount).toBe(2);
     expect(watcher.hasQuietAnswer()).toBe(false);
     watcher.stop();
@@ -250,14 +284,14 @@ test.describe('AssistantRequestWatcher', () => {
           setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<b>suggestion</b>'), 250);
         };
         retry.isEnabled = () => true;
-        window.rstudio = { commands: { retry } };
+        window.rstudio = { commands: { assistantRequestCompletions: retry } };
       </script>
     `);
     await post(page, '/rpc/assistant_generate_completions');
     eventBatches.push([completion('handle-assistant_generate_completions', { cancelled: false })]);
     await post(page, '/events/get_events');
 
-    await source.waitForSuggestion(page.locator('b'), 30000, 'retry');
+    await source.waitForSuggestion(page.locator('b'), 30000, 'assistantRequestCompletions');
     await expect(page.locator('i')).toHaveCount(1);
     expect(watcher.hasQuietAnswer()).toBe(false);
     watcher.stop();
