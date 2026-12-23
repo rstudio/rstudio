@@ -79,16 +79,6 @@ public class ClientStateUpdater extends TimeBufferedCommand
       });
    }
 
-   public void pauseSendingUpdates()
-   {
-      pauseSendingUpdates_ = true;
-   }
-
-   public void resumeSendingUpdates()
-   {
-      pauseSendingUpdates_ = false;
-   }
-   
    private void reschedule(boolean isActive)
    {
       if (isActive)
@@ -123,12 +113,6 @@ public class ClientStateUpdater extends TimeBufferedCommand
 
       try
       {
-         if (pauseSendingUpdates_)
-         {
-            onComplete(shouldSchedulePassive);
-            return;
-         }
-
          server_.updateClientState(
                state.getTemporaryData(),
                state.getPersistentData(),
@@ -172,5 +156,4 @@ public class ClientStateUpdater extends TimeBufferedCommand
    private final EventBus events_;
    private final WorkbenchServerOperations server_;
    private Token barrierToken_;
-   private boolean pauseSendingUpdates_ = false;
 }
