@@ -1191,9 +1191,23 @@ void handleStaticAssetRequest(boost::shared_ptr<HttpConnection> ptrConnection)
 bool isAsyncJsonRpcRequest(boost::shared_ptr<HttpConnection> ptrConnection)
 {
    std::string uri = ptrConnection->request().uri();
+   if (!boost::algorithm::starts_with(uri, "/rpc/"))
+      return false;
+
    // Excluding the client_init operation because it's one of those special cases that will
    // require more code + testing. Since its only made once per browser process it won't pile up
-   return boost::algorithm::starts_with(uri, "/rpc/") && uri != "/rpc/client_init";
+   if (uri == "/rpc/client_init")
+      return false;
+
+   // An async rpc's result reaches the client as an event, and a session that has suspended for
+   // a restart exits with whatever events the client has not collected by then (a desktop
+   // session does not wait for it at all; see rCleanup). The client waits for this result
+   // before it looks for the restarted session, so it has to go out on the request's own
+   // connection (#20097)
+   if (isMethod(uri, kSuspendForRestart))
+      return false;
+
+   return true;
 }
 
 void handleConnection(boost::shared_ptr<HttpConnection> ptrConnection,

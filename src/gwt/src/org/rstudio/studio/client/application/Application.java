@@ -186,6 +186,7 @@ public class Application implements ApplicationEventHandlers
       events.addHandler(SessionAbendWarningEvent.TYPE, this);
       events.addHandler(SessionSerializationEvent.TYPE, this);
       events.addHandler(SessionRelaunchEvent.TYPE, this);
+      events.addHandler(RestartStatusEvent.TYPE, this);
       events.addHandler(ServerUnavailableEvent.TYPE, this);
       events.addHandler(InvalidClientVersionEvent.TYPE, this);
       events.addHandler(ServerOfflineEvent.TYPE, this);
@@ -856,6 +857,12 @@ public class Application implements ApplicationEventHandlers
       else if (event.getStatus() == RestartStatusEvent.RESTART_COMPLETED)
       {
          resumeClientStateUpdater();
+
+         // the session that suspended for the restart exits without waiting
+         // for its events to be collected, so the one that ends its "backing
+         // up" progress can be lost -- and the restarted session only reports
+         // on a restore of its own, if it has one to do (#20097)
+         view_.hideSerializationProgress();
       }
    }
 

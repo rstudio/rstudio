@@ -107,6 +107,22 @@ TEST(SessionOfflineServiceTest, StaleClientInitIsLeftForTheMainThread)
    EXPECT_EQ(0, pConnection->responses);
 }
 
+TEST(SessionOfflineServiceTest, StaleSuspendForRestartIsLeftForTheMainThread)
+{
+   // the result of a converted rpc is sent as a client event, and a session
+   // exits once it has suspended for a restart, without waiting for the
+   // client to collect its events: the client would never learn that the
+   // suspend went through, and would wait on the restart forever
+   auto pConnection = boost::make_shared<QueuedConnection>(
+            "suspend_for_restart", persistentState().activeClientId());
+
+   boost::shared_ptr<HttpConnection> pConverted =
+         asyncConnectionConverter(pConnection, std::chrono::steady_clock::now());
+
+   EXPECT_FALSE(pConverted);
+   EXPECT_EQ(0, pConnection->responses);
+}
+
 } // namespace tests
 } // namespace session
 } // namespace rstudio
