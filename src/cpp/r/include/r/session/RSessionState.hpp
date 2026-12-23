@@ -79,15 +79,20 @@ bool destroy(const core::FilePath& statePath);
 void restoreStarted(const core::FilePath& statePath);
 void restoreFinished(const core::FilePath& statePath);
 
+// The functions below set state aside where it outlives the session: next to
+// statePath, or for a suspended session, whose state is in a directory that is
+// removed with the session, in utils::unrestoredSessionsPath(). If it can't be
+// moved there it is set aside next to statePath all the same, as restoring it
+// again could crash R again; setAsideRetention() tells the two apart.
+
 // If an earlier restore of the state at statePath never finished, moves the
 // state aside so it isn't restored again (restoring it would likely fail the
-// same way), and returns where it was moved to, next to statePath. Returns an
-// empty path otherwise.
+// same way), and returns where it was moved to. Returns an empty path
+// otherwise.
 core::FilePath setAsideUnfinishedRestore(const core::FilePath& statePath);
 
-// Moves one file of the state at statePath aside, to a directory next to
-// statePath, so that it outlives the state. Returns where it was moved to, or
-// an empty path if it couldn't be.
+// Moves one file of the state at statePath aside, so that it outlives the
+// state. Returns where it was moved to, or an empty path if it couldn't be.
 core::FilePath setAsideFile(const core::FilePath& statePath,
                             const std::string& filename);
 
@@ -100,9 +105,13 @@ core::FilePath setAsideSupersededEnvironment(const core::FilePath& statePath);
 // holds (e.g. the environment) can be recovered by hand.
 const int kSetAsideStateMaxAgeDays = 30;
 
-// Removes state that was set aside under parentPath (the directory holding
-// the state path) more than kSetAsideStateMaxAgeDays ago. Only entries named after state with the given prefix are considered,
-// since the directory may hold other things.
+// A sentence that tells the user how long state set aside at setAsidePath is
+// kept.
+std::string setAsideRetention(const core::FilePath& setAsidePath);
+
+// Removes state that was set aside under parentPath more than
+// kSetAsideStateMaxAgeDays ago. Only entries named after state with the given
+// prefix are considered, since the directory may hold other things.
 void removeExpiredSetAsideState(const core::FilePath& parentPath,
                                 const std::string& statePrefix);
 

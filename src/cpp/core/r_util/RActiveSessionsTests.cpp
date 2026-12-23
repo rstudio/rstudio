@@ -155,9 +155,9 @@ TEST_F(ActiveSessionsTest, KeepsInvalidSessionsWithSuspendedWorkspace)
    ASSERT_FALSE(suspended.completeChildPath("suspended-session-data").ensureDirectory());
    setModified(suspended, old);
 
-   // one whose suspended data was set aside after it failed to restore is
-   // only kept as long as the rest of the session (a live session keeps its
-   // own for a while; see r::session::state::setAsideUnfinishedRestore)
+   // one whose suspended data was set aside after it failed to restore, by a
+   // version before 2027.01, is only kept as long as the rest of the session
+   // (later ones set it aside outside of the session's directory)
    FilePath setAside = createInvalidSession("ffffffff");
    ASSERT_FALSE(setAside.completeChildPath("suspended-session-data-unrestored").ensureDirectory());
    setModified(setAside, old);

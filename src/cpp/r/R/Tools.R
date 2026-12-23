@@ -613,17 +613,28 @@ environment(.rs.Env[[".rs.addFunction"]]) <- .rs.Env
 .rs.addFunction("saveEnvironment", function(env, filename, compress = .rs.rws.compress())
 {
    if (!.rs.rws.saveEnvironment(env, filename, compress))
-   {
-      # suppress warnings emitted here, as they are not actionable
-      # by the user (and seem to be harmless)
-      suppressWarnings(
-         save(list = ls(envir = env, all.names = TRUE),
-              file = filename,
-              envir = env)
-      )
-   }
+      .rs.saveEnvironmentAsRData(env, filename)
 
    invisible (NULL)
+})
+
+#' Save an Environment with save()
+#'
+#' Save every binding of an environment to a file that `load()` reads back, and
+#' so any version of RStudio does.
+#'
+#' @inheritParams .rs.saveEnvironment
+.rs.addFunction("saveEnvironmentAsRData", function(env, filename)
+{
+   # suppress warnings emitted here, as they are not actionable
+   # by the user (and seem to be harmless)
+   suppressWarnings(
+      save(list = ls(envir = env, all.names = TRUE),
+           file = filename,
+           envir = env)
+   )
+
+   invisible(NULL)
 })
 
 #' Read a File with rws

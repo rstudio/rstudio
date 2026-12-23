@@ -316,10 +316,10 @@ bool isModifiedSince(const FilePath& scratchPath, std::time_t since)
    return modified;
 }
 
-// Whether the session's directory holds a suspended workspace. One set aside
-// after its restore crashed (suspended-session-data-unrestored) doesn't count:
-// a session keeps its own for a while, but nothing else in an abandoned
-// session is worth more than that.
+// Whether the session's directory holds a suspended workspace. One that a
+// version before 2027.01 set aside there after its restore crashed
+// (suspended-session-data-unrestored) doesn't count: a session keeps its own
+// for a while, but nothing else in an abandoned session is worth more than that.
 bool hasSuspendedWorkspace(const FilePath& scratchPath)
 {
    std::vector<FilePath> children;

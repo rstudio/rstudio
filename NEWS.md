@@ -11,6 +11,7 @@
 - ([#20063](https://github.com/rstudio/rstudio/pull/20063)): While RStudio loads, the screen behind the progress spinner now has the background of the theme last used, rather than always being light grey, so a dark theme no longer flashes a light screen when RStudio starts or the browser is reloaded. On RStudio Desktop, the Initializing R page shown while R starts follows it too
 
 ### Fixed
+- ([#20090](https://github.com/rstudio/rstudio/issues/20090)): Fixed an issue where Go to File/Function found nothing, and package diagnostics fell back to the search path, in a project located inside a directory that RStudio does not index (e.g. a git worktree in `.claude/worktrees`, or a project under a `node_modules` or `venv` directory)
 - ([#19893](https://github.com/rstudio/rstudio/issues/19893)): Fixed an issue where `$HOME`, `$USER` and `$HOSTNAME` in a configured XDG path (e.g. `XDG_DATA_HOME=/data/$USER`) were expanded incorrectly when the value contained a backslash or a `$`; for example, a user named `CORP\user` gave `/data/CORPSer`
 - ([#19987](https://github.com/rstudio/rstudio/pull/19987)): RStudio Desktop now expands `$HOME`, `$USER` and `$HOSTNAME` in each entry of an `XDG_CONFIG_DIRS` search path, as the R session does. Previously the two could read `logging.conf` from different directories
 - ([#19973](https://github.com/rstudio/rstudio/issues/19973)): RStudio no longer rewrites state files under a project's `.Rproj.user` directory that haven't changed. Previously, each change to the state of the UI (e.g. resizing a pane) saved all of it again, and each change to an open document saved its properties again, which made RStudio slow to respond when the project was on a network drive.
@@ -37,6 +38,8 @@
 - ([#8160](https://github.com/rstudio/rstudio/issues/8160)): Output in the Render, Background Jobs, Build and Deploy panes now appears in the order the process wrote it. Previously, error output written just before regular output could appear after it, such as knitr's "processing file:" message showing up below the first lines of its progress bar
 - ([#20081](https://github.com/rstudio/rstudio/pull/20081)): Fixed an error that could occur when preferences were saved while a popped-out window was reloading, e.g. Posit Assistant after the R session resumes. Other popped-out windows could then miss the change.
 - ([#20080](https://github.com/rstudio/rstudio/pull/20080)): Fixed an issue where recent projects could not be found when a user's home directory was at a different path on another machine using the same storage. In Posit Workbench, the homepage showed such projects as not found, and listed their sessions under "(no project)". Lists already affected are corrected the next time a session starts on the machine that saved them.
+- ([#8729](https://github.com/rstudio/rstudio/issues/8729)): A suspended session that RStudio sets aside because restoring it crashed R is now kept for 30 days, as the message in the console says. Previously, quitting R deleted it
+- ([#19490](https://github.com/rstudio/rstudio/issues/19490)): On Windows, `rstudioapi::terminalSend()` with text ending in `\n` now runs the command in Command Prompt, PowerShell and custom terminals. Previously the command was inserted but not run
 
 ### Dependencies
 - Copilot Language Server 1.577.0
