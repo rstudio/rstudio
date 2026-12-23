@@ -680,11 +680,10 @@ jobs:
           cache: 'npm'
           cache-dependency-path: e2e/rstudio/package-lock.json
 
-      # The secrets context isn't available in a step-level if:, so read the
-      # token into this step's own env and publish only a present/absent flag.
-      # Fork PRs and any caller that doesn't pass the token land on present=false,
-      # which skips the retrieve step below; the auth setup project then falls back
-      # to its no-credentials path instead of failing the run.
+      - name: Select Ubuntu package mirror
+        if: inputs.os == 'ubuntu-24-x86_64'
+        run: bash .github/e2e-linux/ubuntu/select-mirror.sh
+
       # Distro-specific runtime setup: display server / Chromium runtime
       # packages, repo enablement, sandbox sysctls, locale exports, and the R
       # source-compile toolchain where PPM has no binaries. Each engine's

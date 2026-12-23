@@ -460,6 +460,9 @@ jobs:
           cache: 'npm'
           cache-dependency-path: e2e/rstudio/package-lock.json
 
+      - name: Select Ubuntu package mirror
+        run: bash .github/e2e-linux/ubuntu/select-mirror.sh
+
       - name: Install OS dependencies
         run: |
           sudo apt-get update
