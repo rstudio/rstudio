@@ -595,6 +595,13 @@ export async function clearConsole(page: Page): Promise<void> {
       { timeout: 2000, polling: 50 },
     )
     .catch(() => console.warn('[console] clearConsole: the scrollback was not empty 2s after Ctrl+L'));
+
+  // The clear also hands focus back to the console input, from a deferred
+  // command (Shell.onConsoleClear). Nothing shows when that has run, and a
+  // caller that focuses something else before it loses the focus again. GWT
+  // runs deferred commands from a 1ms timer set as it handled the key, so a
+  // timer set in the page now runs after them.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 5)));
 }
 
 export async function closeAllBuffersWithoutSaving(page: Page): Promise<void> {
