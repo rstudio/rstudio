@@ -261,17 +261,8 @@ public class DocUpdateSentinel
       // No backup is made while R restarts, and one that was in flight fails.
       restartStatusHandlerReg_ = events.addHandler(RestartStatusEvent.TYPE, event ->
       {
-         if (event.getStatus() == RestartStatusEvent.RESTART_INITIATED)
-         {
-            // These can send code to R, and were meant for the R session that
-            // is about to exit. Don't leave this to the save's error callback:
-            // RemoteServer drops some errors during a restart.
-            saveCommands_.clear();
-         }
-         else if (event.getStatus() == RestartStatusEvent.RESTART_COMPLETED)
-         {
+         if (event.getStatus() == RestartStatusEvent.RESTART_COMPLETED)
             backUpPendingChanges();
-         }
       });
    }
    
