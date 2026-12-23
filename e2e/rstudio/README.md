@@ -234,6 +234,13 @@ GUI trace viewer instead:
 npx playwright show-trace "$TRACE"
 ```
 
+Traces from CI have no DOM snapshots and no network log by default; the
+viewer shows the action log, a screenshot filmstrip, the console and sources.
+Recording snapshots costs more time than the tests themselves. To get a full
+trace of a CI failure, reproduce it locally, where the default records
+everything, or set `PW_TRACE` in the workflow's environment (any mode named
+there records everything).
+
 ### Configuration
 
 The Playwright config (`playwright.config.ts`) runs tests **sequentially** (1 worker, no parallel) with a 2-minute timeout per test (slow tests raise their own with `test.setTimeout()`). Retries default to 0 locally and to 1 under CI (controlled by the standard `CI` environment variable) -- one retry absorbs a transient launch flake on a fresh runner without rerunning the suite by hand. Override on the CLI with `--retries N`.
@@ -678,7 +685,7 @@ Include sets the candidate pool; exclude trims it. When both apply, exclude wins
 | `PW_A11Y_EXPERIMENTAL` | Server | No | `1`/`true` adds axe's experimental WCAG rules to accessibility scans. Same accepted values as `PW_A11Y`. |
 | `PW_A11Y_LEVEL` | Server | No | Highest WCAG level accessibility scans check: `A`, `AA` or `AAA` (lower levels included). Default: `AA`. Any other value is an error. |
 | `PW_A11Y_WCAG_VERSION` | Server | No | WCAG version accessibility scans check: `2.1` or `2.2` (earlier versions included). Default: `2.2`. Any other value is an error. |
-| `PW_TRACE` | Both | No | Playwright trace mode (`on`, `off`, `retain-on-failure`, etc.). Default: `retain-on-failure`. Validated against an allow-list so a typo fails loud instead of silently disabling capture. |
+| `PW_TRACE` | Both | No | Playwright trace mode (`on`, `off`, `retain-on-failure`, etc.). Default: `retain-on-failure`, which under CI leaves out DOM snapshots and the network log; setting the variable, to any mode, records them. Validated against an allow-list so a typo fails loud instead of silently disabling capture. |
 | `PW_SCREENSHOT` | Both | No | Playwright screenshot mode (`on`, `off`, `only-on-failure`). Default: `only-on-failure`. Same allow-list validation as `PW_TRACE`. |
 | `PW_DEBUG` | Both | No | Set to `1`/`true` to enable the interactive debug harness: `waitForUserConsoleInput()` pauses the test with DevTools open for profiling instead of running through. |
 | `PW_DEBUG_TIMEOUT_MS` | Both | No | Fallback timeout (ms) before a `PW_DEBUG` pause auto-resumes. Default: `3600000` (1 hour). |
