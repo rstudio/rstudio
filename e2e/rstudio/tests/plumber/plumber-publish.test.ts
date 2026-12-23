@@ -217,6 +217,12 @@ test.describe.serial('publishing a plumber api', () => {
       // for the name generated from it.
       const title = dialog.getByLabel('Title:');
       await expect(title).toHaveValue(API_DIR);
+
+      // A modal dialog focuses its first control 100ms after it shows
+      // (ModalDialogBase.showModal). A key whose release comes after that
+      // goes to that control, and generates no name.
+      await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
       const nameGenerated = waitForRpcResponse(page, 'generate_app_name', {
         request: (request) => (request.postData() ?? '').includes(JSON.stringify(API_TITLE)),
       });
