@@ -1119,16 +1119,25 @@ test.describe.serial('Quarto chunks', { tag: ['@serial'] }, () => {
         .last();
       await expect(consoleSentinel).toBeVisible();
 
+      // The selection is made again on each look that finds another in its
+      // place, and counts once a later look finds it still there: the editor
+      // or the find bar can still be selecting the search term after the
+      // step before this has returned, and that replaces a selection made
+      // here in the meantime.
       const selectConsoleSentinel = async () => {
-        await consoleSentinel.evaluate((element) => {
-          const range = document.createRange();
-          range.selectNodeContents(element);
-          const selection = window.getSelection();
-          selection?.removeAllRanges();
-          selection?.addRange(range);
-        });
         await expect
-          .poll(() => page.evaluate(() => (window.getSelection()?.toString() ?? '').trim()))
+          .poll(() => consoleSentinel.evaluate((element) => {
+            const selection = window.getSelection();
+            const found = (selection?.toString() ?? '').trim();
+            if (found === 'Console Sentinel')
+              return found;
+
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+            return found;
+          }))
           .toBe('Console Sentinel');
       };
 
