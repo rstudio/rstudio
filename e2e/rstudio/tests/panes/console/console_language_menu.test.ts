@@ -9,6 +9,7 @@ import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { executeCommand, isCommandChecked } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { restartSessionWithSentinel, waitForSessionRestart } from '@utils/project';
+import { waitForRpcResponse } from '@utils/rpc';
 
 // Only one of the two headers shows at a time: the toolbar's when the Console
 // has other tabs beside it, the window frame's when it doesn't.
@@ -45,13 +46,10 @@ async function closeMenu(page: Page): Promise<void> {
 // Also waits for the Files pane's first listing: a restart or suspend that cuts
 // it off shows an error dialog, which hides the rest of the page.
 async function reloadAndWait(page: Page): Promise<void> {
-  const [listing] = await Promise.all([
-    page.waitForResponse((response) => response.url().includes('/rpc/list_files'), {
-      timeout: TIMEOUTS.sessionRestart,
-    }),
+  await Promise.all([
+    waitForRpcResponse(page, 'list_files', { timeout: TIMEOUTS.sessionRestart }),
     page.reload(),
   ]);
-  await listing.finished();
   await page.waitForFunction(() => window.rstudio?.ready === true, null, {
     timeout: TIMEOUTS.sessionRestart,
     polling: 50,
