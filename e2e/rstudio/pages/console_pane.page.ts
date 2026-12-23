@@ -295,6 +295,29 @@ export async function waitForConsoleCommandComplete(
 }
 
 /**
+ * The prompt count to measure a submission against. A page that has just
+ * loaded -- after a reload, or a project switch -- reports ready before the
+ * session has sent it the prompt R is waiting at, and that prompt would
+ * count as the answer to a command submitted ahead of it. So a count of zero
+ * is given a moment to move first. (It stays at zero when R is busy as the
+ * page loads, which is why this does not insist.)
+ */
+async function promptCountBeforeSubmit(page: Page): Promise<number | null> {
+  const count = await getConsolePromptCount(page);
+  if (count !== 0)
+    return count;
+
+  await page
+    .waitForFunction(
+      () => (window.rstudio?.console?.promptCount ?? 0) > 0,
+      null,
+      { timeout: 2000, polling: 20 },
+    )
+    .catch(() => {});
+  return getConsolePromptCount(page);
+}
+
+/**
  * Source the active document and wait for R to be done with it. The command
  * only starts the source (a save, then the source() call sent to the
  * console), so the console still reads idle right after it, and a wait for
@@ -305,7 +328,7 @@ export async function sourceActiveDocument(
   page: Page,
   timeout: number = TIMEOUTS.sessionRestart,
 ): Promise<void> {
-  const promptCountBefore = await getConsolePromptCount(page);
+  const promptCountBefore = await promptCountBeforeSubmit(page);
   await executeCommand(page, 'sourceActiveDocument');
   await waitForConsoleCommandComplete(page, promptCountBefore, timeout);
 }
@@ -460,7 +483,7 @@ export async function executeInConsole(
   // key off a *new* prompt (command completed) rather than sampling the busy
   // class. Must be read before any Enter press, while R is still at the prior
   // prompt.
-  const promptCountBefore = await getConsolePromptCount(page);
+  const promptCountBefore = await promptCountBeforeSubmit(page);
   // Try the Enter dispatch a few times. Ace can briefly route the keystroke
   // to an autocomplete / signature-help popup (selecting an entry instead of
   // submitting). The completion wait below can't catch that case on its own:
