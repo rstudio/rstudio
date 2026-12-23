@@ -711,6 +711,24 @@ TEST(ProxyLocalhostUidResolutionTests, FailsClosedForUnknownUser)
    EXPECT_TRUE(error);
 }
 
+// /p/ and /p6/ refuse a port owned by another user (rstudio-pro#11470):
+// LocalhostAsyncClient tags that rejection (see SocketOwnershipTests.cpp),
+// and the proxy answers it with 403 rather than the 500 any other
+// connection error gets.
+TEST(ProxyLocalhostErrorTests, PortOwnershipRejectionReturns403)
+{
+   auto pConnection = boost::make_shared<NullAsyncConnection>();
+   Error rejection = systemError(boost::system::errc::permission_denied,
+                                 "Port owner uid 0 does not match expected uid 1000",
+                                 ERROR_LOCATION);
+   rejection.addProperty(server_core::socket_utils::kPortOwnershipRejectedProperty, "1");
+
+   session_proxy::handleLocalhostErrorForTest(pConnection, rejection);
+
+   EXPECT_EQ(http::status::Forbidden, pConnection->response().statusCode());
+   EXPECT_EQ("Not authorized to access the requested port", pConnection->response().body());
+}
+
 TEST(ProxyLocalhostResponseTests, NormalizesChunkedRedirectBeforeRewritingHeaders)
 {
    http::Request request;
