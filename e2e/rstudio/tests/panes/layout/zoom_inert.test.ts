@@ -779,8 +779,11 @@ test.describe('Show pane commands reopen a column dragged shut (#19184)', () => 
   test.describe('a tab raising itself in a reshown sidebar', () => {
     test.beforeEach(async ({ rstudioPage: page }) => {
       await setSidebarVisible(page, false);
+
+      // A layout still saved is from an attempt whose cleanup did not get to
+      // put it back, so the layout in place now is not the one to go back to.
       await executeInConsole(page, [
-        '.rs.e2ePanes <- .rs.readUiPref("panes")',
+        'if (!exists(".rs.e2ePanes")) .rs.e2ePanes <- .rs.readUiPref("panes")',
         'local({ p <- .rs.e2ePanes',
         'p$tabSet2 <- as.list(setdiff(unlist(p$tabSet2), "Help"))',
         'p$sidebar <- list("Help")',
@@ -791,12 +794,17 @@ test.describe('Show pane commands reopen a column dragged shut (#19184)', () => 
     });
 
     // Runs after a failed beforeEach too, so a pref write that landed before
-    // a failure is still undone.
+    // a failure is still undone. The layout is put back even when a step
+    // before it fails: left in place, it is the layout of every test that
+    // runs after this one on the same server, in this spec and the next.
     test.afterEach(async ({ rstudioPage: page }) => {
-      await resetLayoutZoom(page);
-      await setSidebarVisible(page, false);
-      await executeInConsole(page, 'if (exists(".rs.e2ePanes")) { ' +
-        '.rs.writeUiPref("panes", .rs.e2ePanes); rm(.rs.e2ePanes) }');
+      try {
+        await resetLayoutZoom(page);
+        await setSidebarVisible(page, false);
+      } finally {
+        await executeInConsole(page, 'if (exists(".rs.e2ePanes")) { ' +
+          '.rs.writeUiPref("panes", .rs.e2ePanes); rm(.rs.e2ePanes) }');
+      }
     });
 
     // The zoom and help() run in one call: focusing the Console to run help()
