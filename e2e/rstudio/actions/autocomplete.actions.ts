@@ -232,6 +232,9 @@ export class AutocompleteActions {
       let row = session.getLength() - 1;
       if (line !== undefined && col !== undefined) {
         row = line - 1;
+        // Ace clips positions beyond the end of a line (e.g. the roxygen
+        // tests request column 5 on a four-character line).
+        col = Math.min(col, session.getLine(row).length);
       } else {
         while (row > 0 && session.getLine(row).trim() === '') row--;
         col = session.getLine(row).length;
