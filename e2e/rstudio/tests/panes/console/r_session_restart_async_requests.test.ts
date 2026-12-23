@@ -117,7 +117,12 @@ test.describe.serial('R session restart with async requests outstanding', { tag:
       page.off('request', onRequest);
     }
 
-    await restartR(page);
+    // the restart itself frees the pane to refresh. Wait for the result, or
+    // it could replace that of the refresh below
+    await Promise.all([
+      waitForRpcResponse(page, 'get_environment_state', { timeout: 60000 }),
+      restartR(page),
+    ]);
     await expectEnvironmentToShowNew(page, 'e2e_result_never_sent_20103');
 
     // only now: a ping of our own before this would have the page give up on
