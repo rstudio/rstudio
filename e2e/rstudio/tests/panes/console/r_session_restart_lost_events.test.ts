@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { executeInConsole, waitForConsoleIdle } from '@pages/console_pane.page';
 import { executeCommand } from '@utils/commands';
@@ -100,11 +100,13 @@ async function waitForNewSession(page: Page): Promise<void> {
 }
 
 /**
- * Restart R, with the page taking `events` once the new session is up and
- * before the restart finishes: it finishes when the new session answers a
- * ping, so the pings are held until then.
+ * Restart R, with `progress` -- which `event` starts -- on screen before the
+ * restart finishes: it finishes when the new session answers a ping, so the
+ * pings are held until `progress` shows.
  */
-async function restartTakingEvents(page: Page, events: object[]): Promise<void> {
+async function restartUnderProgress(page: Page, event: object, progress: Locator): Promise<void> {
+  const restarting = page.getByText('Restarting R...', { exact: true });
+
   await page.evaluate(() => {
     if (window.rstudio)
       window.rstudio.ready = false;
@@ -121,13 +123,17 @@ async function restartTakingEvents(page: Page, events: object[]): Promise<void> 
     }).toPass({ timeout: 60000 });
     await waitForConsoleIdle(page);
 
-    await sendEvents(page, events);
+    await sendEvents(page, [event]);
+    await expect(progress).toBeVisible({ timeout: SERIALIZATION_SHOW_DELAY_MS + 5000 });
+
+    // the restart also finishes, unanswered, when its pings have gone a
+    // minute without an answer
+    await expect(restarting, 'the restart has not finished yet').toBeVisible();
   } finally {
     await pings.release();
   }
 
-  await expect(page.getByText('Restarting R...', { exact: true }))
-    .toBeHidden({ timeout: TIMEOUTS.sessionRestart });
+  await expect(restarting).toBeHidden({ timeout: TIMEOUTS.sessionRestart });
 }
 
 test.describe.serial('R session restart without the old session\'s last events', { tag: ['@serial'] }, () => {
@@ -164,12 +170,10 @@ test.describe.serial('R session restart without the old session\'s last events',
     // what the page has seen when the old session's last event is lost, and
     // the new one has nothing to restore: a suspend that started, and never
     // completed
-    await restartTakingEvents(page, [serialization(SUSPEND_SESSION)]);
+    await restartUnderProgress(page, serialization(SUSPEND_SESSION), backingUp);
 
-    await expectHoldsFor(SERIALIZATION_SHOW_DELAY_MS + 1000, async () => {
-      expect(await backingUp.isVisible(),
-        'no suspend is in progress once the session has restarted').toBe(false);
-    });
+    await expect(backingUp, 'no suspend is in progress once the session has restarted')
+      .toBeHidden();
   });
 
   test('a restart leaves the progress of the new session\'s restore alone', async ({
@@ -177,10 +181,12 @@ test.describe.serial('R session restart without the old session\'s last events',
   }) => {
     const restoring = page.getByText('Restoring R session...', { exact: true });
 
-    // a restart is also taken as finished when the new session has not
-    // answered in a minute, which a long restore can outlast
-    await restartTakingEvents(page, [serialization(RESUME_SESSION)]);
-    await expect(restoring).toBeVisible({ timeout: SERIALIZATION_SHOW_DELAY_MS + 5000 });
+    // a restart that finishes unanswered can do so while the new session is
+    // still restoring
+    await restartUnderProgress(page, serialization(RESUME_SESSION), restoring);
+    await expectHoldsFor(1000, async () => {
+      expect(await restoring.isVisible()).toBe(true);
+    });
 
     await sendEvents(page, [serialization(COMPLETED)]);
     await expect(restoring).toBeHidden();
