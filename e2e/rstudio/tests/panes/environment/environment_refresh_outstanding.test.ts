@@ -106,9 +106,13 @@ test.describe.serial('Environment pane with a refresh outstanding', { tag: ['@se
     await executeInConsole(page, 'rm(e2e_20106_removed)');
     await executeInConsole(page, 'invisible()');
     await executeCommand(page, 'refreshEnvironment');
-    await refresh.fulfill({ contentType: 'application/json', body: oldListing });
 
-    // the old listing has both objects, and can be seen before the new one is
+    // Dev-mode Electron can turn a fulfilled response into a failed one, after
+    // which the pane would be right even without another refresh: check for it.
+    const followUp = page.waitForRequest(GET_ENVIRONMENT_STATE, { timeout: TIMEOUTS.consoleReady });
+    await refresh.fulfill({ contentType: 'application/json', body: oldListing });
+    await followUp;
+
     await expect(panel).toContainText('e2e_20106_kept');
     await expect(panel).not.toContainText('e2e_20106_removed');
   });
