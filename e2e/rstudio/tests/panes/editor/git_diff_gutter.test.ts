@@ -2497,33 +2497,41 @@ test.describe.serial('Git diff markers in the editor gutter (#2846)', () => {
     const goTo = (path: string) =>
       panel.getByRole('button', { name: `Open ${path} at its first change`, exact: true });
 
+    // A refresh of git's status draws the pane's rows again, and a button
+    // drawn again no longer holds the focus a key was on its way to. The
+    // files written above bring refreshes at no fixed time, so the key is
+    // pressed until it has opened something.
+    const openAtFirstChange = async (path: string, opened: () => Promise<void>) => {
+      await expect(async () => {
+        await goTo(path).press('Enter');
+        await opened();
+      }).toPass({ timeout: 15000 });
+    };
+    const showsTab = (name: string) => () =>
+      expect(page.locator(SELECTED_DOC_TAB)).toContainText(name, { timeout: 2000 });
+
     try {
-      await goTo('firstdel.R').press('Enter');
-      await expect(page.locator(SELECTED_DOC_TAB)).toContainText('firstdel.R', { timeout: 15000 });
+      await openAtFirstChange('firstdel.R', showsTab('firstdel.R'));
       await expect.poll(() => cursorRow(page), { timeout: 15000 }).toBe(2);
       await expect.poll(() => gutterMarkers(page), { timeout: 30000 }).toEqual({ 2: [DELETED] });
       await documentCloseAllNoSave(page);
 
-      await goTo('firstnl.R').press('Enter');
-      await expect(page.locator(SELECTED_DOC_TAB)).toContainText('firstnl.R', { timeout: 15000 });
+      await openAtFirstChange('firstnl.R', showsTab('firstnl.R'));
       await expect.poll(() => cursorRow(page), { timeout: 15000 }).toBe(1);
       await expect.poll(() => gutterMarkers(page), { timeout: 30000 }).toEqual({ 1: [ADDED] });
       await documentCloseAllNoSave(page);
 
-      await goTo('firstnl2.R').press('Enter');
-      await expect(page.locator(SELECTED_DOC_TAB)).toContainText('firstnl2.R', { timeout: 15000 });
+      await openAtFirstChange('firstnl2.R', showsTab('firstnl2.R'));
       await expect.poll(() => cursorRow(page), { timeout: 15000 }).toBe(1);
       await expect.poll(() => gutterMarkers(page), { timeout: 30000 }).toEqual({ 1: [ADDED], 2: [ADDED] });
       await documentCloseAllNoSave(page);
 
-      await goTo('firstempty.R').press('Enter');
-      await expect(page.locator(SELECTED_DOC_TAB)).toContainText('firstempty.R', { timeout: 15000 });
+      await openAtFirstChange('firstempty.R', showsTab('firstempty.R'));
       await expect.poll(() => gutterMarkers(page), { timeout: 30000 }).toEqual({ 0: [ADDED], 1: [ADDED] });
       await expect.poll(() => cursorRow(page), { timeout: 15000 }).toBe(0);
       await documentCloseAllNoSave(page);
 
-      await goTo('firstblank.R').press('Enter');
-      await expect(page.locator(SELECTED_DOC_TAB)).toContainText('firstblank.R', { timeout: 15000 });
+      await openAtFirstChange('firstblank.R', showsTab('firstblank.R'));
       await expect.poll(() => gutterMarkers(page), { timeout: 30000 }).toEqual({ 2: [ADDED] });
       await expect.poll(() => cursorRow(page), { timeout: 15000 }).toBe(2);
       await documentCloseAllNoSave(page);
@@ -2540,13 +2548,11 @@ test.describe.serial('Git diff markers in the editor gutter (#2846)', () => {
       });
       await expect.poll(() => gutterMarkers(page), { timeout: 30000 }).toEqual({ 3: [MODIFIED] });
       await new AceEditor(page, '').gotoLine(1);
-      await goTo('firstdirty.R').press('Enter');
-      await expect.poll(() => cursorRow(page), { timeout: 15000 }).toBe(3);
+      await openAtFirstChange('firstdirty.R', () => expect.poll(() => cursorRow(page), { timeout: 2000 }).toBe(3));
       await documentCloseAllNoSave(page);
 
       await setPref(page, 'git_diff_ignore_whitespace', true);
-      await goTo('firstws.R').press('Enter');
-      await expect(page.locator(SELECTED_DOC_TAB)).toContainText('firstws.R', { timeout: 15000 });
+      await openAtFirstChange('firstws.R', showsTab('firstws.R'));
       await expect.poll(() => cursorRow(page), { timeout: 15000 }).toBe(3);
       await expect.poll(() => gutterMarkers(page), { timeout: 30000 }).toEqual({ 3: [MODIFIED] });
       await documentCloseAllNoSave(page);
@@ -2554,8 +2560,7 @@ test.describe.serial('Git diff markers in the editor gutter (#2846)', () => {
       // (at the line changed in the rename, which its staged diff shows only
       // with both of its paths: with the new one alone, Git has the file
       // added whole)
-      await goTo('sub/old.R -> sub/new.R').press('Enter');
-      await expect(page.locator(SELECTED_DOC_TAB)).toContainText('new.R', { timeout: 15000 });
+      await openAtFirstChange('sub/old.R -> sub/new.R', showsTab('new.R'));
       await expect
         .poll(() => page.evaluate(() => window.rstudio?.documents.active()?.path ?? ''))
         .toMatch(/\/GitGutter\/sub\/new\.R$/);
@@ -2565,8 +2570,7 @@ test.describe.serial('Git diff markers in the editor gutter (#2846)', () => {
       // (at the copy's own changed line: Git pairs a copy with its source
       // only when asked, and a diff of the two leads with the source's own
       // staged change, which is not the copy's)
-      await goTo('sub/orig.R -> sub/zcopy.R').press('Enter');
-      await expect(page.locator(SELECTED_DOC_TAB)).toContainText('zcopy.R', { timeout: 15000 });
+      await openAtFirstChange('sub/orig.R -> sub/zcopy.R', showsTab('zcopy.R'));
       await expect
         .poll(() => page.evaluate(() => window.rstudio?.documents.active()?.path ?? ''))
         .toMatch(/\/GitGutter\/sub\/zcopy\.R$/);
@@ -2575,8 +2579,10 @@ test.describe.serial('Git diff markers in the editor gutter (#2846)', () => {
 
       // an .rds has no line to go to, and opens as Open would open it: an
       // offer to read it into an object
-      await goTo('first.rds').press('Enter');
-      await expect(page.getByText('Load R Object', { exact: true })).toBeVisible({ timeout: 15000 });
+      await openAtFirstChange(
+        'first.rds',
+        () => expect(page.getByText('Load R Object', { exact: true })).toBeVisible({ timeout: 5000 }),
+      );
     } finally {
       await dismissAllModals(page);
       await clearPref(page, 'git_diff_ignore_whitespace');
