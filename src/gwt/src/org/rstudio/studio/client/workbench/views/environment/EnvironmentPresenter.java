@@ -1174,11 +1174,13 @@ public class EnvironmentPresenter extends BasePresenter
    // false if none was
    private boolean onRefreshFinished()
    {
-      view_.setProgress(false);
       refreshingView_ = false;
 
       if (!refreshSkipped_)
+      {
+         view_.setProgress(false);
          return false;
+      }
 
       boolean afterRestart = refreshSkippedAfterRestart_;
       refreshSkipped_ = false;
