@@ -99,6 +99,16 @@ public class RpcResponse extends JavaScriptObject
    {
       return getField("asyncHandle");
    }
+
+   /**
+    * The id of the session process that sent this response, or null: a
+    * session names itself only where the client needs it (when it answers
+    * with an async handle, and when it answers a ping).
+    */
+   public final String getSessionProcess()
+   {
+      return getField("sessionProcess");
+   }
    
    public final <T> T getResult()
    {

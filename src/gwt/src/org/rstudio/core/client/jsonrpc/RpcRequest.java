@@ -66,6 +66,8 @@ public class RpcRequest
    
    public void send(RpcRequestCallback callback)
    {
+      sendOrder_ = ++sendCount_;
+
       // final references for access from anonymous class
       final RpcRequest enclosingRequest = this;
       final RpcRequestCallback requestCallback = callback;
@@ -193,12 +195,7 @@ public class RpcRequest
                   // override error message for status code 0
                   if (status == 0)
                   {
-                     message = constants_.rpcOverrideErrorMessage((Desktop.isDesktop() ? constants_.rSessionMessage() : constants_.rStudioServerMessage()), getMethod());
-
-                     if (!Desktop.isDesktop())
-                     {
-                        message = constants_.rpcOverrideErrorMessageServer(constants_.rStudioServerMessage());
-                     }
+                     message = noResponseMessage();
                   }
 
                   requestLogEntry_.logResponse(ResponseType.Unknown,
@@ -224,6 +221,23 @@ public class RpcRequest
       }
    }
    
+   /**
+    * The error of a request that will get no answer: what a request is failed
+    * with when its connection is dropped.
+    */
+   public RpcError createNoResponseError()
+   {
+      return RpcError.create(RpcError.TRANSMISSION_ERROR, noResponseMessage());
+   }
+
+   private String noResponseMessage()
+   {
+      if (Desktop.isDesktop())
+         return constants_.rpcOverrideErrorMessage(constants_.rSessionMessage(), getMethod());
+
+      return constants_.rpcOverrideErrorMessageServer(constants_.rStudioServerMessage());
+   }
+
    public void cancel()
    {
       cancelled_ = true;
@@ -244,6 +258,24 @@ public class RpcRequest
    public String getUrl()
    {
       return url_;
+   }
+
+   /**
+    * This request's place among all that have been sent: higher than that of
+    * any request sent before it.
+    */
+   public int getSendOrder()
+   {
+      return sendOrder_;
+   }
+
+   /**
+    * How many requests have been sent: a request sent from now on has a
+    * higher send order than this.
+    */
+   public static int getSendCount()
+   {
+      return sendCount_;
    }
 
    // a request created before client_init returned has no client id; the
@@ -327,6 +359,8 @@ public class RpcRequest
    final private JSONString clientVersion_;
    final private boolean refreshCredentials_;
    private Request request_ = null;
+   private int sendOrder_ = 0;
+   private static int sendCount_ = 0;
    private boolean cancelled_ = false;
    private RequestLogEntry requestLogEntry_ = null;
    private static final CoreClientConstants constants_ = GWT.create(CoreClientConstants.class);
