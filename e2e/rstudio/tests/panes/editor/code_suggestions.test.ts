@@ -104,9 +104,8 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
         throw new Error('withAssistantAnswer: no request watcher; call it from a test');
 
       assistantRequests.markTrigger();
-      const settledBefore = assistantRequests.settledCount();
       await step();
-      await assistantRequests.answeredSince(settledBefore, cap);
+      await assistantRequests.waitForAnswer(cap);
     };
 
     // A suggestion that never arrived is a real failure only while the

@@ -99,9 +99,10 @@ export class SourcePaneActions {
     // Without a watcher (e.g. the split-stdout test), keep the 10s cadence.
     let retries = Math.ceil(timeout / 10000) - 1;
     let nextRetry = Date.now() + 10000;
+    const readyToRetry = () => watcher ? watcher.hasQuietAnswer(nextRetry) : Date.now() >= nextRetry;
     await expect.poll(async () => {
       if (await indicator.isVisible()) return true;
-      if (retries <= 0 || !(watcher ? watcher.hasQuietAnswer() : Date.now() >= nextRetry))
+      if (retries <= 0 || !readyToRetry())
         return false;
       if (!(await statusBarNoCompletions.isVisible()) || await statusBarCompletionPending.isVisible())
         return false;
@@ -109,7 +110,8 @@ export class SourcePaneActions {
       // The NES command accepts a visible edit. Check again immediately
       // before dispatch, and consume this answer only once.
       if (await indicator.isVisible()) return true;
-      if (watcher && !watcher.hasQuietAnswer()) return false;
+      if (!readyToRetry()) return false;
+      const boundary = watcher?.requestCount;
       // Don't queue a command behind an enablement wait. By then this
       // answer may have been superseded, or the deadline may have passed.
       const sent = await this.page.evaluate((id) => {
@@ -120,7 +122,7 @@ export class SourcePaneActions {
       }, rerequest);
       if (sent) {
         console.log(`  No completions available -- re-requesting via ${rerequest}`);
-        watcher?.markTrigger();
+        watcher?.markTrigger(boundary);
         retries--;
         nextRetry = Date.now() + 10000;
       }

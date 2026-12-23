@@ -102,13 +102,13 @@ test.describe('AssistantRequestWatcher', () => {
       completion('handle-chat_doc_focused', { cancelled: true }),
       completion('handle-assistant_status', null),
       { type: 'console_output', data: { handle: 'handle-assistant_did_show_completion' } },
-      completion('handle-assistant_next_edit_suggestions', { cancelled: true }),
+      completion('handle-assistant_next_edit_suggestions', { cancelled: false }),
     ]);
     await post(page, '/events/get_events');
 
     // The one relayed request settling proves the batch has been read.
     await expect.poll(() => watcher.outcomes().length).toBe(1);
-    expect(watcher.outcomes()[0].cancelled).toBe(true);
+    expect(watcher.outcomes()[0].cancelled).toBe(false);
     watcher.stop();
   });
 
@@ -123,19 +123,76 @@ test.describe('AssistantRequestWatcher', () => {
     watcher.stop();
   });
 
-  test('a retry needs a fresh, quiet answer with no pending fallback', async ({ page }) => {
-    const watcher = new AssistantRequestWatcher(page);
-    await post(page, '/rpc/assistant_generate_completions');
-    eventBatches.push([completion('handle-assistant_generate_completions', { cancelled: false })]);
-    await post(page, '/events/get_events');
-    await expect.poll(() => watcher.hasQuietAnswer()).toBe(true);
+  test('an acknowledgement after the next edit still belongs to the earlier request', async ({ page }) => {
+    let now = 0;
+    const watcher = new AssistantRequestWatcher(page, () => now);
+    const method = 'assistant_generate_completions';
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`**/rpc/${method}`, async route => {
+      await held;
+      await route.fallback();
+    });
 
+    const sending = post(page, `/rpc/${method}`);
+    try {
+      await expect.poll(() => watcher.requestCount).toBe(1);
+      watcher.markTrigger();
+    } finally {
+      release();
+      await sending;
+    }
+    eventBatches.push([completion(`handle-${method}`, { cancelled: false })]);
+    await post(page, '/events/get_events');
+    await expect.poll(() => watcher.outcomes().length).toBe(1);
+    now += 1000;
+    expect(watcher.hasQuietAnswer()).toBe(false);
+    watcher.stop();
+  });
+
+  test('quiet starts after both requests settle, even in reverse order', async ({ page }) => {
+    let now = 0;
+    const watcher = new AssistantRequestWatcher(page, () => now);
+    await post(page, '/rpc/assistant_generate_completions');
     await post(page, '/rpc/assistant_next_edit_suggestions');
-    await expect.poll(() => watcher.hasQuietAnswer()).toBe(false);
-    eventBatches.push([completion('handle-assistant_next_edit_suggestions', { cancelled: true })]);
+    eventBatches.push([completion('handle-assistant_next_edit_suggestions', { cancelled: false })]);
+    await post(page, '/events/get_events');
+    await expect.poll(() => watcher.outcomes().length).toBe(1);
+    now += 1000;
+    expect(watcher.hasQuietAnswer()).toBe(false);
+
+    eventBatches.push([completion('handle-assistant_generate_completions', { cancelled: true })]);
     await post(page, '/events/get_events');
     await expect.poll(() => watcher.outcomes().length).toBe(2);
     expect(watcher.hasQuietAnswer()).toBe(false);
+    now += 500;
+    expect(watcher.hasQuietAnswer()).toBe(true);
+    watcher.stop();
+  });
+
+  test('a cancelled manual completion can retry only at the normal deadline', async ({ page }) => {
+    let now = Date.now();
+    const watcher = new AssistantRequestWatcher(page, () => now);
+    const source = new SourcePaneActions(page, new ConsolePaneActions(page), watcher);
+    await page.setContent(`
+      <span>No completions available</span>
+      <script>
+        const retry = () => document.body.insertAdjacentHTML('beforeend', '<b>suggestion</b>');
+        retry.isEnabled = () => true;
+        window.rstudio = { commands: { retry } };
+      </script>
+    `);
+    source.sourcePane.statusBarNoCompletions = page.locator('span');
+    await post(page, '/rpc/assistant_generate_completions');
+    eventBatches.push([completion('handle-assistant_generate_completions', { cancelled: true })]);
+    await post(page, '/events/get_events');
+    await expect.poll(() => watcher.outcomes().length).toBe(1);
+    now += 1000;
+    expect(watcher.hasQuietAnswer()).toBe(false);
+    expect(watcher.hasQuietAnswer(now + 9000)).toBe(false);
+    now += 30000;
+    await source.waitForSuggestion(page.locator('b'), 30000, 'retry');
+    await expect(page.locator('b')).toHaveCount(1);
     watcher.stop();
   });
 

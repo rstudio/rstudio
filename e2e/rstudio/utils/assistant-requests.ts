@@ -1,5 +1,5 @@
-import type { Page, Response } from 'playwright';
-import { asyncCompletions } from '@utils/rpc';
+import type { Page, Request } from 'playwright';
+import { waitForRpcResponse } from '@utils/rpc';
 
 /**
  * An agent answer slower than this counts as slow. Suggestions normally land
@@ -10,7 +10,7 @@ import { asyncCompletions } from '@utils/rpc';
 export const SLOW_ASSISTANT_ANSWER_MS = 5000;
 
 /**
- * How long nothing may be in flight before answeredSince() calls the agent
+ * How long nothing may be in flight before the watcher calls the agent
  * done. An answer can lead straight to another request: Copilot's empty
  * completion falls back to a next-edit request.
  */
@@ -52,129 +52,77 @@ export function slowAssistantReason(outcomes: AssistantRequestOutcome[]): string
   );
 }
 
+interface SuggestionRequest {
+  sent: number;
+  finished?: number;
+  cancelled?: boolean;
+}
+
 /**
- * Records how the session settles the assistant RPCs a page makes. They are
- * async RPCs: the POST answers at once with a handle, and the outcome arrives
- * later as an async_completion event on the get_events long-poll. Requests
- * the session relays to the agent settle with a `cancelled` flag, which is
- * true when the agent left the request pending for ~10s and the session gave
- * up on it (onBackgroundProcessing in SessionAssistant.cpp) -- the only sign,
- * short of the session log, that a slow service rather than a quiet model
- * kept a suggestion from showing (run 40398345386). Requests that settle
- * without the flag are not relayed to the agent and are ignored.
+ * Keep suggestion RPCs in send order. The acknowledgement (and its async
+ * handle) can arrive after another edit, even after that edit's answer.
+ * Only results with a cancelled flag represent a request relayed to the agent.
  */
 export class AssistantRequestWatcher {
-  private readonly sentAt = new Map<string, number>();
-  private readonly settledAt = new Map<string, { cancelled: boolean; at: number }>();
-  private readonly completed = new Set<string>();
+  private readonly requests: SuggestionRequest[] = [];
   private triggerStart = 0;
-  private readonly listener = (response: Response): void => {
-    void this.record(response, Date.now());
+  private readonly listener = (request: Request): void => {
+    const method = /\/rpc\/(assistant_generate_completions|assistant_next_edit_suggestions)(?:\?|$)/
+      .exec(request.url())?.[1];
+    if (!method || request.method() !== 'POST') return;
+
+    const entry: SuggestionRequest = { sent: this.now() };
+    this.requests.push(entry);
+    // Install the listener synchronously, before the POST can be acknowledged.
+    void waitForRpcResponse(this.page, method, { request: candidate => candidate === request })
+      .then(({ result }) => {
+        const cancelled = (result as { cancelled?: unknown } | null)?.cancelled;
+        if (typeof cancelled === 'boolean') entry.cancelled = cancelled;
+      })
+      .catch(() => { /* A missing response cannot authorize a retry. */ })
+      .finally(() => { entry.finished = this.now(); });
   };
 
-  constructor(private readonly page: Page) {
-    page.on('response', this.listener);
+  constructor(private readonly page: Page, private readonly now = Date.now) {
+    page.on('request', this.listener);
   }
 
   stop(): void {
-    this.page.off('response', this.listener);
+    this.page.off('request', this.listener);
   }
 
-  /** The watched requests settled so far. */
   outcomes(): AssistantRequestOutcome[] {
-    const outcomes: AssistantRequestOutcome[] = [];
-    for (const [handle, settled] of this.settledAt) {
-      const sent = this.sentAt.get(handle);
-      if (sent !== undefined) {
-        outcomes.push({ cancelled: settled.cancelled, elapsedMs: settled.at - sent });
-      }
-    }
-    return outcomes;
+    return this.requests.flatMap(({ sent, finished, cancelled }) =>
+      finished === undefined || cancelled === undefined ? [] : [{ cancelled, elapsedMs: finished - sent }],
+    );
   }
 
-  /** Discard earlier answers as evidence for retrying this edit. */
-  markTrigger(): void {
-    this.triggerStart = this.sentAt.size;
+  get requestCount(): number {
+    return this.requests.length;
   }
 
-  /**
-   * Only a new, uncancelled answer followed by a quiet interval can justify
-   * an early retry. A request outstanding when the edit began doesn't count,
-   * even if it completed afterwards. A fallback request resets the interval.
-   */
-  hasQuietAnswer(): boolean {
-    if (this.inFlight() !== 0) return false;
-    const handles = [...this.sentAt.keys()].slice(this.triggerStart);
-    for (const handle of handles.reverse()) {
-      const answer = this.settledAt.get(handle);
-      if (answer)
-        return !answer.cancelled && Date.now() - answer.at >= ANSWER_QUIET_MS;
-    }
-    return false;
-  }
-
-  /** How many requests the agent was asked have settled so far. */
-  settledCount(): number {
-    return this.settledAt.size;
+  markTrigger(start = this.requestCount): void {
+    this.triggerStart = start;
   }
 
   /**
-   * Wait until the agent has answered a request made since `settledBefore`
-   * was read from settledCount(), and nothing more is in flight. For use in
-   * place of a pause that sits out the longest an answer might take.
-   *
-   * Returns false when `timeout` passes first -- no request went out, or one
-   * is still unanswered. That is not a failure here: what the caller goes on
-   * to look for decides the test.
+   * Only the latest request for this edit can authorize a retry. Allow a
+   * cancellation at the regular retry deadline, never on the fast path.
+   * Measure quiet from the last request to finish, in either response order.
    */
-  async answeredSince(settledBefore: number, timeout: number): Promise<boolean> {
+  hasQuietAnswer(allowCancellationAt = Infinity): boolean {
+    if (this.requestCount <= this.triggerStart) return false;
+    const now = this.now();
+    const latest = this.requests[this.requestCount - 1];
+    return latest.cancelled !== undefined &&
+      (!latest.cancelled || now >= allowCancellationAt) &&
+      this.requests.every(r => r.finished !== undefined && now - r.finished >= ANSWER_QUIET_MS);
+  }
+
+  /** An edit need not trigger a request. Leave the verdict to the caller. */
+  async waitForAnswer(timeout: number): Promise<void> {
     const deadline = Date.now() + timeout;
-    let quietSince: number | null = null;
-
-    while (Date.now() < deadline) {
-      const quiet = this.settledAt.size > settledBefore && this.inFlight() === 0;
-      if (!quiet)
-        quietSince = null;
-      else if (quietSince === null)
-        quietSince = Date.now();
-      else if (Date.now() - quietSince >= ANSWER_QUIET_MS)
-        return true;
-
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-
-    return false;
-  }
-
-  private inFlight(): number {
-    let count = 0;
-    for (const handle of this.sentAt.keys()) {
-      if (!this.completed.has(handle))
-        count++;
-    }
-    return count;
-  }
-
-  // `at` is taken when the response arrives, before its body is read. For
-  // the RPC itself that stands in for the send time: the handle comes back
-  // within milliseconds.
-  private async record(response: Response, at: number): Promise<void> {
-    const path = new URL(response.url()).pathname;
-    if (path.includes('/rpc/assistant_')) {
-      const body = (await response.json().catch(() => null)) as { asyncHandle?: unknown } | null;
-      if (typeof body?.asyncHandle === 'string') {
-        this.sentAt.set(body.asyncHandle, at);
-      }
-      return;
-    }
-
-    for (const completion of await asyncCompletions(response)) {
-      this.completed.add(completion.handle);
-      const body = completion.response as { result?: { cancelled?: unknown } } | undefined;
-      const cancelled = body?.result?.cancelled;
-      if (typeof cancelled === 'boolean') {
-        this.settledAt.set(completion.handle, { cancelled, at });
-      }
-    }
+    while (Date.now() < deadline && !this.hasQuietAnswer(0))
+      await new Promise(resolve => setTimeout(resolve, 50));
   }
 }
