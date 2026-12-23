@@ -33,6 +33,15 @@ async function expectLanguage(page: Page, language: 'R' | 'Python', label: RegEx
     .toBe(language === 'Python');
 }
 
+// The button counts its menu as showing until a deferred command after the
+// close, and ignores Down Arrow (or takes Enter as a close) before then. GWT
+// runs that from a 1ms timer, so a page timer set now runs after it.
+async function closeMenu(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect(radio(page, 'R')).toBeHidden();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 5)));
+}
+
 async function reloadAndWait(page: Page): Promise<void> {
   await page.reload();
   await page.waitForFunction(() => window.rstudio?.ready === true, null, {
@@ -45,9 +54,7 @@ async function skipWithoutPython(page: Page): Promise<void> {
   const consoleActions = new ConsolePaneActions(page);
   const missing = await consoleActions.ensurePackages(['reticulate']);
   test.skip(missing.length > 0, `Missing: ${missing.join(', ')}`);
-  const pyAvailable = await consoleActions.evalRLogical(
-    'reticulate::py_available(initialize = TRUE)',
-  );
+  const pyAvailable = await consoleActions.pythonAvailable();
   test.skip(pyAvailable !== true, 'No Python interpreter available');
 }
 
@@ -61,8 +68,7 @@ test.describe('Console language menu (#19846)', () => {
       await expect(radio(page, 'R')).toHaveAttribute('aria-checked', 'true');
       await expect(radio(page, 'R')).toHaveClass(/gwt-MenuItem-selected/);
 
-      await page.keyboard.press('Escape');
-      await expect(radio(page, 'R')).toBeHidden();
+      await closeMenu(page);
       await expect(button).toBeFocused();
     });
   }
@@ -73,12 +79,11 @@ test.describe('Console language menu (#19846)', () => {
     await button.evaluate((el: HTMLElement) => el.click());
     await expect(button).toHaveAttribute('aria-expanded', 'true');
     await expect(radio(page, 'R')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(radio(page, 'R')).toBeHidden();
+    await closeMenu(page);
 
     await button.click();
     await expect(radio(page, 'R')).toBeVisible();
-    await page.keyboard.press('Escape');
+    await closeMenu(page);
   });
 
   // Desktop's main menu is native, out of Playwright's reach.
@@ -113,7 +118,7 @@ test.describe('Console language menu (#19846)', () => {
       await page.keyboard.press('Enter');
       await expect(radio(page, 'Python')).toHaveAttribute('aria-checked', 'true');
       await expect(radio(page, 'Python')).toHaveClass(/gwt-MenuItem-selected/);
-      await page.keyboard.press('Escape');
+      await closeMenu(page);
 
       // The REPL outlives a reload, which used to put "R" back in the header.
       await reloadAndWait(page);
