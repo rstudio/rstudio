@@ -43,6 +43,7 @@
 - ([#8729](https://github.com/rstudio/rstudio/issues/8729)): A suspended session that RStudio sets aside because restoring it crashed R is now kept for 30 days, as the message in the console says. Previously, quitting R deleted it
 - ([#19490](https://github.com/rstudio/rstudio/issues/19490)): On Windows, `rstudioapi::terminalSend()` with text ending in `\n` now runs the command in Command Prompt, PowerShell and custom terminals. Previously the command was inserted but not run
 - ([#19846](https://github.com/rstudio/rstudio/issues/19846)): [Accessibility] The language switcher in the Console pane's header is now a button that can be reached and opened from the keyboard, is announced with the current language and version, and marks the current language in its menu. Down Arrow now also opens the menu of any toolbar menu button. The switcher no longer shows R after reloading the page while Python is active, or Python after restarting R when the Console is the only tab in its pane
+- ([#20107](https://github.com/rstudio/rstudio/issues/20107)): Fixed an issue where, if the connection to the R session failed while RStudio was discarding changes to a document whose file had been deleted, no error was shown and the action that discarded them (e.g. closing all documents) did not go ahead
 - ([#20109](https://github.com/rstudio/rstudio/pull/20109)): The loading spinner in the Environment, Packages, Files and Plots panes is now vertically centered in the pane, rather than a fixed distance from the top
 
 ### Dependencies
