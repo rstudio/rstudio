@@ -482,20 +482,21 @@ async function main(): Promise<void> {
       await waitForHttp(`http://127.0.0.1:${codeServerPort}/`, {
         timeoutMs: gwtTimeoutMs,
         onWaiting: (elapsed) => step(TAG, `  still compiling (${Math.round(elapsed / 1000)}s)...`),
-        checkAbort: () => {
-          if (pidMatches(gwtPid, 'devmode')) {
-            return null;
-          }
-          return logIncludes(gwtLog, 'Failed to bind')
-            ? `another process took code server port ${codeServerPort} before ant devmode could bind it; ` +
-                'run this again with --restart.'
-            : 'ant devmode exited before the code server came up.';
-        },
+        checkAbort: () =>
+          pidMatches(gwtPid, 'devmode')
+            ? null
+            : `ant devmode exited before the code server came up.\n${tailLog(gwtLog)}`,
         // A page loaded through another checkout's code server runs that
         // checkout's code. GWT logs this once it has bound the port.
         isOurs: () => logIncludes(gwtLog, 'The code server is ready at'),
       });
     } catch (e) {
+      // Left running, this would pass for a working instance on the next start,
+      // though its pages load whatever holds the port.
+      if (logIncludes(gwtLog, 'Failed to bind')) {
+        await stopInstance(TAG, instance);
+        fail(TAG, `another process took code server port ${codeServerPort} before devmode could bind it; run this again.`);
+      }
       failAfterSpawn((e as Error).message, gwtLog, checkout);
     }
     step(TAG, 'GWT code server is up.');

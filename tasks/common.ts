@@ -8,7 +8,8 @@
 // files elsewhere in the tree.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { type Server, connect, createServer } from 'node:net';
+import { type Socket, createSocket } from 'node:dgram';
+import { connect, createServer } from 'node:net';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -340,25 +341,40 @@ async function isPortUnused(port: number, address: string): Promise<boolean> {
   return !(await isAnswering(port));
 }
 
+/** The claims this process holds, by port. */
+const claims = new Map<number, Socket>();
+
 /**
- * Claim a port for this process, against other tasks doing the same. A port is
- * chosen well before the server it is for binds it (GWT's code server compiles
- * first), and until then it looks free to everyone else.
+ * Claim a port against other tasks doing the same. A port is chosen well before
+ * the server it is for binds it (GWT's code server compiles first), and until
+ * then it looks free to everyone else.
  *
- * The claim is a listener on a companion port: only one process can have it,
- * whichever checkout or clone it runs from, and it goes away with the process,
- * however that ends. By then the server holds the port itself (except with
- * --no-wait). Returns null if the port is claimed already.
+ * The claim is a UDP socket on the same port number, which takes nothing from
+ * the TCP server the port is for. Only one process can bind it, whichever
+ * checkout or clone it runs from, and it goes away with the process, however
+ * that ends. By then the server has bound the port itself, unless the task did
+ * not wait for it (--no-wait, or an interrupt). Resolves false if the port is
+ * claimed already.
  */
-function claimPort(port: number): Promise<Server | null> {
-  const companion = port + (port <= 45535 ? 20000 : -20000);
+function claimPort(port: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const claim = createServer();
-    claim.once('error', () => resolve(null));
-    claim.once('listening', () => resolve(claim));
-    claim.listen(companion, '127.0.0.1');
-    claim.unref();
+    const claim = createSocket('udp4');
+    claim.once('error', () => {
+      claim.close();
+      resolve(false);
+    });
+    claim.bind(port, '127.0.0.1', () => {
+      claim.unref();
+      claims.set(port, claim);
+      resolve(true);
+    });
   });
+}
+
+/** Give up a claim, for a task that outlives the server it chose the port for. */
+export function releasePort(port: number): void {
+  claims.get(port)?.close();
+  claims.delete(port);
 }
 
 /**
@@ -366,8 +382,7 @@ function claimPort(port: number): Promise<Server | null> {
  * claim made after it, another task could take the port.
  */
 async function takePort(port: number, address: string): Promise<boolean> {
-  const claim = await claimPort(port);
-  if (claim === null) {
+  if (!(await claimPort(port))) {
     return false;
   }
 
@@ -375,7 +390,7 @@ async function takePort(port: number, address: string): Promise<boolean> {
     return true;
   }
 
-  claim.close();
+  releasePort(port);
   return false;
 }
 

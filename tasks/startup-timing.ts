@@ -21,6 +21,7 @@ import {
   parseArgs,
   rebuildFromDirectoryListings,
   rejectUnknownFlags,
+  releasePort,
   requirePosix,
   resolveCheckout,
   signalProcess,
@@ -142,6 +143,7 @@ async function launchOnce(index: number, options: LaunchOptions): Promise<Run> {
   args.push(...options.extraArgs);
 
   let child: ChildProcess;
+  let devPort: number | null = null;
   const logFile = path.join(runDir, 'launch.log');
   const log = fs.openSync(logFile, 'w');
   if (options.app) {
@@ -156,7 +158,8 @@ async function launchOnce(index: number, options: LaunchOptions): Promise<Run> {
     // electron-forge's webpack dev server defaults to a fixed port (3000);
     // pick a free one so a developer's own dev instance, or an e2e run, can
     // coexist with the measurement (forge.config.js reads it)
-    env.RSTUDIO_DESKTOP_DEV_PORT = String(await findFreePort(TAG, 3100, '0.0.0.0'));
+    devPort = await findFreePort(TAG, 3100, '0.0.0.0');
+    env.RSTUDIO_DESKTOP_DEV_PORT = String(devPort);
     child = spawn('npm', ['run', 'start', '--', ...args], {
       cwd: path.join(options.checkout, 'src', 'node', 'desktop'),
       env,
@@ -201,6 +204,9 @@ async function launchOnce(index: number, options: LaunchOptions): Promise<Run> {
   // renderer/GPU helpers and rsession with it; in dev mode, electron-forge too
   signalProcess(pid, 'SIGKILL', true);
   await waitForExit(pid, 5000);
+  if (devPort !== null) {
+    releasePort(devPort);
+  }
 
   if (!complete) {
     const reason = harvestTimedOut

@@ -45,10 +45,11 @@ can serve at the same time. An instance is keyed by checkout, though: a single
 reports the running instance instead (use `--restart` to replace it).
 
 Instances can also be started at the same time. The code server binds its port
-only after compiling, so each task claims the ports it has picked until its
-servers are up (`claimPort()` in `common.ts`). A devmode started by hand makes no
-claim. If one takes the port first, the start fails and says so, rather than
-serving pages that would run the other checkout's code.
+only after compiling, so the task claims the ports it picks until both servers
+are up (`claimPort()` in `common.ts`). A devmode started by hand makes no claim,
+and neither does one whose task has already exited (`--no-wait`). If one of those
+takes the port first, the start fails and says so, rather than serving pages that
+would run the other checkout's code.
 
 ### Notes
 
