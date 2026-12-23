@@ -4956,6 +4956,11 @@ public class TextEditingTarget implements
       docUpdateSentinel_.withSavedDoc(onsaved);
    }
 
+   public void withSavedDoc(Command onsaved, CommandWithArg<String> onError)
+   {
+      docUpdateSentinel_.withSavedDoc(onsaved, onError);
+   }
+
    public void withSavedDocNoRetry(Command onsaved)
    {
       docUpdateSentinel_.withSavedDocNoRetry(onsaved);
@@ -5162,6 +5167,11 @@ public class TextEditingTarget implements
                         onFormatted.execute();
                      }
                   });
+         },
+         (message) ->
+         {
+            // save without formatting; that save reports its own errors
+            onFormatted.execute();
          });
       });
    }
@@ -9921,15 +9931,10 @@ public class TextEditingTarget implements
       @Override
       public void withUpdatedDoc(final CommandWith2Args<String, String> onUpdated)
       {
-         docUpdateSentinel_.withSavedDoc(new Command() {
-            @Override
-            public void execute()
-            {
-               onUpdated.execute(docUpdateSentinel_.getPath(),
-                                 docUpdateSentinel_.getId());
-            }
-         });
-
+         // completion does this as the user types, so failures aren't reported
+         docUpdateSentinel_.withSavedDoc(
+               () -> onUpdated.execute(docUpdateSentinel_.getPath(), docUpdateSentinel_.getId()),
+               (message) -> {});
       }
 
       @Override
@@ -9940,14 +9945,11 @@ public class TextEditingTarget implements
             // read the position now: focus may move to the other view of a
             // split while the document syncs
             final Position pos = activeDisplay().getSelectionStart();
-            withUpdatedDoc(new CommandWith2Args<String, String>() {
-               @Override
-               public void execute(String docPath, String docId)
-               {
-                  operation.execute(docPath,
-                                    pos.getRow() + 1,
-                                    pos.getColumn() + 1);
-               }
+            docUpdateSentinel_.withSavedDoc(() ->
+            {
+               operation.execute(docUpdateSentinel_.getPath(),
+                                 pos.getRow() + 1,
+                                 pos.getColumn() + 1);
             });
          }
 
@@ -10085,7 +10087,8 @@ public class TextEditingTarget implements
       {
          if (docUpdateSentinel_ != null)
          {
-            docUpdateSentinel_.withSavedDoc(command);
+            // completion does this as the user types, so failures aren't reported
+            docUpdateSentinel_.withSavedDoc(command, (message) -> {});
          }
          else
          {

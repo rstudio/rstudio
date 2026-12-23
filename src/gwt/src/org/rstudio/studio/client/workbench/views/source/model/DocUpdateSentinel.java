@@ -44,6 +44,7 @@ import org.rstudio.studio.client.workbench.model.ChangeTracker;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 import org.rstudio.studio.client.workbench.views.source.ViewsSourceConstants;
 import org.rstudio.studio.client.workbench.views.source.editors.text.DocDisplay;
+import org.rstudio.studio.client.workbench.views.source.editors.text.EditorsTextConstants;
 import org.rstudio.studio.client.workbench.views.source.editors.text.Fold;
 import org.rstudio.studio.client.workbench.views.source.editors.text.ace.VimMarks;
 import org.rstudio.studio.client.workbench.views.source.editors.text.events.FoldChangeEvent;
@@ -264,14 +265,36 @@ public class DocUpdateSentinel
       quit_ = quit;
    }
 
+   // Runs a command the user asked for once the session has what the editor
+   // shows. If it can't be saved there, the user is told and nothing is run.
    public void withSavedDoc(final Command onSaved)
    {
-      withSavedDocImpl(true, onSaved, null);
+      withSavedDoc(onSaved, this::reportSaveError);
    }
 
+   // For callers with something to do about a failed save, or whose failures
+   // the user shouldn't be told about: exactly one of the commands is run.
+   public void withSavedDoc(final Command onSaved,
+                            final CommandWithArg<String> onError)
+   {
+      withSavedDocImpl(true, onSaved, onError);
+   }
+
+   // For background work, which is dropped if the save fails.
    public void withSavedDocNoRetry(final Command onSaved)
    {
-      withSavedDocImpl(false, onSaved, null);
+      withSavedDocImpl(false, onSaved, (message) -> {});
+   }
+
+   private void reportSaveError(String message)
+   {
+      // expected of a save that is cut off by one of these
+      if (quit_.isQuitting() || quit_.isSuspendingAndRestarting())
+         return;
+
+      RStudioGinjector.INSTANCE.getGlobalDisplay().showErrorMessage(
+            editorsTextConstants_.errorSavingFile(),
+            message);
    }
 
    private void withSavedDocImpl(final boolean retryWrite,
@@ -291,8 +314,7 @@ public class DocUpdateSentinel
             @Override
             public void onError(String message)
             {
-               if (onError != null)
-                  onError.execute(message);
+               onError.execute(message);
             }
          });
       }
@@ -309,8 +331,7 @@ public class DocUpdateSentinel
             @Override
             public void onError(String message)
             {
-               if (onError != null)
-                  onError.execute(message);
+               onError.execute(message);
             }
 
             @Override public void onProgress(String message) {}
@@ -517,13 +538,15 @@ public class DocUpdateSentinel
       });
    }
 
+   // Returns false if there was nothing to save. The progress indicator, if any,
+   // is told how the save went only when this returns true.
    private boolean doSave(String path,
                           String fileType,
                           String encoding,
                           boolean retryWrite,
                           SaveIndicator progress)
    {
-      boolean didSave = false;
+      boolean didSave;
       try
       {
          didSave = doSaveImpl(path, fileType, encoding, retryWrite, progress);
@@ -538,8 +561,12 @@ public class DocUpdateSentinel
          // report error to progress indicator if present
          if (progress != null)
          {
-            progress.onError(constants_.couldNotSavePathPlusMessage(path, ex.getMessage()));
+            progress.onError(constants_.couldNotSavePathPlusMessage(
+                  getDisplayPath(path),
+                  ex.getMessage()));
          }
+
+         didSave = true;
       }
 
       // Update marks after document save
@@ -649,9 +676,16 @@ public class DocUpdateSentinel
                   // Always log save errors.
                   Debug.logError(error);
 
+                  // This save is over. Whoever is told so below can start
+                  // another, or wait for that one.
+                  isSaving_ = false;
+                  changesPending_ = false;
+                  List<SaveCompleteCommand> waiting = new ArrayList<>(saveCommands_);
+                  saveCommands_.clear();
+
                   // Report errors to indicator.
                   String errorMessage = constants_.errorSavingPathPlusMessage(
-                     path == null ? "<unknown>" : path,
+                     getDisplayPath(path),
                      error.getUserMessage());
 
                   if (progress != null)
@@ -666,18 +700,17 @@ public class DocUpdateSentinel
                   try
                   {
                      if (path != null)
-                     {
                         eventBus_.fireEvent(new SaveFailedEvent(path, getId()));
-                        onSaveFailed(errorMessage);
-                     }
+
+                     // Backups too: a command left waiting would run after some
+                     // later save, which can be in another R session.
+                     for (SaveCompleteCommand command : waiting)
+                        command.onError(errorMessage);
                   }
                   catch (Exception e)
                   {
                      Debug.logException(e);
                   }
-
-                  isSaving_ = false;
-                  changesPending_ = false;
                }
 
                @Override
@@ -763,11 +796,16 @@ public class DocUpdateSentinel
       saveCommands_.clear();
    }
 
-   private void onSaveFailed(String message)
+   // What to call the document in an error message: a backup has no path, as it
+   // isn't saved to a file.
+   private String getDisplayPath(String savePath)
    {
-      for (SaveCompleteCommand command : saveCommands_)
-         command.onError(message);
-      saveCommands_.clear();
+      return StringUtil.firstNotNullOrEmpty(new String[] {
+            savePath,
+            sourceDoc_.getPath(),
+            getProperty("tempName"),
+            "<unknown>"
+      });
    }
 
    private void onSuccessfulUpdate(String contents,
@@ -1134,5 +1172,6 @@ public class DocUpdateSentinel
    public final static String PROPERTY_TRUE = "true";
    public final static String PROPERTY_FALSE = "false";
    private static final ViewsSourceConstants constants_ = GWT.create(ViewsSourceConstants.class);
+   private static final EditorsTextConstants editorsTextConstants_ = GWT.create(EditorsTextConstants.class);
 
 }

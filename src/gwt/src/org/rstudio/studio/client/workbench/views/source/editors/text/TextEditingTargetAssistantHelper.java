@@ -1552,6 +1552,13 @@ public class TextEditingTargetAssistantHelper
                            Debug.logError(error);
                         }
                      });
+            },
+            (message) ->
+            {
+               // Not reported, as most requests are made as the user types. If
+               // this one was made by command, the next need not be.
+               if (requestId_ == requestId)
+                  completionTriggeredByCommand_ = false;
             });
          }
       };
@@ -2132,6 +2139,10 @@ public class TextEditingTargetAssistantHelper
       {
          if (id == nesId_)
             requestNextEditSuggestionsImpl(id, fromCompletionFallback);
+      },
+      (message) ->
+      {
+         // not reported, as requests are made as the user types
       });
    }
 
