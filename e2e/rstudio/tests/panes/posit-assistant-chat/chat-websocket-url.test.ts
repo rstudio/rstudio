@@ -6,6 +6,8 @@ test.describe('Chat WebSocket URL', { tag: ['@ai', '@chat'] }, () => {
   requireAiCredentials(test, 'positai');
 
   test('WebSocket URL includes correct path prefix', async ({ rstudioPage: page }) => {
+    // A cold worker installs the assistant here before the live chat turn.
+    test.setTimeout(300000);
     const { chatActions, chatPane, versions } = await setupPositAssistantChat(page);
     annotateVersions(versions);
 

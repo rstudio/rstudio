@@ -138,26 +138,31 @@ export class AssistantRequestWatcher {
     this.triggerStart = start;
   }
 
-  /**
-   * Only the latest request for this edit can authorize a retry. Allow a
-   * cancellation at the regular retry deadline, never on the fast path.
-   * Measure quiet from the last request to finish, in either response order.
-   */
-  hasQuietAnswer(allowCancellationAt = Infinity): boolean {
-    if (this.requestCount <= this.triggerStart) return false;
+  // Even after the normal retry deadline, an automatic next-edit fallback
+  // may be about to follow an empty completion. Wait until all RPCs settle.
+  private isQuiet(): boolean {
     const now = this.now();
-    const latest = this.result(this.requests[this.requestCount - 1]);
-    if (latest?.cancelled === undefined || (latest.cancelled && now < allowCancellationAt)) return false;
     return this.requests.every(request => {
       const answer = this.result(request);
       return answer !== undefined && now - answer.finished >= ANSWER_QUIET_MS;
     });
   }
 
+  /** Only a fresh answer can shorten the usual wait. */
+  hasQuietAnswer(allowCancelled = false): boolean {
+    if (this.requestCount <= this.triggerStart) return false;
+    const latest = this.result(this.requests[this.requestCount - 1]);
+    return latest?.cancelled !== undefined && (!latest.cancelled || allowCancelled) && this.isQuiet();
+  }
+
+  canRetry(deadline: number, allowEarly: boolean): boolean {
+    return this.now() >= deadline ? this.isQuiet() : allowEarly && this.hasQuietAnswer();
+  }
+
   /** An edit need not trigger a request. Leave the verdict to the caller. */
   async waitForAnswer(timeout: number): Promise<void> {
     const deadline = Date.now() + timeout;
-    while (Date.now() < deadline && !this.hasQuietAnswer(0))
+    while (Date.now() < deadline && !this.hasQuietAnswer(true))
       await new Promise(resolve => setTimeout(resolve, 50));
   }
 }

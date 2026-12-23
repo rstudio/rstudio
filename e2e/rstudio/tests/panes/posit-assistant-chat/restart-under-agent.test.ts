@@ -31,9 +31,11 @@ test.describe.serial(
     const sandbox = useSuiteSandbox();
 
     const RESTART_CYCLES = 3;
+    let setupStarted = false;
 
     test.beforeAll(async ({ rstudioPage: page }) => {
       if (!(await hasAiCredentials('positai'))) return;
+      setupStarted = true;
       // The provider selection below can trigger the Posit Assistant install
       // flow on a cold worker; give the hook the headroom it needs.
       test.setTimeout(300000);
@@ -58,7 +60,8 @@ test.describe.serial(
     });
 
     test.afterAll(async ({ rstudioPage: page }) => {
-      if (!(await hasAiCredentials('positai'))) return;
+      // An outage or expired credentials during setup must not prevent cleanup.
+      if (!setupStarted) return;
       // On a real wedge any of these steps can fail; keep them independent so
       // a dead session still gets the provider prefs flipped back where
       // possible, and log instead of swallowing -- a failure here IS the

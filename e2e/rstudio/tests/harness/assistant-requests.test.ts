@@ -204,6 +204,40 @@ test.describe('AssistantRequestWatcher', () => {
     watcher.stop();
   });
 
+  test('next-edit retries wait for both the deadline and a quiet fallback', async ({ page }) => {
+    let now = 0;
+    const watcher = new AssistantRequestWatcher(page, () => now);
+    const deadline = 10000;
+    await post(page, '/rpc/assistant_generate_completions');
+    now = deadline;
+    eventBatches.push([completion('handle-assistant_generate_completions', { cancelled: false })]);
+    await post(page, '/events/get_events');
+    await expect.poll(() => watcher.outcomes().length).toBe(1);
+    expect(watcher.canRetry(deadline, false)).toBe(false);
+
+    // Copilot schedules its automatic fallback 20ms after the empty answer.
+    now += 20;
+    await post(page, '/rpc/assistant_next_edit_suggestions');
+    now += 1000;
+    expect(watcher.canRetry(deadline, false)).toBe(false);
+    eventBatches.push([completion('handle-assistant_next_edit_suggestions', { cancelled: false })]);
+    await post(page, '/events/get_events');
+    await expect.poll(() => watcher.outcomes().length).toBe(2);
+    expect(watcher.canRetry(deadline, false)).toBe(false);
+    now += 500;
+    expect(watcher.canRetry(deadline, false)).toBe(true);
+    expect(watcher.canRetry(now + 10000, false)).toBe(false);
+    expect(watcher.canRetry(now + 10000, true)).toBe(true);
+
+    // If the command produces no RPC the regular cadence still applies.
+    watcher.markTrigger();
+    const next = now + 10000;
+    expect(watcher.canRetry(next, true)).toBe(false);
+    now = next;
+    expect(watcher.canRetry(next, false)).toBe(true);
+    watcher.stop();
+  });
+
   test('a cancelled manual completion can retry only at the normal deadline', async ({ page }) => {
     let now = Date.now();
     const watcher = new AssistantRequestWatcher(page, () => now);
@@ -223,7 +257,7 @@ test.describe('AssistantRequestWatcher', () => {
     await expect.poll(() => watcher.outcomes().length).toBe(1);
     now += 1000;
     expect(watcher.hasQuietAnswer()).toBe(false);
-    expect(watcher.hasQuietAnswer(now + 9000)).toBe(false);
+    expect(watcher.canRetry(now + 9000, true)).toBe(false);
     now += 30000;
     await source.waitForSuggestion(page.locator('b'), 30000, 'assistantRequestCompletions');
     await expect(page.locator('b')).toHaveCount(1);
