@@ -35,7 +35,7 @@ It:
    bound to `127.0.0.1` and running `--auth-none`.
 4. Starts `ant devmode` for the front end (`--gwt=draft` for a one-shot
    `ant draft` instead, `--gwt=none` to reuse `src/gwt/www` as-is).
-5. Waits for both to answer, then prints the URL to open.
+5. Waits for both to come up, then prints the URL to open.
 
 Both processes are detached and outlive the task. `--help` lists every option.
 
@@ -43,6 +43,12 @@ Because the ports, data dir and cookie key are per instance, several worktrees
 can serve at the same time. An instance is keyed by checkout, though: a single
 `src/gwt/www` can only host one devmode, so starting twice in one checkout
 reports the running instance instead (use `--restart` to replace it).
+
+Instances can also be started at the same time. The code server binds its port
+only after compiling, so each task claims the ports it has picked until its
+servers are up (`claimPort()` in `common.ts`). A devmode started by hand makes no
+claim. If one takes the port first, the start fails and says so, rather than
+serving pages that would run the other checkout's code.
 
 ### Notes
 
