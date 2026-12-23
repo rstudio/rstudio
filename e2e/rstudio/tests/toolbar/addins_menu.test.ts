@@ -170,6 +170,12 @@ test.describe('Addins toolbar menu (#19552)', () => {
     const button = page.locator(ADDINS_BUTTON);
     await expect(button).toBeFocused();
 
+    // The button counts its menu as showing until a deferred command that
+    // follows the close, and would take the Enter below as one to close the
+    // menu. GWT runs deferred commands from a 1ms timer set as it handled
+    // the Escape, so a page timer set now runs after them.
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 5)));
+
     await page.evaluate(() => {
       const focus = HTMLElement.prototype.focus;
       (window as unknown as { __pwFocus: typeof focus }).__pwFocus = focus;

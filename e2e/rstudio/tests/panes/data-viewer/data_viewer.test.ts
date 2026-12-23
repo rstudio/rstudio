@@ -2851,7 +2851,10 @@ test.describe('Data Viewer', () => {
       expect(scrollBefore).toBeGreaterThan(0);
 
       // Drag the pinned column's resize handle (in the frozen pane) to widen it.
+      // (boundingBox() does not wait for a header to show, and the grid may
+      // still be redrawing this one after the pin and the scroll.)
       const col1 = dataViewer.frame.locator('th[data-col-idx="1"]');
+      await expect(col1).toBeVisible();
       const beforeW = (await col1.boundingBox())!.width;
       const handle = col1.locator('.resizer');
       const hb = (await handle.boundingBox())!;

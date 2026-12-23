@@ -281,6 +281,11 @@ test.describe('R debugger extras', () => {
       await debuggerActions.setBreakpoint(3);
       await sourceActiveDocument(consoleActions.page);
 
+      // A method is not a function the source defines by name, so its
+      // breakpoint is set once the source has completed, by requests the IDE
+      // makes on hearing of it. The marker turns solid when they are done.
+      await expect(debuggerActions.debuggerPage.breakpoints).toHaveCount(1, { timeout: TIMEOUTS.fileOpen });
+
       // Dispatch through the S3 generic into the S7 method.
       await consoleActions.executeInConsole(
         '{ object <- structure(1:10, class = "s7mean"); mean(object) }',
@@ -316,6 +321,9 @@ test.describe('R debugger extras', () => {
       // Breakpoint on the body of the S7 method (line 4 = the print() call).
       await debuggerActions.setBreakpoint(4);
       await sourceActiveDocument(consoleActions.page);
+
+      // (set once the source has completed, as in the test above)
+      await expect(debuggerActions.debuggerPage.breakpoints).toHaveCount(1, { timeout: TIMEOUTS.fileOpen });
 
       // Dispatch through the S7 generic into the method.
       await consoleActions.executeInConsole('s7generic(s7class())');
