@@ -83,7 +83,7 @@ Assumes the rest of the product (gwt, the C++ session, etc.) is already built su
 
 ### Server Mode
 
-Pass `--project=server`. By default the fixture spawns a private in-tree `rserver-dev` per worker (using `build/src/cpp/server/rserver` and `build/src/cpp/conf/rserver-dev.conf`), launches a headed Chromium, and connects to it -- credentials aren't needed because the spawned server uses `--auth-none`. Build the server first with `cmake --build build`. Override the binary and conf paths with `PW_RSERVER_BIN` / `PW_RSERVER_CONF` if needed.
+Pass `--project=server`. By default the fixture spawns a private in-tree `rserver-dev` per worker (using `build/src/cpp/server/rserver` and `build/src/cpp/conf/rserver-dev.conf`), launches a headless Chromium, and connects to it -- credentials aren't needed because the spawned server uses `--auth-none`. Build the server first with `cmake --build build`. Override the binary and conf paths with `PW_RSERVER_BIN` / `PW_RSERVER_CONF` if needed.
 
 ```bash
 # Spawn in-tree rserver-dev (default)
@@ -91,7 +91,12 @@ npx playwright test --project=server
 
 # All tests in a folder (recursive)
 npx playwright test tests/panes/posit-assistant-chat/ --project=server
+
+# Watch the run in a visible browser window
+npx playwright test tests/panes/posit-assistant-chat/ --project=server --headed
 ```
+
+`--debug` and `PW_DEBUG=1` also open a visible browser. Desktop runs always open real RStudio windows, whatever flags they get.
 
 The spawned server launches its rsessions through a fixture-generated wrapper script (passed as `--rsession-path`), which redirects each rsession's `HOME` into the sandbox, points `R_LIBS_USER` at the prepared package library, and unsets `XDG_CONFIG_HOME` so the copilot-language-server resolves its config dir under that `HOME`. That is what delivers the sandbox-provisioned AI credentials (and dotfile isolation) to server-mode sessions -- `rserver` otherwise builds every rsession's environment from scratch with `HOME` from the passwd db (#18348). The `@server_only` tripwire in `tests/sandbox.test.ts` asserts that `HOME` and `R_LIBS_USER` arrive with the expected values and that `XDG_CONFIG_HOME` is empty, so a break in that delivery chain fails loudly instead of quietly signing the session out.
 
@@ -289,7 +294,7 @@ The `tsconfig.json` defines path aliases so imports stay clean:
 The unified fixture (`rstudio.fixture.ts`) reads the per-project `mode` option (set in `playwright.config.ts`) and delegates to the appropriate launcher. It provides a shared `rstudioPage` (a Playwright `Page`) scoped to the worker, so all tests in a file share one RStudio session.
 
 - **Desktop**: Kills any process still *listening* on this worker's CDP port (a leftover RStudio from a prior interrupted run), spawns RStudio with `--remote-debugging-port` and `--automation-agent`, connects via `chromium.connectOverCDP()`, waits for the console to be ready.
-- **Server**: When `PW_RSTUDIO_SERVER_URL` is unset, spawns a private in-tree `rserver-dev` per worker with sandboxed env (`--auth-none`, `--automation-agent`, isolated `HOME` / config / data dirs) and points `--rsession-path` at a generated wrapper script that carries the sandbox `HOME`, `R_LIBS_USER`, and the Copilot plaintext-store flag into each rsession, and unsets `XDG_CONFIG_HOME` there. Otherwise connects to the configured external URL. Either way, launches a headed Chromium, navigates to the server, and -- only if a login form is presented -- fills in `PW_RSTUDIO_SERVER_USER` / `_PASSWORD` before waiting for the IDE to load.
+- **Server**: When `PW_RSTUDIO_SERVER_URL` is unset, spawns a private in-tree `rserver-dev` per worker with sandboxed env (`--auth-none`, `--automation-agent`, isolated `HOME` / config / data dirs) and points `--rsession-path` at a generated wrapper script that carries the sandbox `HOME`, `R_LIBS_USER`, and the Copilot plaintext-store flag into each rsession, and unsets `XDG_CONFIG_HOME` there. Otherwise connects to the configured external URL. Either way, launches Chromium (headless unless the run passes `--headed`), navigates to the server, and -- only if a login form is presented -- fills in `PW_RSTUDIO_SERVER_USER` / `_PASSWORD` before waiting for the IDE to load.
 
 Both fixtures dismiss leftover save dialogs from previous runs.
 

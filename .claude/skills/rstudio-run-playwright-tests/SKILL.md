@@ -25,6 +25,10 @@ npm run test:desktop -- tests/path/to/test.test.ts
 npm run test:server-dev -- -g "test name here"
 ```
 
+Server runs are headless; add `--headed` to watch one. Desktop runs always open
+real RStudio windows on the user's screen, so prefer a server mode when the test
+doesn't need Desktop.
+
 ### `test:desktop-dev` prerequisites (from repo root)
 
 1. `cmake --build build` -- C++ session

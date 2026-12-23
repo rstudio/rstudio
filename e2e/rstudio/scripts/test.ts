@@ -8,7 +8,7 @@
 // prints the HTML report location on exit via runPlaywright.
 //
 // Any extra arguments are forwarded to `playwright test`, e.g.
-//   npm run test:desktop -- autocomplete --headed
+//   npm run test:server -- autocomplete --headed
 
 import { runPlaywright } from './dev-common';
 

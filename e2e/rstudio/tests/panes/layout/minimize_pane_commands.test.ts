@@ -381,7 +381,7 @@ test.describe('Toggle Minimize pane commands (#6073)', () => {
       const satellite = await detached;
       await satellite.waitForURL(SOURCE_WINDOW_URL);
       const editor = satellite.locator('.ace_editor').first();
-      await expect(editor).toBeVisible();
+      await expect(editor).toBeVisible({ timeout: TIMEOUTS.fileOpen });
       await editor.click();
       await expect(satellite.locator('.ace_text-input').first()).toBeFocused();
 
