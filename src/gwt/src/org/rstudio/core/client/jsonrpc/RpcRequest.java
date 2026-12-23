@@ -66,6 +66,8 @@ public class RpcRequest
    
    public void send(RpcRequestCallback callback)
    {
+      sendOrder_ = ++sendCount_;
+
       // final references for access from anonymous class
       final RpcRequest enclosingRequest = this;
       final RpcRequestCallback requestCallback = callback;
@@ -258,6 +260,15 @@ public class RpcRequest
       return url_;
    }
 
+   /**
+    * This request's place among all that have been sent: higher than that of
+    * any request sent before it.
+    */
+   public int getSendOrder()
+   {
+      return sendOrder_;
+   }
+
    // a request created before client_init returned has no client id; the
    // server layer holds such requests and fills the id in before sending
    public void setClientId(String clientId)
@@ -339,6 +350,8 @@ public class RpcRequest
    final private JSONString clientVersion_;
    final private boolean refreshCredentials_;
    private Request request_ = null;
+   private int sendOrder_ = 0;
+   private static int sendCount_ = 0;
    private boolean cancelled_ = false;
    private RequestLogEntry requestLogEntry_ = null;
    private static final CoreClientConstants constants_ = GWT.create(CoreClientConstants.class);

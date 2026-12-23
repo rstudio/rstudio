@@ -32,7 +32,6 @@ import org.rstudio.studio.client.server.ServerRequestCallback;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 
@@ -505,10 +504,10 @@ class RemoteServerEventListener
       RpcResponse response = asyncResponses_.remove(asyncHandle);
       if (response == null)
       {
-         if (retiredSessionProcesses_.contains(sessionProcess))
+         if (sessionProcess != null && !sessionProcess.equals(sessionProcess_))
          {
-            // The handle arrived after word of the process that replaced
-            // its sender: there is no result to wait for.
+            // The handle is of a process that has been replaced (see
+            // onSessionProcess): there is no result to wait for.
             failAsyncRequest(request, callback);
          }
          else
@@ -528,25 +527,30 @@ class RemoteServerEventListener
    }
 
    /**
-    * Note which session process sent a response. A session that restarts is a
-    * new process, and the async results the old one had not sent (or that we
-    * had not collected) are gone with it: the requests waiting for them fail
-    * here, as a request on its own connection does when the session exits.
-    * Otherwise neither of their callbacks would ever run (#20103).
+    * Note which session process sent the response to a request. A session
+    * that restarts is a new process, and the async results the old one had
+    * not sent (or that we had not collected) are gone with it: the requests
+    * waiting for them fail here, as a request on its own connection does
+    * when the session exits. Otherwise neither of their callbacks would ever
+    * run (#20103).
     */
-   public void onSessionProcess(String sessionProcess)
+   public void onSessionProcess(String sessionProcess, RpcRequest request)
    {
-      // a response of a retired process is one that was overtaken on its way
-      // here, and says nothing about which process is running now
-      if (sessionProcess.equals(sessionProcess_) ||
-          retiredSessionProcesses_.contains(sessionProcess))
+      int sendOrder = request.getSendOrder();
+      if (sessionProcess.equals(sessionProcess_))
       {
+         sessionProcessSendOrder_ = Math.max(sessionProcessSendOrder_, sendOrder);
          return;
       }
 
-      if (sessionProcess_ != null)
-         retiredSessionProcesses_.add(sessionProcess_);
+      // Responses can overtake each other on their way here, so the process
+      // that is running is the one that answered the request sent last, not
+      // the one whose response came last: this one was replaced already.
+      if (sessionProcess_ != null && sendOrder < sessionProcessSendOrder_)
+         return;
+
       sessionProcess_ = sessionProcess;
+      sessionProcessSendOrder_ = sendOrder;
 
       // take them all out first: a callback can send a request of its own
       ArrayList<AsyncRequestInfo> orphaned = new ArrayList<>();
@@ -554,7 +558,7 @@ class RemoteServerEventListener
       while (it.hasNext())
       {
          AsyncRequestInfo req = it.next();
-         if (retiredSessionProcesses_.contains(req.sessionProcess))
+         if (req.sessionProcess != null && !req.sessionProcess.equals(sessionProcess))
          {
             orphaned.add(req);
             it.remove();
@@ -631,9 +635,9 @@ class RemoteServerEventListener
    private final LinkedHashMap<String, AsyncRequestInfo> asyncRequests_ = new LinkedHashMap<>();
 
    // The session process that is running, as far as its responses have told
-   // us, and the ones it has replaced.
+   // us, and the send order of the last request it is known to have answered.
    private String sessionProcess_;
-   private final HashSet<String> retiredSessionProcesses_ = new HashSet<>();
+   private int sessionProcessSendOrder_;
 
    // Stores any async responses that didn't have matching requests at the
    // time they were received. This is to deal with any race conditions where

@@ -1,4 +1,4 @@
-import type { Page, Request } from '@playwright/test';
+import type { Page, Request, Route } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { executeInConsole, waitForConsoleIdle } from '@pages/console_pane.page';
 import { ENV_PANEL } from '@pages/environment_pane.page';
@@ -36,30 +36,31 @@ async function sessionProcess(page: Page): Promise<string> {
   return body.sessionProcess as string;
 }
 
-/**
- * Have the Environment pane send a refresh, and answer it as a session whose
- * main thread is busy does: with a handle, and the name of the process that
- * is to send the result. Nothing ever sends one for `handle`.
- *
- * Returns a count of the refreshes the pane has sent since that one.
- */
-async function refreshEnvironmentWithoutResult(
-  page: Page,
-  process: string,
-  handle: string,
-): Promise<() => number> {
-  let answered = false;
-  let sentSince = 0;
+interface UnansweredRefresh {
+  /**
+   * Answer the refresh as a session whose main thread is busy does: with a
+   * handle, and the name of the process that is to send the result. Nothing
+   * ever sends one for `handle`.
+   */
+  answer(process: string, handle: string): Promise<void>;
+
+  /** How many refreshes the pane has sent since this one. */
+  sentSince(): number;
+}
+
+/** Have the Environment pane send a refresh, and keep it from the session. */
+async function sendEnvironmentRefresh(page: Page): Promise<UnansweredRefresh> {
+  let held: Route | undefined;
+  const sent: Request[] = [];
   page.on('request', (request: Request) => {
-    if (answered && GET_ENVIRONMENT_STATE.test(request.url()))
-      sentSince++;
+    if (GET_ENVIRONMENT_STATE.test(request.url()))
+      sent.push(request);
   });
 
   await page.route(
     GET_ENVIRONMENT_STATE,
-    async (route) => {
-      await route.fulfill({ json: { asyncHandle: handle, sessionProcess: process, ep: 'false' } });
-      answered = true;
+    (route) => {
+      held = route;
     },
     { times: 1 },
   );
@@ -68,10 +69,15 @@ async function refreshEnvironmentWithoutResult(
   // until the request goes out
   await expect(async () => {
     await executeCommand(page, 'refreshEnvironment');
-    expect(answered).toBe(true);
+    expect(held).toBeDefined();
   }).toPass({ timeout: TIMEOUTS.consoleReady });
+  const route = held as Route;
 
-  return () => sentSince;
+  return {
+    answer: (process, handle) =>
+      route.fulfill({ json: { asyncHandle: handle, sessionProcess: process, ep: 'false' } }),
+    sentSince: () => sent.filter((request) => request !== route.request()).length,
+  };
 }
 
 async function restartR(page: Page): Promise<void> {
@@ -104,13 +110,14 @@ test.describe.serial('R session restart with async requests outstanding', { tag:
     rstudioPage: page,
   }) => {
     const oldProcess = await sessionProcess(page);
-    const sentSince = await refreshEnvironmentWithoutResult(page, oldProcess, 'e2e-result-never-sent');
+    const refresh = await sendEnvironmentRefresh(page);
+    await refresh.answer(oldProcess, 'e2e-result-never-sent');
 
     // the pane took the handle, and is waiting for the result: were the
     // answer above seen as a failed request, this refresh would go out
     await executeCommand(page, 'refreshEnvironment');
     await expectHoldsFor(1000, async () => {
-      expect(sentSince(), 'the pane sends no refresh while it waits on one').toBe(0);
+      expect(refresh.sentSince(), 'the pane sends no refresh while it waits on one').toBe(0);
     });
 
     await restartR(page);
@@ -125,11 +132,14 @@ test.describe.serial('R session restart with async requests outstanding', { tag:
     rstudioPage: page,
   }) => {
     const oldProcess = await sessionProcess(page);
+    const refresh = await sendEnvironmentRefresh(page);
     await restartR(page);
 
     // an answer can be overtaken on its way to the page by those of the
-    // session that replaced its sender
-    await refreshEnvironmentWithoutResult(page, oldProcess, 'e2e-handle-arrived-late');
+    // session that replaced its sender. This one is to a request sent before
+    // any the new session has answered, so it does not make the old process
+    // the running one again
+    await refresh.answer(oldProcess, 'e2e-handle-arrived-late');
     await expectEnvironmentToShowNew(page, 'e2e_handle_arrived_late_20103');
   });
 });

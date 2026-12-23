@@ -4004,7 +4004,7 @@ public class RemoteServer implements Server
                // still in progress, as those on their own connections did
                String sessionProcess = response.getSessionProcess();
                if (sessionProcess != null)
-                  serverEventListener_.onSessionProcess(sessionProcess);
+                  serverEventListener_.onSessionProcess(sessionProcess, request);
 
                // check for error
                if (response.getError() != null)
