@@ -1,12 +1,10 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
-import { requireAiCredentials } from '@utils/ai-credentials';
+import { hasAiCredentials, requireAiCredentials } from '@utils/ai-credentials';
 import { sleep, TIMEOUTS } from '@utils/constants';
-import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { ChatPaneActions } from '@actions/chat_pane.actions';
 import { restartSessionWithSentinel } from '@utils/project';
 import { executeCommand } from '@utils/commands';
-import type { Page } from 'playwright';
-import { createChatActions, selectPositChatProvider } from './_chat-setup';
+import { setupPositAssistantChat } from './_chat-setup';
 
 const CHAT_IFRAME = "iframe[title='Posit Assistant']";
 const PREFS_OK_BTN = '#rstudio_preferences_confirm';
@@ -22,35 +20,16 @@ type ChatFrameWatch = {
 };
 type WatchWindow = Window & { _chatFrameWatch?: ChatFrameWatch };
 
-// Posit Assistant is configured but not necessarily installed. Both tests
-// just need the iframe to exist; they don't depend on the chat backend being
-// up. We deliberately skip dismissSetupPrompts() so the iframe state stays
-// stable across runs and we don't pay the install cost.
-async function ensureChatPaneVisible(page: Page, chatActions: ChatPaneActions): Promise<void> {
-  const iframe = page.locator(CHAT_IFRAME);
-  if (!(await iframe.isVisible().catch(() => false))) {
-    await chatActions.openChatPane();
-  }
-  await expect(iframe).toBeVisible({ timeout: 15000 });
-  // Iframe writes content via setFrameContent() which fires multiple load
-  // events (about:blank + doc.open/write/close). Let those settle before
-  // attaching the counter.
-  await sleep(2000);
-}
-
 test.describe.serial('Chat pane persistence', { tag: ['@ai', '@chat'] }, () => {
   requireAiCredentials(test, 'positai');
 
-  let consoleActions: ConsolePaneActions;
   let chatActions: ChatPaneActions;
 
   test.beforeAll(async ({ rstudioPage: page }) => {
-    const actions = createChatActions(page);
-    consoleActions = actions.consoleActions;
-    chatActions = actions.chatActions;
-
-    await consoleActions.clearConsole();
-    await selectPositChatProvider(page);
+    if (!(await hasAiCredentials('positai'))) return;
+    // A cached backend URL is what triggers the double-buffered resume.
+    // An iframe displaying the Install page cannot exercise that path.
+    ({ chatActions } = await setupPositAssistantChat(page));
   });
 
   // The restart test's observer and marker live on a page shared with every
@@ -72,7 +51,7 @@ test.describe.serial('Chat pane persistence', { tag: ['@ai', '@chat'] }, () => {
   test('chat iframe does not reload when Global Options dismissed without changes', async ({
     rstudioPage: page,
   }) => {
-    await ensureChatPaneVisible(page, chatActions);
+    await expect(page.locator(CHAT_IFRAME)).toBeVisible();
 
     // Attach a load-event counter to the iframe element. Any reload --
     // setUrl() or doc.open()/write()/close() -- fires this listener.
@@ -115,7 +94,7 @@ test.describe.serial('Chat pane persistence', { tag: ['@ai', '@chat'] }, () => {
   // Regression test for rstudio/rstudio#17240: chat pane must remain
   // populated after an R session restart.
   test('chat pane content survives R session restart', async ({ rstudioPage: page }, testInfo) => {
-    await ensureChatPaneVisible(page, chatActions);
+    await chatActions.waitForChatReady();
 
     // Tag the pre-restart iframe. On resume ChatPane double-buffers: it loads
     // the resume URL into a second (untitled, hidden) frame and only removes
@@ -163,7 +142,7 @@ test.describe.serial('Chat pane persistence', { tag: ['@ai', '@chat'] }, () => {
     await restartSessionWithSentinel(page);
 
     // Re-open the chat pane (toggleSidebar may have hidden it during restart)
-    await ensureChatPaneVisible(page, chatActions);
+    await chatActions.openChatPane();
 
     // Best-effort wait for the swap, so the body checked below is the
     // post-restart document rather than the preserved pre-restart one. If the
@@ -183,8 +162,7 @@ test.describe.serial('Chat pane persistence', { tag: ['@ai', '@chat'] }, () => {
       .then(() => true)
       .catch(() => false);
 
-    // The iframe should render text -- either the chat app or the "Not
-    // Installed" page. Retry rather than sample once: the resumed chat app
+    // The iframe should render text. Retry because the resumed chat app
     // first shows a skeleton with no text while it connects (#19104). Soft,
     // so a failure still records the frame counts and annotations below.
     await expect.soft(
@@ -202,18 +180,8 @@ test.describe.serial('Chat pane persistence', { tag: ['@ai', '@chat'] }, () => {
       return w._chatFrameWatch?.counts ?? { maxTitled: -1, maxSiblings: -1 };
     });
 
-    // Record what the run actually exercised. The double-buffer only runs when
-    // the chat backend was loaded before the restart: with Posit Assistant not
-    // installed, ChatPresenter never caches a URL, so it neither dims the pane
-    // on suspend nor reloads it on resume -- it just re-polls install status.
-    // That is a legitimate environment, not a failure, but it does mean the
-    // #18585 guard below proved nothing, so say so rather than passing quietly.
-    if (counts.maxSiblings < 2) {
-      const note = 'resume did not double-buffer (no pending frame attached) -- ' +
-        'the duplicate-title assertion was not exercised';
-      console.log(note);
-      testInfo.annotations.push({ type: 'coverage-gap', description: note });
-    } else if (!swapped) {
+    expect(counts.maxSiblings, 'resume attached a pending frame').toBeGreaterThanOrEqual(2);
+    if (!swapped) {
       const note = 'resume double-buffered but did not swap within 20s -- body asserted ' +
         'against the pre-restart frame';
       console.log(note);

@@ -1,69 +1,22 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { requireAiCredentials } from '@utils/ai-credentials';
-import { ConsolePaneActions } from '@actions/console_pane.actions';
-import { ChatPaneActions } from '@actions/chat_pane.actions';
-import { ChatPane } from '@pages/chat_pane.page';
-import type { EnvironmentVersions } from '@pages/console_pane.page';
-import type { Response } from 'playwright';
-import { createChatActions, annotateVersions, selectPositChatProvider } from './_chat-setup';
+import { setupPositAssistantChat, annotateVersions } from './_chat-setup';
 
 test.describe('Chat WebSocket URL', { tag: ['@ai', '@chat'] }, () => {
   requireAiCredentials(test, 'positai');
 
-  let consoleActions: ConsolePaneActions;
-  let chatActions: ChatPaneActions;
-  let chatPane: ChatPane;
-  let versions: EnvironmentVersions;
-
-  // Captured from the chat_get_backend_url / chat_get_backend_status RPC.
-  let wsPath = '';
-
-  test.beforeAll(async ({ rstudioPage: page }) => {
-    const actions = createChatActions(page);
-    consoleActions = actions.consoleActions;
-    chatActions = actions.chatActions;
-    chatPane = actions.chatPane;
-
-    versions = await consoleActions.getEnvironmentVersions();
-    await consoleActions.clearConsole();
-
-    // Listen for the RPC that delivers the WebSocket path to the frontend.
-    // The GWT frontend calls chat_get_backend_status after starting the
-    // backend; the "ready" response includes the url field built by
-    // buildWebSocketUrl() -- the value that was broken in #17249.
-    //
-    // The listener must be registered before selectPositChatProvider because
-    // setting the provider triggers the backend startup and RPC flow.
-    page.on('response', async (response: Response) => {
-      try {
-        if (!/\/rpc\/chat_get_backend_(url|status)/.test(response.url())) return;
-        const body = await response.json();
-        const url: string | undefined = body?.result?.url;
-        if (url && url.includes('ai-chat') && !wsPath) {
-          wsPath = url;
-        }
-      } catch {
-        // Not JSON or body already consumed
-      }
-    });
-
-    await selectPositChatProvider(page);
-  });
-
-  test.beforeEach(async () => {
-    annotateVersions(versions);
-  });
-
   test('WebSocket URL includes correct path prefix', async ({ rstudioPage: page }) => {
-    await chatActions.openChatPane();
-    await chatActions.dismissSetupPrompts();
+    const { chatActions, chatPane, versions } = await setupPositAssistantChat(page);
+    annotateVersions(versions);
 
-    // Chat root visible means the backend delivered the URL and the
-    // iframe's WebSocket connected successfully.
-    await expect(chatPane.chatRoot).toBeVisible({ timeout: 30000 });
-
-    // Verify we captured the URL from the RPC response
-    expect(wsPath, 'RPC response should contain the ai-chat WebSocket path').toContain('/ai-chat');
+    // ChatPresenter.loadChatUI passes the backend's URL as wsUrl. Read the
+    // path from the active frame, even if a previous suite started the
+    // backend and no new status RPC was necessary.
+    const wsPath = await chatPane.chatRoot.evaluate(() => {
+      const url = new URL(location.href).searchParams.get('wsUrl');
+      return url ? new URL(url, location.href).pathname : '';
+    });
+    expect(wsPath).toContain('/ai-chat');
 
     // On Server behind a subpath proxy (e.g., www-root-path=/rstudio),
     // the page URL path starts with the root prefix. The WebSocket path
