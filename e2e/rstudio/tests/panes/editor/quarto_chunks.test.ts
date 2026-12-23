@@ -17,6 +17,12 @@ import { executeCommand, isCommandEnabled, saveDocument } from '@utils/commands'
 import { openFile } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
 
+interface SelectionWindow {
+  // empty once the visual editor has heard of a selection move, or what the
+  // selection was when the wait gave up; see moveSelection
+  selectionHeard?: Promise<string>;
+}
+
 test.describe.serial('Quarto chunks', { tag: ['@serial'] }, () => {
   useSuiteSandbox();
   let consoleActions: ConsolePaneActions;
@@ -45,29 +51,72 @@ test.describe.serial('Quarto chunks', { tag: ['@serial'] }, () => {
   const awaitFindSettled = (proseMirror: Locator) =>
     expect(proseMirror.locator('.pm-find-text.pm-selected-text')).toHaveCount(1);
 
-  // Put the cursor at the end of a paragraph of prose. The editor learns of a
-  // cursor the browser moved (a click, End, Shift+Arrow) from the
-  // selectionchange event that follows a few milliseconds later. A key it
-  // handles before then puts the cursor back where the editor last had it:
-  // in the YAML block, with focus, after a switch from source mode. So each
-  // move is waited for before the next key.
+  // Run `move` -- a click or a key that has the browser move the selection
+  // within `paragraph` -- and wait until the visual editor has heard of it.
+  // The editor learns of such a move from the selectionchange event that
+  // follows a few milliseconds later, and a key it handles before then puts
+  // the selection back where the editor last had it: in the YAML block, with
+  // focus, after a switch from source mode. The selection reads as wanted
+  // before that event, so this waits for an event that finds it so. `want`
+  // is the text the selection should hold and the text between it and the
+  // paragraph's end; either can be left out.
+  const moveSelection = async (
+    page: Page,
+    paragraph: Locator,
+    move: () => Promise<void>,
+    want: { selected?: string; after?: string },
+  ) => {
+    await paragraph.evaluate((el, want) => {
+      const read = () => {
+        const selection = window.getSelection();
+        if (selection === null || selection.rangeCount === 0 || !el.contains(selection.focusNode))
+          return null;
+
+        const range = selection.getRangeAt(0);
+        const rest = el.ownerDocument.createRange();
+        rest.selectNodeContents(el);
+        rest.setStart(range.endContainer, range.endOffset);
+        return { selected: selection.toString(), after: rest.toString() };
+      };
+
+      (window as SelectionWindow).selectionHeard = new Promise<string>((resolve) => {
+        const finish = (problem: string) => {
+          document.removeEventListener('selectionchange', listener);
+          clearTimeout(timer);
+          resolve(problem);
+        };
+
+        const listener = () => {
+          const now = read();
+          if (now === null)
+            return;
+          if (want.selected !== undefined && now.selected !== want.selected)
+            return;
+          if (want.after !== undefined && now.after !== want.after)
+            return;
+          finish('');
+        };
+
+        const timer = setTimeout(() => finish(`the selection is ${JSON.stringify(read())}`), 5000);
+        document.addEventListener('selectionchange', listener);
+      });
+    }, want);
+
+    await move();
+
+    const problem = await page.evaluate(() => (window as SelectionWindow).selectionHeard);
+    expect(problem, `wanted the selection to be ${JSON.stringify(want)}`).toBe('');
+  };
+
+  // Put the cursor at the end of a paragraph of prose. (The click goes to
+  // the paragraph's first character, so that End has somewhere to move the
+  // cursor from: a key that moves nothing has no event to wait for.)
   const cursorToEndOf = async (page: Page, paragraph: Locator) => {
-    const textAfterCursor = () => paragraph.evaluate((el) => {
-      const selection = window.getSelection();
-      if (selection === null || !selection.isCollapsed || !el.contains(selection.focusNode))
-        return null;
+    const box = await paragraph.boundingBox();
+    expect(box).not.toBeNull();
 
-      const rest = el.ownerDocument.createRange();
-      rest.selectNodeContents(el);
-      rest.setStart(selection.focusNode!, selection.focusOffset);
-      return rest.toString();
-    });
-
-    await paragraph.click();
-    await expect.poll(textAfterCursor).not.toBeNull();
-
-    await page.keyboard.press('End');
-    await expect.poll(textAfterCursor).toBe('');
+    await moveSelection(page, paragraph, () => paragraph.click({ position: { x: 1, y: box!.height / 2 } }), {});
+    await moveSelection(page, paragraph, () => page.keyboard.press('End'), { selected: '', after: '' });
   };
 
   // Each editor tab owns a copy of the visual toolbar. Resolve the button
@@ -671,10 +720,15 @@ test.describe.serial('Quarto chunks', { tag: ['@serial'] }, () => {
       // Select the paragraph's last word. A new chunk replaces the
       // selection, which would delete the word. (A clicked image is selected
       // too, as a node, and would be deleted the same way.)
-      await cursorToEndOf(page, proseMirror.getByText('Some selected prose.'));
+      const paragraph = proseMirror.getByText('Some selected prose.');
+      await cursorToEndOf(page, paragraph);
       for (let i = 1; i <= 'prose.'.length; i++) {
-        await page.keyboard.press('Shift+ArrowLeft');
-        await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('prose.'.slice(-i));
+        await moveSelection(
+          page,
+          paragraph,
+          () => page.keyboard.press('Shift+ArrowLeft'),
+          { selected: 'prose.'.slice(-i) },
+        );
       }
 
       await executeCommand(page, 'activateHistory');
