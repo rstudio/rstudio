@@ -21,17 +21,25 @@ test.describe.serial('R Shiny Tip Calculator via Posit Assistant', { tag: ['@ai'
 
   const projectName = 'shiny-tip';
   let projectDir = '';
+  let aliasedProject = '';
 
-  // A session switch can throw after activating the project. Match the
-  // complete file path, including the IDE's home-relative form.
+  // A switch can throw after activation, or while GWT is still loading.
+  // Only a ready bridge can distinguish a closed project from a missing API.
   async function ownsProject(page: Page): Promise<boolean> {
     if (!projectDir) return false;
-    const active = await page.evaluate(() => window.rstudio?.project.path());
-    if (!active) return false;
-    const path = active.replace(/\\/g, '/').toLowerCase();
-    const expected = `${projectDir}/${projectName}.Rproj`.toLowerCase();
-    return path === expected || (path.startsWith('~/') && expected.endsWith(path.slice(1)));
+    const handle = await page.waitForFunction(() => {
+      const ide = window.rstudio;
+      if (!ide?.ready || !ide.project?.path) return false;
+      const path = ide.project.path();
+      if (!path && ide.project.isActive()) return false;
+      return { path };
+    }, null, { timeout: 30000 });
+    const state = await handle.jsonValue();
+    if (!state || !state.path) return false;
+    const normalized = state.path.replace(/\\/g, '/');
+    return normalized === aliasedProject || normalized === `${projectDir}/${projectName}.Rproj`;
   }
+
   let chatPane: ChatPane;
   let chatActions: ChatPaneActions;
   let consoleActions: ConsolePaneActions;
@@ -75,7 +83,13 @@ test.describe.serial('R Shiny Tip Calculator via Posit Assistant', { tag: ['@ai'
     // Chat uses the session's initial working directory. setwd() alone
     // leaves its file tools and the R console looking in different places.
     assertAbsolutePath(sandbox.dir, 'Shiny project parent');
-    projectDir = `${sandbox.dir.replace(/\\/g, '/')}/${projectName}`;
+    const parent = sandbox.dir.replace(/\\/g, '/');
+    const alias = await new ConsolePaneActions(page).evalRString(
+      `.rs.createAliasedPath(${rPathLiteral(parent)})`,
+    );
+    if (!alias) throw new Error('Could not resolve the Shiny project directory');
+    aliasedProject = `${alias}/${projectName}/${projectName}.Rproj`;
+    projectDir = `${parent}/${projectName}`;
     await createAndOpenProject(page, sandbox.dir, projectName);
     await executeInConsoleChecked(
       page,

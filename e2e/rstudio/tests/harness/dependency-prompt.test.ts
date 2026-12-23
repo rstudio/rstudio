@@ -57,6 +57,13 @@ test('a late install waits for fresh Viewer output even after the job succeeds',
   expect(await result.isVisible()).toBe(true);
 });
 
+test('install success alone cannot satisfy a preview request', async ({ page }) => {
+  await showInstallPrompt(page, 3);
+  const result = page.frameLocator('iframe').getByText('New preview');
+  await expect(installDepIfPrompted(page, result, 1000))
+    .rejects.toThrow(/Command did not resume after dependency installation/);
+});
+
 for (const [state, reason] of [[4, 'cancelled'], [5, 'failed']] as const) {
   test(`an install that ${reason} reports the job instead of waiting for the command`, async ({ page }) => {
     await showInstallPrompt(page, state);

@@ -65,14 +65,18 @@ export async function installDepIfPrompted(
   // Building from source can outlast the CI no-output watchdog.
   const progress = setInterval(() => console.log('Waiting for R package installation...'), 60000);
   try {
+    // Expanding package dependencies can query remote repositories before
+    // install_dependencies returns a job id. Both phases share one budget.
+    const timeoutMs = 500000;
+    const deadline = Date.now() + timeoutMs;
     const [{ result: id }] = await Promise.all([
-      waitForRpcResponse(page, 'install_dependencies', { timeout: 30000 }),
+      waitForRpcResponse(page, 'install_dependencies', { timeout: timeoutMs }),
       yes.click(),
     ]);
     if (typeof id !== 'string' || !id) throw new Error('Dependency install returned no job id');
     await expect.poll(() => states.get(id), {
       message: `Waiting for dependency installation job ${id}`,
-      timeout: 500000,
+      timeout: Math.max(1, deadline - Date.now()),
     }).toBeDefined();
     const state = states.get(id);
     if (state !== JOB_SUCCEEDED)
