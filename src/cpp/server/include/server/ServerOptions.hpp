@@ -18,6 +18,7 @@
 
 #include <string>
 #include <map>
+#include <vector>
 #include <iosfwd>
 
 #include <boost/regex.hpp>
@@ -96,6 +97,29 @@ public:
       return it != overlayOptions_.end() ? it->second : std::string();
    }
 
+   bool hasOverlayOption(const std::string& name) const
+   {
+      return overlayOptions_.count(name) > 0;
+   }
+
+   // The values of an overlay option that may be given more than once.
+   std::vector<std::string> getOverlayListOption(const std::string& name) const
+   {
+      auto it = overlayListOptions_.find(name);
+      return it != overlayListOptions_.end() ? it->second : std::vector<std::string>();
+   }
+
+   bool hasOverlayListOption(const std::string& name) const
+   {
+      return overlayListOptions_.count(name) > 0;
+   }
+
+   // The options rserver.conf accepts, as read() registered them.
+   const std::vector<std::string>& configFileOptionNames() const
+   {
+      return configFileOptionNames_;
+   }
+
 private:
    std::string monitorSharedSecret_;
    bool serverOffline_;
@@ -104,6 +128,8 @@ private:
    core::FilePath installPath_;
 
    std::map<std::string,std::string> overlayOptions_;
+   std::map<std::string,std::vector<std::string>> overlayListOptions_;
+   std::vector<std::string> configFileOptionNames_;
 
    void resolvePath(const core::FilePath& basePath,
                     std::string* pPath) const;

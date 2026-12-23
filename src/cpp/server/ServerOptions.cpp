@@ -249,6 +249,10 @@ ProgramStatus Options::read(int argc,
 
    optionsDesc.commandLine.add(automation).add(verify).add(server).add(www).add(rsession).add(database).add(auth).add(monitor).add(databricks).add(userProvisioning).add(snowflake);
    optionsDesc.configFile.add(server).add(www).add(rsession).add(database).add(auth).add(monitor).add(databricks).add(userProvisioning).add(snowflake);
+
+   configFileOptionNames_.clear();
+   for (const auto& pOption : optionsDesc.configFile.options())
+      configFileOptionNames_.push_back(pOption->long_name());
  
    // Detect --check-config (and its --test-config alias) and --setup-db once
    // here so the result is available to callers via checkConfigMode() /
