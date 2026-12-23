@@ -427,6 +427,12 @@ See `/src/gwt/tools/i18n-helpers/README.md`.
             <cmd refid="setWorkingDir"/>
          </menu>
          <separator/>
+         <menu label="Console Lan_guage">
+            <cmd refid="consoleActivateR"/>
+            <cmd refid="consoleActivatePython"/>
+            <cmd refid="consoleActivateJulia"/>
+         </menu>
+         <separator/>
          <cmd refid="loadWorkspace"/>
          <cmd refid="saveWorkspace"/>
          <separator/>
@@ -4528,16 +4534,22 @@ See `/src/gwt/tools/i18n-helpers/README.md`.
         checkable="true" />
         
    <cmd id="consoleActivateR"
+        radio="true"
         label="Console: Activate R"
-        menuLabel="R" />
+        menuLabel="_R"
+        windowMode="main" />
         
    <cmd id="consoleActivatePython"
+        radio="true"
         label="Console: Activate Python"
-        menuLabel="Python" />
+        menuLabel="_Python"
+        windowMode="main" />
 
    <cmd id="consoleActivateJulia"
+        radio="true"
         label="Console: Activate Julia"
-        menuLabel="Julia" />
+        menuLabel="_Julia"
+        windowMode="main" />
 
    <cmd id="copyRStudioVersion"
         label="Copy RStudio Version" />

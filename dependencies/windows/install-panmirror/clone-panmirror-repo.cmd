@@ -18,9 +18,9 @@ if errorlevel 1 (
 
 
 :: panmirror is taken from a branch of the quarto repo named for the RStudio release
-:: cycle. Open a cycle by branching quarto's 'main' as release/rstudio-<flower>; to
+:: cycle. Open a cycle by branching quarto's 'main' as release/rstudio-<YYYY.MM>; to
 :: take panmirror changes mid-cycle, create a NEW branch with a numeric suffix
-:: (release/rstudio-<flower>-01, -02, ...) and point PANMIRROR_BRANCH at it.
+:: (release/rstudio-<YYYY.MM>-01, -02, ...) and point PANMIRROR_BRANCH at it.
 ::
 :: IMPORTANT: treat a branch named here as immutable -- never push to it. Editing
 :: this script is what invalidates the Docker layer that bakes panmirror into the
@@ -28,7 +28,7 @@ if errorlevel 1 (
 :: before the push keep the old panmirror while freshly built ones get the new code,
 :: and the divergence is silent.
 set PANMIRROR_REPO_URL=https://github.com/quarto-dev/quarto.git
-set PANMIRROR_BRANCH=release/rstudio-parrot-balsam
+set PANMIRROR_BRANCH=release/rstudio-2027.01
 
 echo -- panmirror branch: %PANMIRROR_BRANCH%
 

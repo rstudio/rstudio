@@ -256,6 +256,10 @@ ProgramStatus Options::read(int argc,
    checkConfigMode_ = program_options::detectCheckConfigMode(argc, argv);
    setupDbMode_ = program_options::detectSetupDbMode(argc, argv);
 
+   configFileOptionNames_.clear();
+   for (const auto& pOption : optionsDesc.configFile.options())
+      configFileOptionNames_.push_back(pOption->long_name());
+
    // read options; pass deferCheckConfig=true so that a clean --check-config
    // result returns run() rather than exitSuccess(), allowing ServerMain to
    // run extended file-path and R-installation checks before exiting.

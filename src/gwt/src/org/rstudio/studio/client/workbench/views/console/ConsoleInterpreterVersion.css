@@ -1,65 +1,38 @@
 @charset "UTF-8";
 
-@external windows;
-
 @external rstudio-themes-default;
 @external rstudio-themes-dark;
-@external rstudio-console-header-layout;
 
 @url R_LOGO rLogo;
 @url R_LOGO_DARK rLogoDark;
 @url PYTHON_LOGO pythonLogo;
 @url JULIA_LOGO juliaLogo;
 
-.container {
-   display: inline-block;
-   cursor: pointer;
+/* The margin sets the caret apart from the dot after it; toolbars otherwise
+   give their buttons none */
+.button {
+   color: black;
+   margin-right: 4px !important;
 }
 
-.rstudio-console-header-layout .container {
-	margin-top: -2px;
+.rstudio-themes-dark .button {
+   color: white;
 }
 
-.menuClicked {
-	position: relative;
-	top: 1px;
+/* Matches the size and baseline of the working directory beside it; toolbar
+   button labels are otherwise 11px */
+.button td > div {
+   font-size: 9pt !important;
+   margin-top: 5px;
 }
 
 .icon {
-   display: inline-block;
-   position: relative;
-   top: 3px;
-   margin-right: 4px;
-   margin-top: -3px;
-   vertical-align: top;
+   display: block;
+   margin: 1px 2px 0 0;
    /* the logo fills the content box, as it did as an <img> */
    background-origin: content-box;
    background-repeat: no-repeat;
    background-size: 100% 100%;
-}
-
-.iconTabbed {
-   margin-right: 10px;
-}
-
-.iconUntabbed {
-   margin-top: -3px;
-   margin-left: -8px;
-   margin-right: 10px;
-}
-
-.iconDownArrow {
-	position: relative;
-	left: -6px;
-	top: 2px;
-}
-
-.windows .iconTabbed {
-	margin-top: -4px;
-}
-
-.windows .iconUntabbed {
-	margin-top: -2px;
 }
 
 .iconR {
@@ -95,31 +68,4 @@
    height: 16px;
    padding: 2px;
    background-image: JULIA_LOGO;
-}
-
-
-.labelTabbed {
-   display: inline-block;
-   margin-top: 4px;
-   margin-right: 6px;
-   font-size: 9pt;
-}
-
-.windows .labelTabbed {
-	margin-top: 3px;
-}
-
-.labelUntabbed {
-   display: inline-block;
-   margin-top: 3px;
-   margin-right: 6px;
-   font-size: 9pt;
-}
-
-.rstudio-themes-default .label {
-   color: black;
-}
-
-.rstudio-themes-dark .label {
-   color: white;
 }

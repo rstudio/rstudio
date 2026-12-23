@@ -125,7 +125,11 @@ export class ChatPaneActions {
   readonly chatPane: ChatPane;
   readonly consolePaneActions: ConsolePaneActions;
 
-  constructor(page: Page, consolePaneActions: ConsolePaneActions) {
+  constructor(
+    page: Page,
+    consolePaneActions: ConsolePaneActions,
+    private readonly sendEnabledTimeout = SEND_ENABLED_TIMEOUT_MS,
+  ) {
     this.page = page;
     this.chatPane = new ChatPane(page);
     this.consolePaneActions = consolePaneActions;
@@ -645,7 +649,7 @@ export class ChatPaneActions {
    */
   private async waitForSendEnabled(): Promise<void> {
     try {
-      await expect(this.chatPane.sendBtn).toBeEnabled({ timeout: SEND_ENABLED_TIMEOUT_MS });
+      await expect(this.chatPane.sendBtn).toBeEnabled({ timeout: this.sendEnabledTimeout });
     } catch (err) {
       // Should Send be gone, keep the timeout above rather than the lookup's own.
       const reason = await this.chatPane.sendDescription().catch(() => '');
@@ -654,7 +658,7 @@ export class ChatPaneActions {
       }
       await this.skipIfServiceGone();
       throw new Error(
-        `Send stayed disabled for ${SEND_ENABLED_TIMEOUT_MS}ms because Posit Assistant has no ` +
+        `Send stayed disabled for ${this.sendEnabledTimeout}ms because Posit Assistant has no ` +
         'model to send with ("Please pick a model"). Where positai.log is attached ' +
         '(Desktop and external-server runs), it shows whether the backend fetched models.'
       );

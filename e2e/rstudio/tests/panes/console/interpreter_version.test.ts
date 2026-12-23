@@ -130,6 +130,8 @@ test.describe('Console interpreter version', () => {
       await restartSessionWithSentinel(page);
       await expect.poll(() => requests).toBeGreaterThan(0);
       await expect(label).toHaveText(originalVersion!);
+      // The restart showed the R logo again, once so far; it must keep its id.
+      await expect(page.locator(R_LOGO)).toBeVisible();
       releaseRpc();
       await expect(label).toHaveText(refreshedVersion);
 

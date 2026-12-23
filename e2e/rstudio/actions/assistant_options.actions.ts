@@ -2,7 +2,6 @@ import type { Locator, Page } from 'playwright';
 import { expect } from '@playwright/test';
 import { AssistantOptions } from '../pages/assistant_options.page';
 import { ConsolePaneActions } from './console_pane.actions';
-import { sleep } from '../utils/constants';
 import { executeCommand } from '../utils/commands';
 import { waitForRpcResponse } from '../utils/rpc';
 
@@ -42,7 +41,7 @@ export class AssistantOptionsActions {
     const installOkBtn = this.page.locator('#rstudio_dlg_ok');
     await installOkBtn.click({ timeout: 30000 });
     console.log('Dismissed Installation Complete dialog');
-    await sleep(500);
+    await expect(installOkBtn).toBeHidden();
   }
 
   /**
@@ -66,7 +65,7 @@ export class AssistantOptionsActions {
       : null;
 
     await select.selectOption({ label });
-    await sleep(1000);
+    await expect(select.locator('option:checked')).toHaveText(label);
 
     if (check === null) {
       return;
@@ -116,30 +115,15 @@ export class AssistantOptionsActions {
     await expect(this.assistantOptions.assistantTab).toBeVisible({ timeout: 15000 });
     await this.assistantOptions.assistantTab.click();
     await expect(this.assistantOptions.assistantPanel).toBeVisible();
-    await sleep(1000);
 
     console.log(`Configuring code assistant: ${provider}`);
-    const options = await this.assistantOptions.codeAssistantSelect.locator('option').all();
-    let matchedLabel: string | undefined;
-    for (const option of options) {
-      const label = await option.textContent();
-      if (label?.startsWith(provider)) {
-        matchedLabel = label;
-        break;
-      }
-    }
-    if (!matchedLabel) {
-      throw new Error(`No code assistant option starting with "${provider}"`);
-    }
-    await this.selectProvider(this.assistantOptions.codeAssistantSelect, matchedLabel);
+    const select = this.assistantOptions.codeAssistantSelect;
+    // The provider label can include an installation or sign-in suffix.
+    const option = select.locator('option').filter({ hasText: new RegExp(`^${provider}`) }).first();
+    await this.selectProvider(select, await option.innerText());
 
     await this.assistantOptions.showCodeSuggestionsSelect.selectOption({ label: 'Automatically' });
-    await sleep(1000);
-
-    if (!(await this.assistantOptions.enableNesCheckbox.isChecked())) {
-      await this.assistantOptions.enableNesCheckbox.click();
-    }
-    await sleep(1000);
+    await this.assistantOptions.enableNesCheckbox.check();
 
     await this.confirmOptions();
   }
@@ -151,17 +135,11 @@ export class AssistantOptionsActions {
     await expect(this.assistantOptions.assistantTab).toBeVisible({ timeout: 15000 });
     await this.assistantOptions.assistantTab.click();
     await expect(this.assistantOptions.assistantPanel).toBeVisible();
-    await sleep(1000);
 
     console.log(`Setting chat provider: ${provider}`);
     await this.selectProvider(this.assistantOptions.chatProviderSelect, provider);
     await this.confirmOptions();
 
-    // Toggle sidebar twice to refresh a potentially stale chat pane
-    await executeCommand(this.page, 'toggleSidebar');
-    await sleep(1000);
-    await executeCommand(this.page, 'toggleSidebar');
-    await sleep(1000);
     await this.consolePaneActions.clearConsole();
   }
 
@@ -172,7 +150,6 @@ export class AssistantOptionsActions {
     await expect(this.assistantOptions.assistantTab).toBeVisible({ timeout: 15000 });
     await this.assistantOptions.assistantTab.click();
     await expect(this.assistantOptions.assistantPanel).toBeVisible();
-    await sleep(1000);
 
     const value = await this.assistantOptions.chatProviderSelect.inputValue();
 

@@ -20,7 +20,6 @@ import { executeInConsoleChecked } from '@pages/console_pane.page';
 import {
   CANCEL_BTN,
   CONFIRM_BTN,
-  YES_BTN,
   dismissBlockingModals,
   installDepIfPrompted,
 } from '@pages/modals.page';
@@ -159,12 +158,7 @@ test.describe('plumber2 publishing (#16529)', () => {
     await expect(sourceActions.sourcePane.publishBtn).toBeVisible({ timeout: 10000 });
     await sourceActions.sourcePane.publishBtn.click();
 
-    // An rsconnect older than the IDE asks for is offered an update first, sometimes slowly.
-    await page
-      .locator(`${YES_BTN}:visible, ${NOT_PUBLISHABLE_DIALOG}:visible`)
-      .first()
-      .waitFor({ timeout: 30000 });
-    await installDepIfPrompted(page);
+    await installDepIfPrompted(page, page.locator(NOT_PUBLISHABLE_DIALOG));
 
     const dialog = page.locator(NOT_PUBLISHABLE_DIALOG);
     await expect(dialog).toBeVisible({ timeout: 20000 });
@@ -296,7 +290,7 @@ test.describe('plumber2 publishing (#16529)', () => {
       await openFile(page, routes);
       await expect(sourceActions.sourcePane.publishBtn).toBeVisible({ timeout: 10000 });
       await sourceActions.sourcePane.publishBtn.click();
-      await installDepIfPrompted(page);
+      await installDepIfPrompted(page, page.locator(PUBLISH_DIALOG));
 
       // Deploying the route file's own folder would list ping.R alone, and
       // rsconnect could not tell that it is an API.
@@ -348,7 +342,7 @@ test.describe('plumber2 publishing (#16529)', () => {
       const dialog = page.locator(PUBLISH_DIALOG);
       const newContentTitle = dialog.getByText('Title:', { exact: true });
       await sourceActions.sourcePane.publishBtn.click();
-      await installDepIfPrompted(page);
+      await installDepIfPrompted(page, page.locator(PUBLISH_DIALOG));
       await expect(dialog).toBeVisible({ timeout: 20000 });
       await expect(dialog).toContainText('inner/ping.R', { timeout: 20000 });
       await expect(dialog).toContainText('outer-app');
@@ -370,7 +364,7 @@ test.describe('plumber2 publishing (#16529)', () => {
       );
 
       await sourceActions.sourcePane.publishBtn.click();
-      await installDepIfPrompted(page);
+      await installDepIfPrompted(page, page.locator(PUBLISH_DIALOG));
 
       // The dialog is for the inner folder, whose files are listed relative
       // to it, and it publishes new content: it was given no deployment to
@@ -439,7 +433,7 @@ test.describe('plumber2 publishing (#16529)', () => {
         await expect(publishBtn).toBeVisible();
 
         await publishBtn.click();
-        await installDepIfPrompted(page);
+        await installDepIfPrompted(page, page.locator(PUBLISH_DIALOG));
 
         // The dialog publishes new content: the API's deployment is not the
         // app's to update.

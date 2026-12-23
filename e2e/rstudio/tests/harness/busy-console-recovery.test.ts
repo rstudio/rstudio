@@ -13,10 +13,6 @@ import * as path from 'path';
  * waitForConsoleIdle timeout (in Server mode, poisoning the rest of the
  * shard). createSandbox must instead interrupt the leaked command and carry
  * on.
- *
- * Expect ~30s runtime: the recovery deliberately starts only after the
- * normal waitForConsoleIdle grace period, so an in-progress command from a
- * healthy suite is never interrupted.
  */
 test.describe('busy console recovery', () => {
   test('createSandbox interrupts a leaked busy console instead of failing', async ({ rstudioPage: page }) => {
@@ -25,9 +21,10 @@ test.describe('busy console recovery', () => {
     // escalation budget, so the sleep expiring on its own can't mask a
     // recovery that didn't actually work.
     await executeInConsole(page, 'Sys.sleep(120)', { wait: false });
-    await waitForConsoleBusy(page).catch(() => {});
+    await waitForConsoleBusy(page, 10000);
 
-    const dir = await createSandbox(page);
+    // The command is known to be leaked, so shorten only the grace period.
+    const dir = await createSandbox(page, 500);
     expect(path.basename(dir).startsWith(SANDBOX_DIR_PREFIX)).toBe(true);
 
     // The console must be usable again for whatever runs next.

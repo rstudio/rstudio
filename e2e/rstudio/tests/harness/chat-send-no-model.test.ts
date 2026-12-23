@@ -10,21 +10,17 @@ import { TIMEOUTS } from '@utils/constants';
 // Send keeps the plain timeout. skipIfServiceGone is stubbed out: what it
 // does needs the live service, and when it runs is sendChatMessage's call.
 
+// Only the negative cases have to exhaust the full wait.
+const DISABLED_TIMEOUT_MS = 2000;
 const NO_MODEL_REASON = '<span id="reason">Please pick a model</span>';
 
 // Enables Send once typing starts, but later than click()'s own wait for an
 // enabled element (TIMEOUTS.action) would last.
 const ENABLE_AFTER_TYPING = `oninput="setTimeout(() => document.querySelector('button').disabled = false, ${TIMEOUTS.action + 1000})"`;
 
-// Removes Send, as a composer re-render would, once typing has been quiet for
-// 3s: after the visibility check that follows typing, however slow the typing,
-// and well inside the wait for Send to enable.
-const REMOVE_AFTER_TYPING = `oninput="clearTimeout(window.removal); window.removal = setTimeout(() => document.querySelector('button').remove(), 3000)"`;
-
 const SEND_HANDLERS = {
   'disabled': '',
   'enabled-after-typing': ENABLE_AFTER_TYPING,
-  'removed-after-typing': REMOVE_AFTER_TYPING,
 };
 
 interface ComposerOptions {
@@ -46,9 +42,13 @@ function composer({ send, describedBy, extra = '' }: ComposerOptions): string {
     </div>`;
 }
 
-async function showComposer(page: Page, html: string): Promise<ChatPaneActions> {
+async function showComposer(
+  page: Page,
+  html: string,
+  sendEnabledTimeout?: number,
+): Promise<ChatPaneActions> {
   await page.setContent(`<iframe title="Posit Assistant" srcdoc="${html.replace(/"/g, '&quot;')}"></iframe>`);
-  const actions = new ChatPaneActions(page, new ConsolePaneActions(page));
+  const actions = new ChatPaneActions(page, new ConsolePaneActions(page), sendEnabledTimeout);
   await expect(actions.chatPane.chatInput).toBeVisible();
   return actions;
 }
@@ -68,7 +68,10 @@ test('waits for Send to enable after the prompt is typed', async ({ page }) => {
 test('a Send disabled for lack of a model is checked for an outage and named', async ({ page }) => {
   test.setTimeout(60000);
   const actions = await showComposer(
-    page, composer({ send: 'disabled', describedBy: 'reason', extra: NO_MODEL_REASON }));
+    page,
+    composer({ send: 'disabled', describedBy: 'reason', extra: NO_MODEL_REASON }),
+    DISABLED_TIMEOUT_MS,
+  );
   let serviceChecks = 0;
   actions.skipIfServiceGone = async () => { serviceChecks++; };
 
@@ -80,7 +83,7 @@ test('a Send disabled for another reason keeps the plain timeout', async ({ page
   test.setTimeout(60000);
   // The phrase elsewhere in the chat is not Send's description.
   const message = '<p>Please pick a model that fits the data.</p>';
-  const actions = await showComposer(page, composer({ send: 'disabled', extra: message }));
+  const actions = await showComposer(page, composer({ send: 'disabled', extra: message }), DISABLED_TIMEOUT_MS);
   let serviceChecks = 0;
   actions.skipIfServiceGone = async () => { serviceChecks++; };
 
@@ -90,7 +93,13 @@ test('a Send disabled for another reason keeps the plain timeout', async ({ page
 
 test('a Send that leaves the page keeps the plain timeout', async ({ page }) => {
   test.setTimeout(60000);
-  const actions = await showComposer(page, composer({ send: 'removed-after-typing' }));
+  const actions = await showComposer(page, composer({ send: 'disabled' }), DISABLED_TIMEOUT_MS);
+  // Re-render between the failed enabled check and reading its explanation.
+  const describe = actions.chatPane.sendDescription.bind(actions.chatPane);
+  actions.chatPane.sendDescription = async () => {
+    await actions.chatPane.sendBtn.evaluate(button => button.remove());
+    return describe();
+  };
   let serviceChecks = 0;
   actions.skipIfServiceGone = async () => { serviceChecks++; };
 

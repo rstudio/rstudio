@@ -1,4 +1,4 @@
-import type { Page, Response } from 'playwright';
+import type { Page, Request, Response } from 'playwright';
 import { asyncCompletions } from '@utils/rpc';
 
 /**
@@ -10,7 +10,7 @@ import { asyncCompletions } from '@utils/rpc';
 export const SLOW_ASSISTANT_ANSWER_MS = 5000;
 
 /**
- * How long nothing may be in flight before answeredSince() calls the agent
+ * How long nothing may be in flight before the watcher calls the agent
  * done. An answer can lead straight to another request: Copilot's empty
  * completion falls back to a next-edit request.
  */
@@ -52,107 +52,117 @@ export function slowAssistantReason(outcomes: AssistantRequestOutcome[]): string
   );
 }
 
+interface Answer {
+  finished: number;
+  cancelled?: boolean;
+}
+
+interface SuggestionRequest {
+  sent: number;
+  ack?: { handle: string; received: number };
+  answer?: Answer;
+}
+
 /**
- * Records how the session settles the assistant RPCs a page makes. They are
- * async RPCs: the POST answers at once with a handle, and the outcome arrives
- * later as an async_completion event on the get_events long-poll. Requests
- * the session relays to the agent settle with a `cancelled` flag, which is
- * true when the agent left the request pending for ~10s and the session gave
- * up on it (onBackgroundProcessing in SessionAssistant.cpp) -- the only sign,
- * short of the session log, that a slow service rather than a quiet model
- * kept a suggestion from showing (run 40398345386). Requests that settle
- * without the flag are not relayed to the agent and are ignored.
+ * Keep suggestion RPCs in send order. The acknowledgement (and its async
+ * handle) can arrive after another edit, even after that edit's answer.
+ * Listen for the test's lifetime, since agent initialization alone can
+ * outlast the normal RPC timeout.
  */
 export class AssistantRequestWatcher {
-  private readonly sentAt = new Map<string, number>();
-  private readonly settledAt = new Map<string, { cancelled: boolean; at: number }>();
-  private readonly completed = new Set<string>();
-  private readonly listener = (response: Response): void => {
-    void this.record(response, Date.now());
+  private readonly requests: SuggestionRequest[] = [];
+  private readonly completions = new Map<string, Answer>();
+  private triggerStart = 0;
+  private stopped = false;
+
+  private answer(body: unknown): Answer {
+    const cancelled = (body as { result?: { cancelled?: unknown } } | null)?.result?.cancelled;
+    return { finished: this.now(), cancelled: typeof cancelled === 'boolean' ? cancelled : undefined };
+  }
+
+  private readonly onRequest = async (request: Request): Promise<void> => {
+    if (request.method() !== 'POST' ||
+        !/\/rpc\/(assistant_generate_completions|assistant_next_edit_suggestions)(?:\?|$)/.test(request.url()))
+      return;
+
+    const entry: SuggestionRequest = { sent: this.now() };
+    this.requests.push(entry);
+    const body = await request.response().then(response => response?.json()).catch(() => null);
+    if (this.stopped) return;
+    if (typeof body?.asyncHandle === 'string')
+      entry.ack = { handle: body.asyncHandle, received: this.now() };
+    else
+      entry.answer = this.answer(body);
   };
 
-  constructor(private readonly page: Page) {
-    page.on('response', this.listener);
+  // A long-poll body can be read before the acknowledgement it completes.
+  private readonly onResponse = async (response: Response): Promise<void> => {
+    const completions = await asyncCompletions(response);
+    if (this.stopped) return;
+    for (const { handle, response: body } of completions)
+      this.completions.set(handle, this.answer(body));
+  };
+
+  constructor(private readonly page: Page, private readonly now = Date.now) {
+    page.on('request', this.onRequest);
+    page.on('response', this.onResponse);
   }
 
   stop(): void {
-    this.page.off('response', this.listener);
+    this.stopped = true;
+    this.page.off('request', this.onRequest);
+    this.page.off('response', this.onResponse);
   }
 
-  /** The watched requests settled so far. */
+  private result(request: SuggestionRequest): Answer | undefined {
+    // RemoteServerEventListener buffers early answers until it knows their
+    // handle. Only then can the editor act on the result or start a fallback.
+    if (!request.ack) return request.answer;
+    const answer = this.completions.get(request.ack.handle);
+    return answer && { ...answer, finished: Math.max(answer.finished, request.ack.received) };
+  }
+
   outcomes(): AssistantRequestOutcome[] {
-    const outcomes: AssistantRequestOutcome[] = [];
-    for (const [handle, settled] of this.settledAt) {
-      const sent = this.sentAt.get(handle);
-      if (sent !== undefined) {
-        outcomes.push({ cancelled: settled.cancelled, elapsedMs: settled.at - sent });
-      }
-    }
-    return outcomes;
+    return this.requests.flatMap(request => {
+      const answer = this.result(request);
+      return answer?.cancelled === undefined ? [] :
+        [{ cancelled: answer.cancelled, elapsedMs: answer.finished - request.sent }];
+    });
   }
 
-  /** How many requests the agent was asked have settled so far. */
-  settledCount(): number {
-    return this.settledAt.size;
+  get requestCount(): number {
+    return this.requests.length;
   }
 
-  /**
-   * Wait until the agent has answered a request made since `settledBefore`
-   * was read from settledCount(), and nothing more is in flight. For use in
-   * place of a pause that sits out the longest an answer might take.
-   *
-   * Returns false when `timeout` passes first -- no request went out, or one
-   * is still unanswered. That is not a failure here: what the caller goes on
-   * to look for decides the test.
-   */
-  async answeredSince(settledBefore: number, timeout: number): Promise<boolean> {
+  markTrigger(start = this.requestCount): void {
+    this.triggerStart = start;
+  }
+
+  // Even after the normal retry deadline, an automatic next-edit fallback
+  // may be about to follow an empty completion. Wait until all RPCs settle.
+  private isQuiet(): boolean {
+    const now = this.now();
+    return this.requests.every(request => {
+      const answer = this.result(request);
+      return answer !== undefined && now - answer.finished >= ANSWER_QUIET_MS;
+    });
+  }
+
+  /** Only a fresh answer can shorten the usual wait. */
+  hasQuietAnswer(allowCancelled = false): boolean {
+    if (this.requestCount <= this.triggerStart) return false;
+    const latest = this.result(this.requests[this.requestCount - 1]);
+    return latest?.cancelled !== undefined && (!latest.cancelled || allowCancelled) && this.isQuiet();
+  }
+
+  canRetry(deadline: number, allowEarly: boolean): boolean {
+    return this.now() >= deadline ? this.isQuiet() : allowEarly && this.hasQuietAnswer();
+  }
+
+  /** An edit need not trigger a request. Leave the verdict to the caller. */
+  async waitForAnswer(timeout: number): Promise<void> {
     const deadline = Date.now() + timeout;
-    let quietSince: number | null = null;
-
-    while (Date.now() < deadline) {
-      const quiet = this.settledAt.size > settledBefore && this.inFlight() === 0;
-      if (!quiet)
-        quietSince = null;
-      else if (quietSince === null)
-        quietSince = Date.now();
-      else if (Date.now() - quietSince >= ANSWER_QUIET_MS)
-        return true;
-
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-
-    return false;
-  }
-
-  private inFlight(): number {
-    let count = 0;
-    for (const handle of this.sentAt.keys()) {
-      if (!this.completed.has(handle))
-        count++;
-    }
-    return count;
-  }
-
-  // `at` is taken when the response arrives, before its body is read. For
-  // the RPC itself that stands in for the send time: the handle comes back
-  // within milliseconds.
-  private async record(response: Response, at: number): Promise<void> {
-    const path = new URL(response.url()).pathname;
-    if (path.includes('/rpc/assistant_')) {
-      const body = (await response.json().catch(() => null)) as { asyncHandle?: unknown } | null;
-      if (typeof body?.asyncHandle === 'string') {
-        this.sentAt.set(body.asyncHandle, at);
-      }
-      return;
-    }
-
-    for (const completion of await asyncCompletions(response)) {
-      this.completed.add(completion.handle);
-      const body = completion.response as { result?: { cancelled?: unknown } } | undefined;
-      const cancelled = body?.result?.cancelled;
-      if (typeof cancelled === 'boolean') {
-        this.settledAt.set(completion.handle, { cancelled, at });
-      }
-    }
+    while (Date.now() < deadline && !this.hasQuietAnswer(true))
+      await new Promise(resolve => setTimeout(resolve, 50));
   }
 }
