@@ -65,6 +65,10 @@ public class AddinsToolbarButton extends ToolbarMenuButton
 
       RStudioGinjector.INSTANCE.injectMembers(this);
 
+      // The empty icon is a spacer, not an icon to set in from the button's
+      // edge as themeStyles.css does for a toolbar button's left image.
+      leftImageWidget_.getElement().getStyle().setMarginLeft(0, Unit.PX);
+
       ElementIds.assignElementId(this, ElementIds.ADDINS_TOOLBAR_BUTTON);
       menu_ = (ScrollableToolbarPopupMenu) getMenu();
 
