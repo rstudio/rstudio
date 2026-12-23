@@ -27,11 +27,9 @@ import org.rstudio.studio.client.workbench.commands.Commands;
 import org.rstudio.studio.client.workbench.model.Session;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
 import org.rstudio.studio.client.workbench.views.console.ConsoleClearButton;
-import org.rstudio.studio.client.workbench.views.console.ConsoleInterpreterVersion;
 import org.rstudio.studio.client.workbench.views.console.ConsoleInterruptButton;
 import org.rstudio.studio.client.workbench.views.console.ConsoleInterruptProfilerButton;
 import org.rstudio.studio.client.workbench.views.console.ConsolePane;
-import org.rstudio.studio.client.workbench.views.console.events.ConsoleRestartRCompletedEvent;
 import org.rstudio.studio.client.workbench.views.console.events.WorkingDirChangedEvent;
 import org.rstudio.studio.client.workbench.views.output.find.FindOutputTab;
 import org.rstudio.studio.client.workbench.views.output.markers.MarkersOutputTab;
@@ -51,7 +49,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
    public void initialize(ConsoleInterruptButton consoleInterrupt,
                           ConsoleInterruptProfilerButton consoleInterruptProfiler,
                           ConsoleClearButton consoleClearButton,
-                          ConsoleInterpreterVersion consoleInterpreterVersion,
                           Commands commands,
                           UserPrefs uiPrefs,
                           Session session)
@@ -60,7 +57,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
       consoleInterruptProfiler_ = consoleInterruptProfiler;
       consoleClearButton_ = consoleClearButton;
       consoleFindButton_ = commands.consoleFind().createToolbarButton();
-      consoleInterpreterVersion_ = consoleInterpreterVersion;
       userPrefs_ = uiPrefs;
       session_ = session;
    }
@@ -274,12 +270,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
             path += "/";
          consolePane_.setWorkingDirectory(path);
          owner.setSubtitle(path);
-      });
-
-      // listen for R session restarts, and update ConsoleInterpreterVersion after event completes
-      events.addHandler(ConsoleRestartRCompletedEvent.TYPE, consoleRestartRCompletedEvent ->
-      {
-         consolePane_.updateConsoleInterpreterVersion();
       });
 
       // Determine initial visibility of terminal tab
@@ -529,8 +519,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
    private ConsoleInterruptProfilerButton consoleInterruptProfiler_;
    private ConsoleClearButton consoleClearButton_;
    private ToolbarButton consoleFindButton_;
-   @SuppressWarnings("unused")
-   private ConsoleInterpreterVersion consoleInterpreterVersion_;
    private final ToolbarButton goToWorkingDirButton_;
    private boolean findResultsTabVisible_;
    private boolean consoleOnly_;

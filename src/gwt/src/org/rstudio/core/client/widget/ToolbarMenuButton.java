@@ -17,6 +17,7 @@ package org.rstudio.core.client.widget;
 import com.google.gwt.aria.client.ExpandedValue;
 import com.google.gwt.aria.client.Roles;
 import com.google.gwt.core.client.Scheduler;
+import com.google.gwt.event.dom.client.ClickEvent;
 import com.google.gwt.event.dom.client.ClickHandler;
 import com.google.gwt.event.dom.client.KeyCodes;
 import com.google.gwt.resources.client.ImageResource;
@@ -27,6 +28,9 @@ import org.rstudio.core.client.command.ImageResourceProvider;
 import org.rstudio.core.client.command.SimpleImageResourceProvider;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
+
+import elemental2.dom.UIEvent;
+import jsinterop.base.Js;
 
 public class ToolbarMenuButton extends ToolbarButton
 {
@@ -121,8 +125,22 @@ public class ToolbarMenuButton extends ToolbarButton
       {
          event.preventDefault();
          event.stopPropagation();
+         pressed_ = true;
+         Scheduler.get().scheduleDeferred(() -> pressed_ = false);
          menuClick();
       });
+      // Assistive technology may press the button with a click alone. A mouse's
+      // click has a count in 'detail'; one simulated along with a mousedown
+      // may not, but follows it at once, before pressed_ is cleared.
+      addDomHandler(event ->
+      {
+         UIEvent click = Js.uncheckedCast(event.getNativeEvent());
+         if (click.detail == 0 && !pressed_)
+         {
+            menuClick();
+            click();
+         }
+      }, ClickEvent.getType());
       popupMenu.addCloseHandler(popupPanelCloseEvent ->
       {
          removeStyleName(styles_.toolbarButtonPushed());
@@ -133,6 +151,27 @@ public class ToolbarMenuButton extends ToolbarButton
          if (ToolbarPopupMenu.focusLostOnClose(popupPanelCloseEvent))
             setFocus(true);
       });
+      // Down Arrow opens the menu too (APG menu button). Like Enter, it also
+      // clicks the button, which is when some fill their menu. No key asks for
+      // the menu again while it loads its items: that would close it as soon
+      // as it opened.
+      addKeyDownHandler(event ->
+      {
+         if (event.isDownArrow() && !event.isAnyModifierKeyDown() && !menuShowing_)
+         {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!menuLoading_)
+            {
+               menuLoading_ = true;
+               menuClick();
+               click();
+            }
+         }
+      });
+      // A menu whose items fail to load never says so; let the keys try again
+      // once focus has been elsewhere.
+      addBlurHandler(event -> menuLoading_ = false);
       addKeyPressHandler(event ->
       {
          char charCode = event.getCharCode();
@@ -140,8 +179,18 @@ public class ToolbarMenuButton extends ToolbarButton
          {
             event.preventDefault();
             event.stopPropagation();
-            menuClick();
+            if (!menuLoading_)
+            {
+               menuLoading_ = true;
+               menuClick();
+            }
          }
+      });
+      // Releasing Space clicks a button, which would count as another press
+      addKeyUpHandler(event ->
+      {
+         if (event.getNativeKeyCode() == KeyCodes.KEY_SPACE)
+            event.preventDefault();
       });
    }
 
@@ -151,6 +200,7 @@ public class ToolbarMenuButton extends ToolbarButton
       // the most up-to-date version before proceeding.
       menu_.getDynamicPopupMenu(menu ->
       {
+         menuLoading_ = false;
          if (menuShowing_)
          {
             removeStyleName(styles_.toolbarButtonPushed());
@@ -207,6 +257,8 @@ public class ToolbarMenuButton extends ToolbarButton
    private ToolbarPopupMenu menu_;
    private boolean rightAlignMenu_;
    private boolean menuShowing_;
+   private boolean menuLoading_; // since a key press
+   private boolean pressed_; // by a mousedown, in this turn of the event loop
 
    // Drawn in the text colour, so that it follows the theme
    private static final String CHEVRON_DOWN =

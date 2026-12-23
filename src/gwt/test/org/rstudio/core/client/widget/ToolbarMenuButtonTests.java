@@ -61,6 +61,20 @@ public class ToolbarMenuButtonTests extends GWTTestCase
             1, 0, 0, 0, 0, false, false, false, false, NativeEvent.BUTTON_LEFT));
    }
 
+   // 'count' is the number of clicks a mouse reports, and 0 without a mouse
+   private static void click(ToolbarMenuButton button, int count)
+   {
+      button.getElement().dispatchEvent(Document.get().createClickEvent(
+            count, 0, 0, 0, 0, false, false, false, false));
+   }
+
+   private static ToolbarPopupMenu menuWithItem()
+   {
+      ToolbarPopupMenu menu = new ToolbarPopupMenu();
+      menu.addItem(new MenuItem("Item", false, (ScheduledCommand) () -> {}));
+      return menu;
+   }
+
    private static boolean isPushed(ToolbarMenuButton button)
    {
       return button.getElement().hasClassName(
@@ -79,6 +93,33 @@ public class ToolbarMenuButtonTests extends GWTTestCase
 
       menu.hide();
       assertFalse("pushed after close", isPushed(button));
+   }
+
+   public void testClickAloneOpensTheMenu()
+   {
+      ToolbarPopupMenu menu = menuWithItem();
+      ToolbarMenuButton button = attach(menu);
+      int[] clicks = { 0 };
+      button.addClickHandler(event -> clicks[0]++);
+
+      click(button, 0);
+      assertTrue("menu showing", menu.isShowing());
+      assertEquals("click handlers run", 1, clicks[0]);
+      menu.hide();
+   }
+
+   public void testClickAfterMouseDownLeavesTheMenuOpen()
+   {
+      for (int count : new int[] { 0, 1 })
+      {
+         ToolbarPopupMenu menu = menuWithItem();
+         ToolbarMenuButton button = attach(menu);
+
+         mouseDown(button);
+         click(button, count);
+         assertTrue("menu showing, count " + count, menu.isShowing());
+         menu.hide();
+      }
    }
 
    public void testButtonIsNotPushedWhenItsMenuNeverLoads()

@@ -16,17 +16,16 @@ package org.rstudio.studio.client.workbench.views.console;
 
 import org.rstudio.core.client.Debug;
 import org.rstudio.core.client.ElementIds;
+import org.rstudio.core.client.HandlerRegistrations;
 import org.rstudio.core.client.StringUtil;
-import org.rstudio.core.client.resources.ImageResource2x;
-import org.rstudio.core.client.theme.res.ThemeResources;
-import org.rstudio.core.client.theme.res.ThemeStyles;
-import org.rstudio.core.client.widget.DecorativeImage;
+import org.rstudio.core.client.command.AppCommand;
+import org.rstudio.core.client.widget.ToolbarButton;
+import org.rstudio.core.client.widget.ToolbarMenuButton;
 import org.rstudio.core.client.widget.ToolbarPopupMenu;
 import org.rstudio.studio.client.RStudioGinjector;
 import org.rstudio.studio.client.application.events.EventBus;
 import org.rstudio.studio.client.application.model.ApplicationServerOperations;
 import org.rstudio.studio.client.application.model.RVersionSpec;
-import org.rstudio.studio.client.common.dependencies.DependencyManager;
 import org.rstudio.studio.client.events.JuliaEvent;
 import org.rstudio.studio.client.events.ReticulateEvent;
 import org.rstudio.studio.client.server.ServerError;
@@ -35,54 +34,72 @@ import org.rstudio.studio.client.workbench.commands.Commands;
 import org.rstudio.studio.client.workbench.model.Session;
 import org.rstudio.studio.client.workbench.model.SessionInfo;
 import org.rstudio.studio.client.workbench.prefs.views.PythonInterpreter;
+import org.rstudio.studio.client.workbench.views.console.events.ConsolePromptEvent;
+import org.rstudio.studio.client.workbench.views.console.events.ConsoleRestartRCompletedEvent;
 import org.rstudio.studio.client.workbench.views.console.shell.ConsoleLanguageTracker;
 
 import com.google.gwt.core.client.GWT;
+import com.google.gwt.dom.client.Document;
 import com.google.gwt.dom.client.SpanElement;
-import com.google.gwt.event.dom.client.ClickEvent;
-import com.google.gwt.event.dom.client.ClickHandler;
-import com.google.gwt.event.logical.shared.CloseEvent;
-import com.google.gwt.event.logical.shared.CloseHandler;
 import com.google.gwt.resources.client.ClientBundle;
 import com.google.gwt.resources.client.CssResource;
 import com.google.gwt.resources.client.DataResource;
 import com.google.gwt.resources.client.DataResource.MimeType;
-import com.google.gwt.user.client.ui.Composite;
-import com.google.gwt.user.client.ui.FlowPanel;
-import com.google.gwt.user.client.ui.HorizontalPanel;
-import com.google.gwt.user.client.ui.Image;
-import com.google.gwt.user.client.ui.Label;
+import com.google.gwt.resources.client.ImageResource;
 import com.google.gwt.user.client.ui.MenuItem;
-import com.google.gwt.user.client.ui.PopupPanel;
-import com.google.gwt.event.shared.HandlerRegistration;
-import com.google.gwt.user.client.ui.Widget;
 import com.google.inject.Inject;
 
+// Names the console's language and its version, and opens a menu to switch
+// to another.
 public class ConsoleInterpreterVersion
-   extends Composite
+   extends ToolbarMenuButton
    implements ReticulateEvent.Handler,
-              JuliaEvent.Handler
+              JuliaEvent.Handler,
+              ConsoleRestartRCompletedEvent.Handler,
+              ConsolePromptEvent.Handler
 
 {
+   // Lists the languages available now (Julia's preference can change), and
+   // opens on the current one
+   private static class LanguageMenu extends ToolbarPopupMenu
+   {
+      @Override
+      public void getDynamicPopupMenu(DynamicPopupMenuCallback callback)
+      {
+         clearItems();
+         Commands commands = RStudioGinjector.INSTANCE.getCommands();
+         addLanguage(commands.consoleActivateR());
+         addLanguage(commands.consoleActivatePython());
+         addLanguage(commands.consoleActivateJulia());
+         callback.onPopupMenu(this);
+      }
+
+      private void addLanguage(AppCommand command)
+      {
+         if (command.isVisible())
+            addItem(command.createMenuItem(false));
+      }
+
+      @Override
+      public void focus()
+      {
+         for (MenuItem item : getMenuItems())
+         {
+            if (StringUtil.equals(item.getElement().getAttribute("aria-checked"), "true"))
+               selectItem(item);
+         }
+         super.focus();
+      }
+   }
+
    @Inject
    private void initialize(Session session,
-                           Commands commands,
                            EventBus events,
-                           ConsoleLanguageTracker tracker,
-                           DependencyManager depoman,
                            ApplicationServerOperations server)
    {
       session_ = session;
-      commands_ = commands;
       events_ = events;
-      tracker_ = tracker;
-      depoman_ = depoman;
       server_ = server;
-   }
-   
-   public ConsoleInterpreterVersion()
-   {
-      this(false);
    }
    
    // isTabbedView is used to control styling based on whether
@@ -90,207 +107,106 @@ public class ConsoleInterpreterVersion
    // versus the "untabbed" version (when no other tabs are available)
    public ConsoleInterpreterVersion(boolean isTabbedView)
    {
+      super(ToolbarButton.NoText,
+            ToolbarButton.NoTitle,
+            (ImageResource) null,
+            new LanguageMenu());
+
       RStudioGinjector.INSTANCE.injectMembers(this);
 
-      container_ = new HorizontalPanel();
-      label_ = new Label(constants_.unknownLabel());
+      idSuffix_ = isTabbedView ? "_tabbed" : "";
+      addStyleName(RES.styles().button());
+      setLabelId(ElementIds.CONSOLE_INTERPRETER_VERSION + idSuffix_);
+
+      // The logo is a CSS background image so the stylesheet can pick the
+      // variant for the current theme. As with an <img>, the SVG is its own
+      // document, so its internal ids can't collide with others in the page
+      // (the console title exists in two variants, so inlining would duplicate
+      // them). Being empty, the element is already hidden from screen readers.
+      logo_ = Document.get().createSpanElement();
+      leftImageCell_.removeAllChildren();
+      leftImageCell_.appendChild(logo_);
+
       session_.withSessionInfo(info ->
       {
          // Seed only once: session info is a startup snapshot, while later
          // RPC responses can describe a different R after a restart.
          rVersion_ = info.getRVersionsInfo().getRVersion();
-         setRVersionLabel();
+         showInitialLanguage(info);
       });
-      
-      rLogo_ = createLogo(RES.styles().iconR(), ElementIds.CONSOLE_INTERPRETER_R_LOGO, isTabbedView);
-      
-      pythonLogo_ = createLogo(
-            RES.styles().iconPython(),
-            ElementIds.CONSOLE_INTERPRETER_PYTHON_LOGO,
-            isTabbedView);
-
-      juliaLogo_ = createLogo(
-            RES.styles().iconJulia(),
-            ElementIds.CONSOLE_INTERPRETER_JULIA_LOGO,
-            isTabbedView);
-
-      logoContainer_ = new FlowPanel(SpanElement.TAG);
-      container_.addStyleName(RES.styles().container());
-      container_.addDomHandler(new ClickHandler()
-      {
-         @Override
-         public void onClick(ClickEvent event)
-         {
-            ToolbarPopupMenu menu = new ToolbarPopupMenu();
-            
-            menu.addItem(new MenuItem("R", () -> {
-               tracker_.adaptToLanguage(ConsoleLanguageTracker.LANGUAGE_R, () -> {
-                  commands_.activateConsole().execute();
-               });
-            }));
-            
-            menu.addItem(new MenuItem("Python", () -> {
-               tracker_.adaptToLanguage(ConsoleLanguageTracker.LANGUAGE_PYTHON, () -> {
-                  commands_.activateConsole().execute();
-               });
-            }));
-
-            if (ConsoleLanguageTracker.isJuliaEnabled())
-            {
-               menu.addItem(new MenuItem("Julia", () -> {
-                  tracker_.adaptToLanguage(ConsoleLanguageTracker.LANGUAGE_JULIA, () -> {
-                     commands_.activateConsole().execute();
-                  });
-               }));
-            }
-
-            logoContainer_.addStyleName(RES.styles().menuClicked());
-            menu.addCloseHandler(new CloseHandler<PopupPanel>()
-            {
-               @Override
-               public void onClose(CloseEvent<PopupPanel> event)
-               {
-                  logoContainer_.removeStyleName(RES.styles().menuClicked());
-               }
-            });
-            
-            menu.showRelativeTo(container_);
-         }
-      }, ClickEvent.getType());
-      
-      label_.addStyleName(RES.styles().label());
-      label_.addStyleName(ThemeStyles.INSTANCE.title());
-      label_.addStyleName(isTabbedView ? RES.styles().labelTabbed() : RES.styles().labelUntabbed());
-      ElementIds.assignElementId(label_,
-            ElementIds.CONSOLE_INTERPRETER_VERSION + (isTabbedView ? "_tabbed" : ""));
-
-      language_ = initialLanguage();
-      if (StringUtil.equals(language_, ConsoleLanguageTracker.LANGUAGE_PYTHON))
-      {
-         logoContainer_.add(pythonLogo_);
-      }
-      else if (StringUtil.equals(language_, ConsoleLanguageTracker.LANGUAGE_JULIA))
-      {
-         // the version arrives with the REPL's start, which has passed
-         logoContainer_.add(juliaLogo_);
-         label_.setText("Julia");
-      }
-      else
-      {
-         logoContainer_.add(rLogo_);
-      }
-      container_.add(logoContainer_);
-      
-      container_.add(label_);
-      initWidget(container_);
-      
-      setVisible(true);
    }
 
    @Override
    protected void onLoad()
    {
       super.onLoad();
-
-      if (reticulateHandler_ == null)
-      {
-         reticulateHandler_ = events_.addHandler(ReticulateEvent.TYPE, this);
-      }
-
-      if (juliaHandler_ == null)
-      {
-         juliaHandler_ = events_.addHandler(JuliaEvent.TYPE, this);
-      }
+      handlers_.add(events_.addHandler(ReticulateEvent.TYPE, this));
+      handlers_.add(events_.addHandler(JuliaEvent.TYPE, this));
+      handlers_.add(events_.addHandler(ConsoleRestartRCompletedEvent.TYPE, this));
+      handlers_.add(events_.addHandler(ConsolePromptEvent.TYPE, this));
    }
 
    @Override
    protected void onUnload()
    {
       super.onUnload();
-
-      if (reticulateHandler_ != null)
-      {
-         reticulateHandler_.removeHandler();
-         reticulateHandler_ = null;
-      }
-
-      if (juliaHandler_ != null)
-      {
-         juliaHandler_.removeHandler();
-         juliaHandler_ = null;
-      }
+      handlers_.removeHandler();
    }
 
-   private Widget createLogo(String languageClass,
-                             String elementId,
-                             boolean isTabbedView)
+   private void showInitialLanguage(SessionInfo info)
    {
-      HorizontalPanel panel = new HorizontalPanel();
-      
-      // The logo is a CSS background image so the stylesheet can pick the
-      // variant for the current theme. As with an <img>, the SVG is its own
-      // document, so its internal ids can't collide with others in the page
-      // (the console title exists in two variants, so inlining would duplicate
-      // them). Being empty, the element is already hidden from screen readers.
-      FlowPanel logo = new FlowPanel();
-      logo.addStyleName(RES.styles().icon());
-      logo.addStyleName(isTabbedView
-            ? RES.styles().iconTabbed()
-            : RES.styles().iconUntabbed());
-      logo.addStyleName(languageClass);
-      ElementIds.assignElementId(logo, elementId + (isTabbedView ? "_tabbed" : ""));
-      panel.add(logo);
-      
-      // this control is not operable via keyboard or screen reader, so for now we'll just hide it
-      // from screen readers altogether instead of having an unlabeled image
-      Image downArrow = new DecorativeImage(
-            new ImageResource2x(ThemeResources.INSTANCE.menuDownArrow2x()));
-      downArrow.getElement().addClassName("rstudio-themes-inverts");
-      downArrow.addStyleName(RES.styles().iconDownArrow());
-      downArrow.getElement().setAttribute("draggable", "false");
-      panel.add(downArrow);
-      
-      return panel;
+      if (info.getPythonReplActive())
+         showPython();
+      else if (StringUtil.equals(info.getConsoleLanguage(), ConsoleLanguageTracker.LANGUAGE_JULIA))
+         showJulia();
+      else
+         showR();
    }
-   
-   public void adaptToR()
+
+   private void showR()
    {
       language_ = ConsoleLanguageTracker.LANGUAGE_R;
-      logoContainer_.remove(0);
-      logoContainer_.insert(rLogo_, 0);
-      setRVersionLabel();
+      showLogo(RES.styles().iconR(), ElementIds.CONSOLE_INTERPRETER_R_LOGO);
+      showLabel(StringUtil.isNullOrEmpty(rVersion_)
+            ? constants_.unknownLabel()
+            : "R " + rVersion_);
+   }
+
+   private void showPython()
+   {
+      language_ = ConsoleLanguageTracker.LANGUAGE_PYTHON;
+      showLogo(RES.styles().iconPython(), ElementIds.CONSOLE_INTERPRETER_PYTHON_LOGO);
+      showLabel(pythonLabel_);
+   }
+
+   private void showJulia()
+   {
+      language_ = ConsoleLanguageTracker.LANGUAGE_JULIA;
+      showLogo(RES.styles().iconJulia(), ElementIds.CONSOLE_INTERPRETER_JULIA_LOGO);
+      showLabel(juliaLabel_);
+   }
+
+   private void showLogo(String languageClass, String elementId)
+   {
+      logo_.setClassName(RES.styles().icon() + " " + languageClass);
+
+      // Its own current id would count as taken, and get a numbered suffix
+      logo_.setId("");
+      ElementIds.assignElementId(logo_, elementId + idSuffix_);
+   }
+
+   private void showLabel(String label)
+   {
+      setText(label);
+      setAccessibleName(constants_.consoleLanguageButtonName(label));
+   }
+
+   private void adaptToR()
+   {
+      showR();
       refreshRVersion();
    }
 
-   private void adaptToPython(PythonInterpreter info)
-   {
-      language_ = ConsoleLanguageTracker.LANGUAGE_PYTHON;
-      logoContainer_.remove(0);
-      logoContainer_.insert(pythonLogo_, 0);
-      label_.setText(pythonVersionLabel(info));
-   }
-
-   private void adaptToJulia(JuliaEvent.ReplInfo info)
-   {
-      language_ = ConsoleLanguageTracker.LANGUAGE_JULIA;
-      logoContainer_.remove(0);
-      logoContainer_.insert(juliaLogo_, 0);
-      label_.setText("Julia " + StringUtil.notNull(info.getVersion()));
-   }
-
-   private String initialLanguage()
-   {
-      SessionInfo info = session_.getSessionInfo();
-      if (info == null)
-         return ConsoleLanguageTracker.LANGUAGE_R;
-      else if (info.getPythonReplActive())
-         return ConsoleLanguageTracker.LANGUAGE_PYTHON;
-      else if (StringUtil.equals(info.getConsoleLanguage(), ConsoleLanguageTracker.LANGUAGE_JULIA))
-         return ConsoleLanguageTracker.LANGUAGE_JULIA;
-      else
-         return ConsoleLanguageTracker.LANGUAGE_R;
-   }
-   
    @Override
    public void onReticulate(ReticulateEvent event)
    {
@@ -299,7 +215,8 @@ public class ConsoleInterpreterVersion
       if (StringUtil.equals(type, ReticulateEvent.TYPE_REPL_INITIALIZED))
       {
          PythonInterpreter info = event.getPayload().cast();
-         adaptToPython(info);
+         pythonLabel_ = "Python " + info.getVersion();
+         showPython();
       }
       else if (StringUtil.equals(type, ReticulateEvent.TYPE_REPL_TEARDOWN))
       {
@@ -315,7 +232,8 @@ public class ConsoleInterpreterVersion
       if (StringUtil.equals(type, JuliaEvent.TYPE_REPL_INITIALIZED))
       {
          JuliaEvent.ReplInfo info = event.getPayload().cast();
-         adaptToJulia(info);
+         juliaLabel_ = "Julia " + StringUtil.notNull(info.getVersion());
+         showJulia();
       }
       else if (StringUtil.equals(type, JuliaEvent.TYPE_REPL_TEARDOWN))
       {
@@ -323,11 +241,29 @@ public class ConsoleInterpreterVersion
       }
    }
 
-   private void setRVersionLabel()
+   // A restarted session is back in R, without a teardown event from the
+   // REPL it was in.
+   @Override
+   public void onRestartRCompleted(ConsoleRestartRCompletedEvent event)
    {
-      label_.setText(StringUtil.isNullOrEmpty(rVersion_)
-            ? constants_.unknownLabel()
-            : rVersionLabel(rVersion_));
+      adaptToR();
+   }
+
+   // Prompts correct the header where no REPL event did, as when a session
+   // suspended in Python resumes in R, or R's debugger returns to Python.
+   @Override
+   public void onConsolePrompt(ConsolePromptEvent event)
+   {
+      String language = event.getPrompt().getLanguage();
+      if (StringUtil.equals(language, language_))
+         return;
+
+      if (StringUtil.equals(language, ConsoleLanguageTracker.LANGUAGE_PYTHON))
+         showPython();
+      else if (StringUtil.equals(language, ConsoleLanguageTracker.LANGUAGE_JULIA))
+         showJulia();
+      else
+         adaptToR();
    }
 
    private void refreshRVersion()
@@ -343,7 +279,7 @@ public class ConsoleInterpreterVersion
             // flight (e.g. a batch of chunks moving Python -> R -> Python);
             // the label then already names its language and must stay that way
             if (StringUtil.equals(language_, ConsoleLanguageTracker.LANGUAGE_R))
-               setRVersionLabel();
+               showR();
          }
 
          @Override
@@ -353,69 +289,37 @@ public class ConsoleInterpreterVersion
 
             // Preserve the last known version, including successful refreshes.
             if (StringUtil.isNullOrEmpty(rVersion_))
-               label_.setText("Error fetching R version");
+               showLabel("Error fetching R version");
          }
       });
    }
 
-   private String rVersionLabel(String version)
-   {
-      return "R " + version;
-   }
-   
-   private String pythonVersionLabel(PythonInterpreter info)
-   {
-      return "Python " + info.getVersion();
-   }
-   
-   public int getWidth()
-   {
-      return 64;
-   }
-   
-   public int getHeight()
-   {
-      return 18;
-   }
-   
-   private final HorizontalPanel container_;
-   private final FlowPanel logoContainer_;
-   private final Widget rLogo_;
-   private final Widget pythonLogo_;
-   private final Widget juliaLogo_;
+   private final String idSuffix_;
+   private final SpanElement logo_;
+   private final HandlerRegistrations handlers_ = new HandlerRegistrations();
    private String language_;
-   private final Label label_;
    private String rVersion_;
-   private HandlerRegistration reticulateHandler_;
-   private HandlerRegistration juliaHandler_;
+
+   // The version arrives with the start of the REPL, which has passed if the
+   // page loads while the REPL is running.
+   private String pythonLabel_ = "Python";
+   private String juliaLabel_ = "Julia";
 
    // Injected ----
    private Session session_;
-   private Commands commands_;
    private EventBus events_;
-   private ConsoleLanguageTracker tracker_;
-   private DependencyManager depoman_;
    private ApplicationServerOperations server_;
    
    // Resources ----
    
    public interface Styles extends CssResource
    {
-      String container();
-      String menuClicked();
-      
+      String button();
+
       String icon();
-      String iconTabbed();
-      String iconUntabbed();
-      String iconDownArrow();
-      
       String iconR();
       String iconPython();
       String iconJulia();
-      
-      String label();
-      String labelTabbed();
-      String labelUntabbed();
    }
 
    public interface Resources extends ClientBundle

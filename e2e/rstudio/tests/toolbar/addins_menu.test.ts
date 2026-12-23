@@ -10,6 +10,7 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 import type { Locator, Page } from '@playwright/test';
 
 import { ruleSetTags, violationSummary } from '@utils/a11y';
+import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
 
 const ADDINS_BUTTON = '#rstudio_addins_toolbar_button';
@@ -225,6 +226,27 @@ test.describe('Addins toolbar menu (#19552)', () => {
           (window as unknown as { __pwFocus: typeof HTMLElement.prototype.focus }).__pwFocus;
       });
     }
+  });
+
+  // The button fills its menu when clicked, which Down Arrow has to do too. The
+  // reload leaves the menu as it is before any click.
+  test('Down Arrow opens the menu with its add-ins', async ({ rstudioPage: page }) => {
+    await page.reload();
+    await page.waitForFunction(() => window.rstudio?.ready === true, null, {
+      timeout: TIMEOUTS.sessionRestart,
+      polling: 50,
+    });
+    const popup = page.locator('.popupContent:visible').filter({
+      has: page.getByLabel(SEARCH_LABEL, { exact: true }),
+    });
+    // The add-in registry is filled in the background after startup.
+    await expect(async () => {
+      if (await popup.count() > 0)
+        await page.keyboard.press('Escape');
+      await page.locator(ADDINS_BUTTON).focus();
+      await page.keyboard.press('ArrowDown');
+      await expect(popup.getByRole('menuitem').first()).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 60_000 });
   });
 
   test('closing the menu returns focus to the Addins button', async ({

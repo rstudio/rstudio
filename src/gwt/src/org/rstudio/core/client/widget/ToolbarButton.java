@@ -395,7 +395,7 @@ public class ToolbarButton extends FocusWidget
    protected static final ThemeStyles styles_ = ThemeResources.INSTANCE.themeStyles();
 
    @UiField
-   TableCellElement leftImageCell_;
+   protected TableCellElement leftImageCell_;
    @UiField
    TableCellElement rightImageCell_;
    @UiField

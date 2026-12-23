@@ -4211,19 +4211,19 @@ public interface CmdConstants extends Constants {
     // consoleActivateR
     @DefaultStringValue("Console: Activate R") // $NON-NLS-1$
     String consoleActivateRLabel();
-    @DefaultStringValue("R") // $NON-NLS-1$
+    @DefaultStringValue("_R") // $NON-NLS-1$
     String consoleActivateRMenuLabel();
     
     // consoleActivatePython
     @DefaultStringValue("Console: Activate Python") // $NON-NLS-1$
     String consoleActivatePythonLabel();
-    @DefaultStringValue("Python") // $NON-NLS-1$
+    @DefaultStringValue("_Python") // $NON-NLS-1$
     String consoleActivatePythonMenuLabel();
     
     // consoleActivateJulia
     @DefaultStringValue("Console: Activate Julia") // $NON-NLS-1$
     String consoleActivateJuliaLabel();
-    @DefaultStringValue("Julia") // $NON-NLS-1$
+    @DefaultStringValue("_Julia") // $NON-NLS-1$
     String consoleActivateJuliaMenuLabel();
     
     // copyRStudioVersion
