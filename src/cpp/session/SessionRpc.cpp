@@ -467,6 +467,15 @@ void raiseJsonRpcResponseError(json::JsonRpcResponse& response)
       r::exec::error(message);
 }
 
+const std::string& sessionProcessId()
+{
+   // leaked: read by the offline service and http listener threads, which
+   // can outlive the main thread's static destructors
+   static const std::string& s_id =
+         core::make_leaked<std::string>(core::system::generateUuid(false));
+   return s_id;
+}
+
 void sendJsonAsyncPendingResponse(const core::json::JsonRpcRequest &request,
                                   boost::shared_ptr<HttpConnection> ptrConnection,
                                   std::string &asyncHandle)
@@ -475,6 +484,9 @@ void sendJsonAsyncPendingResponse(const core::json::JsonRpcRequest &request,
    json::JsonRpcResponse response;
    response.setAsyncHandle(asyncHandle);
    response.setField(kEventsPending, "false");
+
+   // the result comes later, as an event of this process
+   response.setField(kSessionProcess, sessionProcessId());
    ptrConnection->sendJsonRpcResponse(response);
 }
 

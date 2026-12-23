@@ -54,9 +54,9 @@ async function recordVersions(page: Page): Promise<void> {
 }
 
 export const test = base.extend<{ a11yPage: Page }>({
-  a11yPage: [async ({}, use, testInfo) => {
+  a11yPage: [async ({ headless }, use, testInfo) => {
     writeStateMarker(testInfo);
-    const session = await openServerSession();
+    const session = await openServerSession(headless);
     try {
       await waitForInitialState(session.page);
       await use(session.page);

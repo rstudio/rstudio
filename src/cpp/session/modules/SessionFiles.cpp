@@ -2133,6 +2133,18 @@ bool handleFileUploadRequestForTesting(const http::Request& request,
    return handleFileUploadRequestAsync(request, formData, complete, cont);
 }
 
+void handleFilesRequestForTesting(const http::Request& request,
+                                  http::Response* pResponse)
+{
+   handleFilesRequest(request, pResponse);
+}
+
+void handleFileExportRequestForTesting(const http::Request& request,
+                                       http::Response* pResponse)
+{
+   handleFileExportRequest(request, pResponse);
+}
+
 // The upload form posts to a hidden iframe, and FileUploadDialog reads the
 // iframe's document back as HTML. A JSON response is rendered (wrapped in a
 // <pre>) rather than handed over as-is, so every /upload response, result or

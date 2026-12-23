@@ -10,6 +10,7 @@ import { CONSOLE_INPUT, executeInConsole } from '../pages/console_pane.page';
 import { sleep } from '../utils/constants';
 import { setPref, documentCloseAllNoSave } from '../utils/commands';
 import { withDeadline } from '../utils/deadline';
+import { isDebugMode } from '../utils/debug';
 import { rLibsUserTemplate, workerRLibsUser } from './r-libs-setup';
 import { trackForReaping } from './process-reaper';
 import { keepRequestInterceptionOn } from './request-interception';
@@ -476,8 +477,11 @@ async function submitLoginFormIfShown(page: Page): Promise<void> {
  * data dirs / config dirs are isolated the same way the Desktop fixture
  * isolates them. Set PW_RSTUDIO_SERVER_URL to point at an external server
  * (e.g. CI) to skip the spawn.
+ *
+ * Callers pass Playwright's own `headless` option, which is true unless the
+ * run asks for a visible browser (--headed, --debug).
  */
-export async function openServerSession(): Promise<ServerSession> {
+export async function openServerSession(headless: boolean): Promise<ServerSession> {
   const externalUrl = externalServerUrl();
 
   let rserverProcess: ChildProcess | undefined;
@@ -523,11 +527,26 @@ export async function openServerSession(): Promise<ServerSession> {
   // editor's bottom edge, so opening one pushed the body out of the editor
   // entirely and Playwright found the find bar over the footnote text
   // (quarto_chunks.test.ts, #16540). The desktop fixture pins 1024x645 only
-  // because the macOS runner clamps windows to that; Xvfb on the server
-  // runners is 1920x1080, so there is no reason to be that tight here.
+  // because the macOS runner clamps windows to that; headless runs
+  // and the CI runners have a 1920x1080 screen, so there is no reason to be
+  // that tight here.
+  const args = ['--window-size=1280,900', '--window-position=100,100'];
+
+  // PW_DEBUG pauses until someone types in the Console, so it needs a window.
+  const hideWindow = headless && !isDebugMode();
+
+  // A headless screen is 800x600 by default, and Chromium shrinks popped-out
+  // windows to fit it.
+  if (hideWindow)
+    args.push('--screen-info={1920x1080}');
+
+  // The channel keeps headless runs on the same browser as headed ones. Without
+  // it Playwright launches its separate headless shell, which has no toolbar
+  // and so gives the page a different size.
   const browser = await chromium.launch({
-    headless: false,
-    args: ['--window-size=1280,900', '--window-position=100,100'],
+    channel: 'chromium',
+    headless: hideWindow,
+    args,
   });
   const context = await browser.newContext({ viewport: null });
   const page = await context.newPage();
@@ -543,8 +562,8 @@ export async function openServerSession(): Promise<ServerSession> {
  * a stale save dialog dismissed, the Files pane showing, save_workspace and
  * reduced_motion set, a clear console, and request interception kept on.
  */
-export async function launchServer(): Promise<ServerSession> {
-  const session = await openServerSession();
+export async function launchServer(headless: boolean): Promise<ServerSession> {
+  const session = await openServerSession(headless);
   const { page } = session;
 
   // Dismiss any "save changes" modal from a previous interrupted run.

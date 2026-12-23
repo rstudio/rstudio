@@ -452,14 +452,14 @@ export const test = base.extend<
 >({
   mode: ['desktop', { option: true, scope: 'worker' }],
   aiAuth: [{}, { option: true, scope: 'worker' }],
-  rstudioSession: [async ({ mode, aiAuth }, use) => {
+  rstudioSession: [async ({ mode, aiAuth, headless }, use) => {
     // Publish the per-worker auth state before launching; launchRStudio /
     // launchServer resolve their HOME through userHomeForAuthState, which
     // reads it back.
     setAuthStateEnv(aiAuth);
     const consoleBuffer: ConsoleLine[] = [];
     if (mode === 'server') {
-      const session = await launchServer();
+      const session = await launchServer(headless);
       // Server mode doesn't expose a per-session log dir (the spawned rserver
       // shares a data home across workers); see the issue's desktop-only note.
       attachConsoleCapture(session.page, consoleBuffer);
