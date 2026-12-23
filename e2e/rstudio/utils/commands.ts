@@ -64,7 +64,7 @@ type VersionInfo = {
   r: string;
 };
 
-type ActiveDocument = {
+export type ActiveDocument = {
   id: string;
   /** Absolute file path, or null for an untitled document. */
   path: string | null;
@@ -583,6 +583,31 @@ export async function waitForActiveDocument(
     expectedPath,
     { timeout, polling: 100 },
   );
+}
+
+/**
+ * Run newSourceDoc and return the document it creates, once that document is
+ * active with a live editor. The command only dispatches: the document is
+ * created over an RPC, and until it lands `documents.active()` and the
+ * visible editor still belong to the outgoing document. That one is often
+ * untitled too, so only its id tells the two apart.
+ */
+export async function newSourceDocument(page: Page, timeout = 20000): Promise<ActiveDocument> {
+  const previousId = await page.evaluate(() => window.rstudio?.documents.active()?.id ?? null);
+
+  await executeCommand(page, 'newSourceDoc');
+
+  const handle = await page.waitForFunction(
+    (prevId) => {
+      const doc = window.rstudio?.documents.active() ?? null;
+      if (doc === null || doc.id === prevId || window.rstudio?.documents.activeEditor() == null)
+        return null;
+      return doc;
+    },
+    previousId,
+    { timeout, polling: 50 },
+  );
+  return (await handle.jsonValue()) as ActiveDocument;
 }
 
 /**
