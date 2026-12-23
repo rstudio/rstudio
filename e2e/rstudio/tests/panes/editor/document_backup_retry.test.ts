@@ -128,9 +128,11 @@ test.describe('Backup of a document after a failed save', { tag: ['@serial'] }, 
     const secondBackup = waitForBackup(page, 'second');
     await secondSave.continue();
     await secondBackup;
+
+    // by the time the next one is sent, the editor has handled the response
+    const thirdSave = await third.sent;
     expect(await asksBeforeClosing(page), 'the backup came before the last edit').toBe(true);
 
-    const thirdSave = await third.sent;
     const thirdBackup = waitForBackup(page, 'third');
     await thirdSave.continue();
     await thirdBackup;
