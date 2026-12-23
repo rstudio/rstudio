@@ -36,8 +36,7 @@ test.describe('Chat WebSocket URL', { tag: ['@ai', '@chat'] }, () => {
 
     // Prove the WebSocket actually works -- send a message and get a response.
     // If the URL is wrong, the WebSocket won't connect and this will fail.
-    const initialCount = await chatPane.getMessageCount();
-    await chatActions.sendChatMessage('Say hello in one word');
+    const initialCount = await chatActions.sendChatMessage('Say hello in one word');
     const newCount = await chatActions.waitForResponse(initialCount);
     expect(newCount).toBeGreaterThan(initialCount);
   });
