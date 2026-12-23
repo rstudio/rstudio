@@ -59,7 +59,7 @@ for (const suite of report.suites ?? [])
   walk(suite);
 
 if (files.size === 0) {
-  console.error(`${reportFile} holds no test results; leaving ${path.basename(TIMINGS_FILE)} alone.`);
+  console.error(`The report holds no test results; leaving ${path.basename(TIMINGS_FILE)} alone.`);
   process.exit(1);
 }
 

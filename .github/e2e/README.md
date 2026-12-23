@@ -46,7 +46,9 @@ The engines do not pass `--shard`. Each shard job sets `PW_SHARD` and
    balanced as well as the whole suite is.
 2. Each selected file is weighed by how long it took in an earlier run
    (`e2e/rstudio/shard-timings.json`, per platform), plus a fixed cost per
-   file for its `beforeAll` and `afterAll` hooks.
+   file for its `beforeAll` and `afterAll` hooks. With the current CI trace
+   settings those hooks average about two seconds per file. Recheck
+   `PER_FILE_OVERHEAD_SECONDS` when changing trace settings.
 3. The files are dealt to the shards heaviest first, each to the lightest
    shard so far. Every shard computes the same plan from the same
    checkout and keeps its own slice; the rest reach `playwright.config.ts`
