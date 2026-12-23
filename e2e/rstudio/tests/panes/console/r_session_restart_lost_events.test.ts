@@ -170,7 +170,10 @@ test.describe.serial('R session restart without the old session\'s last events',
       await executeInConsole(page, busy, { wait: false });
       await polls.blocked;
 
+      const requested = page.waitForRequest(SUSPEND_FOR_RESTART, { timeout: TIMEOUTS.consoleReady });
       await executeCommand(page, 'restartR');
+      await requested;
+
       await expectHoldsFor(ASYNC_RPC_WAIT_MS * 5, async () => {
         expect(answered, 'the request to restart waits for R, which is still busy').toBe(false);
       });
