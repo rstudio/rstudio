@@ -1,22 +1,23 @@
 ---
 name: rstudio-update-panmirror-branch
-description: Use when starting work on a new RStudio release cycle (after the previous release has branched) and panmirror, the visual editor, must be pinned to a new release/rstudio-<release> branch of the quarto-dev/quarto repository, or when PANMIRROR_BRANCH in the install-panmirror scripts needs to point at a new cycle's branch.
+description: Use when starting work on a new RStudio release cycle (after the previous release has branched) and panmirror, the visual editor, must be pinned to a new release/rstudio-<version> branch of the quarto-dev/quarto repository, or when PANMIRROR_BRANCH in the install-panmirror scripts needs to point at a new cycle's branch.
 ---
 
 # Update the panmirror branch
 
 RStudio builds panmirror (the visual editor) from a branch of
 https://github.com/quarto-dev/quarto named for the release cycle. When a cycle starts, branch
-quarto's `main` as `release/rstudio-<release>` and point `PANMIRROR_BRANCH` at it in both
+quarto's `main` as `release/rstudio-<version>` and point `PANMIRROR_BRANCH` at it in both
 install scripts.
 
-`<release>` is the lowercase, hyphenated release name from `version/RELEASE`: `Parrot Balsam`
-becomes `parrot-balsam`, so the branch is `release/rstudio-parrot-balsam`.
+`<version>` is the calendar version from `version/CALENDAR_VERSION`: for `2027.01` the branch is
+`release/rstudio-2027.01`. Cycles before 2027.01 used the release name from `version/RELEASE`
+(`release/rstudio-parrot-balsam`); don't follow that pattern for new branches.
 
 ## Arguments
 
-Optional: the release name. If none is given, read it from `version/RELEASE` and confirm it with
-the user, since `version/RELEASE` only names the new cycle once it has been bumped.
+Optional: the calendar version. If none is given, read it from `version/CALENDAR_VERSION` and
+confirm it with the user, since that file only names the new cycle once it has been bumped.
 
 ## Steps
 
@@ -39,12 +40,12 @@ Both files must name the same branch. If they differ, stop and report it.
 
 The current value takes one of two forms:
 
-- `release/rstudio-<old-release>` -- the branch cut at the start of the previous cycle.
-- `release/rstudio-<old-release>-NN` (`-01`, `-02`, ...) -- a branch created after the cut to
+- `release/rstudio-<old-version>` -- the branch cut at the start of the previous cycle.
+- `release/rstudio-<old-version>-NN` (`-01`, `-02`, ...) -- a branch created after the cut to
   carry a panmirror fix. Treat it exactly like the first form: replace the whole value. The
   suffix never carries into the new cycle.
 
-If the current value already names `<release>`, the work is done; stop and say so.
+If the current value already names `<version>`, the work is done; stop and say so.
 
 ### 3. Create the quarto branch
 
@@ -55,8 +56,8 @@ Check whether it already exists:
 
 ```bash
 QUARTO_URL=https://github.com/quarto-dev/quarto.git
-git ls-remote "$QUARTO_URL" "refs/heads/release/rstudio-<release>" \
-   "refs/heads/release/rstudio-<release>-*"
+git ls-remote "$QUARTO_URL" "refs/heads/release/rstudio-<version>" \
+   "refs/heads/release/rstudio-<version>-*"
 ```
 
 The rest of this skill calls the full name of the branch being pinned `<branch>`.
@@ -65,7 +66,7 @@ If anything matches, someone has already cut it. Do not recreate or update it; t
 exists (name and SHA) and ask which one to pin to. That full name, suffix included, is `<branch>`;
 skip to step 4.
 
-Otherwise `<branch>` is `release/rstudio-<release>`. Get quarto's current `main` tip:
+Otherwise `<branch>` is `release/rstudio-<version>`. Get quarto's current `main` tip:
 
 ```bash
 git ls-remote --exit-code "$QUARTO_URL" refs/heads/main
@@ -125,7 +126,7 @@ The last command shows which tool the `panmirror` target in `src/gwt/build.xml` 
 ### 5. Create a branch and update both scripts
 
 ```bash
-git checkout -b feature/panmirror-<release>
+git checkout -b feature/panmirror-<version>
 ```
 
 Set the value in each file, matching the existing syntax:
@@ -138,7 +139,7 @@ Change only that line; the surrounding comments are cycle-independent. Then conf
 is gone:
 
 ```bash
-git grep -nF "release/rstudio-<old-release>" -- . ':!version/news' ':!NEWS.md' ':!.claude/skills'
+git grep -nF "release/rstudio-<old-version>" -- . ':!version/news' ':!NEWS.md' ':!.claude/skills'
 git diff --stat
 ```
 
@@ -187,8 +188,8 @@ entry for the fix it carries, written with that fix, not by this skill.)
   package manager changed, say from what to what and which quarto commit made the switch. For each
   `build.xml` change, say what broke without it and how the target changed. Say that the bundle
   was built and passed `node --check`.
-- **Milestone**: match `version/RELEASE` against
-  `gh api repos/rstudio/rstudio/milestones --jq '.[].title'` (titles look like
-  `2026.11 (Montauk Daisy)`). Set it if one matches; never create one.
+- **Milestone**: from `gh api repos/rstudio/rstudio/milestones --jq '.[].title'`, the title that
+  starts with `<version>`, e.g. `2027.02` or `2027.01 (Pleated Snowdrop)`. `Patch <version>.N` is
+  a different milestone. Set it if one matches; never create one.
 
 Open the PR only once the user has said to.
