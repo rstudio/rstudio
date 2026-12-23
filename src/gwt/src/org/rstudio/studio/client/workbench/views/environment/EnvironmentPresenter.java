@@ -1136,9 +1136,12 @@ public class EnvironmentPresenter extends BasePresenter
          @Override
          public void onResponseReceived(EnvironmentContextData data)
          {
-            // do this before showing the data, which sets the view's environment
-            // to the one the data is for: a skipped refresh can be for another
-            onRefreshFinished();
+            // leave the view to the refresh that follows, if one was skipped:
+            // this data can be older than what the view has by now, or for an
+            // environment that is no longer the one chosen
+            if (onRefreshFinished())
+               return;
+
             initialized_ = true;
             eventBus_.fireEvent(new ContextDepthChangedEvent(data, false));
          }
@@ -1167,18 +1170,21 @@ public class EnvironmentPresenter extends BasePresenter
       });
    }
 
-   private void onRefreshFinished()
+   // sends the refresh that was skipped while another was outstanding; returns
+   // false if none was
+   private boolean onRefreshFinished()
    {
       view_.setProgress(false);
       refreshingView_ = false;
 
-      if (refreshSkipped_)
-      {
-         boolean afterRestart = refreshSkippedAfterRestart_;
-         refreshSkipped_ = false;
-         refreshSkippedAfterRestart_ = false;
-         refreshView(afterRestart);
-      }
+      if (!refreshSkipped_)
+         return false;
+
+      boolean afterRestart = refreshSkippedAfterRestart_;
+      refreshSkipped_ = false;
+      refreshSkippedAfterRestart_ = false;
+      refreshView(afterRestart);
+      return true;
    }
 
    private void showImportFileDialog(FileSystemItem input, String varname)
