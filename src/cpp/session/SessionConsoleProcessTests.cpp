@@ -38,6 +38,9 @@ bool stripRestartClearFromChunk(std::string* pChunk);
 // True if the output is solely leading control sequences (a clear may still be
 // coming); false once visible content appears (the startup clear is absent).
 bool isPureLeadingControl(const std::string& s);
+// Defined in SessionConsoleProcessApi.cpp; converts the line endings of text sent
+// with rstudioapi::terminalSend() to the CR that cmd.exe and PowerShell expect.
+void normalizeTerminalSendNewlines(TerminalShell::ShellType shellType, std::string* pText);
 #endif
 
 namespace tests {
@@ -322,6 +325,30 @@ TEST(ConsoleProcessConPty, StripsStartupClearArrivingInLaterChunk)
    std::string second = "\x1b[2J\x1b[H$ ";
    EXPECT_FALSE(stripRestartClearFromChunk(&second));  // clear handled; stop
    EXPECT_EQ(second, "$ ");
+}
+
+TEST(ConsoleProcessTerminalSend, ConvertsNewlinesToCRForWindowsShells)
+{
+   using ShellType = TerminalShell::ShellType;
+   for (ShellType type : { ShellType::Cmd32, ShellType::Cmd64, ShellType::PS32,
+                           ShellType::PS64, ShellType::PSCore, ShellType::CustomShell })
+   {
+      std::string text = "echo a\necho b\r\necho c\r";
+      normalizeTerminalSendNewlines(type, &text);
+      EXPECT_EQ(text, "echo a\recho b\recho c\r");
+   }
+}
+
+TEST(ConsoleProcessTerminalSend, KeepsNewlinesForBashShells)
+{
+   using ShellType = TerminalShell::ShellType;
+   for (ShellType type : { ShellType::GitBash, ShellType::WSLBash })
+   {
+      std::string text = "echo a\necho b\r\n";
+      const std::string orig = text;
+      normalizeTerminalSendNewlines(type, &text);
+      EXPECT_EQ(text, orig);
+   }
 }
 #endif // _WIN32
 
