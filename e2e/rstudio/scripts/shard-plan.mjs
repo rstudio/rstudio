@@ -34,10 +34,11 @@ const SUPPORT_PROJECTS = new Set(['setup', 'auth-teardown']);
 const MAX_ENV_VALUE_LENGTH = 32000;
 
 // What a spec file costs beyond its tests: its beforeAll and afterAll hooks,
-// which Playwright leaves out of every test's duration. The gaps between files
-// in the shard logs had a median of 13 seconds (macOS and Linux Server), 4 of
-// them a wait in the per-file sandbox hook that is gone since.
-export const PER_FILE_OVERHEAD_SECONDS = 9;
+// which Playwright leaves out of every test's duration. They average 5 to 10
+// seconds a file, by platform. No constant is exact: most of it is Playwright
+// saving a trace after each beforeAll hook, and that save takes longer the
+// further into a shard the file runs.
+export const PER_FILE_OVERHEAD_SECONDS = 8;
 
 // How long `playwright test --list` may take before the shard gives up.
 const LIST_TIMEOUT_MS = 5 * 60 * 1000;

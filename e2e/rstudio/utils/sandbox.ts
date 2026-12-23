@@ -110,7 +110,7 @@ export async function createSandbox(page: Page): Promise<string> {
   // executeInConsole returns once R is back at its prompt, so the output is
   // normally there already. Look for it inside the page: a wait that starts
   // with a pause and then re-reads the whole panel from here cost every spec
-  // file half a second at best, and several seconds late in a CI shard.
+  // file half a second.
   const found = await page
     .waitForFunction(
       ({ selector, marker }) => {

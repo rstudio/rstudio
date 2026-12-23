@@ -79,9 +79,17 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
       const popup = page.locator('#rstudio_popup_completions');
       await popup.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {});
       if (await popup.isVisible().catch(() => false)) {
+        // One Escape, and no insisting that the popup went: a suggestion that
+        // is already on its way can take the key, and a second one would
+        // dismiss the ghost text the caller is about to look for. The popup
+        // does not hide ghost text, so the caller's own check decides.
         await page.keyboard.press('Escape');
-        await expect(popup).toBeHidden();
-        console.log('  Dismissed autocomplete popup (pre-ghost-text)');
+        const dismissed = await popup
+          .waitFor({ state: 'hidden', timeout: 500 })
+          .then(() => true, () => false);
+        console.log(dismissed
+          ? '  Dismissed autocomplete popup (pre-ghost-text)'
+          : '  Autocomplete popup still open after Escape (pre-ghost-text)');
       }
     };
 
