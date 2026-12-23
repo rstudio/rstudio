@@ -1,5 +1,6 @@
 import { defineConfig, ReporterDescription } from '@playwright/test';
 import dotenv from 'dotenv';
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { TIMEOUTS } from './utils/constants';
@@ -12,6 +13,21 @@ type ProjectOptions = { mode: 'desktop' | 'server' };
 // of Playwright's string options, which is all we expose).
 const TRACE_MODES = ['off', 'on', 'retain-on-failure', 'on-first-retry', 'on-all-retries'] as const;
 const SCREENSHOT_MODES = ['off', 'on', 'only-on-failure'] as const;
+
+// Under CI the default trace has no DOM snapshots, and so no network log:
+// Playwright records network only alongside snapshots. Recording them costs
+// more than the tests do (the same 194 tests took 5.3 minutes with them and
+// 3.1 without), and Playwright archives a trace after every beforeAll hook
+// whose size grows with every network response since the shard began. A
+// failure's trace still has the action log, screenshots, console and sources.
+// Naming a mode in PW_TRACE asks for the full trace in that mode.
+function traceOption() {
+  const mode = envChoice('PW_TRACE', TRACE_MODES, 'retain-on-failure');
+  if (process.env.PW_TRACE || !process.env.CI)
+    return mode;
+
+  return { mode, snapshots: false };
+}
 
 // Load env vars from a dotenv file before any process.env reads below.
 // Path is anchored to this config's directory so it works regardless of cwd.
@@ -173,9 +189,34 @@ const projects = a11y
       ...modeProjects,
     ];
 
-const testIgnore = (process.env.PW_TEST_IGNORE ?? '')
+const testIgnore: (string | RegExp)[] = (process.env.PW_TEST_IGNORE ?? '')
   .split(/\s+/)
   .filter(Boolean);
+
+// A sharded CI run leaves out the spec files that belong to the other shards.
+// scripts/shard-plan.mjs works out which those are, from the tests this run
+// selects and how long each file took before, and lists them here as JSON
+// (paths relative to ./tests).
+//
+// The patterns are built from the names found on disk, not from the list: it
+// only picks which of them to ignore. A listed file that is not there is an
+// error, since running on would run it in no shard, or every shard's files in
+// this one.
+const shardExclude = process.env.PW_SHARD_EXCLUDE;
+if (shardExclude) {
+  const excluded = new Set<string>(JSON.parse(shardExclude));
+  const testsDir = path.join(__dirname, 'tests');
+  const onDisk = (fs.readdirSync(testsDir, { recursive: true }) as string[])
+    .map((file) => file.split(path.sep).join('/'))
+    .filter((file) => excluded.has(file));
+  if (onDisk.length !== excluded.size)
+    throw new Error(`PW_SHARD_EXCLUDE lists ${excluded.size} spec files, but ${onDisk.length} of them are under ${testsDir}`);
+
+  for (const file of onDisk) {
+    const segments = file.split('/').map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    testIgnore.push(new RegExp(`[\\\\/]tests[\\\\/]${segments.join('[\\\\/]')}$`));
+  }
+}
 
 // Reporters common to every environment. The HTML report is also uploaded as
 // a CI artifact (view locally with `npx playwright show-report`).
@@ -253,16 +294,16 @@ export default defineConfig<{}, ProjectOptions>({
   globalSetup: './fixtures/sandbox-setup.ts',
   globalTeardown: './fixtures/sandbox-teardown.ts',
   use: {
-    // Capture a screenshot at the moment of failure and retain a full trace
-    // (DOM snapshots, console, network) for any failing test -- not just on a
-    // retry, which never happens locally (retries: 0). View with
-    // `npx playwright show-trace <trace.zip>`.
+    // Capture a screenshot at the moment of failure and retain a trace for
+    // any failing test -- not just on a retry, which never happens locally
+    // (retries: 0). View with `npx playwright show-trace <trace.zip>`. See
+    // traceOption for what the trace holds.
     //
     // Both can be escalated via env for a run that passes but behaves oddly
     // (e.g. leaves a modal that only breaks a *later* test), where the
     // on-failure default captures nothing: PW_TRACE=on / PW_SCREENSHOT=on.
     screenshot: envChoice('PW_SCREENSHOT', SCREENSHOT_MODES, 'only-on-failure'),
-    trace: envChoice('PW_TRACE', TRACE_MODES, 'retain-on-failure'),
+    trace: traceOption(),
     actionTimeout: TIMEOUTS.action,
   },
   projects,

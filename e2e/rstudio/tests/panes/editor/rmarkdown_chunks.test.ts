@@ -42,6 +42,11 @@ async function runChunkByLabelAndWaitForConsoleSignal(
   await sourceActions.navigateToChunkByLabel(label);
   await executeCommand(page, 'executeCurrentChunk');
   await expect(consoleActions.consolePane.consoleOutput).toContainText(signal, { timeout: 15000 });
+
+  // The output shows before the IDE hears that the chunk is finished. A chunk
+  // run before then joins the queue this one is in, and when this one failed,
+  // that queue is being dropped. The console stays busy until the queue ends.
+  await waitForConsoleIdle(page);
 }
 
 /**

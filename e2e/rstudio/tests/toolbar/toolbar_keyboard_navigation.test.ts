@@ -6,7 +6,8 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import type { Locator, Page } from '@playwright/test';
 
-import { documentCloseAllNoSave, executeCommand } from '@utils/commands';
+import { AceEditor } from '@pages/ace_editor.page';
+import { documentCloseAllNoSave, executeCommand, newSourceDocument } from '@utils/commands';
 
 const NEW_FILE_BUTTON = '#rstudio_new_file_menubutton';
 const PANE_LAYOUT_BUTTON = '#rstudio_panelayout_menubutton';
@@ -173,8 +174,8 @@ test.describe('Toolbar keyboard navigation (#5960)', () => {
     rstudioPage: page,
   }) => {
     const save = mainToolbar(page).locator('[id^="rstudio_tb_savesourcedoc"]');
-    await executeCommand(page, 'newSourceDoc');
-    await page.locator('#rstudio_Source_pane .ace_text-input').last().click({ force: true });
+    await newSourceDocument(page);
+    await new AceEditor(page, '').focus();
     await page.keyboard.type('x');
     await expect(save).toBeEnabled();
     await save.focus();

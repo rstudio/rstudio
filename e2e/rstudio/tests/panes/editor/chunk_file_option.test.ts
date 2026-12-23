@@ -346,7 +346,7 @@ test.describe('Chunk file option', { tag: ['@parallel_safe'] }, () => {
   test('reports a missing file in a Python chunk', async ({ rstudioPage: page }) => {
     const missingPackages = await consoleActions.ensurePackages(['reticulate']);
     test.skip(missingPackages.length > 0, `Missing: ${missingPackages.join(', ')}`);
-    const pyAvailable = await consoleActions.evalRLogical('reticulate::py_available(initialize = TRUE)');
+    const pyAvailable = await consoleActions.pythonAvailable();
     test.skip(pyAvailable !== true, 'No Python interpreter available');
 
     await writeAndOpenFile(page, sandbox.dir, 'chunk_file_python.qmd', qmd('Python', [

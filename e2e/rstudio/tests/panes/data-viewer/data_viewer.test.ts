@@ -596,19 +596,25 @@ test.describe('Data Viewer', () => {
         .toHaveCount(0, { timeout: TIMEOUTS.fileOpen });
 
       // Anchor the row-order assertions on whichever data column is rendered
-      // at the scrolled-to position (the exact column depends on measured
-      // widths). With no pins a cell's data-col-pos equals its column index
-      // k, and Vk holds (k-1)*100+1 .. k*100 in natural row order.
+      // last (the exact column depends on measured widths). With no pins a
+      // cell's data-col-pos equals its column index k, and Vk holds
+      // (k-1)*100+1 .. k*100 in natural row order.
+      //
+      // The column is looked up on each read: the rendered columns follow the
+      // viewport's width, which the sidebar narrows as it opens, so the last
+      // column of one read may not be rendered by the next.
       const row0 = dataViewer.frame.locator('#gridBody tr[data-row="0"]');
       await expect(row0).toBeVisible();
-      const posAttr = await row0
-        .locator('td[data-col-pos]:not([data-col-pos="0"])')
-        .last()
-        .getAttribute('data-col-pos');
-      const k = parseInt(posAttr ?? '0', 10);
-      expect(k).toBeGreaterThan(1);
-      const anchorCell = row0.locator(`td[data-col-pos="${k}"]`);
-      await expect(anchorCell).toHaveText(String((k - 1) * 100 + 1));
+      const readAnchor = () => row0.evaluate((tr) => {
+        const cells = tr.querySelectorAll('td[data-col-pos]:not([data-col-pos="0"])');
+        const cell = cells[cells.length - 1];
+        const k = parseInt(cell?.getAttribute('data-col-pos') ?? '0', 10);
+        return {
+          pastFirstColumn: k > 1,
+          rowInColumn: parseInt(cell?.textContent ?? '', 10) - (k - 1) * 100,
+        };
+      });
+      await expect.poll(readAnchor).toEqual({ pastFirstColumn: true, rowInColumn: 1 });
 
       // Sort ascending from the sidebar: the icon reflects the new state
       // with no <th> for the column in the document, and the rows actually
@@ -617,7 +623,8 @@ test.describe('Data Viewer', () => {
         .locator('.sidebar-col[data-col-idx="1"] .sidebar-sort-icon');
       await sidebarSort.click();
       await expect(sidebarSort).toHaveClass(/sorting_asc/);
-      await expect(anchorCell).toHaveText(String(k * 100), { timeout: TIMEOUTS.fileOpen });
+      await expect.poll(readAnchor, { timeout: TIMEOUTS.fileOpen })
+        .toEqual({ pastFirstColumn: true, rowInColumn: 100 });
 
       // Scroll back: the recreated header carries the sort state.
       await dataViewer.viewport.evaluate((el) => { el.scrollLeft = 0; });
@@ -2851,7 +2858,10 @@ test.describe('Data Viewer', () => {
       expect(scrollBefore).toBeGreaterThan(0);
 
       // Drag the pinned column's resize handle (in the frozen pane) to widen it.
+      // (boundingBox() does not wait for a header to show, and the grid may
+      // still be redrawing this one after the pin and the scroll.)
       const col1 = dataViewer.frame.locator('th[data-col-idx="1"]');
+      await expect(col1).toBeVisible();
       const beforeW = (await col1.boundingBox())!.width;
       const handle = col1.locator('.resizer');
       const hb = (await handle.boundingBox())!;

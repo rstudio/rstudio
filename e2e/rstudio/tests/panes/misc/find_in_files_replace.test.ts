@@ -1,3 +1,4 @@
+import type { Locator } from 'playwright';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -36,6 +37,13 @@ const FIND_CANCEL_BTN = '#rstudio_dlg_cancel';
 const CONFIRM_YES_BTN = '#rstudio_dlg_yes';
 
 const sandbox = useSuiteSandbox();
+
+// A modal dialog focuses its first control 100ms after it shows
+// (ModalDialogBase.showModal), and Find in Files, whose first control is the
+// pattern, selects its text as well. A pattern typed before then has its
+// first character selected, and replaced by the next one typed.
+const dialogTookFocus = (searchInput: Locator) =>
+  expect(searchInput).toBeFocused({ timeout: TIMEOUTS.fileOpen });
 
 // General Find in Files behavior: the search-options dialog, and a real
 // multi-file search with the search/replace toolbar toggle. Cross-mode -- file
@@ -102,7 +110,7 @@ test.describe('Find in Files', () => {
     // Search the project for "dagger".
     await executeCommand(page, 'findInFiles');
     const searchInput = page.locator(SEARCH_INPUT);
-    await searchInput.waitFor({ state: 'visible', timeout: TIMEOUTS.fileOpen });
+    await dialogTookFocus(searchInput);
     await searchInput.click();
     await expect(searchInput).toBeFocused();
     await searchInput.pressSequentially('dagger');
@@ -155,7 +163,7 @@ test.describe('Find in Files', () => {
     // preview (PreviewReplaceEvent only fires when the search was a regex).
     await executeCommand(page, 'findInFiles');
     const searchInput = page.locator(SEARCH_INPUT);
-    await searchInput.waitFor({ state: 'visible', timeout: TIMEOUTS.fileOpen });
+    await dialogTookFocus(searchInput);
     await page.locator(REGEX_CHECKBOX).check();
     await searchInput.click();
     await expect(searchInput).toBeFocused();
@@ -216,7 +224,7 @@ test.describe('Find in Files', () => {
     // off). Uncheck regex defensively in case a prior test left it on.
     await executeCommand(page, 'findInFiles');
     const searchInput = page.locator(SEARCH_INPUT);
-    await searchInput.waitFor({ state: 'visible', timeout: TIMEOUTS.fileOpen });
+    await dialogTookFocus(searchInput);
     await page.locator(REGEX_CHECKBOX).uncheck();
     await page.locator(CASE_CHECKBOX).uncheck();
     await searchInput.click();
@@ -271,7 +279,7 @@ test.describe('Find in Files', () => {
 
     await executeCommand(page, 'findInFiles');
     const searchInput = page.locator(SEARCH_INPUT);
-    await searchInput.waitFor({ state: 'visible', timeout: TIMEOUTS.fileOpen });
+    await dialogTookFocus(searchInput);
     await page.locator(REGEX_CHECKBOX).check();
     await searchInput.click();
     await expect(searchInput).toBeFocused();
@@ -325,7 +333,7 @@ test.describe('Find in Files: Replace All', { tag: ['@desktop_only'] }, () => {
     // Find "hello" across the project.
     await executeCommand(page, 'findInFiles');
     const searchInput = page.locator(SEARCH_INPUT);
-    await searchInput.waitFor({ state: 'visible', timeout: TIMEOUTS.fileOpen });
+    await dialogTookFocus(searchInput);
     await searchInput.click();
     await expect(searchInput).toBeFocused();
     await searchInput.pressSequentially('hello');
@@ -374,7 +382,7 @@ test.describe('Find in Files: Replace All', { tag: ['@desktop_only'] }, () => {
 
     await executeCommand(page, 'findInFiles');
     const searchInput = page.locator(SEARCH_INPUT);
-    await searchInput.waitFor({ state: 'visible', timeout: TIMEOUTS.fileOpen });
+    await dialogTookFocus(searchInput);
     await page.locator(REGEX_CHECKBOX).check();
     await searchInput.click();
     await expect(searchInput).toBeFocused();
@@ -422,7 +430,7 @@ test.describe('Find in Files: Replace All', { tag: ['@desktop_only'] }, () => {
 
     await executeCommand(page, 'findInFiles');
     const searchInput = page.locator(SEARCH_INPUT);
-    await searchInput.waitFor({ state: 'visible', timeout: TIMEOUTS.fileOpen });
+    await dialogTookFocus(searchInput);
     await page.locator(REGEX_CHECKBOX).check();
     await searchInput.click();
     await expect(searchInput).toBeFocused();

@@ -386,8 +386,8 @@ jobs:
       fail-fast: false
       matrix:
         # Declared once in .github/e2e/shards.json (see .github/e2e/README.md
-        # for how the count was chosen); the test step derives --shard=N/M
-        # from strategy.job-total, and e2e-merge prints the same count.
+        # for how the count was chosen); the test step passes it on as
+        # PW_SHARD_TOTAL, and e2e-merge prints the same count.
         shard: ${{ fromJSON(needs.shards.outputs.matrix) }}
     runs-on: macos-14
     timeout-minutes: 120
@@ -608,6 +608,10 @@ jobs:
           PW_RSTUDIO_PREFS_OVERRIDE: ${{ inputs.posit_assistant_test_manifest && '.prefs.local.json' || '' }}
           # Tells playwright.config.ts to switch to blob reporter for this shard.
           PW_SHARD: ${{ matrix.shard }}
+          # With PW_SHARD, tells scripts/run-with-heartbeat.mjs which slice of the
+          # run is this job's. It picks the slice's spec files by how long they
+          # take (scripts/shard-plan.mjs), in place of Playwright's --shard.
+          PW_SHARD_TOTAL: ${{ strategy.job-total }}
           # E2E Test Insights reporter: posts per-shard results to the dashboard
           # API. SHARD_NAME makes each shard's run id unique so shards don't
           # overwrite each other. A failed upload only logs a warning.
@@ -635,7 +639,6 @@ jobs:
           if [ -n "$PW_GREP_INVERT" ]; then
             ARGS+=(--grep-invert "$PW_GREP_INVERT")
           fi
-          ARGS+=(--shard="${{ matrix.shard }}/${{ strategy.job-total }}")
           node scripts/run-with-heartbeat.mjs -- test "${ARGS[@]}"
 
       - name: Upload blob report

@@ -36,10 +36,16 @@ async function sentinelExists(page: import('@playwright/test').Page, sentinelRPa
     `cat("${marker}", if (file.exists(${rPathLiteral(sentinelRPath)})) "EXISTS" else "ABSENT", "${marker}")`,
     { wait: true },
   );
-  const output = await page.locator(CONSOLE_OUTPUT).innerText();
-  const match = output.match(new RegExp(`${marker}\\s+(EXISTS|ABSENT)\\s+${marker}`));
-  if (!match) throw new Error(`sentinelExists: marker not found in console output`);
-  return match[1] === 'EXISTS';
+
+  // Typed while the console is still running the preview, the command waits
+  // its turn, and the prompt that ends the wait above is the preview's.
+  const answer = new RegExp(`${marker}\\s+(EXISTS|ABSENT)\\s+${marker}`);
+  let state: string | undefined;
+  await expect.poll(async () => {
+    state = (await page.locator(CONSOLE_OUTPUT).innerText()).match(answer)?.[1];
+    return state;
+  }, { message: 'sentinelExists: marker not found in console output' }).toBeDefined();
+  return state === 'EXISTS';
 }
 
 test.describe('r2d3 Preview security', () => {

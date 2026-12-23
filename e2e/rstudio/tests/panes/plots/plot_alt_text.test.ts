@@ -77,6 +77,17 @@ test.describe.serial('Plot alt text', { tag: ['@serial'] }, () => {
     plotsPane = new PlotsPane(page);
     missingPackages = await consoleActions.ensurePackages(['ggplot2']);
     await consoleActions.executeInConsole('try(while (dev.cur() > 1) dev.off(), silent = TRUE)');
+
+    // Three seconds after it starts, a session announces that screen reader
+    // mode is off. The live region holds one pending announcement, so in a
+    // session started for this spec that one would replace a plot's while it
+    // waits out its debounce. Turned off, it is never made.
+    await consoleActions.executeInConsole(
+      '.rs.writeUiPref("disabled_aria_live_announcements", list("screen_reader_not_enabled"))');
+    await expect.poll(() => page.evaluate(() =>
+      window.rstudio?.prefs.disabledAriaLiveAnnouncements?.get() as unknown as string[]))
+      .toContain('screen_reader_not_enabled');
+
     await recordAnnouncements(page);
   });
 
