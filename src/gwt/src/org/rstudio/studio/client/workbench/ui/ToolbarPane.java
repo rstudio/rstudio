@@ -74,6 +74,7 @@ public abstract class ToolbarPane extends LazyPanel implements RequiresResize,
       mainWidget_.setSize("100%", "100%");
 
       progressPanel_ = new SimplePanelWithProgress();
+      progressPanel_.centerProgressVertically();
       progressPanel_.setSize("100%", "100%");
       progressPanel_.setWidget(mainWidget_);
 
