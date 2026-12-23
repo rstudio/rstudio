@@ -3999,6 +3999,13 @@ public class RemoteServer implements Server
                if (isDisconnected(scope))
                   return;
 
+               // before the response is handled: when it is the ping that ends
+               // a restart, the requests failed here fail while the restart is
+               // still in progress, as those on their own connections did
+               String sessionProcess = response.getSessionProcess();
+               if (sessionProcess != null)
+                  serverEventListener_.onSessionProcess(sessionProcess);
+
                // check for error
                if (response.getError() != null)
                {
@@ -4018,6 +4025,7 @@ public class RemoteServer implements Server
                {
                   serverEventListener_.registerAsyncHandle(
                         response.getAsyncHandle(),
+                        sessionProcess,
                         request,
                         this);
                }

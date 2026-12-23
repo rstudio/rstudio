@@ -30,7 +30,10 @@ import org.rstudio.studio.client.application.events.*;
 import org.rstudio.studio.client.server.ServerError;
 import org.rstudio.studio.client.server.ServerRequestCallback;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 
 
 class RemoteServerEventListener 
@@ -40,14 +43,21 @@ class RemoteServerEventListener
     */
    static class AsyncRequestInfo
    {
-      AsyncRequestInfo(RpcRequest request, RpcRequestCallback callback)
+      AsyncRequestInfo(RpcRequest request,
+                       RpcRequestCallback callback,
+                       String sessionProcess)
       {
          this.request = request;
          this.callback = callback;
+         this.sessionProcess = sessionProcess;
       }
 
       public final RpcRequest request;
       public final RpcRequestCallback callback;
+
+      // the session process that is to send the result (null if it did not
+      // name itself)
+      public final String sessionProcess;
    }
 
    public RemoteServerEventListener(RemoteServer server,
@@ -487,6 +497,7 @@ class RemoteServerEventListener
    }
 
    public void registerAsyncHandle(String asyncHandle,
+                                   String sessionProcess,
                                    RpcRequest request,
                                    RpcRequestCallback callback)
    {
@@ -496,13 +507,48 @@ class RemoteServerEventListener
          // We don't have the response for this request--this is
          // the normal case.
          asyncRequests_.put(asyncHandle,
-                            new AsyncRequestInfo(request, callback));
+                            new AsyncRequestInfo(request, callback, sessionProcess));
       }
       else
       {
          // We already have the response--the request must've taken
          // a long time to return.
          callback.onResponseReceived(request, response);
+      }
+   }
+
+   /**
+    * Note which session process sent a response. A session that restarts is a
+    * new process, and the async results the old one had not sent (or that we
+    * had not collected) are gone with it: the requests waiting for them fail
+    * here, as a request on its own connection does when the session exits.
+    * Otherwise neither of their callbacks would ever run (#20103).
+    */
+   public void onSessionProcess(String sessionProcess)
+   {
+      if (sessionProcess.equals(sessionProcess_))
+         return;
+
+      sessionProcess_ = sessionProcess;
+
+      // take them all out first: a callback can send a request of its own
+      ArrayList<AsyncRequestInfo> orphaned = new ArrayList<>();
+      Iterator<AsyncRequestInfo> it = asyncRequests_.values().iterator();
+      while (it.hasNext())
+      {
+         AsyncRequestInfo req = it.next();
+         if (req.sessionProcess != null && !req.sessionProcess.equals(sessionProcess))
+         {
+            orphaned.add(req);
+            it.remove();
+         }
+      }
+
+      for (AsyncRequestInfo req : orphaned)
+      {
+         Debug.log("Failing '" + req.request.getMethod() + "': the session " +
+                   "that was to send its result has been replaced");
+         req.callback.onError(req.request, req.request.createNoResponseError());
       }
    }
 
@@ -547,8 +593,11 @@ class RemoteServerEventListener
      
    private Watchdog watchdog_ = new Watchdog();
 
-   // Stores async requests that expect to be completed later.
-   private final HashMap<String, AsyncRequestInfo> asyncRequests_ = new HashMap<>();
+   // Stores async requests that expect to be completed later, oldest first.
+   private final LinkedHashMap<String, AsyncRequestInfo> asyncRequests_ = new LinkedHashMap<>();
+
+   // The session process that last named itself in a response.
+   private String sessionProcess_;
 
    // Stores any async responses that didn't have matching requests at the
    // time they were received. This is to deal with any race conditions where

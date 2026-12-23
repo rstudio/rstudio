@@ -193,12 +193,7 @@ public class RpcRequest
                   // override error message for status code 0
                   if (status == 0)
                   {
-                     message = constants_.rpcOverrideErrorMessage((Desktop.isDesktop() ? constants_.rSessionMessage() : constants_.rStudioServerMessage()), getMethod());
-
-                     if (!Desktop.isDesktop())
-                     {
-                        message = constants_.rpcOverrideErrorMessageServer(constants_.rStudioServerMessage());
-                     }
+                     message = noResponseMessage();
                   }
 
                   requestLogEntry_.logResponse(ResponseType.Unknown,
@@ -224,6 +219,23 @@ public class RpcRequest
       }
    }
    
+   /**
+    * The error of a request that will get no answer: what a request is failed
+    * with when its connection is dropped.
+    */
+   public RpcError createNoResponseError()
+   {
+      return RpcError.create(RpcError.TRANSMISSION_ERROR, noResponseMessage());
+   }
+
+   private String noResponseMessage()
+   {
+      if (Desktop.isDesktop())
+         return constants_.rpcOverrideErrorMessage(constants_.rSessionMessage(), getMethod());
+
+      return constants_.rpcOverrideErrorMessageServer(constants_.rStudioServerMessage());
+   }
+
    public void cancel()
    {
       cancelled_ = true;
