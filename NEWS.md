@@ -11,6 +11,7 @@
 - ([#19846](https://github.com/rstudio/rstudio/issues/19846)): Added a Console Language submenu to the Session menu, for switching the Console between R, Python and Julia
 
 ### Fixed
+- ([#20090](https://github.com/rstudio/rstudio/issues/20090)): Fixed an issue where Go to File/Function found nothing, and package diagnostics fell back to the search path, in a project located inside a directory that RStudio does not index (e.g. a git worktree in `.claude/worktrees`, or a project under a `node_modules` or `venv` directory)
 - ([#19893](https://github.com/rstudio/rstudio/issues/19893)): Fixed an issue where `$HOME`, `$USER` and `$HOSTNAME` in a configured XDG path (e.g. `XDG_DATA_HOME=/data/$USER`) were expanded incorrectly when the value contained a backslash or a `$`; for example, a user named `CORP\user` gave `/data/CORPSer`
 - ([#19987](https://github.com/rstudio/rstudio/pull/19987)): RStudio Desktop now expands `$HOME`, `$USER` and `$HOSTNAME` in each entry of an `XDG_CONFIG_DIRS` search path, as the R session does. Previously the two could read `logging.conf` from different directories
 - ([#19973](https://github.com/rstudio/rstudio/issues/19973)): RStudio no longer rewrites state files under a project's `.Rproj.user` directory that haven't changed. Previously, each change to the state of the UI (e.g. resizing a pane) saved all of it again, and each change to an open document saved its properties again, which made RStudio slow to respond when the project was on a network drive.
@@ -38,6 +39,8 @@
 - ([#20081](https://github.com/rstudio/rstudio/pull/20081)): Fixed an error that could occur when preferences were saved while a popped-out window was reloading, e.g. Posit Assistant after the R session resumes. Other popped-out windows could then miss the change.
 - ([#20080](https://github.com/rstudio/rstudio/pull/20080)): Fixed an issue where recent projects could not be found when a user's home directory was at a different path on another machine using the same storage. In Posit Workbench, the homepage showed such projects as not found, and listed their sessions under "(no project)". Lists already affected are corrected the next time a session starts on the machine that saved them.
 - ([#19846](https://github.com/rstudio/rstudio/issues/19846)): [Accessibility] The language switcher in the Console pane's header is now a button that can be reached and opened from the keyboard, is announced with the current language and version, and marks the current language in its menu. Down Arrow now also opens the menu of any toolbar menu button. The switcher no longer shows R after reloading the page while Python is active, or Python after restarting R when the Console is the only tab in its pane
+- ([#8729](https://github.com/rstudio/rstudio/issues/8729)): A suspended session that RStudio sets aside because restoring it crashed R is now kept for 30 days, as the message in the console says. Previously, quitting R deleted it
+- ([#19490](https://github.com/rstudio/rstudio/issues/19490)): On Windows, `rstudioapi::terminalSend()` with text ending in `\n` now runs the command in Command Prompt, PowerShell and custom terminals. Previously the command was inserted but not run
 
 ### Dependencies
 - Copilot Language Server 1.577.0

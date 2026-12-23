@@ -86,7 +86,8 @@ protected:
       importFromDirectives_ = r_util::RSourceIndex::getImportFromDirectives();
       r_util::RSourceIndex::setImportedPackages({});
       r_util::RSourceIndex::setImportFromDirectives({});
-      ASSERT_FALSE(FilePath::tempFilePath(projectDir_));
+      ASSERT_FALSE(FilePath::tempFilePath(tempDir_));
+      projectDir_ = tempDir_;
       ASSERT_FALSE(projectDir_.ensureDirectory());
    }
 
@@ -96,7 +97,7 @@ protected:
       EXPECT_FALSE(prefs::userPrefs().setFileMonitorIgnoredComponents(ignoredComponents_));
       r_util::RSourceIndex::setImportedPackages(importedPackages_);
       r_util::RSourceIndex::setImportFromDirectives(importFromDirectives_);
-      EXPECT_FALSE(projectDir_.remove());
+      EXPECT_FALSE(tempDir_.remove());
    }
 
    // Unmonitored metadata re-reads DESCRIPTION only when its size or mtime
@@ -232,6 +233,9 @@ protected:
       git_repository_free(repo);
    }
 
+   // Removed on teardown. The project is its root unless a test moves
+   // projectDir_ to a directory beneath it.
+   FilePath tempDir_;
    FilePath projectDir_;
    bool fileMonitorUseGitignore_;
    json::Array ignoredComponents_;
@@ -709,6 +713,32 @@ TEST_F(PackageProjectInfoTests, FilteredWorktreeChildDoesNotDisablePackageCovera
    ASSERT_FALSE(filterMonitorEntry(&context, child));
    EXPECT_EQ(projectDir_, context.packageDirectoryInProject());
    EXPECT_EQ(std::set<std::string>{"compiler"}, r_util::RSourceIndex::getImportedPackages());
+}
+
+TEST_F(PackageProjectInfoTests, MonitorsProjectBeneathIgnoredComponent)
+{
+   // A project checked out as a nested worktree, or otherwise living inside
+   // a directory the monitor ignores, has that component in every path.
+   for (const std::string root : {".claude/worktrees/feature--foo", ".worktrees/feature--foo", "node_modules/pkg", "venv"})
+   {
+      SCOPED_TRACE(root);
+      projectDir_ = tempDir_.completeChildPath(root);
+      writeDescription("Package: localpkg\nVersion: 0.1.0\n");
+      FilePath helper = projectDir_.completeChildPath("R/helper.R");
+      ASSERT_FALSE(helper.getParent().ensureDirectory());
+      ASSERT_FALSE(writeStringToFile(helper, "helper <- function() TRUE\n"));
+
+      ProjectContext context;
+      openProject(&context, "None", "", true);
+      EXPECT_TRUE(filterMonitorEntry(&context, helper));
+      EXPECT_EQ(projectDir_, context.packageDirectoryInProject());
+
+      // The same component beneath the project root is still ignored.
+      FilePath nested = projectDir_.completeChildPath(root).completeChildPath("R/helper.R");
+      ASSERT_FALSE(nested.getParent().ensureDirectory());
+      ASSERT_FALSE(writeStringToFile(nested, "helper <- function() TRUE\n"));
+      EXPECT_FALSE(filterMonitorEntry(&context, nested));
+   }
 }
 
 TEST_F(PackageProjectInfoTests, FilteringObservedNonSourceDirectoryKeepsPackageCoverage)

@@ -69,6 +69,9 @@ struct FileMonitorCallbacks
 // file monitor ignore context
 struct FileMonitorFilterContext
 {
+   // absolute path of the monitored directory; ignoredComponents are matched
+   // against the part of a path beneath it
+   std::string rootPath;
    std::vector<std::string> ignoredComponents;
    bool ignoreObjectFiles;
    boost::shared_ptr<modules::libgit2::Git> pGit;

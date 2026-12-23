@@ -54,7 +54,7 @@ core::Error isDecryptionVersionAllowed(int version);
 
 /**
  * @brief Gets the minimum encryption version, as set by the environment variable
- * POSIT_MINIMUM_ENCRYPTION_VERSION, or the default if the env var isn't set
+ * POSIT_ENCRYPTION_MINIMUM_VERSION, or the default if the env var isn't set
  *
  * The higher the minimum encryption version, the stronger the encryption algorithm.
  * See EncryptionVersion.hpp for a table mapping versions to encryption algorithms.
@@ -65,7 +65,7 @@ int getMinimumEncryptionVersion();
 
 /**
  * @brief Gets the maximum encryption version, as set by the environment variable
- * POSIT_MAXIMUM_ENCRYPTION_VERSION, or the default if the env var isn't set
+ * POSIT_ENCRYPTION_MAXIMUM_VERSION, or the default if the env var isn't set
  *
  * The lower the maximum encryption version, the more backwards compatable the encryption
  * is with previous releases.
