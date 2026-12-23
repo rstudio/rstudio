@@ -88,6 +88,11 @@ public class ProgressPanel extends Composite implements IsHideableWidget
       initWidget(progressPanel_);
    }
 
+   public void centerVertically()
+   {
+      progressPanel_.centerVertically();
+   }
+
    public void beginProgressOperation(int delayMs)
    {
       beginProgressOperation(delayMs, null);
