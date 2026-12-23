@@ -547,6 +547,9 @@ export async function openServerSession(headless: boolean): Promise<ServerSessio
     channel: 'chromium',
     headless: hideWindow,
     args,
+    // Playwright hides scrollbars in headless mode, which changes the layout
+    // that specs measure.
+    ignoreDefaultArgs: ['--hide-scrollbars'],
   });
   const context = await browser.newContext({ viewport: null });
   const page = await context.newPage();
