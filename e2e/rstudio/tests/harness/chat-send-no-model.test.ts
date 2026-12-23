@@ -18,14 +18,9 @@ const NO_MODEL_REASON = '<span id="reason">Please pick a model</span>';
 // enabled element (TIMEOUTS.action) would last.
 const ENABLE_AFTER_TYPING = `oninput="setTimeout(() => document.querySelector('button').disabled = false, ${TIMEOUTS.action + 1000})"`;
 
-// Simulate a composer re-render after the visibility check that follows
-// typing, but well inside the wait for Send to enable.
-const REMOVE_AFTER_TYPING = `oninput="clearTimeout(window.removal); window.removal = setTimeout(() => document.querySelector('button').remove(), ${DISABLED_TIMEOUT_MS / 2})"`;
-
 const SEND_HANDLERS = {
   'disabled': '',
   'enabled-after-typing': ENABLE_AFTER_TYPING,
-  'removed-after-typing': REMOVE_AFTER_TYPING,
 };
 
 interface ComposerOptions {
@@ -98,7 +93,13 @@ test('a Send disabled for another reason keeps the plain timeout', async ({ page
 
 test('a Send that leaves the page keeps the plain timeout', async ({ page }) => {
   test.setTimeout(60000);
-  const actions = await showComposer(page, composer({ send: 'removed-after-typing' }), DISABLED_TIMEOUT_MS);
+  const actions = await showComposer(page, composer({ send: 'disabled' }), DISABLED_TIMEOUT_MS);
+  // Re-render between the failed enabled check and reading its explanation.
+  const describe = actions.chatPane.sendDescription.bind(actions.chatPane);
+  actions.chatPane.sendDescription = async () => {
+    await actions.chatPane.sendBtn.evaluate(button => button.remove());
+    return describe();
+  };
   let serviceChecks = 0;
   actions.skipIfServiceGone = async () => { serviceChecks++; };
 

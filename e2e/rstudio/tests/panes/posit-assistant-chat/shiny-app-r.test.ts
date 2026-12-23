@@ -1,3 +1,4 @@
+import type { Page } from 'playwright';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { hasAiCredentials, requireAiCredentials } from '@utils/ai-credentials';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
@@ -6,8 +7,10 @@ import { ChatPane } from '@pages/chat_pane.page';
 import { VIEWER_FRAME } from '@pages/viewer_pane.page';
 import { ensureConsoleIdle, executeInConsoleChecked, waitForConsoleIdle } from '@pages/console_pane.page';
 import type { EnvironmentVersions } from '@pages/console_pane.page';
+import { isExternalServerRun } from '@utils/auth';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { createAndOpenProject, closeProjectIfOpen } from '@utils/project';
+import { assertAbsolutePath } from '@utils/paths';
 import { rPathLiteral } from '@utils/r';
 import { executeCommand, setPref } from '@utils/commands';
 import { createChatActions, annotateVersions, selectPositChatProvider } from './_chat-setup';
@@ -16,7 +19,19 @@ test.describe.serial('R Shiny Tip Calculator via Posit Assistant', { tag: ['@ai'
   requireAiCredentials(test, 'positai');
   const sandbox = useSuiteSandbox();
 
-  let startedProject = false;
+  const projectName = 'shiny-tip';
+  let projectDir = '';
+
+  // A session switch can throw after activating the project. Match the
+  // complete file path, including the IDE's home-relative form.
+  async function ownsProject(page: Page): Promise<boolean> {
+    if (!projectDir) return false;
+    const active = await page.evaluate(() => window.rstudio?.project.path());
+    if (!active) return false;
+    const path = active.replace(/\\/g, '/').toLowerCase();
+    const expected = `${projectDir}/${projectName}.Rproj`.toLowerCase();
+    return path === expected || (path.startsWith('~/') && expected.endsWith(path.slice(1)));
+  }
   let chatPane: ChatPane;
   let chatActions: ChatPaneActions;
   let consoleActions: ConsolePaneActions;
@@ -59,8 +74,9 @@ test.describe.serial('R Shiny Tip Calculator via Posit Assistant', { tag: ['@ai'
     test.setTimeout(300000);
     // Chat uses the session's initial working directory. setwd() alone
     // leaves its file tools and the R console looking in different places.
-    const projectDir = await createAndOpenProject(page, sandbox.dir, 'shiny-tip');
-    startedProject = true;
+    assertAbsolutePath(sandbox.dir, 'Shiny project parent');
+    projectDir = `${sandbox.dir.replace(/\\/g, '/')}/${projectName}`;
+    await createAndOpenProject(page, sandbox.dir, projectName);
     await executeInConsoleChecked(
       page,
       `stopifnot(identical(normalizePath(getwd()), normalizePath(${rPathLiteral(projectDir)})))`,
@@ -98,7 +114,7 @@ test.describe.serial('R Shiny Tip Calculator via Posit Assistant', { tag: ['@ai'
   });
 
   test.afterAll(async ({ rstudioPage: page }) => {
-    if (!startedProject) return;
+    if (!(await ownsProject(page))) return;
 
     // A timed-out poll leaves only seconds of the no-output watchdog's window,
     // and the cleanup below can outlast them; announcing it restarts the clock.
@@ -143,10 +159,23 @@ test.describe.serial('R Shiny Tip Calculator via Posit Assistant', { tag: ['@ai'
     await ensureConsoleIdle(page);
   });
 
-  // Run even if stopping the app failed. The whole project, including app.R,
-  // belongs to the suite sandbox.
+  // Run even when opening the project or stopping the app failed.
   test.afterAll(async ({ rstudioPage: page }) => {
-    if (startedProject) await closeProjectIfOpen(page);
+    if (!projectDir) return;
+    if (await ownsProject(page)) {
+      await closeProjectIfOpen(page);
+      expect(await ownsProject(page), 'Shiny project still open').toBe(false);
+    }
+
+    // R sessions on another host can create the workdir under their own
+    // tempdir. Only those projects are outside the runner's sandbox cleanup.
+    const root = process.env.PW_SANDBOX?.replace(/\\/g, '/');
+    if (isExternalServerRun() && root && !projectDir.startsWith(root + '/')) {
+      await executeInConsoleChecked(
+        page,
+        `stopifnot(unlink(${rPathLiteral(projectDir)}, recursive = TRUE) == 0L)`,
+      );
+    }
   });
 
   test.beforeEach(async () => {

@@ -126,11 +126,17 @@ export class AutocompleteActions {
 
   private async cancelConsoleInput(): Promise<void> {
     await this.dismiss();
-    await this.page.keyboard.press('Escape');
-    await this.page.waitForFunction(() => {
-      const input = document.getElementById('rstudio_console_input') as AceEditorElement | null;
-      return input?.env?.editor?.getValue() === '';
-    });
+    // An error message can consume Escape without showing a completion grid.
+    // Only press it again if the console still has partial input.
+    await expect.poll(async () => {
+      const empty = await this.page.evaluate(() => {
+        const input = document.getElementById('rstudio_console_input') as AceEditorElement | null;
+        if (!input?.env?.editor) throw new Error('Console input unavailable');
+        return input.env.editor.getValue() === '';
+      });
+      if (!empty) await this.page.keyboard.press('Escape');
+      return empty;
+    }, { timeout: 5000, message: 'Clearing partial console input' }).toBe(true);
   }
 
   /** See the module-level waitForCompletionPopup. */

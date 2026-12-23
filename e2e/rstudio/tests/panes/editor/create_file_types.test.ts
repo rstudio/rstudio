@@ -207,8 +207,14 @@ test.describe('Create file types', () => {
     for (const [command, fileType, pkg] of packageTypes) {
       test(`create ${fileType} document via ${command}`, async ({ rstudioPage: page }) => {
         test.skip(missingPackages.includes(pkg), `required R package not available: ${pkg}`);
+        // newD3Doc creates a tab before verifyD3Prerequisites runs. When
+        // r2d3 is older than the minimum in r-packages.json, wait for the
+        // update itself before resetting the editor.
+        const needsUpdate = command === 'newD3Doc' &&
+          await consoleActions.evalRLogical('utils::packageVersion("r2d3") < "0.2.2"');
+        expect(needsUpdate, 'Could not determine the installed r2d3 version').not.toBeNull();
         await executeCommand(page, command);
-        await installDepIfPrompted(page, sourceTabs(page).nth(1));
+        await installDepIfPrompted(page, needsUpdate ? null : sourceTabs(page).nth(1));
         await expect(sourceTabs(page)).toHaveCount(2, { timeout: 20000 });
         await expect(sourceActions.sourcePane.footerTable).toContainText(fileType);
         await consoleActions.resetSourcePane();

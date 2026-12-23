@@ -6,10 +6,14 @@ set -euo pipefail
 # Probe a full index (~1.4 MB) before apt-get update, so the same choice
 # covers the installer, pak's system dependencies and Playwright.
 probe() {
-  local mirror=$1
-  curl --fail --silent --show-error --max-time 4 --output /dev/null \
-    --write-out "$mirror downloaded %{size_download} bytes in %{time_total}s\n" \
-    "$mirror/dists/noble/main/binary-amd64/Packages.xz"
+  local mirror=$1 stats status bytes elapsed
+  stats=$(curl --fail --silent --show-error --location --max-time 4 --output /dev/null \
+    --write-out '%{http_code} %{size_download} %{time_total}' \
+    "$mirror/dists/noble/main/binary-amd64/Packages.xz") || return 1
+  read -r status bytes elapsed <<< "$stats"
+  echo "$mirror downloaded $bytes bytes in ${elapsed}s (HTTP $status)"
+  # A redirect without a target or a short error page is not a speed test.
+  [[ "$status" == 200 && "$bytes" =~ ^[0-9]+$ ]] && ((bytes >= 1000000))
 }
 
 for sources in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do

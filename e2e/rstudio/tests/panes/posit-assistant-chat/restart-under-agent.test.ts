@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { test, expect } from '@fixtures/rstudio.fixture';
-import { requireAiCredentials } from '@utils/ai-credentials';
+import { hasAiCredentials, requireAiCredentials } from '@utils/ai-credentials';
 import { CHAT_PROVIDERS } from '@utils/constants';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { setPref } from '@utils/commands';
@@ -35,6 +35,7 @@ test.describe.serial(
     const RESTART_CYCLES = 3;
 
     test.beforeAll(async ({ rstudioPage: page, rstudioSession }) => {
+      if (!(await hasAiCredentials('positai'))) return;
       // The provider selection below can trigger the Posit Assistant install
       // flow on a cold worker; give the hook the headroom it needs.
       test.setTimeout(300000);
@@ -53,8 +54,11 @@ test.describe.serial(
       // dialog. This settles the install/update prompt, so it also guarantees
       // the backend is actually installed in this worker's data home -- the
       // prerequisite for anything below to exercise the shutdown race.
-      const { assistantActions } = createChatActions(page);
+      const { assistantActions, chatActions } = createChatActions(page);
       await assistantActions.setChatProvider(CHAT_PROVIDERS['posit-assistant']);
+      // A hidden sidebar may not have loaded ChatPresenter yet.
+      await chatActions.openChatPane();
+      await chatActions.dismissSetupPrompts();
 
       // Turn on the code assistant too: the chat provider starts the chat
       // backend, this starts the NES agent. The wedged CI sessions ran both.

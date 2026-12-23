@@ -76,23 +76,24 @@ its mode (`desktop-*` or `server-*`).
 
 ## Choosing a count
 
-With the files dealt by duration, shards come out within a minute or two
-of each other, so a count sets the test time per shard almost directly:
-the suite is about 190 runner-minutes on macOS and Windows and 160 to 175
-on Linux. Per-shard setup (checkout, R, RStudio, test deps) is about four
-to five minutes on the desktop platforms and eight on Linux Server, so
-extra shards convert nearly 1:1 into wall-clock savings until the
-per-shard test time approaches that overhead.
+All four platforms use six shards. The checked-in file timings, including
+two seconds of estimated hook time per file, give the following planning
+estimates. They exclude setup, retries and any changes since the timing
+sample.
 
-- macOS: 6. At 2 shards the test step ran 79 and 101 minutes against a
-  120 minute job timeout. The org's enterprise plan allows 50 concurrent
-  macOS jobs, so runner concurrency is not the limit.
-- Windows: 6. At 4 shards the slowest shard was the long pole of the
-  PR-triggered run.
-- Linux Desktop and Linux Server: 6. At 4, Linux Server was the long pole
-  of the PR-triggered run even with even shards: it has the slowest build
-  and the longest per-shard setup, and its shards would still carry about
-  43 minutes of tests each.
+| Platform      | Total runner-minutes | Minutes per shard at 6 |
+|---------------|---------------------:|-----------------------:|
+| macOS         |                   78 |                     13 |
+| Windows       |                   67 |                     11 |
+| Linux Desktop |                   62 |                     10 |
+| Linux Server  |                   60 |                     10 |
 
-Four is the floor for any platform: no shard should sit close enough to
-the 120 minute job timeout that a bad runner hour fails the job.
+When evaluating a different count, compare the slowest job in recent
+runs, including its build and setup time. For example, four Linux Server
+shards would each carry about 15 minutes of tests, plus setup. Adding
+shards saves less time as setup becomes a larger share of each job.
+
+Earlier runs took much longer. With two macOS shards the test steps once
+ran for 79 and 101 minutes against a 120 minute job timeout. With four
+shards, Windows and Linux Server each held up PR runs. Keep at least four
+shards per platform to leave room for slow runners.
