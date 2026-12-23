@@ -1,3 +1,5 @@
+import { expect } from '@playwright/test';
+import type { AceEditorElement } from '../utils/ace';
 import type { Page } from 'playwright';
 import { sleep } from '../utils/constants';
 import { ConsolePaneActions } from './console_pane.actions';
@@ -103,29 +105,32 @@ export class AutocompleteActions {
    * skipping the icon and any package/source/argument spans.
    */
   async getCompletionItems(timeoutMs = 15000): Promise<string[]> {
-    await this.page.locator(COMPLETION_POPUP).waitFor({ state: 'visible', timeout: timeoutMs });
-    await sleep(500);
-
-    return await this.page.evaluate(`(function() {
-      var popup = document.getElementById('rstudio_popup_completions');
-      if (!popup) return [];
-      var cells = popup.querySelectorAll('td');
-      var names = [];
-      for (var i = 0; i < cells.length; i++) {
-        var spans = cells[i].querySelectorAll('span');
-        if (spans.length > 0) {
-          var name = spans[0].textContent.trim();
-          if (name) names.push(name);
-        }
-      }
-      return names;
-    })()`);
+    const cells = this.page.locator(`${COMPLETION_POPUP}:visible td`);
+    await cells.locator('span').filter({ hasText: /\S/ }).first().waitFor({ timeout: timeoutMs });
+    return cells.evaluateAll(rows =>
+      rows.map(row => row.querySelector('span')?.textContent?.trim() ?? '').filter(Boolean),
+    );
   }
 
   /** Dismiss the autocomplete popup. */
   async dismiss(): Promise<void> {
+    // Function help can consume the first Escape. Dismiss again only while
+    // the popup is still up, so a second press can't clear unrelated input.
+    const popup = this.page.locator(COMPLETION_POPUP);
+    await expect(async () => {
+      if (await popup.isVisible())
+        await this.page.keyboard.press('Escape');
+      await expect(popup).toBeHidden({ timeout: 300 });
+    }).toPass({ timeout: 5000 });
+  }
+
+  private async cancelConsoleInput(): Promise<void> {
+    await this.dismiss();
     await this.page.keyboard.press('Escape');
-    await sleep(300);
+    await this.page.waitForFunction(() => {
+      const input = document.getElementById('rstudio_console_input') as AceEditorElement | null;
+      return input?.env?.editor?.getValue() === '';
+    });
   }
 
   /** See the module-level waitForCompletionPopup. */
@@ -138,16 +143,19 @@ export class AutocompleteActions {
     await setAlwaysShowCompletionPopup(this.page, force);
   }
 
+  // Submit the setup statements together. executeInConsole waits for the prompt.
+  private async runSetup(statements: string[]): Promise<void> {
+    if (statements.length)
+      await this.consoleActions.executeInConsole(statements.join('; '));
+  }
+
   /**
    * Get completions in the console.
    * Executes setupCode, then types triggerText (without Enter) and waits for
    * the popup, falling back to Ctrl+Space if typing raises no completions.
    */
   async getCompletionsInConsole(setupCode: string[], triggerText: string): Promise<string[]> {
-    for (const code of setupCode) {
-      await this.consoleActions.executeInConsole(code);
-      await sleep(1000);
-    }
+    await this.runSetup(setupCode);
 
     await this.setAlwaysShowPopup(true);
     try {
@@ -159,9 +167,7 @@ export class AutocompleteActions {
     } finally {
       // Cleanup: restore auto-accept, dismiss popup, cancel partial input
       await this.setAlwaysShowPopup(false);
-      await this.dismiss();
-      await this.page.keyboard.press('Escape');
-      await sleep(300);
+      await this.cancelConsoleInput();
     }
   }
 
@@ -172,37 +178,30 @@ export class AutocompleteActions {
    * colon changes the namespace context, so the list should narrow from all
    * objects to only the exported ones.
    *
-   * Returns both lists. `exported` is whatever the popup settled on after the
-   * backspace; if the fix is absent it stays equal to `all`, so the caller's
-   * assertion fails clearly rather than relying on a generic wait timeout.
+   * Returns both lists after the exported list has narrowed.
    */
   async getNamespaceCompletionsBeforeAndAfterBackspace(
     pkg: string,
   ): Promise<{ all: string[]; exported: string[] }> {
     await this.consoleActions.typeInConsole(`${pkg}:::`);
-    await this.page.locator(COMPLETION_POPUP).waitFor({ state: 'visible', timeout: 15000 });
+    await this.waitForCompletionPopup();
     const all = await this.getCompletionItems();
 
     // Delete the trailing colon: ':::' -> '::'. This re-queries the server,
     // which should narrow the list from all objects to only exported ones.
     await this.page.keyboard.press('Backspace');
 
-    // Poll until the popup shrinks (the fix landed) or the deadline passes
-    // (the bug is present and the count never changes).
-    let exported = all;
-    const deadline = Date.now() + 10000;
-    while (Date.now() < deadline) {
-      const current = await this.getCompletionItems();
-      exported = current;
-      if (current.length < all.length) break;
+    try {
+      let exported = all;
+      await expect.poll(async () => {
+        exported = await this.getCompletionItems();
+        return exported.length;
+      }, { timeout: 10000, message: 'Expected fewer completions after deleting a colon' })
+        .toBeLessThan(all.length);
+      return { all, exported };
+    } finally {
+      await this.cancelConsoleInput();
     }
-
-    // Cleanup: dismiss popup, cancel partial input
-    await this.dismiss();
-    await this.page.keyboard.press('Escape');
-    await sleep(300);
-
-    return { all, exported };
   }
 
   /**
@@ -219,43 +218,33 @@ export class AutocompleteActions {
     cursorCol?: number,
     extension: string = 'R',
   ): Promise<string> {
-    for (const code of setupCode) {
-      await this.consoleActions.executeInConsole(code);
-      await sleep(1000);
-    }
+    await this.runSetup(setupCode);
 
     const fileName = `ac_test_${Date.now()}.${extension}`;
     await this.sourceActions.createAndOpenFile(fileName, fileContent);
-    await sleep(1000);
-
-    // Ensure the editor has DOM-level focus for keyboard events
-    await this.sourceActions.sourcePane.aceTextInput.click({ force: true });
-    await sleep(300);
-
-    // Position cursor in the source editor via the automation bridge.
-    // A DOM scan with `.ace_editor` here would pick stale editors left in
-    // the DOM after a tab close (ad175dccd1 / #17775) -- the chosen empty
-    // editor would silently receive focus + gotoLine, and Ctrl+Space then
-    // fires against an editor with no content to complete on.
-    await this.page.evaluate(
-      ({ line, col }: { line: number | null; col: number | null }) => {
-        const editor = window.rstudio?.documents.activeEditor() ?? null;
-        if (!editor) throw new Error('No active source editor');
-        editor.focus();
-        if (line !== null && col !== null) {
-          editor.gotoLine(line, col);
-        } else {
-          // Default: end of last non-empty line.
-          const session = editor.session;
-          let lastRow = session.getLength() - 1;
-          while (lastRow > 0 && session.getLine(lastRow).trim() === '') lastRow--;
-          const lastCol = session.getLine(lastRow).length;
-          editor.gotoLine(lastRow + 1, lastCol);
-        }
-      },
-      { line: cursorLine ?? null, col: cursorCol ?? null },
-    );
-    await sleep(500);
+    // openFile has verified the active path and live Ace instance. Focus that
+    // editor and wait for the cursor and keyboard focus before Ctrl+Space.
+    const target = await this.page.evaluate(({ line, col }) => {
+      const editor = window.rstudio?.documents.activeEditor();
+      if (!editor) throw new Error('No active source editor');
+      editor.focus();
+      const session = editor.session;
+      let row = session.getLength() - 1;
+      if (line !== undefined && col !== undefined) {
+        row = line - 1;
+      } else {
+        while (row > 0 && session.getLine(row).trim() === '') row--;
+        col = session.getLine(row).length;
+      }
+      editor.gotoLine(row + 1, col);
+      return { row, column: col };
+    }, { line: cursorLine, col: cursorCol });
+    await this.page.waitForFunction(({ row, column }) => {
+      const editor = window.rstudio?.documents.activeEditor();
+      if (!editor?.container.contains(document.activeElement)) return false;
+      const cursor = editor.getCursorPosition();
+      return cursor.row === row && cursor.column === column;
+    }, target);
 
     // If autocomplete already appeared (e.g. after typing $ or (), use it;
     // otherwise trigger explicitly with Ctrl+Space
