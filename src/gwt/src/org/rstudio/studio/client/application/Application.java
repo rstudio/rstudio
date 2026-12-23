@@ -669,7 +669,10 @@ public class Application implements ApplicationEventHandlers
    @Override
    public void onSessionSerialization(SessionSerializationEvent event)
    {
-      switch (event.getAction().getType())
+      int type = event.getAction().getType();
+      suspendProgressActive_ = type == SessionSerializationAction.SUSPEND_SESSION;
+
+      switch (type)
       {
       
       case SessionSerializationAction.SAVE_DEFAULT_WORKSPACE:
@@ -849,19 +852,14 @@ public class Application implements ApplicationEventHandlers
    @Override
    public void onRestartStatus(RestartStatusEvent event)
    {
-      // don't try to persist client state while restarting
-      if (event.getStatus() == RestartStatusEvent.RESTART_INITIATED)
+      // the session that suspended for the restart exits without waiting
+      // for its events to be collected, so the one that ends its "backing
+      // up" progress can be lost -- and the restarted session only reports
+      // on a restore of its own, if it has one to do (#20097)
+      if (event.getStatus() == RestartStatusEvent.RESTART_COMPLETED &&
+          suspendProgressActive_)
       {
-         pauseClientStateUpdater();
-      }
-      else if (event.getStatus() == RestartStatusEvent.RESTART_COMPLETED)
-      {
-         resumeClientStateUpdater();
-
-         // the session that suspended for the restart exits without waiting
-         // for its events to be collected, so the one that ends its "backing
-         // up" progress can be lost -- and the restarted session only reports
-         // on a restore of its own, if it has one to do (#20097)
+         suspendProgressActive_ = false;
          view_.hideSerializationProgress();
       }
    }
@@ -1488,18 +1486,6 @@ public class Application implements ApplicationEventHandlers
       }
    }
 
-   private void pauseClientStateUpdater()
-   {
-      if (!Desktop.isDesktop() && clientStateUpdaterInstance_ != null)
-         clientStateUpdaterInstance_.pauseSendingUpdates();
-   }
-
-   private void resumeClientStateUpdater()
-   {
-      if (!Desktop.isDesktop() && clientStateUpdaterInstance_ != null)
-         clientStateUpdaterInstance_.resumeSendingUpdates();
-   }
-   
    private final ApplicationView view_;
    private final GlobalDisplay globalDisplay_;
    private final EventBus events_;
@@ -1522,6 +1508,10 @@ public class Application implements ApplicationEventHandlers
 
    private DragDropReceiver dragDropReceiver_;
    private boolean fileUploadInProgress_ = false;
+
+   // whether the serialization progress on screen, or waiting to show, is
+   // that of a session suspending
+   private boolean suspendProgressActive_ = false;
 
    private final String CSRF_TOKEN_FIELD = "rs-csrf-token";
 
