@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { expect } from '@playwright/test';
 import { sleep } from '../utils/constants';
 
@@ -15,22 +15,31 @@ export const SPELLING_MODAL = "div.gwt-DialogBox[aria-label='Check Spelling']";
 export const NEW_DOCUMENT_ERROR_MODAL = 'div.gwt-DialogBox[aria-label="Error Creating New Document"]';
 
 // Actions
-export async function installDepIfPrompted(page: Page, detectTimeout: number = 5000, installTimeout: number = 500000): Promise<void> {
-  try {
-    await page.locator(YES_BTN).click({ timeout: detectTimeout });
-    console.log('Clicked Yes to install dependencies');
-    // Wait for interrupt button flicker to settle
-    await sleep(5000);
-    // Wait for interrupt button to disappear (install complete)
-    await expect(page.locator("[id^='rstudio_tb_interruptr']")).not.toBeVisible({ timeout: installTimeout });
-    // The IDE installs dependencies in a background job, which has its own stop button.
-    const installJobStop = page.locator(
-      "[id^='rstudio_job_stop_'][id*='_dependencies']:visible, [id^='rstudio_job_stop_install_']:visible",
-    );
-    await installJobStop.first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
-    await expect(installJobStop).toHaveCount(0, { timeout: installTimeout });
-  } catch {
-    // No dependency install dialog appeared
+/**
+ * Wait for the command to resume, accepting a dependency install if offered.
+ * The result can be inside the Viewer iframe, so it can't be combined with
+ * the workbench prompt using Locator.or(). Require content from this command
+ * in that case, since the Viewer itself can already be open.
+ */
+export async function installDepIfPrompted(
+  page: Page,
+  ready: Locator,
+  timeout = 30000,
+): Promise<void> {
+  const yes = page.locator('.gwt-DialogBox, [role="alertdialog"]')
+    .filter({ hasText: /Install Required Packages|Install Shiny Package/ })
+    .locator(YES_BTN);
+  await expect.poll(async () => (await yes.isVisible()) || (await ready.isVisible()), {
+    message: `Waiting for a dependency prompt or ${ready}`,
+    timeout,
+    intervals: [50, 100, 250],
+  }).toBe(true);
+
+  if (await yes.isVisible()) {
+    await yes.click();
+    // Installation can compile packages from source in a background job.
+    // The IDE resumes the command only once its dependencies are available.
+    await expect(ready).toBeVisible({ timeout: 500000 });
   }
 }
 

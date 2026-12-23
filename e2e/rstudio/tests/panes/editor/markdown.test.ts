@@ -66,7 +66,11 @@ test.describe('Markdown', () => {
     await sourceActions.sourcePane.formatOptions.click();
     await sourceActions.sourcePane.viewerPaneOption.click();
     await executeCommand(page, 'previewHTML');
-    await installDepIfPrompted(page);
+    await installDepIfPrompted(
+      page,
+      switchToViewerFrame(page).locator(CONTAINER).filter({ hasText: 'Double, double toil and trouble;' }).first(),
+      60000,
+    );
 
     await expect(sourceActions.sourcePane.footerTable).toContainText('Markdown');
 

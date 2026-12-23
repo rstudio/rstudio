@@ -66,7 +66,11 @@ test.describe('Quarto', () => {
 
     // Render via Cmd+Shift+K / Ctrl+Shift+K
     await page.keyboard.press('ControlOrMeta+Shift+k');
-    await installDepIfPrompted(page);
+    await installDepIfPrompted(
+      page,
+      switchToViewerFrame(page).locator(QUARTO_CONTENT).filter({ hasText: 'Tomorrow and tomorrow and tomorrow' }).first(),
+      60000,
+    );
 
     // Verify viewer pane shows rendered output
     console.log('Checking VIEWER_TAB...');

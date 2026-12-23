@@ -208,9 +208,7 @@ test.describe('Create file types', () => {
       test(`create ${fileType} document via ${command}`, async ({ rstudioPage: page }) => {
         test.skip(missingPackages.includes(pkg), `required R package not available: ${pkg}`);
         await executeCommand(page, command);
-        // Packages are pre-installed in beforeAll, so a dependency prompt
-        // shouldn't appear; keep the check defensive but short.
-        await installDepIfPrompted(page, 2500);
+        await installDepIfPrompted(page, sourceTabs(page).nth(1));
         await expect(sourceTabs(page)).toHaveCount(2, { timeout: 20000 });
         await expect(sourceActions.sourcePane.footerTable).toContainText(fileType);
         await consoleActions.resetSourcePane();
@@ -223,7 +221,7 @@ test.describe('Create file types', () => {
     test('create Stan document via newStanDoc', async ({ rstudioPage: page }) => {
       test.skip(!rstanAvailable, 'rstan not installed');
       await executeCommand(page, 'newStanDoc');
-      await installDepIfPrompted(page, 2500);
+      await installDepIfPrompted(page, sourceTabs(page).nth(1));
       await expect(sourceTabs(page)).toHaveCount(2, { timeout: 20000 });
       await expect(sourceActions.sourcePane.footerTable).toContainText('Stan');
       await consoleActions.resetSourcePane();
@@ -242,7 +240,7 @@ test.describe('Create file types', () => {
       test(`create Quarto ${label} via ${command}`, async ({ rstudioPage: page }) => {
         test.skip(missingPackages.includes('rmarkdown'), 'required R package not available: rmarkdown');
         await executeCommand(page, command);
-        await installDepIfPrompted(page, 2500);
+        await installDepIfPrompted(page, page.locator(CONFIRM_BTN));
 
         // Accept the wizard's defaults. The Create button is briefly disabled
         // while the dialog initializes, so wait for it to enable before clicking.
@@ -261,7 +259,7 @@ test.describe('Create file types', () => {
       // Original: test_creating_new_file_rmarkdown
       test.skip(missingPackages.includes('rmarkdown'), 'required R package not available: rmarkdown');
       await executeCommand(page, 'newRMarkdownDoc');
-      await installDepIfPrompted(page, 2500);
+      await installDepIfPrompted(page, page.locator(CONFIRM_BTN));
 
       // Accept the New R Markdown dialog defaults (HTML document).
       const okBtn = page.locator(CONFIRM_BTN);
@@ -280,7 +278,7 @@ test.describe('Create file types', () => {
       const appName = `shinyapp_${Date.now()}`;
 
       await executeCommand(page, 'newRShinyApp');
-      await installDepIfPrompted(page, 2500);
+      await installDepIfPrompted(page, page.locator('#rstudio_new_shiny_app_name'));
 
       // Fill the application name; the parent dir defaults to "~", which the
       // fixture redirects into the sandbox user-home.
@@ -326,7 +324,7 @@ test.describe('Create file types', () => {
       const apiName = `plumberapi_${Date.now()}`;
 
       await executeCommand(page, 'newRPlumberDoc');
-      await installDepIfPrompted(page, 2500);
+      await installDepIfPrompted(page, page.locator('div.gwt-DialogBox[aria-label="New Plumber API"]'));
 
       const dialog = page.locator('div.gwt-DialogBox[aria-label="New Plumber API"]');
       await expect(dialog).toBeVisible({ timeout: 15000 });

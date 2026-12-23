@@ -75,7 +75,11 @@ test.describe('RMarkdown', () => {
     // Knit to HTML
     await sourceActions.sourcePane.knitOptions.click();
     await sourceActions.sourcePane.knitHtml.click();
-    await installDepIfPrompted(page);
+    await installDepIfPrompted(
+      page,
+      switchToViewerFrame(page).locator(CONTAINER).filter({ hasText: 'Is this a dagger which I see before me?' }).first(),
+      60000,
+    );
 
     // Verify viewer pane shows rendered output
     await expect(page.locator(VIEWER_TAB)).toBeVisible({ timeout: 30000 });
@@ -223,7 +227,7 @@ test.describe('RMarkdown', () => {
 
     // Open New R Markdown dialog
     await executeCommand(page, 'newRMarkdownDoc');
-    await installDepIfPrompted(page);
+    await installDepIfPrompted(page, page.locator(RMARKDOWN_MODAL));
 
     // Check templates
     const rmdModal = page.locator(RMARKDOWN_MODAL);
@@ -248,7 +252,7 @@ test.describe('RMarkdown', () => {
 
     // Create rmarkdown file via command
     await executeCommand(page, 'newRMarkdownDoc');
-    await installDepIfPrompted(page);
+    await installDepIfPrompted(page, page.locator(RMARKDOWN_MODAL));
     await clickConfirmIfVisible(page);
     await expect(sourceActions.sourcePane.selectedTab).toContainText('Untitled', { timeout: 10000 });
     await expect(sourceActions.sourcePane.footerTable).toContainText('R Markdown');

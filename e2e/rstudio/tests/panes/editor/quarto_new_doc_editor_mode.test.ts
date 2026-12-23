@@ -31,9 +31,8 @@ async function createQuartoDoc(
   visual: boolean,
 ): Promise<void> {
   await executeCommand(page, 'newQuartoDoc');
-  await installDepIfPrompted(page, 2500);
-
   const okBtn = page.locator(CONFIRM_BTN);
+  await installDepIfPrompted(page, okBtn);
   await expect(okBtn).toBeEnabled({ timeout: 20000 });
   if (interactiveFormat !== null) {
     await page.getByText('Interactive', { exact: true }).click();
