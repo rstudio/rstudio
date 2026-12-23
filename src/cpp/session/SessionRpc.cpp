@@ -469,7 +469,10 @@ void raiseJsonRpcResponseError(json::JsonRpcResponse& response)
 
 const std::string& sessionProcessId()
 {
-   static const std::string s_id = core::system::generateUuid(false);
+   // leaked: read by the offline service and http listener threads, which
+   // can outlive the main thread's static destructors
+   static const std::string& s_id =
+         core::make_leaked<std::string>(core::system::generateUuid(false));
    return s_id;
 }
 

@@ -1,9 +1,11 @@
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { executeInConsole, waitForConsoleIdle } from '@pages/console_pane.page';
 import { ENV_PANEL } from '@pages/environment_pane.page';
 import { executeCommand, numModalsShowing } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
+import { withDeadline } from '@utils/deadline';
+import { expectHoldsFor } from '@utils/expect-holds';
 
 // A session answers a request that has waited on a busy main thread with a
 // handle, and sends the result later, as an event. A session that restarts
@@ -15,26 +17,44 @@ const GET_ENVIRONMENT_STATE = /\/rpc\/get_environment_state(?:\?|$)/;
 
 /** The id of the session process, as the session gives it in a ping's reply. */
 async function sessionProcess(page: Page): Promise<string> {
-  const reply = page.waitForResponse(PING, { timeout: TIMEOUTS.consoleReady });
-  await page.evaluate(() => window.rstudio?.session.ping());
-  const body = (await (await reply).json()) as { sessionProcess?: unknown };
+  const [reply] = await Promise.all([
+    page.waitForResponse(PING, { timeout: TIMEOUTS.consoleReady }),
+    withDeadline(
+      page.evaluate(() => {
+        const session = window.rstudio?.session;
+        if (!session)
+          throw new Error('window.rstudio.session is not defined; launch RStudio with --automation-agent');
+        return session.ping();
+      }),
+      TIMEOUTS.consoleReady,
+      'ping RPC',
+    ),
+  ]);
+  const body = (await reply.json()) as { sessionProcess?: unknown };
 
   expect(typeof body.sessionProcess, 'a ping\'s reply names the session process').toBe('string');
   return body.sessionProcess as string;
 }
 
 /**
- * Answer the page's next get_environment_state request as a session whose
+ * Have the Environment pane send a refresh, and answer it as a session whose
  * main thread is busy does: with a handle, and the name of the process that
- * is to send the result. Nothing ever sends one for `handle`. The returned
- * function tells whether the request has been answered.
+ * is to send the result. Nothing ever sends one for `handle`.
+ *
+ * Returns a count of the refreshes the pane has sent since that one.
  */
-async function orphanNextEnvironmentRefresh(
+async function refreshEnvironmentWithoutResult(
   page: Page,
   process: string,
   handle: string,
-): Promise<() => boolean> {
+): Promise<() => number> {
   let answered = false;
+  let sentSince = 0;
+  page.on('request', (request: Request) => {
+    if (answered && GET_ENVIRONMENT_STATE.test(request.url()))
+      sentSince++;
+  });
+
   await page.route(
     GET_ENVIRONMENT_STATE,
     async (route) => {
@@ -43,7 +63,15 @@ async function orphanNextEnvironmentRefresh(
     },
     { times: 1 },
   );
-  return () => answered;
+
+  // the pane sends no refresh while it waits for the result of one, so ask
+  // until the request goes out
+  await expect(async () => {
+    await executeCommand(page, 'refreshEnvironment');
+    expect(answered).toBe(true);
+  }).toPass({ timeout: TIMEOUTS.consoleReady });
+
+  return () => sentSince;
 }
 
 async function restartR(page: Page): Promise<void> {
@@ -62,28 +90,46 @@ async function restartR(page: Page): Promise<void> {
   await waitForConsoleIdle(page);
 }
 
+/** The pane shows an object once it has refreshed after `name` was assigned. */
+async function expectEnvironmentToShowNew(page: Page, name: string): Promise<void> {
+  await executeInConsole(page, `${name} <- 1`);
+  await expect(page.locator(ENV_PANEL)).toContainText(name);
+
+  // a refresh that fails as one cut off by a restart does is not reported
+  expect(await numModalsShowing(page)).toBe(0);
+}
+
 test.describe.serial('R session restart with async requests outstanding', { tag: ['@serial'] }, () => {
   test('the Environment pane refreshes after a restart took the result of its last refresh', async ({
     rstudioPage: page,
   }) => {
     const oldProcess = await sessionProcess(page);
+    const sentSince = await refreshEnvironmentWithoutResult(page, oldProcess, 'e2e-result-never-sent');
 
-    // the pane sends no refresh while it waits for the result of one, so
-    // ask until the request goes out
-    const answered = await orphanNextEnvironmentRefresh(page, oldProcess, 'e2e-result-never-sent');
-    await expect(async () => {
-      await executeCommand(page, 'refreshEnvironment');
-      expect(answered()).toBe(true);
-    }).toPass({ timeout: TIMEOUTS.consoleReady });
+    // the pane took the handle, and is waiting for the result: were the
+    // answer above seen as a failed request, this refresh would go out
+    await executeCommand(page, 'refreshEnvironment');
+    await expectHoldsFor(1000, async () => {
+      expect(sentSince(), 'the pane sends no refresh while it waits on one').toBe(0);
+    });
 
     await restartR(page);
+    await expectEnvironmentToShowNew(page, 'e2e_result_never_sent_20103');
+
+    // only now: a ping of our own before this would have the page give up on
+    // the old process, where the restart's has to
     expect(await sessionProcess(page), 'a restarted session is a new process').not.toBe(oldProcess);
+  });
 
-    await executeInConsole(page, 'e2e_async_requests_20103 <- 1');
-    await expect(page.locator(ENV_PANEL)).toContainText('e2e_async_requests_20103');
+  test('a handle of the old session that arrives after the restart is not waited on', async ({
+    rstudioPage: page,
+  }) => {
+    const oldProcess = await sessionProcess(page);
+    await restartR(page);
 
-    // the refresh failed as one cut off by the restart does, which the pane
-    // does not report
-    expect(await numModalsShowing(page)).toBe(0);
+    // an answer can be overtaken on its way to the page by those of the
+    // session that replaced its sender
+    await refreshEnvironmentWithoutResult(page, oldProcess, 'e2e-handle-arrived-late');
+    await expectEnvironmentToShowNew(page, 'e2e_handle_arrived_late_20103');
   });
 });
