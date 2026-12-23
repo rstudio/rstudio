@@ -38,6 +38,30 @@ namespace rstudio {
 namespace session {
 namespace console_process {
 
+#ifdef _WIN32
+// cmd.exe and PowerShell run a line only on CR; a bare LF is dropped. Mirrors
+// TerminalSession.receivedSendToTerminal in the client. Applied here rather than
+// in processQueuedInput so that keys typed in the terminal (e.g. Ctrl+J, which
+// sends LF) are unaffected. Not static: exercised by the tests.
+void normalizeTerminalSendNewlines(TerminalShell::ShellType shellType, std::string* pText)
+{
+   switch (shellType)
+   {
+      case TerminalShell::ShellType::Cmd32:
+      case TerminalShell::ShellType::Cmd64:
+      case TerminalShell::ShellType::PS32:
+      case TerminalShell::ShellType::PS64:
+      case TerminalShell::ShellType::PSCore:
+      case TerminalShell::ShellType::CustomShell:
+         boost::algorithm::replace_all(*pText, "\r\n", "\r");
+         boost::algorithm::replace_all(*pText, "\n", "\r");
+         break;
+      default:
+         break;
+   }
+}
+#endif
+
 namespace {
 
 // findProcByHandle that reports an R error for unknown terminal handle
@@ -374,6 +398,10 @@ SEXP rs_terminalSend(SEXP idSEXP, SEXP textSEXP)
       r::exec::error("Terminal is not running and cannot accept input");
       return R_NilValue;
    }
+
+#ifdef _WIN32
+   normalizeTerminalSendNewlines(proc->getShellType(), &text);
+#endif
 
    proc->onReceivedInput(text);
    return R_NilValue;
