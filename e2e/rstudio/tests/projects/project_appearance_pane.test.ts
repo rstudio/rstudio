@@ -181,6 +181,11 @@ test.describe.serial('Project Appearance pane theme dropdown', () => {
     await page.locator(APPEARANCE_TAB).click();
     await expect(select).toBeVisible({ timeout: 5000 });
 
+    // The placeholder is there from the start, so it can be selected before
+    // the themes arrive -- and when they do, the pane selects the project's
+    // theme over it. Wait for the pane to show that theme first.
+    await expect(select.locator('option:checked')).toHaveText('Cobalt', { timeout: 15000 });
+
     await select.selectOption({ label: DEFAULT_OPTION_LABEL });
     await select.dispatchEvent('change');
 
