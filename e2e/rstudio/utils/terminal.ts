@@ -8,6 +8,7 @@ import type { Page } from 'playwright';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { TIMEOUTS } from '@utils/constants';
 import { executeInConsole, CONSOLE_OUTPUT } from '@pages/console_pane.page';
+import { executeCommand } from '@utils/commands';
 import { rStringLiteral } from '@utils/r';
 
 export const TERMINAL_TAB = '#rstudio_workbench_tab_terminal';
@@ -44,7 +45,15 @@ export async function killAllTerminals(page: Page): Promise<void> {
  * focuses the console input.
  */
 export async function focusTerminal(page: Page): Promise<void> {
-  await page.locator(TERMINAL_TAB).click();
+  // Not a click on the tab: the IDE takes two clicks on a tab within 500 ms
+  // as a double-click and zooms the pane or puts it back, and two calls here
+  // can be that close. Putting the pane back shows an empty Source pane, and
+  // the untitled document the IDE then opens in it takes the keyboard.
+  await executeCommand(page, 'activateTerminal');
+  await expect(page.locator(TERMINAL_TAB)).toHaveAttribute('aria-selected', 'true', {
+    timeout: TIMEOUTS.consoleReady,
+  });
+
   // Other terminal sessions remain mounted in the hidden deck panels.
   const terminal = page.locator(`${XTERM_SELECTOR}:visible`);
   await expect(terminal).toBeVisible({ timeout: TIMEOUTS.consoleReady });
