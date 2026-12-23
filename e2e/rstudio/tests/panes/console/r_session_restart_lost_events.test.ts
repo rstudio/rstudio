@@ -14,11 +14,15 @@ import { holdRpc } from '@utils/rpc';
 const GET_EVENTS = /\/events\/get_events(?:\?|$)/;
 
 // The client's own value: Application.onSessionSerialization shows the
-// "Backing up" progress this long after a suspend starts.
-const BACKING_UP_SHOW_DELAY_MS = 2000;
+// progress of a suspend or a resume this long after it starts.
+const SERIALIZATION_SHOW_DELAY_MS = 2000;
 
-// kSerializationActionSuspendSession
+// kSerializationAction*
 const SUSPEND_SESSION = 3;
+const RESUME_SESSION = 4;
+const COMPLETED = 5;
+
+const serialization = (type: number): object => ({ type: 'session_serialization', data: { type } });
 
 /**
  * Keep the page's event polls from the session until the returned function is
@@ -46,20 +50,20 @@ async function blockEventPolls(
 
 /**
  * Answer the page's next events poll with `events`, in the session's place.
- * Resolves to a promise that settles once the page has taken them, which its
- * following poll shows. The poll in flight has to return first, which it does
- * when the session next sends an event.
+ * `taken` settles once the page has taken them, which its following poll
+ * shows. The poll in flight has to return first, which it does when the
+ * session next sends an event.
  */
-async function answerNextEventPoll(page: Page, events: object[]): Promise<Promise<void>> {
-  let taken!: () => void;
+async function answerNextEventPoll(page: Page, events: object[]): Promise<{ taken: Promise<void> }> {
+  let took!: () => void;
   const tookEvents = new Promise<void>((resolve) => {
-    taken = resolve;
+    took = resolve;
   });
 
   let answered = false;
   const handler = async (route: Route): Promise<void> => {
     if (answered) {
-      taken();
+      took();
       return route.fallback();
     }
     answered = true;
@@ -73,7 +77,18 @@ async function answerNextEventPoll(page: Page, events: object[]): Promise<Promis
   };
   await page.route(GET_EVENTS, handler);
 
-  return tookEvents.then(() => page.unroute(GET_EVENTS, handler));
+  return { taken: tookEvents.then(() => page.unroute(GET_EVENTS, handler)) };
+}
+
+/**
+ * Have the page take `events` as if the session had sent them. The console
+ * can't be used for this under a restart's progress, but a session reports
+ * its memory use after any request, which returns the poll in flight.
+ */
+async function sendEvents(page: Page, events: object[]): Promise<void> {
+  const answer = await answerNextEventPoll(page, events);
+  await executeCommand(page, 'refreshFiles');
+  await answer.taken;
 }
 
 const isReady = (page: Page): Promise<boolean> =>
@@ -82,6 +97,37 @@ const isReady = (page: Page): Promise<boolean> =>
 async function waitForNewSession(page: Page): Promise<void> {
   await expect.poll(() => isReady(page), { timeout: 60000 }).toBe(true);
   await waitForConsoleIdle(page);
+}
+
+/**
+ * Restart R, with the page taking `events` once the new session is up and
+ * before the restart finishes: it finishes when the new session answers a
+ * ping, so the pings are held until then.
+ */
+async function restartTakingEvents(page: Page, events: object[]): Promise<void> {
+  await page.evaluate(() => {
+    if (window.rstudio)
+      window.rstudio.ready = false;
+  });
+
+  const pings = await holdRpc(page, 'ping');
+  try {
+    await executeCommand(page, 'restartR');
+
+    // a session starts on its first request, which a ping would have been
+    await expect(async () => {
+      await executeCommand(page, 'refreshFiles');
+      expect(await isReady(page)).toBe(true);
+    }).toPass({ timeout: 60000 });
+    await waitForConsoleIdle(page);
+
+    await sendEvents(page, events);
+  } finally {
+    await pings.release();
+  }
+
+  await expect(page.getByText('Restarting R...', { exact: true }))
+    .toBeHidden({ timeout: TIMEOUTS.sessionRestart });
 }
 
 test.describe.serial('R session restart without the old session\'s last events', { tag: ['@serial'] }, () => {
@@ -113,44 +159,30 @@ test.describe.serial('R session restart without the old session\'s last events',
   test('a restart ends the "backing up" progress its suspend started', async ({
     rstudioPage: page,
   }) => {
-    const restarting = page.getByText('Restarting R...', { exact: true });
     const backingUp = page.getByText('Backing up R session...', { exact: true });
 
-    // The restart finishes when the new session answers a ping. Holding the
-    // pings keeps it unfinished while the page is told that a suspend has
-    // started and never that it completed, which is what it has seen when the
-    // old session's last event is lost and the new one has nothing to restore.
-    await page.evaluate(() => {
-      if (window.rstudio)
-        window.rstudio.ready = false;
-    });
-    const pings = await holdRpc(page, 'ping');
-    try {
-      await executeCommand(page, 'restartR');
+    // what the page has seen when the old session's last event is lost, and
+    // the new one has nothing to restore: a suspend that started, and never
+    // completed
+    await restartTakingEvents(page, [serialization(SUSPEND_SESSION)]);
 
-      // a session starts on its first request, which a ping would have been
-      await expect(async () => {
-        await executeCommand(page, 'refreshFiles');
-        expect(await isReady(page)).toBe(true);
-      }).toPass({ timeout: 60000 });
-      await waitForConsoleIdle(page);
-
-      const suspendStarted = await answerNextEventPoll(page, [
-        { type: 'session_serialization', data: { type: SUSPEND_SESSION } },
-      ]);
-
-      // the console can't be used under the restart's progress, but a session
-      // reports its memory use after any request
-      await executeCommand(page, 'refreshFiles');
-      await suspendStarted;
-    } finally {
-      await pings.release();
-    }
-
-    await expect(restarting).toBeHidden({ timeout: TIMEOUTS.sessionRestart });
-    await expectHoldsFor(BACKING_UP_SHOW_DELAY_MS + 1000, async () => {
+    await expectHoldsFor(SERIALIZATION_SHOW_DELAY_MS + 1000, async () => {
       expect(await backingUp.isVisible(),
         'no suspend is in progress once the session has restarted').toBe(false);
     });
+  });
+
+  test('a restart leaves the progress of the new session\'s restore alone', async ({
+    rstudioPage: page,
+  }) => {
+    const restoring = page.getByText('Restoring R session...', { exact: true });
+
+    // a restart is also taken as finished when the new session has not
+    // answered in a minute, which a long restore can outlast
+    await restartTakingEvents(page, [serialization(RESUME_SESSION)]);
+    await expect(restoring).toBeVisible({ timeout: SERIALIZATION_SHOW_DELAY_MS + 5000 });
+
+    await sendEvents(page, [serialization(COMPLETED)]);
+    await expect(restoring).toBeHidden();
   });
 });
