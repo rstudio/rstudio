@@ -42,8 +42,16 @@ async function closeMenu(page: Page): Promise<void> {
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 5)));
 }
 
+// Also waits for the Files pane's first listing: a restart or suspend that cuts
+// it off shows an error dialog, which hides the rest of the page.
 async function reloadAndWait(page: Page): Promise<void> {
-  await page.reload();
+  const [listing] = await Promise.all([
+    page.waitForResponse((response) => response.url().includes('/rpc/list_files'), {
+      timeout: TIMEOUTS.sessionRestart,
+    }),
+    page.reload(),
+  ]);
+  await listing.finished();
   await page.waitForFunction(() => window.rstudio?.ready === true, null, {
     timeout: TIMEOUTS.sessionRestart,
     polling: 50,
@@ -108,6 +116,8 @@ test.describe('Console language menu (#19846)', () => {
     try {
       await languageButton(page).focus();
       await page.keyboard.press('ArrowDown');
+      // The menu takes focus from a timer; a key sooner goes to the button.
+      await expect(page.getByRole('menu').filter({ has: radio(page, 'R') })).toBeFocused();
       await page.keyboard.press('ArrowDown');
       await expect(radio(page, 'Python')).toHaveClass(/gwt-MenuItem-selected/);
       await page.keyboard.press('Enter');
