@@ -45,6 +45,31 @@ test.describe.serial('Quarto chunks', { tag: ['@serial'] }, () => {
   const awaitFindSettled = (proseMirror: Locator) =>
     expect(proseMirror.locator('.pm-find-text.pm-selected-text')).toHaveCount(1);
 
+  // Put the cursor at the end of a paragraph of prose. The editor learns of a
+  // cursor the browser moved (a click, End, Shift+Arrow) from the
+  // selectionchange event that follows a few milliseconds later. A key it
+  // handles before then puts the cursor back where the editor last had it:
+  // in the YAML block, with focus, after a switch from source mode. So each
+  // move is waited for before the next key.
+  const cursorToEndOf = async (page: Page, paragraph: Locator) => {
+    const textAfterCursor = () => paragraph.evaluate((el) => {
+      const selection = window.getSelection();
+      if (selection === null || !selection.isCollapsed || !el.contains(selection.focusNode))
+        return null;
+
+      const rest = el.ownerDocument.createRange();
+      rest.selectNodeContents(el);
+      rest.setStart(selection.focusNode!, selection.focusOffset);
+      return rest.toString();
+    });
+
+    await paragraph.click();
+    await expect.poll(textAfterCursor).not.toBeNull();
+
+    await page.keyboard.press('End');
+    await expect.poll(textAfterCursor).toBe('');
+  };
+
   // Each editor tab owns a copy of the visual toolbar. Resolve the button
   // through the tab panel containing the ProseMirror instance under test so
   // split editors and background tabs cannot make the locator ambiguous.
@@ -548,8 +573,7 @@ test.describe.serial('Quarto chunks', { tag: ['@serial'] }, () => {
 
       // Cursor at the end of the paragraph, so the chunk follows it rather
       // than splitting it.
-      await proseMirror.getByText('Some prose.').click();
-      await page.keyboard.press('End');
+      await cursorToEndOf(page, proseMirror.getByText('Some prose.'));
 
       await executeCommand(page, 'activateHistory');
       const history = page.getByRole('listbox', { name: 'Console History', exact: true });
@@ -647,11 +671,11 @@ test.describe.serial('Quarto chunks', { tag: ['@serial'] }, () => {
       // Select the paragraph's last word. A new chunk replaces the
       // selection, which would delete the word. (A clicked image is selected
       // too, as a node, and would be deleted the same way.)
-      await proseMirror.getByText('Some selected prose.').click();
-      await page.keyboard.press('End');
-      for (let i = 0; i < 'prose.'.length; i++)
+      await cursorToEndOf(page, proseMirror.getByText('Some selected prose.'));
+      for (let i = 1; i <= 'prose.'.length; i++) {
         await page.keyboard.press('Shift+ArrowLeft');
-      await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('prose.');
+        await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('prose.'.slice(-i));
+      }
 
       await executeCommand(page, 'activateHistory');
       const history = page.getByRole('listbox', { name: 'Console History', exact: true });

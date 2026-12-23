@@ -275,17 +275,33 @@ export class AceEditor extends PageObject {
     return this.run((editor) => editor.getLastVisibleRow());
   }
 
+  // Ace tokenizes a row from the state the row above it ended in, and works
+  // those states out in the background. Asked for a row it has not reached,
+  // it starts from the mode's initial state instead: an R line in a chunk
+  // comes back as one token of prose. So the token readers below first
+  // tokenize every row above the one they want.
   async getTokens(row: number): Promise<AceToken[]> {
     return this.run(
-      (editor, r: number) => editor.session.getTokens(r) as AceToken[],
+      (editor, r: number) => {
+        const tokenizer = (editor.session as any).bgTokenizer;
+        for (let i = tokenizer.currentLine; i < r; i++)
+          tokenizer.$tokenizeRow(i);
+
+        return editor.session.getTokens(r) as AceToken[];
+      },
       row,
     );
   }
 
   async getTokenAt(row: number, column: number): Promise<AceToken | null> {
     return this.run(
-      (editor, pos: { row: number; column: number }) =>
-        editor.session.getTokenAt(pos.row, pos.column) as AceToken | null,
+      (editor, pos: { row: number; column: number }) => {
+        const tokenizer = (editor.session as any).bgTokenizer;
+        for (let i = tokenizer.currentLine; i < pos.row; i++)
+          tokenizer.$tokenizeRow(i);
+
+        return editor.session.getTokenAt(pos.row, pos.column) as AceToken | null;
+      },
       { row, column },
     );
   }
