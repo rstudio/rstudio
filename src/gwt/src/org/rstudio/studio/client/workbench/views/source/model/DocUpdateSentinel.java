@@ -122,7 +122,7 @@ public class DocUpdateSentinel
             if (ignoreDeletes_)
             {
                ServerErrorCause cause = error.getCause();
-               if (cause.getCode() != ServerErrorCause.FILE_NOT_FOUND)
+               if (cause == null || cause.getCode() != ServerErrorCause.FILE_NOT_FOUND)
                   progress_.onError(error.getUserMessage());
             }
             else
