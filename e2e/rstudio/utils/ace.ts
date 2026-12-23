@@ -113,6 +113,7 @@ export namespace Ace {
     getTokenAt(row: number, column: number): unknown | null;
     getMarkers(inFront?: boolean): Record<string, unknown>;
     getAnnotations(): Annotation[];
+    insert(position: Position, text: string): Position;
     replace(range: Range, text: string): Position;
     remove(range: Range): Position;
     getDocument(): Document;

@@ -41,9 +41,10 @@ const RMD = heredoc`
     chunk_output_type: console
   ---
 
-  \`\`\`{r}
+  ${'```'}{r waiting}
   cat("the", "chunk", "ran")
-  \`\`\`
+  ${'```'}
+
 `;
 
 interface Save {
@@ -81,8 +82,12 @@ async function answer(page: Page, save: Route, json: object): Promise<void> {
   await Promise.all([page.waitForResponse(SAVE), save.fulfill({ json })]);
 }
 
+/** Edit the end of the document, away from the chunk. */
 async function edit(page: Page): Promise<void> {
-  await page.evaluate(() => window.rstudio!.documents.activeEditor()!.insert(' '));
+  await page.evaluate(() => {
+    const { session } = window.rstudio!.documents.activeEditor()!;
+    session.insert({ row: session.getLength(), column: 0 }, 'edit\n');
+  });
 }
 
 async function expectError(page: Page, caption: string): Promise<void> {
@@ -125,7 +130,7 @@ test.describe('Commands waiting for a backup that fails', { tag: ['@serial'] }, 
   /** Open an R Markdown document, with the cursor in its chunk. */
   async function openRmd(page: Page, name: string): Promise<void> {
     await openFile(page, await seedSandboxFile(page, sandbox.dir, name, RMD));
-    await source.navigateToChunkByIndex(1);
+    await source.navigateToChunkByLabel('waiting');
   }
 
   /** Edit the document, back the edit up, and check that no chunk runs then. */
@@ -154,7 +159,7 @@ test.describe('Commands waiting for a backup that fails', { tag: ['@serial'] }, 
     await expectNextBackupToRunNothing(page);
   });
 
-  test('a chunk whose own backup fails says so', async ({ rstudioPage: page }) => {
+  test('a chunk whose own backup fails says so, and can be run again', async ({ rstudioPage: page }) => {
     await setPref(page, 'auto_save_idle_ms', LONG_BACKUP_DELAY_MS);
     await openRmd(page, 'waiting_own.Rmd');
 
@@ -166,6 +171,11 @@ test.describe('Commands waiting for a backup that fails', { tag: ['@serial'] }, 
     await expectError(page, 'Error Saving File');
     await expect(page.getByText(/Error saving .*waiting_own\.Rmd: /)).toBeVisible();
     await dismissErrors(page);
+    await expect(page.locator(CONSOLE_OUTPUT)).not.toContainText(CHUNK_OUTPUT);
+
+    // it can be run again
+    await executeCommand(page, 'executeCurrentChunk');
+    await expect(page.locator(CONSOLE_OUTPUT)).toContainText(CHUNK_OUTPUT);
   });
 
   test('a chunk waiting when R restarts is not run in the new session', async ({ rstudioPage: page }) => {
