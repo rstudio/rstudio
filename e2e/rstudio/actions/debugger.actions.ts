@@ -164,15 +164,19 @@ export class DebuggerActions {
     ).toBe(row);
   }
 
-  /** Read the editor row (0-indexed) of the active debug line via Ace's
-   *  pixel→screen mapping.
+  /** Read the editor row (0-indexed) of the active debug line.
    *
-   *  Filters by visibility rather than XPath scope: with multiple editor
+   *  The row comes from the editor session's marker, not from where the
+   *  highlight is painted: the editor scrolls the line into view after
+   *  drawing it, and a position read mid-scroll maps to the wrong row (a
+   *  negative one, when the highlight is still above the viewport).
+   *
+   *  The painted highlight only picks the editor. With multiple editor
    *  tabs open from prior serial-block tests, stale .ace_active_debug_line
    *  elements can linger in hidden tabs; those have a zero-size
    *  getBoundingClientRect because their tab isn't laid out. Pick the
    *  first one that's actually rendered, then walk up to its containing
-   *  .ace_editor for the pixel→screen mapping.
+   *  .ace_editor for the session.
    *
    *  Throws if no visibly-rendered active debug line is found. Most test
    *  code should use {@link waitForActiveDebugLineRow} instead; this raw
@@ -191,12 +195,16 @@ export class DebuggerActions {
       if (!aceEditor) return null;
       var env = aceEditor.env;
       if (!env || !env.editor) return null;
-      var rect = debugLine.getBoundingClientRect();
-      var coords = env.editor.session.renderer.pixelToScreenCoordinates(
-        rect.x + rect.width / 2,
-        rect.y + rect.height / 2
-      );
-      return coords.row;
+      var session = env.editor.session;
+      var layers = [session.getMarkers(false), session.getMarkers(true)];
+      for (var l = 0; l < layers.length; l++) {
+        for (var id in layers[l]) {
+          var marker = layers[l][id];
+          if (marker.range && String(marker.clazz).indexOf('ace_active_debug_line') !== -1)
+            return marker.range.start.row;
+        }
+      }
+      return null;
     })()`) as number | null;
     if (row === null) {
       throw new Error('No visible .ace_active_debug_line element found');
