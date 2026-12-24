@@ -53,17 +53,18 @@ jobs:
           # One line per seed workflow: <workflow-file>=<cache-key prefixes>.
           # The prefixes must track the cache keys in the matching build
           # workflows (see the "Restore rstudio-tools deps" etc. steps). The
-          # rstudio-tools / rlibs linux keys are shared by the Desktop and
-          # Server Ubuntu 24 builds, so they are listed once, under the
+          # rstudio-tools / rlibs / apt-debs linux keys are shared by the Desktop
+          # and Server Ubuntu 24 builds, so they are listed once, under the
           # Desktop seed; each seed re-warms every cache its build job
           # touches, missing or not.
           #
           # The os-cache-seed-e2e-deps.yml prefixes are the os-e2e-deps cache
           # keys the PR orchestrator's e2e jobs read: <CACHE_OS>-{r,pak}-<R
           # major.minor>- plus the R-version-independent <CACHE_OS>-pw-
-          # browser keys. The major.minor is derived from the same
-          # RSTUDIO_R_VERSION the seed and the PR jobs install, so bumping R is
-          # still one line in rstudio-tools.sh and this audit follows it.
+          # browser keys, and the apt packages those jobs install. The
+          # major.minor is derived from the same RSTUDIO_R_VERSION the seed and
+          # the PR jobs install, so bumping R is still one line in
+          # rstudio-tools.sh and this audit follows it.
           R_MM=$(sed -n 's/^export RSTUDIO_R_VERSION="\([0-9]*\.[0-9]*\).*"$/\1/p' \
             dependencies/tools/rstudio-tools.sh | tail -1)
           if [ -z "$R_MM" ]; then
@@ -74,12 +75,12 @@ jobs:
 
           # Double-quoted so $R_MM expands; nothing else in here uses $.
           CHECKS="
-          os-cache-seed-e2e-rstudio-desktop-os-ubuntu-24.yml=rstudio-tools-linux-x86_64- rstudio-build-rlibs-linux-x86_64- rstudio-gwt-linux-desktop-x86_64-
+          os-cache-seed-e2e-rstudio-desktop-os-ubuntu-24.yml=rstudio-tools-linux-x86_64- rstudio-build-rlibs-linux-x86_64- rstudio-gwt-linux-desktop-x86_64- apt-debs-noble-amd64-build-
           os-cache-seed-e2e-rstudio-server-os-ubuntu-24.yml=rstudio-gwt-linux-x86_64-
           os-cache-seed-e2e-macos-26-arm64.yml=rstudio-tools-arm64- rstudio-build-rlibs-arm64- rstudio-gwt-arm64-
           os-cache-seed-e2e-macos-15-x86_64.yml=rstudio-tools-x86_64- rstudio-build-rlibs-x86_64- rstudio-gwt-x86_64-
           os-cache-seed-e2e-rstudio-desktop-os-windows-server-2025.yml=rstudio-tools-win64- rstudio-gwt-win64-
-          os-cache-seed-e2e-deps.yml=Windows-r-$R_MM- Windows-pak-$R_MM- Windows-pw- macOS-macos26-arm64-r-$R_MM- macOS-macos26-arm64-pak-$R_MM- macOS-macos26-arm64-pw- Linux-noble-amd64-r-$R_MM- Linux-noble-amd64-pak-$R_MM- Linux-noble-amd64-pw-
+          os-cache-seed-e2e-deps.yml=Windows-r-$R_MM- Windows-pak-$R_MM- Windows-pw- macOS-macos26-arm64-r-$R_MM- macOS-macos26-arm64-pak-$R_MM- macOS-macos26-arm64-pw- Linux-noble-amd64-r-$R_MM- Linux-noble-amd64-pak-$R_MM- Linux-noble-amd64-pw- apt-debs-noble-amd64-e2e-
           "
 
           FAILED=0
@@ -109,7 +110,7 @@ jobs:
             fi
             echo "Evicted from main:$MISSING"
 
-            # Don't dispatch on top of an active run: the seeds' concurrency
+            # Don't dispatch on top of an active run: some seeds' concurrency
             # groups cancel in-flight runs, so piling on dispatches could keep
             # a seed from ever finishing.
             ACTIVE=0
@@ -191,7 +192,7 @@ jobs:
             # in the wrong place.
             case "$SEED" in
               os-cache-seed-e2e-deps.yml)
-                IMPACT="Until this seed succeeds again, its R library, pak download, and Playwright browser caches on main can go stale or be evicted, and PR e2e jobs reinstall those dependencies from scratch."
+                IMPACT="Until this seed succeeds again, its R library, pak download, Playwright browser, and apt package caches on main can go stale or be evicted, and PR e2e jobs reinstall those dependencies from scratch."
                 ;;
               *)
                 IMPACT="Until this seed succeeds again, its build caches on main can go stale or be evicted, and PR builds for that platform run cold."
@@ -207,31 +208,36 @@ jobs:
 
           exit $FAILED
 
+      # Two kinds of cache get a new entry whenever their contents change.
       # GWT output is keyed on a hash of the GWT sources, so every merge that
       # touches them saves a new 30-80 MB entry per platform key, and an older
       # entry is only ever read on an exact key match (a restore-keys match
-      # recompiles from scratch). Keep the two newest per key family -- the
+      # recompiles from scratch). The apt package sets (os-apt-cache) are a few
+      # hundred MB each, change whenever Ubuntu updates a package, and are only
+      # ever read newest first. Keep the two newest per key family -- the
       # second covers runs keyed against the previous main -- and delete the
-      # rest, rather than leaving superseded builds in the quota for 7 days.
-      - name: Prune superseded GWT output caches on main
+      # rest, rather than leaving superseded ones in the quota for 7 days.
+      - name: Prune superseded GWT output and apt package caches on main
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           KEEP=2
-          gh api --paginate \
-            "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=rstudio-gwt-&sort=created_at&direction=desc&per_page=100" \
-            --jq '.actions_caches[] | "\(.id) \(.key)"' > "$RUNNER_TEMP/gwt-caches.txt"
+          for PREFIX in rstudio-gwt- apt-debs-; do
+            gh api --paginate \
+              "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=$PREFIX&sort=created_at&direction=desc&per_page=100" \
+              --jq '.actions_caches[] | "\(.id) \(.key)"'
+          done > "$RUNNER_TEMP/caches.txt"
 
           # Newest first; a key's family is the key minus its trailing hash.
           awk -v keep="$KEEP" '{ fam = $2; sub(/-[0-9a-f]+$/, "", fam); if (++seen[fam] > keep) print $1, $2 }' \
-            "$RUNNER_TEMP/gwt-caches.txt" > "$RUNNER_TEMP/gwt-stale.txt"
+            "$RUNNER_TEMP/caches.txt" > "$RUNNER_TEMP/stale.txt"
 
           FAILED=0
           while read -r ID KEY; do
-            echo "Deleting superseded GWT cache $KEY (id $ID)"
+            echo "Deleting superseded cache $KEY (id $ID)"
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$ID" --silent || FAILED=1
-          done < "$RUNNER_TEMP/gwt-stale.txt"
-          echo "Pruned $(wc -l < "$RUNNER_TEMP/gwt-stale.txt") of $(wc -l < "$RUNNER_TEMP/gwt-caches.txt") GWT caches"
+          done < "$RUNNER_TEMP/stale.txt"
+          echo "Pruned $(wc -l < "$RUNNER_TEMP/stale.txt") of $(wc -l < "$RUNNER_TEMP/caches.txt") GWT and apt caches"
 
           exit $FAILED

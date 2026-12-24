@@ -1,0 +1,62 @@
+name: "Cache apt package downloads"
+description: >
+  Keeps the .deb files a job's apt-get calls download in the Actions cache, so
+  that a slow Ubuntu mirror can't hold up a PR: the Azure mirror the hosted
+  runners use sometimes serves large packages at a trickle for half an hour.
+
+  - `restore`, before the first apt-get install: puts the newest cached set in
+    apt's own archive directory. apt still runs as usual. It checks each file
+    against the package index, and downloads whatever is missing or has been
+    superseded since, so an old cache costs time but can't install the wrong
+    thing. This also covers the apt-get calls made by pak and Playwright.
+  - `save`, after the last one: saves the archive directory if it changed. Call
+    it only on main, whose caches every PR can read.
+
+  For jobs that run directly on an Ubuntu runner, not in a container.
+
+inputs:
+  mode:
+    description: "'restore' or 'save'."
+    required: true
+  scope:
+    description: >
+      Names the set of packages, e.g. noble-amd64-build. Jobs that install
+      about the same packages on the same distro and architecture share one.
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    # Saved keys end in a hash of the file names, which isn't known yet, so this
+    # always goes through restore-keys, which picks the newest match.
+    - name: Restore apt packages
+      id: restore
+      if: inputs.mode == 'restore'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/apt-debs
+        key: apt-debs-${{ inputs.scope }}-newest
+        restore-keys: |
+          apt-debs-${{ inputs.scope }}-
+
+    - name: Hand the restored packages to apt
+      if: inputs.mode == 'restore'
+      shell: bash
+      env:
+        RESTORED_KEY: ${{ steps.restore.outputs.cache-matched-key }}
+      run: bash "$GITHUB_ACTION_PATH/apt-debs.sh" restore
+
+    - name: Collect the packages apt downloaded
+      id: collect
+      if: inputs.mode == 'save'
+      shell: bash
+      env:
+        KEY_PREFIX: apt-debs-${{ inputs.scope }}-
+      run: bash "$GITHUB_ACTION_PATH/apt-debs.sh" collect
+
+    - name: Save apt packages
+      if: inputs.mode == 'save' && steps.collect.outputs.key != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/apt-debs
+        key: ${{ steps.collect.outputs.key }}
