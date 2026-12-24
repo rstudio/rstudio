@@ -1,16 +1,25 @@
 // With an external formatter and "Reformat documents on save" on, a save waits
 // for the formatter. If the tab is moved to another window or source column in
-// the meantime, the editor it left behind still finishes that save, and must not
-// undo what has been saved from the new editor since (#20123).
+// the meantime, the save has to be finished then: left for later, it would undo
+// what has been saved from the new editor since (#20123).
 
 import * as fs from 'node:fs';
-import type { Locator, Page, Request } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
+import { AceEditor } from '@pages/ace_editor.page';
 import { executeInConsole } from '@pages/console_pane.page';
-import { clearPref, documentOpen, executeCommand, resetSourcePaneState, setPref } from '@utils/commands';
+import {
+  clearPref,
+  documentCloseAllNoSave,
+  documentOpen,
+  executeCommand,
+  numModalsShowing,
+  resetSourcePaneState,
+  setPref,
+} from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
-import { seedSandboxFile } from '@utils/files';
+import { canWriteDir, seedSandboxFile } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
 import { rPathLiteral } from '@utils/r';
 import { waitForRpcResponse } from '@utils/rpc';
@@ -21,15 +30,14 @@ const MAIN_COLUMN = '#rstudio_Source_pane';
 const EXTRA_COLUMN = '[id^="rstudio_Source"][id$="_pane"]:not(#rstudio_Source_pane)';
 const SELECTED_TAB = "[class*='PanelTab-selected']";
 
+// The document as it is opened, and with the first edit but not yet formatted.
+const ORIGINAL = 'x <- 1+1\n';
+const FIRST_EDIT = `${ORIGINAL}# first edit\n`;
+
 interface PendingSave {
   file: string;
-  /** Let the formatter go, so that the save goes on. */
-  finish: () => Promise<void>;
-}
-
-/** Whether a save_document_diff request saves to the file, rather than only backing the document up. */
-function isFileSave(request: Request): boolean {
-  return (request.postDataJSON() as { params: unknown[] }).params[1] !== null;
+  /** Let the formatter go, and wait until the editor that asked for it has its answer. */
+  finishFormatting: () => Promise<void>;
 }
 
 /** Type at the end of the document shown in `pane`. */
@@ -45,8 +53,12 @@ function unsavedMarker(pane: Locator): Locator {
   return pane.locator(SELECTED_TAB).getByText('*', { exact: true });
 }
 
-test.describe('Moving a tab while its save waits for the formatter (#20123)', { tag: ['@serial'] }, () => {
+test.describe('Moving or closing a tab while its save waits for the formatter (#20123)', { tag: ['@serial'] }, () => {
   const sandbox = useSuiteSandbox();
+
+  test.beforeEach(() => {
+    test.skip(!canWriteDir(sandbox.dir), 'the runner cannot write where the session reads (remote server)');
+  });
 
   test.afterEach(async ({ rstudioPage: page }) => {
     for (const pref of ['reformat_on_save', 'code_formatter', 'code_formatter_external_command'])
@@ -63,13 +75,13 @@ test.describe('Moving a tab while its save waits for the formatter (#20123)', { 
    */
   async function saveWithSlowFormatter(page: Page, name: string): Promise<PendingSave> {
     const started = `${sandbox.dir}/${name}.started`;
-    const finished = `${name}.finished`;
+    const finish = `${sandbox.dir}/${name}.finish`;
     const script = heredoc`
       path <- commandArgs(TRUE)[[1]]
       if (!file.exists(${rPathLiteral(started)})) {
         file.create(${rPathLiteral(started)})
         deadline <- Sys.time() + 60
-        while (!file.exists(${rPathLiteral(`${sandbox.dir}/${finished}`)}) && Sys.time() < deadline)
+        while (!file.exists(${rPathLiteral(finish)}) && Sys.time() < deadline)
           Sys.sleep(0.05)
       }
       writeLines(gsub("1+1", "1 + 1", readLines(path), fixed = TRUE), path)
@@ -84,16 +96,20 @@ test.describe('Moving a tab while its save waits for the formatter (#20123)', { 
         `sprintf('"%s" --vanilla "%s"', file.path(R.home("bin"), "Rscript"), ${rPathLiteral(formatter)}))`,
     );
 
-    const file = await seedSandboxFile(page, sandbox.dir, name, 'x <- 1+1\n');
+    const file = await seedSandboxFile(page, sandbox.dir, name, ORIGINAL);
     await documentOpen(page, file);
     await append(page, page.locator(MAIN_COLUMN), '# first edit\n');
+
+    const formatted = waitForRpcResponse(page, 'format_document', { timeout: 60_000 });
+    formatted.catch(() => {}); // a test that fails first never gets to await it
     await executeCommand(page, 'saveSourceDoc');
     await expect.poll(() => fs.existsSync(started), { timeout: TIMEOUTS.fileOpen }).toBe(true);
 
     return {
       file,
-      finish: async () => {
-        await seedSandboxFile(page, sandbox.dir, finished, '');
+      finishFormatting: async () => {
+        fs.writeFileSync(finish, '');
+        await formatted;
       },
     };
   }
@@ -110,28 +126,18 @@ test.describe('Moving a tab while its save waits for the formatter (#20123)', { 
 
   /**
    * Save another edit from `pane`, in the window `target`, where the document
-   * is now. Then let the first save go on, and check that it changes nothing.
+   * is now. Then let the formatter finish, and check that this changes nothing.
    */
-  async function expectNewerSaveKept(
-    page: Page,
-    target: Page,
-    pane: Locator,
-    { file, finish }: PendingSave,
-  ): Promise<void> {
+  async function expectNewerSaveKept(page: Page, target: Page, pane: Locator, save: PendingSave): Promise<void> {
     const newer = 'x <- 1 + 1\n# first edit\n# second edit\n';
     await append(target, pane, '# second edit\n');
     await target.keyboard.press('ControlOrMeta+s');
-    await expect.poll(() => read(file), { timeout: TIMEOUTS.fileOpen }).toBe(newer);
+    await expect.poll(() => read(save.file), { timeout: TIMEOUTS.fileOpen }).toBe(newer);
     await expect(unsavedMarker(pane)).toBeHidden();
 
-    // A popped-out window sends its requests through the main one, so `page`
-    // sees those of either editor. By now only the first save is left.
-    const firstSave = waitForRpcResponse(page, 'save_document_diff', { request: isFileSave });
-    await finish();
-    await firstSave;
-
+    await save.finishFormatting();
     await expectHoldsFor(TIMEOUTS.settleDelay, async () => {
-      expect(read(file)).toBe(newer);
+      expect(read(save.file)).toBe(newer);
     });
     await expect(unsavedMarker(pane)).toBeHidden();
   }
@@ -159,12 +165,36 @@ test.describe('Moving a tab while its save waits for the formatter (#20123)', { 
     await expectNewerSaveKept(page, page, extraColumn, save);
   });
 
-  test('still finishes the save when there is no newer one', async ({ rstudioPage: page }) => {
+  test('finishes the save as the tab is moved, whatever is typed afterwards', async ({ rstudioPage: page }) => {
     const name = 'move_only.R';
-    const { file, finish } = await saveWithSlowFormatter(page, name);
-    await popOut(page, name);
+    const save = await saveWithSlowFormatter(page, name);
+    const satellite = await popOut(page, name);
+    const pane = satellite.locator('body');
+    await expect.poll(() => read(save.file)).toBe(FIRST_EDIT);
+    await expect(unsavedMarker(pane)).toBeHidden();
 
-    await finish();
-    await expect.poll(() => read(file), { timeout: TIMEOUTS.fileOpen }).toBe('x <- 1 + 1\n# first edit\n');
+    // An edit that is backed up, but not saved, makes the session's copy newer
+    // than the old editor's as well.
+    const backedUp = waitForRpcResponse(page, 'save_document_diff');
+    await append(satellite, pane, '# second edit\n');
+    await backedUp;
+
+    await save.finishFormatting();
+    await expectHoldsFor(TIMEOUTS.settleDelay, async () => {
+      expect(read(save.file)).toBe(FIRST_EDIT);
+    });
+    await expect(unsavedMarker(pane)).toBeVisible();
+    expect(await new AceEditor(satellite, '# second edit').getValue()).toBe(`${FIRST_EDIT}# second edit\n`);
+  });
+
+  test('drops the save when the tab is closed without saving', async ({ rstudioPage: page }) => {
+    const save = await saveWithSlowFormatter(page, 'close.R');
+    await documentCloseAllNoSave(page);
+
+    await save.finishFormatting();
+    await expectHoldsFor(TIMEOUTS.settleDelay, async () => {
+      expect(await numModalsShowing(page)).toBe(0);
+      expect(read(save.file)).toBe(ORIGINAL);
+    });
   });
 });
