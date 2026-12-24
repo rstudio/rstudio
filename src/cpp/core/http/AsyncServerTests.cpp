@@ -231,9 +231,11 @@ protected:
 
       server_.addHandler(
          "/stop",
-         [this](boost::shared_ptr<AsyncConnection>)
+         [this](boost::shared_ptr<AsyncConnection> pConnection)
          {
             server_.stop();
+            closedOwnConnection_ =
+               boost::static_pointer_cast<ConnectionImpl>(pConnection)->closed();
             stopReturned_ = true;
          });
    }
@@ -306,6 +308,7 @@ protected:
    std::shared_future<void> released_{release_.get_future()};
    bool releaseCalled_ = false;
    std::atomic<bool> stopReturned_{false};
+   std::atomic<bool> closedOwnConnection_{false};
 
    boost::asio::io_context ioc_;
    std::vector<tcp::socket> clients_;
@@ -334,9 +337,10 @@ TEST_F(AsyncServerStop, ClosesThePortAtOnceButConnectionsOnlyAfterTheirHandlers)
    EXPECT_TRUE(pBlocked_->closed());
 }
 
-TEST_F(AsyncServerStop, LeavesConnectionsToWaitUntilStoppedIfAHandlerIsBlocked)
+// rserver doesn't call waitUntilStopped(), and can take a while to exit
+TEST_F(AsyncServerStop, ClosesConnectionsOnceABlockedHandlerReturns)
 {
-   server_.setStopTimeout(boost::posix_time::milliseconds(50));
+   server_.setStopTimeout(std::chrono::milliseconds(50));
    startAndBlock();
    ASSERT_FALSE(HasFatalFailure());
 
@@ -345,8 +349,8 @@ TEST_F(AsyncServerStop, LeavesConnectionsToWaitUntilStoppedIfAHandlerIsBlocked)
    EXPECT_FALSE(closesAConnection(1));
 
    release();
-   server_.waitUntilStopped();
-   EXPECT_TRUE(pBlocked_->closed());
+   EXPECT_TRUE(waitFor([this]() { return server_.getActiveConnectionCount() == 0; },
+                       std::chrono::seconds(2)));
 }
 
 TEST_F(AsyncServerStop, WaitsForOtherHandlersWhenCalledFromAHandler)
@@ -354,7 +358,6 @@ TEST_F(AsyncServerStop, WaitsForOtherHandlersWhenCalledFromAHandler)
    startAndBlock();
    ASSERT_FALSE(HasFatalFailure());
 
-   // fatal, as waitUntilStopped() below would wait forever for a running server
    sendRequest("/stop");
    ASSERT_FALSE(HasFatalFailure());
    ASSERT_TRUE(waitForStopToBegin());
@@ -364,9 +367,9 @@ TEST_F(AsyncServerStop, WaitsForOtherHandlersWhenCalledFromAHandler)
    // well within the stop timeout, so this fails if stop() waits for itself
    release();
    EXPECT_TRUE(waitFor([this]() { return stopReturned_.load(); }, std::chrono::seconds(2)));
-
-   server_.waitUntilStopped();
-   EXPECT_TRUE(pBlocked_->closed());
+   EXPECT_FALSE(closedOwnConnection_);
+   EXPECT_TRUE(waitFor([this]() { return server_.getActiveConnectionCount() == 0; },
+                       std::chrono::seconds(2)));
 }
 
 class AsyncServerAdmission : public ::testing::Test

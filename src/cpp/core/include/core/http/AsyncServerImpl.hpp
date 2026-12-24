@@ -16,6 +16,11 @@
 #ifndef CORE_HTTP_ASYNC_SERVER_IMPL_HPP
 #define CORE_HTTP_ASYNC_SERVER_IMPL_HPP
 
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <set>
+#include <thread>
 #include <vector>
 
 #include <boost/utility.hpp>
@@ -141,7 +146,7 @@ public:
    // How long stop() waits for running handlers. Bounded because rserver calls
    // stop() as it exits, and a blocked handler shouldn't keep it from exiting.
    // Production callers use the default.
-   void setStopTimeout(const boost::posix_time::time_duration& timeout)
+   void setStopTimeout(std::chrono::milliseconds timeout)
    {
       BOOST_ASSERT(!running_);
       stopTimeout_ = timeout;
@@ -444,28 +449,32 @@ public:
       if (closeEc)
          LOG_ERROR(Error(closeEc, ERROR_LOCATION));
 
-      // Closing a socket that a handler is using on another thread can crash the
-      // process, so if one is still running, leave this to waitUntilStopped().
-      if (waitForServiceThreads())
-         closeConnections();
-      else
-         LOG_WARNING_MESSAGE(serverName_ + " - stopping with a request handler still running");
+      // wait for the running handlers, and so for the last service thread to
+      // close the connections
+      {
+         std::unique_lock<std::mutex> lock(serviceThreadsMutex_);
+         bool exited = serviceThreadExited_.wait_for(lock, stopTimeout_, [this]()
+         {
+            // a handler can stop its own server, and can't wait for itself
+            return serviceThreadIds_.size() ==
+                   serviceThreadIds_.count(std::this_thread::get_id());
+         });
+
+         if (!exited)
+            LOG_WARNING_MESSAGE(serverName_ + " - stopping with a request handler still running");
+
+         // in case there was no service thread to do it
+         closeConnectionsIfStopped();
+      }
 
       LOG_DEBUG_MESSAGE("Server stopped: " + serverName_);
    }
-
+   
    virtual void waitUntilStopped()
    {
       // wait until all of the threads in the pool exit
-      // (stop() has usually joined them already)
       for (std::size_t i=0; i < threads_.size(); ++i)
-      {
-         if (threads_[i]->joinable())
-            threads_[i]->join();
-      }
-
-      // stop() leaves this to us if it gave up waiting for a handler
-      closeConnections();
+         threads_[i]->join();
    }
    
    virtual bool isRunning()
@@ -498,6 +507,11 @@ private:
 
    void runServiceThread()
    {
+      {
+         std::lock_guard<std::mutex> lock(serviceThreadsMutex_);
+         serviceThreadIds_.insert(std::this_thread::get_id());
+      }
+
       try
       {
          acceptorService_.ioContext().run();
@@ -507,31 +521,30 @@ private:
          LOG_ERROR(Error(error.code(), ERROR_LOCATION));
       }
       CATCH_UNEXPECTED_EXCEPTION
+
+      std::lock_guard<std::mutex> lock(serviceThreadsMutex_);
+      serviceThreadIds_.erase(std::this_thread::get_id());
+      closeConnectionsIfStopped();
+      serviceThreadExited_.notify_all();
    }
 
-   // Waits up to stopTimeout_ for the service threads to exit, and returns
-   // whether they did.
+   // Closes the connections once the server is stopping and no service thread is
+   // left. Not before: closing a socket that a handler is using on another
+   // thread can crash the process.
    //
-   // Not thread::joinOrAbandonThread(), which detaches a thread that times out:
-   // waitUntilStopped() must still be able to wait for it.
-   bool waitForServiceThreads()
+   // Call with serviceThreadsMutex_ held.
+   void closeConnectionsIfStopped()
    {
-      boost::system_time deadline = boost::get_system_time() + stopTimeout_;
+      if (!acceptorService_.ioContext().stopped() || !serviceThreadIds_.empty())
+         return;
 
-      for (const boost::shared_ptr<boost::thread>& pThread : threads_)
+      try
       {
-         // a handler can stop its own server, and a thread can't join itself
-         if (!pThread->joinable() || pThread->get_id() == boost::this_thread::get_id())
-            continue;
-
-         if (!pThread->timed_join(deadline))
-            return false;
+         closeConnections();
       }
-
-      return true;
+      CATCH_UNEXPECTED_EXCEPTION
    }
 
-   // Only call this once no other thread is running a handler.
    void closeConnections()
    {
       std::set<boost::weak_ptr<AsyncConnectionImpl<typename ProtocolType::socket> >> connections;
@@ -1196,7 +1209,13 @@ private:
    AsyncUriHandlers uriHandlers_;
    AsyncUriHandlerFunction defaultHandler_;
    std::vector<boost::shared_ptr<boost::thread> > threads_;
-   boost::posix_time::time_duration stopTimeout_ = boost::posix_time::seconds(5);
+
+   // the threads in runServiceThread(), whether or not they belong to threads_
+   std::mutex serviceThreadsMutex_;
+   std::condition_variable serviceThreadExited_;
+   std::set<std::thread::id> serviceThreadIds_;
+   std::chrono::milliseconds stopTimeout_{std::chrono::seconds(5)};
+
    boost::posix_time::time_duration scheduledCommandInterval_;
    boost::asio::system_timer scheduledCommandTimer_;
 
