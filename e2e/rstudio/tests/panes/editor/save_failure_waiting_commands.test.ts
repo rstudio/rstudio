@@ -3,6 +3,7 @@
 // they have to be told, or they are lost, or run after some later save (#20112).
 
 import type { Page, Request, Route } from '@playwright/test';
+import type { Ace } from '@utils/ace';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { SourcePaneActions } from '@actions/source_pane.actions';
@@ -52,26 +53,24 @@ function savedPath(request: Request): string | null {
   return (request.postDataJSON() as { params: [string, string | null] }).params[1];
 }
 
-/** Keep the next backup from the session; the test answers it. */
-async function holdNextBackup(page: Page): Promise<{ sent: Promise<Route> }> {
-  let onBackup!: (route: Route) => void;
+/** Keep the next backup, or the next save to a file, from the session; the test answers it. */
+async function holdNext(page: Page, kind: 'backup' | 'file save'): Promise<{ sent: Promise<Route> }> {
+  let onSave!: (route: Route) => void;
   const sent = new Promise<Route>((resolve) => {
-    onBackup = resolve;
+    onSave = resolve;
   });
   let held = false;
   await page.route(SAVE, async (route) => {
-    if (held || savedPath(route.request()) !== null)
+    const isBackup = savedPath(route.request()) === null;
+    if (held || isBackup !== (kind === 'backup'))
       return route.fallback();
     held = true;
-    onBackup(route);
+    onSave(route);
   });
   return { sent };
 }
 
-/**
- * Fail every backup until the returned function is called. The linter makes
- * backups too, and one that went through would leave a command none to make.
- */
+/** Fail every backup until the returned function is called. */
 async function refuseBackups(page: Page): Promise<() => Promise<void>> {
   const refuse = (route: Route): Promise<void> =>
     savedPath(route.request()) === null ? route.fulfill({ json: REFUSED }) : route.fallback();
@@ -126,16 +125,17 @@ test.describe('Commands waiting for a backup that fails', { tag: ['@serial'] }, 
     source = new SourcePaneActions(page, consoleActions);
     await executeCommand(page, 'consoleClear');
 
-    // the linter backs documents up as well
-    await setPref(page, 'background_diagnostics', false);
-    await setPref(page, 'diagnostics_on_save', false);
+    // The linter backs documents up as well, and says nothing when that fails.
+    // With both of these off, it isn't run even when a document is opened.
+    await setPref(page, 'show_diagnostics_r', false);
+    await setPref(page, 'real_time_spellchecking', false);
   });
 
   test.afterEach(async ({ rstudioPage: page }) => {
     for (const pref of [
       'auto_save_on_idle',
-      'background_diagnostics',
-      'diagnostics_on_save',
+      'show_diagnostics_r',
+      'real_time_spellchecking',
       'code_formatter',
       'code_formatter_external_command',
       'reformat_on_save',
@@ -169,7 +169,7 @@ test.describe('Commands waiting for a backup that fails', { tag: ['@serial'] }, 
 
     // the autosave reports only the first of its failures
     for (const caption of ['Error Autosaving File', 'Error Saving File']) {
-      const backup = await holdNextBackup(page);
+      const backup = await holdNext(page, 'backup');
       await edit(page);
       const held = await backup.sent;
       await executeCommand(page, 'executeCurrentChunk');
@@ -182,6 +182,52 @@ test.describe('Commands waiting for a backup that fails', { tag: ['@serial'] }, 
     }
 
     await expectNextBackupToRunNothing(page);
+  });
+
+  test('a chunk waiting for a save started after the failed backup still runs', async ({ rstudioPage: page }) => {
+    await openRmd(page, 'waiting_newer.Rmd');
+
+    const backup = await holdNext(page, 'backup');
+    await edit(page);
+    const heldBackup = await backup.sent;
+
+    const save = await holdNext(page, 'file save');
+    await edit(page);
+    await executeCommand(page, 'saveSourceDoc');
+    const heldSave = await save.sent;
+    await executeCommand(page, 'executeCurrentChunk');
+
+    await answer(page, heldBackup, REFUSED);
+    await expectError(page, 'Error Autosaving File');
+    await dismissErrors(page);
+    await expect(page.locator(CONSOLE_OUTPUT)).not.toContainText(CHUNK_OUTPUT);
+
+    await heldSave.continue();
+    await expect(page.locator(CONSOLE_OUTPUT)).toContainText(CHUNK_OUTPUT);
+  });
+
+  test('a chunk is not run when starting its backup throws', async ({ rstudioPage: page }) => {
+    await setPref(page, 'auto_save_on_idle', 'none');
+    await openRmd(page, 'waiting_throws.Rmd');
+    await edit(page);
+
+    await page.evaluate(() => {
+      const session = window.rstudio!.documents.activeEditor()!.session as Partial<Ace.Session>;
+      session.getAllFolds = () => {
+        throw new Error('thrown by the test');
+      };
+      try {
+        window.rstudio!.commands.executeCurrentChunk();
+      } finally {
+        delete session.getAllFolds;
+      }
+    });
+    await expectError(page, 'Error Saving File');
+    await dismissErrors(page);
+    await expect(page.locator(CONSOLE_OUTPUT)).not.toContainText(CHUNK_OUTPUT);
+
+    await executeCommand(page, 'executeCurrentChunk');
+    await expect(page.locator(CONSOLE_OUTPUT)).toContainText(CHUNK_OUTPUT);
   });
 
   test('a chunk whose own backup fails says so, and can be run again', async ({ rstudioPage: page }) => {
@@ -205,7 +251,7 @@ test.describe('Commands waiting for a backup that fails', { tag: ['@serial'] }, 
   test('a chunk waiting when R restarts is not run in the new session', async ({ rstudioPage: page }) => {
     await openRmd(page, 'waiting_restart.Rmd');
 
-    const backup = await holdNextBackup(page);
+    const backup = await holdNext(page, 'backup');
     await edit(page);
     const held = await backup.sent;
     await executeCommand(page, 'executeCurrentChunk');
@@ -231,7 +277,7 @@ test.describe('Commands waiting for a backup that fails', { tag: ['@serial'] }, 
     });
 
     // the window sends its requests through the main one
-    const backup = await holdNextBackup(page);
+    const backup = await holdNext(page, 'backup');
     const editor = new AceEditor(popout, '{r waiting}');
     await editor.gotoLine(RMD.split('\n').indexOf('```{r waiting}') + 2);
     await editor.insert('# edit\n');

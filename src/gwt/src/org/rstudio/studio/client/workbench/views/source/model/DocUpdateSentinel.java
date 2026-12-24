@@ -668,6 +668,8 @@ public class DocUpdateSentinel
       }
 
       isSaving_ = true;
+      lastSaveId_ += 1;
+      final int saveId = lastSaveId_;
       server_.saveDocumentDiff(
             sourceDoc_.getId(),
             path,
@@ -690,12 +692,19 @@ public class DocUpdateSentinel
                   // Always log save errors.
                   Debug.logError(error);
 
-                  // This save is over. Whoever is told so below can start
-                  // another, or wait for that one.
-                  isSaving_ = false;
                   changesPending_ = false;
-                  List<SaveCompleteCommand> waiting = new ArrayList<>(saveCommands_);
-                  saveCommands_.clear();
+
+                  // A save to a file doesn't wait for a backup in flight. If
+                  // one was started since, what waits is left to it.
+                  List<SaveCompleteCommand> waiting = new ArrayList<>();
+                  if (saveId == lastSaveId_)
+                  {
+                     // This save is over. Whoever is told so below can start
+                     // another, or wait for that one.
+                     isSaving_ = false;
+                     waiting.addAll(saveCommands_);
+                     saveCommands_.clear();
+                  }
 
                   // Report errors to indicator.
                   String errorMessage = constants_.errorSavingPathPlusMessage(
@@ -1179,6 +1188,7 @@ public class DocUpdateSentinel
    private HandlerRegistration closeHandlerReg_;
    private HandlerRegistration lastChanceSaveHandlerReg_;
    private boolean isSaving_;
+   private int lastSaveId_ = 0;
    private final List<SaveCompleteCommand> saveCommands_;
    private final HashMap<String, ValueChangeHandlerManager<String>> propertyChangeHandlers_;
    private final ChunkDefinition.Provider chunkDefProvider_;
