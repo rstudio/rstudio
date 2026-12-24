@@ -16,13 +16,14 @@ import {
 } from '@pages/console_pane.page';
 import { YES_BTN } from '@pages/modals.page';
 import { executeCommand } from '@utils/commands';
+import { withDeadline } from '@utils/deadline';
 import { openFile, seedSandboxFile } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
 import { holdRpc, waitForRpcResponse, type HeldRpc } from '@utils/rpc';
 import { useSuiteSandbox } from '@utils/sandbox';
 
 const UPDATE_QUEUE = 'update_notebook_exec_queue';
-const GET_EVENTS = '**/events/get_events*';
+const GET_EVENTS = /\/events\/get_events(?:\?|$)/;
 const PROMPT = 'finish? ';
 const FENCE = '```';
 
@@ -104,30 +105,48 @@ test.describe('Notebook chunks run as the last one finishes', { tag: ['@parallel
   }
 
   /**
-   * Withhold the session's events from the client between hold() and deliver().
-   * Set up well before hold(): a poll already waiting for events isn't routed.
+   * Withhold the session's events from the client until the returned function is
+   * called. It is the polls for them that are held, not the answers: reading an
+   * answer takes route.fetch(), which bypasses Electron's session-authentication
+   * header, so a desktop session refuses it.
    */
-  async function holdableEvents(page: Page): Promise<{ hold(): void; deliver(): Promise<void> }> {
-    let open = (): void => {};
-    let opened = Promise.resolve();
+  async function holdEvents(page: Page): Promise<() => Promise<void>> {
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => {
+      held = resolve;
+    });
+
+    const polls: Promise<void>[] = [];
     const poll = async (route: Route): Promise<void> => {
-      const response = await route.fetch({ timeout: 0 }).catch(() => null);
-      await opened;
-      await (response ? route.fulfill({ response }) : route.abort()).catch(() => {});
+      // the client gives up on a poll that takes too long, and sends another
+      const sent = opened.then(() => route.continue()).catch(() => {});
+      polls.push(sent);
+      held();
+      await sent;
     };
     await page.route(GET_EVENTS, poll);
 
-    return {
-      hold(): void {
-        opened = new Promise<void>((resolve) => {
-          open = resolve;
-        });
-      },
-      async deliver(): Promise<void> {
-        open();
-        await page.unroute(GET_EVENTS, poll);
-      },
+    const deliver = async (): Promise<void> => {
+      open();
+      await Promise.all(polls);
+      await page.unroute(GET_EVENTS, poll);
     };
+
+    // The poll in flight isn't routed, and would still deliver what comes next.
+    // Have the session return it: it reports its memory use after any request.
+    try {
+      await executeCommand(page, 'consoleClear');
+      await withDeadline(holding, 20000, 'next poll for events');
+    } catch (err) {
+      await deliver();
+      throw err;
+    }
+
+    return deliver;
   }
 
   /** What was queued is not run, nor asked to be, once the session has the request. */
@@ -162,18 +181,17 @@ test.describe('Notebook chunks run as the last one finishes', { tag: ['@parallel
     });
 
     test(`an error cancels the next ${next}`, async ({ rstudioPage: page }) => {
-      const events = await holdableEvents(page);
-      try {
-        await runAndQueueNext(page, next, `{ readline("${PROMPT}"); stop("first failed") }`, atPrompt(page));
+      await runAndQueueNext(page, next, `{ readline("${PROMPT}"); stop("first failed") }`, atPrompt(page));
 
-        // the client must hear of the error only after the session's answer
-        events.hold();
+      // the client must hear of the error only after the session's answer
+      const deliverEvents = await holdEvents(page);
+      try {
         await answerPrompt(page);
         const answered = page.waitForResponse((response) => response.url().includes(`/rpc/${UPDATE_QUEUE}`));
         await update.release();
         await answered;
       } finally {
-        await events.deliver();
+        await deliverEvents();
       }
 
       await expect(page.locator(CONSOLE_OUTPUT)).toContainText('first failed', { timeout: 20000 });
@@ -181,18 +199,17 @@ test.describe('Notebook chunks run as the last one finishes', { tag: ['@parallel
     });
 
     test(`clearing the output cancels the next ${next}`, async ({ rstudioPage: page }) => {
-      const events = await holdableEvents(page);
-      try {
-        await runAndQueueNext(page, next, `invisible(readline("${PROMPT}"))`, atPrompt(page));
+      await runAndQueueNext(page, next, `invisible(readline("${PROMPT}"))`, atPrompt(page));
 
-        // the client asks whether to stop the chunks only if it thinks they still run
-        events.hold();
+      // the client asks whether to stop the chunks only if it thinks they still run
+      const deliverEvents = await holdEvents(page);
+      try {
         await answerPrompt(page);
         await executeCommand(page, 'notebookClearAllOutput');
         await page.locator(YES_BTN).click();
         await expect(page.locator(YES_BTN)).not.toBeVisible();
       } finally {
-        await events.deliver();
+        await deliverEvents();
       }
 
       const answered = waitForRpcResponse(page, UPDATE_QUEUE);
