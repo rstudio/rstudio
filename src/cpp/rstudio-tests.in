@@ -80,6 +80,11 @@ checkRUnitTestFailure() {
    if [ "${FAILURES}" != "0" ]; then
       echo "DIAGNOSTICS: checkRUnitTestFailure flagging a failure: FAILURES=${FAILURES}"
       UNIT_TEST_FAILURE=true
+
+      # rsession exits with 0 all the same, so correct what the report goes by
+      if [ -n "${RSTUDIO_TEST_REPORTS_DIR}" ] && [ "${RETCODE}" = "0" ]; then
+         echo 1 > "${RSTUDIO_TEST_REPORTS_DIR}/r.status"
+      fi
    fi
 }
 

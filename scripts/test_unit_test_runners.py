@@ -85,6 +85,46 @@ echo "failure: ${{UNIT_TEST_FAILURE}}"
         self.assertIn("failure: true", result.stdout)
         self.assertEqual(list(self.reports.iterdir()), [])
 
+    def check_r_failures(self, exit_code):
+        (self.reports / "r.status").write_text(f"{exit_code}\n")
+        self.run_script(f"{self.function('checkRUnitTestFailure')}\nRETCODE={exit_code}\ncheckRUnitTestFailure")
+        return self.report("r.status")
+
+    def test_records_r_failures_that_the_exit_code_hides(self):
+        self.assertEqual(self.check_r_failures(0), "1\n")  # no log of failures at all
+        self.assertEqual(self.check_r_failures(139), "139\n")
+        (self.dir / "testthat-failures.log").write_text("0")
+        self.assertEqual(self.check_r_failures(0), "0\n")
+
+
+class GwtUnitTestsTests(RunnerTests):
+    """Runs gwt-unit-tests.sh with a stand-in for Ant that fails to compile."""
+
+    def run_gwt(self, **kwargs):
+        ant = self.dir / "ant"
+        ant.write_text("#!/bin/sh\necho 'compile error'\nexit 3\n")
+        ant.chmod(0o755)
+
+        template = (SOURCE / "gwt" / "gwt-unit-tests.sh.in").read_text()
+        script = template.replace("@CMAKE_CURRENT_SOURCE_DIR@", str(self.dir))
+        return self.run_script(
+            re.sub(r"@\w+@", "", script), PATH=f"{self.dir}{os.pathsep}{os.environ['PATH']}", **kwargs
+        )
+
+    def test_records_a_failed_compile(self):
+        (self.reports / "gwt.xml").write_text("from an earlier run")
+        result = self.run_gwt()
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("compile error", result.stdout)
+        self.assertIn("compile error", self.report("gwt.log"))
+        self.assertEqual(self.report("gwt.status"), "3\n")
+        self.assertFalse((self.reports / "gwt.xml").exists())
+
+    def test_records_nothing_unless_asked(self):
+        result = self.run_gwt(reporting=False)
+        self.assertEqual(result.returncode, 3)
+        self.assertEqual(list(self.reports.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()
