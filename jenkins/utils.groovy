@@ -715,19 +715,29 @@ def appendToReviewChecks(List titles, String text) {
 }
 
 /**
-  * Renders the unit test results in reportsDir as an HTML page and publishes it,
+  * The folder for stages that run unit tests to set RSTUDIO_TEST_REPORTS_DIR to.
+  * Named after the build, as some workspaces outlive theirs.
+  */
+String getUnitTestReportsDir() {
+  return "${env.WORKSPACE}/unit-test-reports-${env.BUILD_NUMBER}"
+}
+
+/**
+  * Renders the results in getUnitTestReportsDir() as an HTML page and publishes it,
   * with the suites' output, where the e2e reports live. Only the Posit tailnet can
   * open it (see .github/e2e-reports/README.md). Best-effort: never fails the build.
   *
+  * Doesn't read RSTUDIO_TEST_REPORTS_DIR, as this is called from post blocks, and
+  * that of a stage with parallel stages sees neither its environment nor theirs.
+  *
   * Args:
-  *    reportsDir: The RSTUDIO_TEST_REPORTS_DIR the tests ran with. Removed
-  *                afterwards, as some workspaces outlive their build.
-  *    path:       The folder in the bucket to publish to
-  *    title:      The page's title
+  *    path:  The folder in the bucket to publish to
+  *    title: The page's title
   *
   * Returns a markdown link to the report, or '' if none was published.
   */
-String publishUnitTestReport(String reportsDir, String path, String title) {
+String publishUnitTestReport(String path, String title) {
+  def reportsDir = getUnitTestReportsDir()
   if (!fileExists(reportsDir)) {
     echo "No unit test results in ${reportsDir}; not publishing a report."
     return ''
@@ -740,27 +750,29 @@ String publishUnitTestReport(String reportsDir, String path, String title) {
     stageResult: 'SUCCESS',
     catchInterruptions: false
   ) {
-    def summary = sh(
-      returnStdout: true,
-      script: """python3 scripts/unit_test_report.py '${reportsDir}' '${reportsDir}/report' \\
-        --title '${title}' \\
-        --info "Commit=\$(git rev-parse HEAD)" \\
-        --info 'Jenkins build=${env.BUILD_URL}'"""
-    ).trim()
+    try {
+      def summary = sh(
+        returnStdout: true,
+        script: """python3 scripts/unit_test_report.py '${reportsDir}' '${reportsDir}/report' \\
+          --title '${title}' \\
+          --info "Commit=\$(git rev-parse HEAD)" \\
+          --info 'Jenkins build=${env.BUILD_URL}'"""
+      ).trim()
 
-    dir(reportsDir) {
-      withAWS(role: 'build', roleAccount: '749683154838', region: 'us-east-1') {
-        s3Upload bucket: 'rstudio-playwright-reports', file: 'report', path: "${path}/"
+      dir(reportsDir) {
+        withAWS(role: 'build', roleAccount: '749683154838', region: 'us-east-1') {
+          s3Upload bucket: 'rstudio-playwright-reports', file: 'report', path: "${path}/"
+        }
+      }
+
+      def url = "https://rstudio-reports.tail00da2.ts.net/${path}/index.html"
+      echo "Unit test report: ${url}"
+      link = "[View the unit test report :link:](${url}) (${summary})"
+    } finally {
+      dir(reportsDir) {
+        deleteDir()
       }
     }
-
-    def url = "https://rstudio-reports.tail00da2.ts.net/${path}/index.html"
-    echo "Unit test report: ${url}"
-    link = "[View the unit test report :link:](${url}) (${summary})"
-  }
-
-  dir(reportsDir) {
-    deleteDir()
   }
   return link
 }
