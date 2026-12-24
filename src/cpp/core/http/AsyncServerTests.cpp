@@ -354,8 +354,10 @@ TEST_F(AsyncServerStop, WaitsForOtherHandlersWhenCalledFromAHandler)
    startAndBlock();
    ASSERT_FALSE(HasFatalFailure());
 
+   // fatal, as waitUntilStopped() below would wait forever for a running server
    sendRequest("/stop");
-   EXPECT_TRUE(waitForStopToBegin());
+   ASSERT_FALSE(HasFatalFailure());
+   ASSERT_TRUE(waitForStopToBegin());
    EXPECT_FALSE(closesAConnection(2));
    EXPECT_FALSE(stopReturned_);
 
