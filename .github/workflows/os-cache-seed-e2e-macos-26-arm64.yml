@@ -1,24 +1,32 @@
 name: "Cache: Seed macOS 26 ARM64 build caches"
 
-# Seeds the build caches (rstudio-tools, build-time R packages, and sccache)
-# on the default branch so that PR builds start warm. GitHub Actions caches
-# are scoped per-branch: a cache can only be restored from the same branch,
+# Seeds the build caches (rstudio-tools, build-time R packages, GWT output, and
+# sccache) on the default branch so that PR builds start warm. GitHub Actions
+# caches are scoped per-branch: a cache can only be restored from the same branch,
 # the PR's base branch, or the default branch. Sibling branches / PRs cannot
 # see each other's caches. By running the build job on main, the caches it
 # saves land in main's scope, which every PR (based on main) can then restore
 # via the restore-keys prefixes (rstudio-tools-arm64-, etc.). Without this,
 # every new PR branch starts 100% cold on its first build.
 on:
-  # Re-seed when files under dependencies/ change. This glob is deliberately a
-  # broad superset of the exact hashFiles() patterns that feed the cache keys
-  # (see the build workflow), so the trigger paths don't have to stay in
-  # lockstep with those patterns. Most edits here re-run the seed without
-  # changing any key (a no-op refresh); an edit that touches one of the hashed
-  # files additionally rotates the affected key, saving a fresh cache on main.
+  # Re-seed when files under dependencies/ or the GWT sources change. The
+  # dependencies/ glob is deliberately a broad superset of the exact hashFiles()
+  # patterns that feed the cache keys (see the build workflow), so the trigger
+  # paths don't have to stay in lockstep with those patterns. Most edits there
+  # re-run the seed without changing any key (a no-op refresh); an edit that
+  # touches one of the hashed files additionally rotates the affected key,
+  # saving a fresh cache on main.
   push:
     branches: [main]
     paths:
       - "dependencies/**"
+      # The GWT output's key: a PR recompiles GWT unless main has built exactly
+      # the same sources.
+      - "src/gwt/src/**"
+      - "src/gwt/acesupport/**"
+      - "src/gwt/lib/**"
+      - "src/gwt/build.xml"
+      - "src/gwt/conf/**"
       - ".github/workflows/os-test-e2e-rstudio-desktop-os-macos-26-arm64.yml"
       - ".github/workflows/os-cache-seed-e2e-macos-26-arm64.yml"
   # Nightly re-seed keeps the sccache object cache recent on main so PR
@@ -29,10 +37,12 @@ on:
   # have been evicted from main's scope (repo quota, LRU eviction).
   workflow_dispatch:
 
-# Don't stack expensive macOS builds; the latest seed run wins.
+# Don't stack expensive macOS builds, but let a running seed finish:
+# cancelling it for every push would save nothing while main is busy. A push
+# made meanwhile waits, and replaces any that was already waiting.
 concurrency:
   group: cache-seed-macos-26-arm64
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read

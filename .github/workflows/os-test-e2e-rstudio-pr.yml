@@ -9,6 +9,7 @@ on:
       - "cmake/**"
       - "package/**"
       - "e2e/rstudio/**"
+      - ".github/actions/os-apt-cache/**"
       - ".github/actions/os-e2e-blobs/**"
       - ".github/actions/os-e2e-credentials/**"
       - ".github/actions/os-e2e-deps/**"

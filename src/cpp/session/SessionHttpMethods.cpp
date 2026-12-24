@@ -1191,9 +1191,33 @@ void handleStaticAssetRequest(boost::shared_ptr<HttpConnection> ptrConnection)
 bool isAsyncJsonRpcRequest(boost::shared_ptr<HttpConnection> ptrConnection)
 {
    std::string uri = ptrConnection->request().uri();
+   if (!boost::algorithm::starts_with(uri, "/rpc/"))
+      return false;
+
    // Excluding the client_init operation because it's one of those special cases that will
    // require more code + testing. Since its only made once per browser process it won't pile up
-   return boost::algorithm::starts_with(uri, "/rpc/") && uri != "/rpc/client_init";
+   if (uri == "/rpc/client_init")
+      return false;
+
+   // An async rpc's result reaches the client as an event, and a desktop session exits without
+   // waiting for the client to collect its events (see rCleanup). So the result of a request that
+   // ends the session has to go out on the request's own connection: the client waits for that of
+   // suspend_for_restart before it looks for the restarted session (#20097), and for that of
+   // quit_session to know the quit is under way.
+   //
+   // Not in server mode: a server session does wait for its last events to be collected, and a
+   // request held for as long as R is busy can outlast the read timeout of a proxy in front of the
+   // server. The client would take the restart to have failed, with the request still in the queue
+   if (options().programMode() == kSessionProgramModeDesktop)
+   {
+      for (const char* method : { kSuspendForRestart, kQuitSession, kSuspendSession })
+      {
+         if (uri == std::string("/rpc/") + method)
+            return false;
+      }
+   }
+
+   return true;
 }
 
 void handleConnection(boost::shared_ptr<HttpConnection> ptrConnection,
