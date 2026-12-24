@@ -48,6 +48,7 @@
 - ([#20107](https://github.com/rstudio/rstudio/issues/20107)): Fixed an issue where, if the connection to the R session failed while RStudio was discarding changes to a document whose file had been deleted, no error was shown and the action that discarded them (e.g. closing all documents) did not go ahead
 - ([#20109](https://github.com/rstudio/rstudio/pull/20109)): The loading spinner in the Environment, Packages, Files and Plots panes is now vertically centered in the pane, rather than a fixed distance from the top
 - ([#20121](https://github.com/rstudio/rstudio/pull/20121)): Fixed an issue where RStudio Server could, rarely, crash while shutting down if it was still handling a request
+- ([#20126](https://github.com/rstudio/rstudio/pull/20126)): Fixed an issue where a notebook chunk, or a line of one, run just as the previous one finished could stay marked as queued and never run.
 
 ### Dependencies
 - Copilot Language Server 1.577.0
