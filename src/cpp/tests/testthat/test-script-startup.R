@@ -153,6 +153,34 @@ test_that("run-script executes after successful initialization", {
    expect_true(result$scriptRan, info = result$output)
 })
 
+test_that("an R error in run-script ends the session without crashing it", {
+   # R resets the console when an error reaches top level, through a callback
+   # that script runs once left uninitialized. The session then reads the end
+   # of the script, and exits as it does after one that succeeds
+   script <- "writeLines('executed', 'script-ran'); stop('error from script')"
+
+   result <- runSessionScript(script = script)
+   expect_true(result$scriptRan, info = result$output)
+   expect_match(result$output, "Error: error from script", fixed = TRUE)
+   expect_equal(result$status, 0L, info = result$output)
+})
+
+test_that("run-script continues after an error in a finalizer", {
+   # R resets the console for these errors too, whenever a garbage collection
+   # happens to run the finalizer
+   script <- paste(
+      "local({ e <- new.env(); reg.finalizer(e, function(x) stop('error from finalizer')) })",
+      "invisible(gc())",
+      "writeLines('executed', 'script-ran')",
+      sep = "; "
+   )
+
+   result <- runSessionScript(script = script)
+   expect_match(result$output, "error from finalizer", fixed = TRUE)
+   expect_true(result$scriptRan, info = result$output)
+   expect_equal(result$status, 0L, info = result$output)
+})
+
 test_that("a session lists '~' when its home directory isn't ASCII", {
    # R is given its home directory when it starts and keeps it, so only a
    # session started for the test has one of the test's choosing. on Windows

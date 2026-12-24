@@ -429,7 +429,6 @@ Error run(const ROptions& options, const RCallbacks& callbacks)
       cb.readConsole = RReadConsole;
       cb.writeConsoleEx = RWriteConsoleEx;
       cb.cleanUp = RCleanUp;
-      cb.resetConsole = RResetConsole;
    }
    else
    {
@@ -439,6 +438,10 @@ Error run(const ROptions& options, const RCallbacks& callbacks)
       cb.writeConsoleEx = RWriteStdout;
       cb.cleanUp = RScriptCleanUp;
    }
+
+   // script runs need this too: R calls it for any unhandled error, even one
+   // raised by a finalizer
+   cb.resetConsole = RResetConsole;
 
    cb.showMessage = RShowMessage;
    cb.editFile = REditFile;
