@@ -309,34 +309,31 @@ runWatchdogProcess() {
    # superviseProcess adds this to the suite's environment
    REPORT_ENV="GTEST_OUTPUT=\"xml:${REPORT}.xml\" TESTTHAT_JUNIT_FILE=\"${REPORT}.xml\""
 
-   rm -f "${REPORT}.xml" "${REPORT}.fifo"
+   rm -f "${REPORT}.xml" "${REPORT}.log" "${REPORT}.fifo"
    echo "running" > "${REPORT}.status"
 
    # not a plain pipeline, as that would run superviseProcess in a subshell and
    # lose the failures it records
-   mkfifo "${REPORT}.fifo"
-   tee "${REPORT}.log" < "${REPORT}.fifo" &
-   TEE_PID="$!"
-   RETCODE=""
-   superviseProcess "$@" > "${REPORT}.fifo" 2>&1
+   if mkfifo "${REPORT}.fifo"; then
+      tee "${REPORT}.log" < "${REPORT}.fifo" &
+      TEE_PID="$!"
+      superviseProcess "$@" > "${REPORT}.fifo" 2>&1
 
-   # bash doesn't call a function whose output it can't redirect, which would
-   # pass for a suite that ran without failures
-   if [ -z "${RETCODE}" ]; then
-      echo "WARNING: could not capture the output of $3"
+      # let tee finish, but not for long: a process orphaned by a crash or a hang
+      # can hold the pipe open, and tee would then do the same to our own output
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+         kill -0 "${TEE_PID}" 2> /dev/null || break
+         sleep 0.5
+      done
+      kill "${TEE_PID}" 2> /dev/null
+      wait "${TEE_PID}" 2> /dev/null
+      rm -f "${REPORT}.fifo"
+   else
+      # not every file system can hold one
       superviseProcess "$@"
    fi
-   echo "${RETCODE}" > "${REPORT}.status"
 
-   # let tee finish, but not for long: a process orphaned by a crash or a hang
-   # can hold the pipe open, and tee would then do the same to our own output
-   for _ in 1 2 3 4 5 6 7 8 9 10; do
-      kill -0 "${TEE_PID}" 2> /dev/null || break
-      sleep 0.5
-   done
-   kill "${TEE_PID}" 2> /dev/null
-   wait "${TEE_PID}" 2> /dev/null
-   rm -f "${REPORT}.fifo"
+   echo "${RETCODE}" > "${REPORT}.status"
 
 }
 

@@ -739,8 +739,7 @@ String getUnitTestReportsDir() {
 def publishUnitTestReport(String path, String title, List checkTitles = []) {
   // an empty path would name the workspace itself, which is deleted below
   def reportsDir = getUnitTestReportsDir()
-  if (!reportsDir || !fileExists(reportsDir)) {
-    echo 'No unit test results; not publishing a report.'
+  if (!reportsDir) {
     return
   }
 
@@ -750,6 +749,11 @@ def publishUnitTestReport(String path, String title, List checkTitles = []) {
     stageResult: 'SUCCESS',
     catchInterruptions: false
   ) {
+    if (!fileExists(reportsDir)) {
+      echo 'No unit test results; not publishing a report.'
+      return
+    }
+
     try {
       def summary = sh(
         returnStdout: true,

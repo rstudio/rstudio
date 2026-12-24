@@ -181,14 +181,14 @@ def read_suite(reports_dir, name):
         suite.problem = "The suite was interrupted before it finished."
     elif status == str(TIMEOUT_EXIT_CODE):
         suite.problem = "The suite timed out and was killed."
-    elif parse_error is not None:
-        suite.problem = f"The suite's results could not be read: {parse_error}."
     elif not xml_file.exists():
         suite.problem = f"The suite {describe_exit(status)} without writing any results."
+    elif status is not None and int(status) > SIGNAL_EXIT_BASE:
+        suite.problem = f"The suite {describe_exit(status)} while or after writing its results."
+    elif parse_error is not None:
+        suite.problem = f"The suite's results could not be read: {parse_error}."
     elif not suite.tests:
         suite.problem = "The suite ran no tests."
-    elif status is not None and int(status) > SIGNAL_EXIT_BASE:
-        suite.problem = f"The suite {describe_exit(status)} after its tests had finished."
     elif status not in (None, "0") and suite.count(FAILED) == 0:
         suite.problem = f"The suite {describe_exit(status)}, although no test it reported had failed."
 

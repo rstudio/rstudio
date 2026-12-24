@@ -15,7 +15,7 @@ class RunnerTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.dir = Path(temp.name)
-        self.reports = self.dir / "reports"
+        self.reports = self.dir / "unit test reports"
         self.reports.mkdir()
 
     def run_script(self, script, reporting=True, **env):
@@ -29,6 +29,9 @@ class RunnerTests(unittest.TestCase):
             universal_newlines=True,
             timeout=30,
         )
+
+    def path_with_stand_ins(self):
+        return f"{self.dir}{os.pathsep}{os.environ['PATH']}"
 
     def report(self, name):
         return (self.reports / name).read_text()
@@ -46,7 +49,7 @@ class RstudioTestsTests(RunnerTests):
         return self.run_script(
             f"""
 superviseProcess() {{
-   env ${{REPORT_ENV//\\"/}} bash -c "$3"
+   bash -c "${{REPORT_ENV:+export ${{REPORT_ENV}};}} $3"
    RETCODE="$?"
    [ "${{RETCODE}}" = 0 ] || UNIT_TEST_FAILURE=true
 }}
@@ -74,8 +77,17 @@ echo "failure: ${{UNIT_TEST_FAILURE}}"
     def test_runs_the_suite_when_it_cannot_record_it(self):
         self.reports.rmdir()
         result = self.run_suite("echo hello; exit 3")
-        self.assertIn("hello", result.stdout)
+        self.assertEqual(result.stdout.count("hello"), 1)
         self.assertIn("failure: true", result.stdout)
+
+    def test_runs_the_suite_where_there_can_be_no_fifo(self):
+        mkfifo = self.dir / "mkfifo"
+        mkfifo.write_text("#!/bin/sh\nexit 1\n")
+        mkfifo.chmod(0o755)
+        result = self.run_suite("echo hello; exit 3", PATH=self.path_with_stand_ins())
+        self.assertEqual(result.stdout.count("hello"), 1)
+        self.assertIn("failure: true", result.stdout)
+        self.assertEqual(self.report("suite.status"), "3\n")
 
     def test_does_not_wait_for_an_orphaned_process(self):
         # which holds the output open for longer than run_script() waits for it to close
@@ -110,9 +122,7 @@ class GwtUnitTestsTests(RunnerTests):
 
         template = (SOURCE / "gwt" / "gwt-unit-tests.sh.in").read_text()
         script = template.replace("@CMAKE_CURRENT_SOURCE_DIR@", str(self.dir))
-        return self.run_script(
-            re.sub(r"@\w+@", "", script), PATH=f"{self.dir}{os.pathsep}{os.environ['PATH']}", **kwargs
-        )
+        return self.run_script(re.sub(r"@\w+@", "", script), PATH=self.path_with_stand_ins(), **kwargs)
 
     def test_records_a_failed_compile(self):
         (self.reports / "gwt.xml").write_text("from an earlier run")
