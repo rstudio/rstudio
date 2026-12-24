@@ -179,6 +179,9 @@ jobs:
       # agent records (window.rstudio.errors) carry decodable Java stack traces.
       # Consumed by src/gwt/CMakeLists.txt; folded into the GWT cache key below.
       GWT_STYLE: PRETTY
+      # The runner has the memory to compile GWT and C++ at the same time (see
+      # src/CMakeLists.txt).
+      GWT_BUILD_FIRST: 'No'
       # NSIS version installed via choco and folded into the NSIS cache key
       # below. Pinned so the cached tree and a fresh choco install can't drift.
       NSIS_VERSION: '3.12.0'
