@@ -269,6 +269,12 @@ public class DocUpdateSentinel
       withSavedDocImpl(true, onSaved, null);
    }
 
+   public void withSavedDoc(final Command onSaved,
+                            final CommandWithArg<String> onError)
+   {
+      withSavedDocImpl(true, onSaved, onError);
+   }
+
    public void withSavedDocNoRetry(final Command onSaved)
    {
       withSavedDocImpl(false, onSaved, null);

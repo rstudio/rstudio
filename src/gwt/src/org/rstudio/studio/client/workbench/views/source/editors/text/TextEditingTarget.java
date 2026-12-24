@@ -5177,6 +5177,11 @@ public class TextEditingTarget implements
                         finishSaveAwaitingFormat(save);
                      }
                   });
+         },
+         (message) ->
+         {
+            // save without formatting; that save reports its own errors
+            finishSaveAwaitingFormat(save);
          });
       });
    }
