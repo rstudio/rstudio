@@ -132,6 +132,11 @@ public class VisualModePanmirrorContext
          return new Promise<>((ResolveCallbackFn<Boolean> resolve, RejectCallbackFn reject) -> {
            target_.withSavedDoc(() -> {
               resolve.onInvoke(true);
+           },
+           (message) -> {
+              // cross-reference lookups wait for this as the user types: let
+              // them go on with what the session has
+              resolve.onInvoke(false);
            });
          });
       };
