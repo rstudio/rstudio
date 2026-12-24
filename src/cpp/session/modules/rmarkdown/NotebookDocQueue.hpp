@@ -57,7 +57,8 @@ public:
       boost::shared_ptr<NotebookDocQueue>* pQueue);
    core::json::Object toJson() const;
 
-   core::Error update(const boost::shared_ptr<NotebookQueueUnit> unit,
+   // returns false if the unit to update has already left the queue
+   bool update(const boost::shared_ptr<NotebookQueueUnit> unit,
       QueueOperation op, const std::string& before);
    boost::shared_ptr<NotebookQueueUnit> firstUnit();
 

@@ -105,8 +105,11 @@ public interface RMarkdownServerOperations extends CryptoServerOperations
    void executeNotebookChunks(NotebookDocQueue queue, 
          ServerRequestCallback<VoidResponse> requestCallback);
    
+   // Answers false if the change came too late, and is still to be executed: the
+   // server drops a chunk once it has run, and a document's queue with its last
+   // chunk. (True if an error cancelled the queue: the change is cancelled too.)
    void updateNotebookExecQueue(NotebookQueueUnit unit, int op, 
-         String beforeChunkId, ServerRequestCallback<VoidResponse> requestCallback);
+         String beforeChunkId, ServerRequestCallback<Boolean> requestCallback);
    
    void executeAlternateEngineChunk(String docId,
                                     String chunkId,

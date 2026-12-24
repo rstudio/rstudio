@@ -110,6 +110,10 @@ std::string juliaStringLiteral(const std::string& value)
    return literal + "\"";
 }
 
+// The document whose queue a chunk's error cancelled, until chunks are next
+// executed. Outlives the queue, for the sake of updateExecQueue.
+std::string s_cancelledDocId;
+
 // represents the global queue of work 
 class NotebookQueue : boost::noncopyable
 {
@@ -201,6 +205,7 @@ public:
                    execContext_ ? execContext_->options().chunkOptions() : json::Object());
 
                // clear execution state
+               s_cancelledDocId = execUnit_->docId();
                clear();
 
                return Success();
@@ -258,20 +263,19 @@ public:
       return executeNextUnit(mode);
    }
 
-   Error update(boost::shared_ptr<NotebookQueueUnit> pUnit, QueueOperation op, 
+   // returns false if the change came too late: the document's queue, or the
+   // unit to update, has finished
+   bool update(boost::shared_ptr<NotebookQueueUnit> pUnit, QueueOperation op, 
       const std::string& before)
    {
       // find the document queue corresponding to this unit
       for (const boost::shared_ptr<NotebookDocQueue>& queue : queue_)
       {
          if (queue->docId() == pUnit->docId())
-         {
-            queue->update(pUnit, op, before);
-            break;
-         }
+            return queue->update(pUnit, op, before);
       }
 
-      return Success();
+      return false;
    }
 
    void add(boost::shared_ptr<NotebookDocQueue> pQueue)
@@ -929,10 +933,18 @@ Error updateExecQueue(const json::JsonRpcRequest& request,
    error = NotebookQueueUnit::fromJson(unitJson, &pUnit);
    if (error)
       return error;
-   if (!s_queue)
-      return Success();
 
-   return s_queue->update(pUnit, static_cast<QueueOperation>(op), before);
+   // The client hears that a chunk has finished only some time after the prompt
+   // (see enqueueConsolePrompt), so what the user runs in between is sent here,
+   // for a queue that is gone. Say so, or the client waits for it forever.
+   //
+   // Not after an error, though: that cancels what was queued, and the client
+   // would run it if this answer got there before the news of the error.
+   bool accepted = s_queue && s_queue->update(pUnit, static_cast<QueueOperation>(op), before);
+   bool cancelled = pUnit->docId() == s_cancelledDocId;
+   pResponse->setResult(accepted || cancelled);
+
+   return Success();
 }
 
 Error executeNotebookChunks(const json::JsonRpcRequest& request,
@@ -952,6 +964,7 @@ Error executeNotebookChunks(const json::JsonRpcRequest& request,
       s_queue = new NotebookQueue;
 
    // add the queue and process after the RPC returns 
+   s_cancelledDocId.clear();
    s_queue->add(pQueue);
    pResponse->setAfterResponse(
          boost::bind(&NotebookQueue::process, s_queue, ExprModeNew));

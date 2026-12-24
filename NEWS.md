@@ -50,6 +50,7 @@
 - ([#20109](https://github.com/rstudio/rstudio/pull/20109)): The loading spinner in the Environment, Packages, Files and Plots panes is now vertically centered in the pane, rather than a fixed distance from the top
 - ([#20123](https://github.com/rstudio/rstudio/issues/20123)): Fixed an issue where, with an external code formatter and "Reformat documents on save" on, moving a tab to its own window or another source column while its save was waiting for the formatter could later overwrite newer changes saved from there
 - ([#20121](https://github.com/rstudio/rstudio/pull/20121)): Fixed an issue where RStudio Server could, rarely, crash while shutting down if it was still handling a request
+- ([#20126](https://github.com/rstudio/rstudio/pull/20126)): Fixed an issue where a notebook chunk, or a line of one, run just as the previous one finished could stay marked as queued and never run.
 
 ### Dependencies
 - Copilot Language Server 1.577.0
