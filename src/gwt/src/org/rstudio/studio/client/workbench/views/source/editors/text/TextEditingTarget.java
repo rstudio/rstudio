@@ -5180,8 +5180,10 @@ public class TextEditingTarget implements
          },
          (message) ->
          {
-            // save without formatting; that save reports its own errors
-            finishSaveAwaitingFormat(save);
+            // Save without formatting; that save reports its own errors. The
+            // sentinel isn't done with the failed one until this returns, and
+            // would take the new one to be over as well.
+            Scheduler.get().scheduleDeferred(() -> finishSaveAwaitingFormat(save));
          });
       });
    }

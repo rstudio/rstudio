@@ -5,17 +5,24 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Request, Route } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { AceEditor } from '@pages/ace_editor.page';
 import { executeInConsole } from '@pages/console_pane.page';
-import { clearPref, documentOpen, executeCommand, resetSourcePaneState, setPref } from '@utils/commands';
+import {
+  clearPref,
+  documentOpen,
+  executeCommand,
+  newSourceDocument,
+  resetSourcePaneState,
+  setPref,
+} from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
 import { canWriteDir, seedSandboxFile } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
 import { rPathLiteral } from '@utils/r';
-import { waitForRpcResponse } from '@utils/rpc';
+import { holdRpc, waitForRpcResponse } from '@utils/rpc';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { SOURCE_WINDOW_URL, closeSourceWindows } from '@utils/source-windows';
 
@@ -31,6 +38,37 @@ interface PendingSave {
   file: string;
   /** Let the formatter go, and wait until the editor that asked for it has its answer. */
   finishFormatting: () => Promise<void>;
+}
+
+const SAVE_REQUESTS = '**/rpc/save_document_diff';
+
+/** Whether a SAVE_REQUESTS request saves to the file, rather than only backing the document up. */
+function isFileSave(request: Request): boolean {
+  return (request.postDataJSON() as { params: unknown[] }).params[1] !== null;
+}
+
+/** A route for SAVE_REQUESTS that fails backups. */
+async function failBackup(route: Route): Promise<void> {
+  if (isFileSave(route.request())) {
+    await route.fallback();
+  } else {
+    await route.fulfill({ json: { error: { code: 5, message: 'simulated failure' } } });
+  }
+}
+
+// Leaves an edit to be backed up by the save that follows it. Otherwise autosave
+// can do that first, or the checks made soon after a document is opened, which
+// run if either diagnostics or spell checking is on.
+const NO_IDLE_BACKUPS: Record<string, string | boolean> = {
+  auto_save_on_idle: 'none',
+  show_diagnostics_r: false,
+  real_time_spellchecking: false,
+};
+
+async function stopIdleBackups(page: Page): Promise<void> {
+  for (const [pref, value] of Object.entries(NO_IDLE_BACKUPS)) {
+    await setPref(page, pref, value);
+  }
 }
 
 /** Type at the end of the document shown in `pane`. */
@@ -54,8 +92,10 @@ test.describe('Moving a tab while its save waits for the formatter (#20123)', { 
   });
 
   test.afterEach(async ({ rstudioPage: page }) => {
-    for (const pref of ['reformat_on_save', 'code_formatter', 'code_formatter_external_command', 'auto_save_on_idle'])
+    const formatting = ['reformat_on_save', 'code_formatter', 'code_formatter_external_command'];
+    for (const pref of [...formatting, ...Object.keys(NO_IDLE_BACKUPS)]) {
       await clearPref(page, pref);
+    }
     await closeSourceWindows(page);
     await resetSourcePaneState(page);
   });
@@ -198,23 +238,17 @@ test.describe('Moving a tab while its save waits for the formatter (#20123)', { 
   });
 
   test('leaves no save waiting when the backup before formatting fails', async ({ rstudioPage: page }) => {
-    // so that the save is what backs the edit up
-    await setPref(page, 'auto_save_on_idle', 'none');
+    await stopIdleBackups(page);
     const name = 'backup_fails.R';
     await useSlowFormatter(page, name);
     const file = await edit(page, name);
 
-    const requests = '**/rpc/save_document_diff';
-    await page.route(requests, async (route) => {
-      const [, savePath] = (route.request().postDataJSON() as { params: unknown[] }).params;
-      if (savePath === null) await route.fulfill({ json: { error: { code: 5, message: 'simulated failure' } } });
-      else await route.fallback();
-    });
+    await page.route(SAVE_REQUESTS, failBackup);
     try {
       await executeCommand(page, 'saveSourceDoc');
       await expect.poll(() => read(file), { timeout: TIMEOUTS.fileOpen }).toBe(FIRST_EDIT);
     } finally {
-      await page.unroute(requests);
+      await page.unroute(SAVE_REQUESTS, failBackup);
     }
 
     await append(page, page.locator(MAIN_COLUMN), '# second edit\n');
@@ -224,10 +258,36 @@ test.describe('Moving a tab while its save waits for the formatter (#20123)', { 
     });
   });
 
+  test('pops a tab out once the save that follows a failed backup is done', async ({ rstudioPage: page }) => {
+    await stopIdleBackups(page);
+    const name = 'backup_fails_popout.R';
+    await useSlowFormatter(page, name);
+    const file = await edit(page, name);
+
+    const fileSaves = await holdRpc(page, 'save_document_diff');
+    await page.route(SAVE_REQUESTS, failBackup);
+    try {
+      const saving = page.waitForRequest((request) => /save_document_diff/.test(request.url()) && isFileSave(request));
+      await executeCommand(page, 'saveSourceDoc');
+      await saving;
+
+      // Popping out needs the session to have the document, so it has to wait
+      // for the save, rather than try a backup of its own.
+      const detached = page.context().waitForEvent('page');
+      await executeCommand(page, 'popoutDoc');
+      await fileSaves.release();
+      await detached;
+    } finally {
+      await fileSaves.release();
+      await page.unroute(SAVE_REQUESTS, failBackup);
+    }
+    expect(read(file)).toBe(FIRST_EDIT);
+  });
+
   test('asks where to save an untitled document before formatting it', async ({ rstudioPage: page }) => {
     const name = 'untitled.R';
     await useSlowFormatter(page, name);
-    await executeCommand(page, 'newSourceDoc');
+    await newSourceDocument(page);
     await append(page, page.locator(MAIN_COLUMN), FIRST_EDIT);
 
     await executeCommand(page, 'saveSourceDoc');
