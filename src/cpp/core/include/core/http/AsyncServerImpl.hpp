@@ -420,14 +420,18 @@ public:
    virtual void stop()
    {
       LOG_DEBUG_MESSAGE("Stopping server: " + serverName_);
-      // close acceptor so we free up the main port immediately
+
+      // Stop the service threads before closing any sockets. ioContext().stop()
+      // doesn't wait for handlers that are already running, and closing a socket
+      // that a handler is using from another thread can crash the process.
+      acceptorService_.ioContext().stop();
+      waitForServiceThreads();
+
+      // close acceptor so we free up the main port
       boost::system::error_code closeEc;
       acceptorService_.closeAcceptor(closeEc);
       if (closeEc)
          LOG_ERROR(Error(closeEc, ERROR_LOCATION));
-      
-      // stop the server 
-      acceptorService_.ioContext().stop();
 
       std::set<boost::weak_ptr<AsyncConnectionImpl<typename ProtocolType::socket> >> connections;
       boost::shared_ptr<AsyncConnectionImpl<typename ProtocolType::socket>> pendingConnection;
@@ -472,8 +476,12 @@ public:
    virtual void waitUntilStopped()
    {
       // wait until all of the threads in the pool exit
+      // (stop() has usually joined them already)
       for (std::size_t i=0; i < threads_.size(); ++i)
-         threads_[i]->join();
+      {
+         if (threads_[i]->joinable())
+            threads_[i]->join();
+      }
    }
    
    virtual bool isRunning()
@@ -515,6 +523,31 @@ private:
          LOG_ERROR(Error(error.code(), ERROR_LOCATION));
       }
       CATCH_UNEXPECTED_EXCEPTION
+   }
+
+   // How long stop() waits for running handlers. Bounded because rserver calls
+   // stop() as it exits, and a blocked handler shouldn't keep it from exiting.
+   static constexpr int kStopTimeoutSeconds = 5;
+
+   // Not thread::joinOrAbandonThread(), which detaches a thread that times out:
+   // waitUntilStopped() must still be able to wait for it.
+   void waitForServiceThreads()
+   {
+      boost::system_time deadline =
+         boost::get_system_time() + boost::posix_time::seconds(kStopTimeoutSeconds);
+
+      for (const boost::shared_ptr<boost::thread>& pThread : threads_)
+      {
+         // a handler can stop its own server, and a thread can't join itself
+         if (!pThread->joinable() || pThread->get_id() == boost::this_thread::get_id())
+            continue;
+
+         if (!pThread->timed_join(deadline))
+         {
+            LOG_WARNING_MESSAGE(serverName_ + " - closing connections with a request handler still running");
+            return;
+         }
+      }
    }
 
    void addConnection(const boost::weak_ptr<AsyncConnectionImpl<typename ProtocolType::socket>>& connection)

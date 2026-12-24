@@ -26,7 +26,10 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <functional>
+#include <future>
 #include <string>
+#include <thread>
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -98,6 +101,35 @@ struct RawResponse
    std::string text;
    bool timedOut = false;
 };
+
+// Polls until the condition holds, and returns whether it did in time.
+bool waitFor(const std::function<bool()>& condition, std::chrono::milliseconds timeout)
+{
+   auto deadline = std::chrono::steady_clock::now() + timeout;
+   while (!condition())
+   {
+      if (std::chrono::steady_clock::now() >= deadline)
+         return false;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+   }
+   return true;
+}
+
+// Connects to the server and sends it a request, without reading the response.
+void sendRequest(TcpIpAsyncServer& server, boost::asio::ip::tcp::socket* pSocket)
+{
+   boost::system::error_code ec;
+   pSocket->connect(
+      boost::asio::ip::tcp::endpoint(
+         boost::asio::ip::make_address("127.0.0.1"),
+         server.localEndpoint().port()),
+      ec);
+   ASSERT_FALSE(ec) << ec.message();
+
+   std::string request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
+   boost::asio::write(*pSocket, boost::asio::buffer(request), ec);
+   ASSERT_FALSE(ec) << ec.message();
+}
 
 } // anonymous namespace
 
@@ -187,6 +219,85 @@ TEST(AsyncServerSmoke, ServesABasicRequest)
    EXPECT_FALSE(gotError);
    EXPECT_EQ(statusCode, 200);
    EXPECT_EQ(body, "pong");
+}
+
+// asio sockets can't be used from two threads at once, so a stop() that closed
+// a connection while a service thread was still in one of its handlers could
+// crash (seen as a null dereference in epoll_reactor::start_op).
+TEST(AsyncServerStop, LeavesConnectionsOpenUntilRunningHandlersReturn)
+{
+   TcpIpAsyncServer server("test-server");
+   Error error = server.init("127.0.0.1", "0");
+   ASSERT_FALSE(error) << error.getSummary();
+
+   std::promise<void> handlerEntered;
+   std::atomic<bool> sawStop{false};
+   std::atomic<bool> closedDuringHandler{false};
+   server.addHandler("/", [&](boost::shared_ptr<AsyncConnection> pConnection)
+   {
+      typedef AsyncConnectionImpl<boost::asio::ip::tcp::socket> ConnectionImpl;
+      auto pImpl = boost::static_pointer_cast<ConnectionImpl>(pConnection);
+
+      handlerEntered.set_value();
+      sawStop = waitFor([&]() { return server.ioContext().stopped(); },
+                        std::chrono::seconds(5));
+      closedDuringHandler = waitFor([&]() { return pImpl->closed(); },
+                                    std::chrono::milliseconds(250));
+   });
+
+   error = server.run(1);
+   ASSERT_FALSE(error) << error.getSummary();
+
+   boost::asio::io_context ioc;
+   boost::asio::ip::tcp::socket socket(ioc);
+   sendRequest(server, &socket);
+   EXPECT_EQ(std::future_status::ready,
+             handlerEntered.get_future().wait_for(std::chrono::seconds(5)));
+
+   server.stop();
+   server.waitUntilStopped();
+
+   EXPECT_TRUE(sawStop);
+   EXPECT_FALSE(closedDuringHandler);
+}
+
+// A server may be stopped by one of its own handlers, on a thread that stop()
+// must then not wait for.
+TEST(AsyncServerStop, CanBeCalledFromAHandler)
+{
+   TcpIpAsyncServer server("test-server");
+   Error error = server.init("127.0.0.1", "0");
+   ASSERT_FALSE(error) << error.getSummary();
+
+   std::promise<bool> stopReturned;
+   server.addHandler("/", [&](boost::shared_ptr<AsyncConnection>)
+   {
+      try
+      {
+         server.stop();
+         stopReturned.set_value(true);
+      }
+      catch (...)
+      {
+         stopReturned.set_value(false);
+      }
+   });
+
+   error = server.run(2);
+   ASSERT_FALSE(error) << error.getSummary();
+
+   boost::asio::io_context ioc;
+   boost::asio::ip::tcp::socket socket(ioc);
+   sendRequest(server, &socket);
+
+   std::future<bool> result = stopReturned.get_future();
+   bool returned = result.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
+   EXPECT_TRUE(returned && result.get());
+
+   if (!returned)
+      server.stop();
+   server.waitUntilStopped();
+   EXPECT_FALSE(server.isRunning());
 }
 
 class AsyncServerAdmission : public ::testing::Test
