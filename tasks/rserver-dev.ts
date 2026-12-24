@@ -25,6 +25,7 @@ import {
   findFreePort,
   flagNumber,
   logFile,
+  logIncludes,
   parseArgs,
   pidMatches,
   readInstance,
@@ -485,8 +486,17 @@ async function main(): Promise<void> {
           pidMatches(gwtPid, 'devmode')
             ? null
             : `ant devmode exited before the code server came up.\n${tailLog(gwtLog)}`,
+        // A page loaded through another checkout's code server runs that
+        // checkout's code. GWT logs this once it has bound the port.
+        isOurs: () => logIncludes(gwtLog, 'The code server is ready at'),
       });
     } catch (e) {
+      // Left running, this would pass for a working instance on the next start,
+      // though its pages load whatever holds the port.
+      if (logIncludes(gwtLog, 'Failed to bind')) {
+        await stopInstance(TAG, instance);
+        fail(TAG, `another process took code server port ${codeServerPort} before devmode could bind it; run this again.`);
+      }
       failAfterSpawn((e as Error).message, gwtLog, checkout);
     }
     step(TAG, 'GWT code server is up.');

@@ -8,6 +8,7 @@
 // files elsewhere in the tree.
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import { type Socket, createSocket } from 'node:dgram';
 import { connect, createServer } from 'node:net';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -328,7 +329,7 @@ function isAnswering(port: number): Promise<boolean> {
  * first. Testing both binding styles catches each direction, and the connect
  * probe catches anything already answering regardless of how it bound.
  */
-async function isPortFree(port: number, address: string): Promise<boolean> {
+async function isPortUnused(port: number, address: string): Promise<boolean> {
   if (!(await canBind(port, address))) {
     return false;
   }
@@ -340,11 +341,64 @@ async function isPortFree(port: number, address: string): Promise<boolean> {
   return !(await isAnswering(port));
 }
 
+/** The claims this process holds, by port. */
+const claims = new Map<number, Socket>();
+
 /**
- * First free port at or above `start`, probed on the address the caller will
- * actually bind. Scanning upward (rather than asking the kernel for any free
- * port) keeps the common case on the familiar 8787 / 9876 while still letting
- * a second worktree come up alongside the first.
+ * Claim a port against other tasks doing the same. A port is chosen well before
+ * the server it is for binds it (GWT's code server compiles first), and until
+ * then it looks free to everyone else.
+ *
+ * The claim is a UDP socket on the same port number, which takes nothing from
+ * the TCP server the port is for. Only one process can bind it, whichever
+ * checkout or clone it runs from, and it goes away with the process, however
+ * that ends. By then the server has bound the port itself, unless the task did
+ * not wait for it (--no-wait, or an interrupt). Resolves false if the port is
+ * claimed already.
+ */
+function claimPort(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const claim = createSocket('udp4');
+    claim.once('error', () => {
+      claim.close();
+      resolve(false);
+    });
+    claim.bind(port, '127.0.0.1', () => {
+      claim.unref();
+      claims.set(port, claim);
+      resolve(true);
+    });
+  });
+}
+
+/** Give up a claim, for a task that outlives the server it chose the port for. */
+export function releasePort(port: number): void {
+  claims.get(port)?.close();
+  claims.delete(port);
+}
+
+/**
+ * Claim a port if it is free. The claim comes first: between a check and a
+ * claim made after it, another task could take the port.
+ */
+async function takePort(port: number, address: string): Promise<boolean> {
+  if (!(await claimPort(port))) {
+    return false;
+  }
+
+  if (await isPortUnused(port, address)) {
+    return true;
+  }
+
+  releasePort(port);
+  return false;
+}
+
+/**
+ * Claim the first free port at or above `start`, probed on the address the
+ * caller will actually bind. Scanning upward (rather than asking the kernel for
+ * any free port) keeps the common case on the familiar 8787 / 9876 while still
+ * letting a second worktree come up alongside the first.
  */
 export async function findFreePort(
   tag: string,
@@ -353,7 +407,7 @@ export async function findFreePort(
   span = 100,
 ): Promise<number> {
   for (let port = start; port < start + span; port++) {
-    if (await isPortFree(port, address)) {
+    if (await takePort(port, address)) {
       return port;
     }
   }
@@ -364,7 +418,7 @@ export async function findFreePort(
 /**
  * Validate a port the caller asked for explicitly. Without this an explicit
  * --port would skip the scan above and could land on top of a server that is
- * already running (see isPortFree).
+ * already running (see isPortUnused).
  */
 export async function requirePortFree(
   tag: string,
@@ -372,7 +426,11 @@ export async function requirePortFree(
   address: string,
   label: string,
 ): Promise<number> {
-  if (!(await isPortFree(port, address))) {
+  // Claimed so that a scan passes it over. A claim that fails is no reason to
+  // refuse a port that was asked for: an unrelated UDP socket could be on it.
+  await claimPort(port);
+
+  if (!(await isPortUnused(port, address))) {
     fail(tag, `${label} port ${port} is already in use; choose another or stop what is using it.`);
   }
 
@@ -387,6 +445,8 @@ export interface WaitOptions {
   onWaiting?: (elapsedMs: number) => void;
   /** Abort early with this message if it returns a string (e.g. the process died). */
   checkAbort?: () => string | null;
+  /** Whether an answer is from the server being waited for, not another one on its port. */
+  isOurs?: () => boolean;
 }
 
 /**
@@ -406,7 +466,7 @@ export async function waitForHttp(url: string, options: WaitOptions): Promise<vo
 
     try {
       const response = await fetch(url, { redirect: 'manual' });
-      if (response.status > 0) {
+      if (response.status > 0 && (options.isOurs?.() ?? true)) {
         return;
       }
     } catch {
@@ -422,6 +482,14 @@ export async function waitForHttp(url: string, options: WaitOptions): Promise<vo
   }
 
   throw new Error(`timed out after ${Math.round(options.timeoutMs / 1000)}s waiting for ${url}`);
+}
+
+export function logIncludes(file: string, text: string): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes(text);
+  } catch {
+    return false;
+  }
 }
 
 /** Last `count` lines of a log file, for including in a failure message. */
