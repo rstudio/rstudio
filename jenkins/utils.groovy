@@ -698,6 +698,73 @@ def runCheckCmd(String cmd, String checkName, String stageUrl, boolean hideDetai
 }
 
 
+/**
+  * Appends text to the summaries of the named review checks, for those that
+  * have finished.
+  */
+def appendToReviewChecks(List titles, String text) {
+  for (title in titles) {
+    def check = checks.get(title)
+    if (check && !(check.status in ['queued', 'in_progress'])) {
+      postReviewCheck([
+        title: title,
+        summary: "${check.summary}\n\n${text}",
+      ])
+    }
+  }
+}
+
+/**
+  * Renders the unit test results in reportsDir as one HTML page and publishes it
+  * where the e2e reports live, which only the Posit tailnet can open (see
+  * .github/e2e-reports/README.md). Best-effort: never fails the build.
+  *
+  * Args:
+  *    reportsDir: The RSTUDIO_TEST_REPORTS_DIR the tests ran with. Removed
+  *                afterwards, as some workspaces outlive their build.
+  *    path:       The folder in the bucket to publish to
+  *    title:      The page's title
+  *
+  * Returns a markdown link to the report, or '' if none was published.
+  */
+String publishUnitTestReport(String reportsDir, String path, String title) {
+  if (!fileExists(reportsDir)) {
+    echo "No unit test results in ${reportsDir}; not publishing a report."
+    return ''
+  }
+
+  def link = ''
+  catchError(
+    message: 'Could not publish the unit test report',
+    buildResult: 'SUCCESS',
+    stageResult: 'SUCCESS',
+    catchInterruptions: false
+  ) {
+    def summary = sh(
+      returnStdout: true,
+      script: """python3 scripts/unit_test_report.py '${reportsDir}' '${reportsDir}/index.html' \\
+        --title '${title}' \\
+        --info "Commit=\$(git rev-parse HEAD)" \\
+        --info 'Jenkins build=${env.BUILD_URL}'"""
+    ).trim()
+
+    dir(reportsDir) {
+      withAWS(role: 'build', roleAccount: '749683154838', region: 'us-east-1') {
+        s3Upload bucket: 'rstudio-playwright-reports', file: 'index.html', path: "${path}/index.html"
+      }
+    }
+
+    def url = "https://rstudio-reports.tail00da2.ts.net/${path}/index.html"
+    echo "Unit test report: ${url}"
+    link = "[View the unit test report :link:](${url}) (${summary})"
+  }
+
+  dir(reportsDir) {
+    deleteDir()
+  }
+  return link
+}
+
 def getStageUrl(String stageDisplayName) {
     buildUrl = env.BUILD_URL
 

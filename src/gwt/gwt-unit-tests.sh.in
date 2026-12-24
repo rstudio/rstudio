@@ -1,5 +1,16 @@
 #!/usr/bin/env bash
 
+# Leave a status file as rstudio-tests does for its suites, so that
+# scripts/unit_test_report.py can tell a crash or failed compile from a pass.
+# The path is made absolute as the script changes directory below.
+if [ -n "${RSTUDIO_TEST_REPORTS_DIR}" ]; then
+    mkdir -p "${RSTUDIO_TEST_REPORTS_DIR}" || exit 1
+    RSTUDIO_TEST_REPORTS_DIR="$(cd "${RSTUDIO_TEST_REPORTS_DIR}" && pwd)"
+    export RSTUDIO_TEST_REPORTS_DIR
+    rm -f "${RSTUDIO_TEST_REPORTS_DIR}/gwt.xml"
+    echo "running" > "${RSTUDIO_TEST_REPORTS_DIR}/gwt.status"
+fi
+
 cd "@CMAKE_CURRENT_SOURCE_DIR@"
 
 if [ -n "@JAVA_HOME@" ]; then
@@ -13,5 +24,10 @@ ant -Dbuild.dir=@GWT_BIN_DIR@ \
     -Dwww.dir=@GWT_WWW_DIR@ \
     -Dextras.dir=@GWT_EXTRAS_DIR@ \
     unittest
+STATUS="$?"
 
+if [ -n "${RSTUDIO_TEST_REPORTS_DIR}" ]; then
+    echo "${STATUS}" > "${RSTUDIO_TEST_REPORTS_DIR}/gwt.status"
+fi
 
+exit "${STATUS}"

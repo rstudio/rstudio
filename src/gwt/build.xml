@@ -703,7 +703,7 @@ To build against another SDK instead, pass -Dgwt.sdk=&lt;path&gt;.</fail>
    </target>
 
    <target name="build-unittests" depends="acesupport,javac" description="Builds JUnit unit tests">
-      <java-compile srcdir="test" includes="org/rstudio/**/client/**">
+      <java-compile srcdir="test" includes="org/rstudio/**/client/**,org/rstudio/testrunner/**">
          <classpath refid="unittest.class.path"/>
          <classpath refid="project.class.path"/>
       </java-compile>
@@ -713,7 +713,7 @@ To build against another SDK instead, pass -Dgwt.sdk=&lt;path&gt;.</fail>
    <property name="test.classes" value="org.rstudio.studio.client.RStudioUnitTestSuite"/>
 
    <target name="unittest" description="Runs JUnit unit tests (-Dtest.classes=... for specific classes)" depends="build-unittests">
-      <!-- JUnitCore given no classes runs nothing and still reports OK. -->
+      <!-- JUnit given no classes runs nothing and still reports OK. -->
       <fail message="test.classes is empty; name at least one fully qualified test class">
          <condition>
             <equals arg1="${test.classes}" arg2="" trim="true"/>
@@ -722,7 +722,7 @@ To build against another SDK instead, pass -Dgwt.sdk=&lt;path&gt;.</fail>
       <!-- Ant ignores unknown properties, so a misspelled -Dtest.classes would
            silently run the whole suite; echo what actually runs. -->
       <echo message="Running: ${test.classes}"/>
-      <java failonerror="true" fork="true" classname="org.junit.runner.JUnitCore">
+      <java failonerror="true" fork="true" classname="org.rstudio.testrunner.TestRunner">
          <classpath>
             <pathelement location="${test.dir}"/>
             <pathelement location="${src.dir}"/>

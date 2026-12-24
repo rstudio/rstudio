@@ -176,6 +176,10 @@ pipeline {
             }
 
             stage("Run Tests") {
+              environment {
+                // named after the build, as the workspace outlives it
+                RSTUDIO_TEST_REPORTS_DIR = "${WORKSPACE}/unit-test-reports-${BUILD_NUMBER}"
+              }
               parallel {
                 stage('Run GWT Unit Tests') {
                   environment {
@@ -256,6 +260,23 @@ pipeline {
                         script {
                           utils.runCheckCmd("./run-tests.sh", "Homepage Tests", STAGE_NODE_URL)
                         }
+                      }
+                    }
+                  }
+                }
+              }
+              post {
+                always {
+                  script {
+                    // Workbench results don't belong in the open source reports bucket
+                    if (!IS_PRO) {
+                      def link = utils.publishUnitTestReport(
+                        env.RSTUDIO_TEST_REPORTS_DIR,
+                        "pr-${env.CHANGE_ID}/jenkins-${env.BUILD_NUMBER}/unit-tests",
+                        "RStudio PR #${env.CHANGE_ID} unit tests"
+                      )
+                      if (link) {
+                        utils.appendToReviewChecks(["GWT Unit Tests", "C++ Unit Tests"], link)
                       }
                     }
                   }

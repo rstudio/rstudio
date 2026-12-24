@@ -239,6 +239,9 @@ pipeline {
               }
 
               stage('Test') {
+                environment {
+                  RSTUDIO_TEST_REPORTS_DIR = "${WORKSPACE}/unit-test-reports"
+                }
                 stages {
                   stage ('Electron-Only Tests') {
                     when {
@@ -306,6 +309,20 @@ pipeline {
                             sh "ninja nss_pwb-test"
                           }
                         }
+                      }
+                    }
+                  }
+                }
+                post {
+                  always {
+                    script {
+                      // Workbench results don't belong in the open source reports bucket
+                      if (!IS_PRO) {
+                        utils.publishUnitTestReport(
+                          env.RSTUDIO_TEST_REPORTS_DIR,
+                          "unit-tests/${env.BRANCH_NAME}/${RSTUDIO_VERSION_FILENAME}-${env.BUILD_NUMBER}/${OS}-${ARCH}-${FLAVOR.toLowerCase()}",
+                          "RStudio ${RSTUDIO_VERSION} unit tests (${OS} ${ARCH} ${FLAVOR})"
+                        )
                       }
                     }
                   }
