@@ -37,6 +37,9 @@ SKIPPED = "skipped"
 # what GNU timeout, which rstudio-tests runs the suites under, exits with
 TIMEOUT_EXIT_CODE = 124
 
+# shells report a process killed by signal N as exiting with this plus N
+SIGNAL_EXIT_BASE = 128
+
 SLOWEST_COUNT = 10
 
 # how much of the output to show for a suite that broke; rstudio-tests ends it
@@ -150,9 +153,9 @@ def read_tests(root):
 
 def describe_exit(status):
     code = int(status)
-    if code > 128:
+    if code > SIGNAL_EXIT_BASE:
         try:
-            return f"was killed by {signal.Signals(code - 128).name}"
+            return f"was killed by {signal.Signals(code - SIGNAL_EXIT_BASE).name}"
         except ValueError:
             pass
     return f"exited with code {code}"
@@ -184,6 +187,8 @@ def read_suite(reports_dir, name):
         suite.problem = f"The suite {describe_exit(status)} without writing any results."
     elif not suite.tests:
         suite.problem = "The suite ran no tests."
+    elif status is not None and int(status) > SIGNAL_EXIT_BASE:
+        suite.problem = f"The suite {describe_exit(status)} after its tests had finished."
     elif status not in (None, "0") and suite.count(FAILED) == 0:
         suite.problem = f"The suite {describe_exit(status)}, although no test it reported had failed."
 

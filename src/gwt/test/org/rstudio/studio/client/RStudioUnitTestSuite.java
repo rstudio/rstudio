@@ -113,6 +113,7 @@ import org.rstudio.studio.client.rmarkdown.model.YamlTreeTests;
 import org.rstudio.studio.client.workbench.views.source.editors.text.rmd.DefaultChunkOptionsPopupPanelTests;
 import org.rstudio.studio.client.workbench.views.source.editors.text.rmd.display.ChunkOptionsPopupPanelTests;
 import org.rstudio.studio.client.workbench.views.source.editors.text.status.StatusBarWidgetTests;
+import org.rstudio.testrunner.TestRunnerTests;
 
 import com.google.gwt.junit.tools.GWTTestSuite;
 
@@ -223,6 +224,7 @@ public class RStudioUnitTestSuite extends GWTTestSuite
       suite.addTestSuite(RVersionChooserTests.class);
       suite.addTestSuite(ChooseRVersionDialogTests.class);
       suite.addTestSuite(AceCommandManagerTests.class);
+      suite.addTestSuite(TestRunnerTests.class);
 
       return suite;
    }

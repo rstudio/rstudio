@@ -66,6 +66,11 @@ class UnitTestReportTests(unittest.TestCase):
         self.assertFalse(suite.ok)
         self.assertIn("SIGSEGV", suite.problem)
 
+    def test_crash_after_failing_results(self):
+        suite = self.suite(FAILING, 139)
+        self.assertEqual(suite.count(report.FAILED), 1)
+        self.assertIn("SIGSEGV", suite.problem)
+
     def test_timeout_wins_over_results(self):
         self.assertIn("timed out", self.suite(PASSING, 124).problem)
 
