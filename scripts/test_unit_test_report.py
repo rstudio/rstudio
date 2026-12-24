@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,6 +52,17 @@ class UnitTestReportTests(unittest.TestCase):
         self.assertFalse(suite.ok)
         self.assertIsNone(suite.problem)
         self.assertEqual(suite.tests[0].messages, ["expected <b>"])
+
+    def test_errors_count_as_failures(self):
+        suite = self.suite(
+            '<testsuite><testcase classname="A" name="fails"><failure message="m">not equal</failure></testcase>'
+            '<testcase classname="A" name="errors"><error message="m">could not find x</error></testcase></testsuite>',
+            1,
+        )
+        self.assertEqual(suite.count(report.FAILED), 2)
+        page, _ = self.render()
+        self.assertIn("not equal", page)
+        self.assertIn("could not find x", page)
 
     def test_interrupted(self):
         self.assertIn("interrupted", self.suite(status="running").problem)
@@ -143,6 +155,18 @@ class UnitTestReportTests(unittest.TestCase):
         self.assertIn('<a href="https://x/?a=1&amp;b=2">', page)
         self.assertIn("<title>T &amp; U</title>", page)
 
+    def test_page_of_passing_suite(self):
+        self.suite(
+            '<testsuite><testcase classname="A" name="ok"/>'
+            '<testcase name="unusual"><skipped message="not on &lt;macOS&gt;"/></testcase></testsuite>',
+            0,
+        )
+        page, _ = self.render()
+        self.assertIn('<p class="result ok">Passed: 1 passed, 0 failed, 1 skipped<', page)
+        self.assertIn("A: ok", page)
+        self.assertRegex(page, r"\bunusual\b[^:]")
+        self.assertIn("not on &lt;macOS&gt;", page)
+
     def test_page_of_several_suites(self):
         for name, xml, status in [("one", PASSING, 0), ("two", PASSING, 139), ("three", FAILING, 1)]:
             (self.dir / f"{name}.xml").write_text(xml)
@@ -151,7 +175,9 @@ class UnitTestReportTests(unittest.TestCase):
 
         page, stdout = self.render()
         self.assertEqual(stdout, "2 passed, 1 failed, 0 skipped, did not complete cleanly: two\n")
-        self.assertIn('<p class="result bad">', page)
+        self.assertIn('<p class="result bad">Failed', page)
+        rows = re.findall(r'<tr class="(ok|bad)">.*?#suite-(\w+)".*?<td>(Passed|Failed)</td>', page, re.S)
+        self.assertEqual(rows, [("ok", "one", "Passed"), ("bad", "three", "Failed"), ("bad", "two", "Failed")])
         for name in ("one", "two", "three"):
             self.assertIn(f'id="suite-{name}"', page)
             self.assertIn(f'<a href="{name}.txt">', page)
