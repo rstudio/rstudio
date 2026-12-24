@@ -194,9 +194,6 @@ jobs:
       # agent records (window.rstudio.errors) carry decodable Java stack traces.
       # Consumed by src/gwt/CMakeLists.txt; folded into the GWT cache key below.
       GWT_STYLE: PRETTY
-      # The runner has the memory to compile GWT and C++ at the same time (see
-      # src/CMakeLists.txt).
-      GWT_BUILD_FIRST: 'No'
       # Compress the .deb with zstd, which takes a fraction of the time xz does.
       # Consumed by package/linux/make-package.
       RSTUDIO_FAST_COMPRESSION: '1'
