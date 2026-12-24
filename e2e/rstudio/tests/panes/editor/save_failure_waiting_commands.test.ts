@@ -242,7 +242,9 @@ test.describe('Commands waiting for a backup that fails', { tag: ['@serial'] }, 
     });
     await expectError(page, 'Error Saving File');
     await dismissErrors(page);
-    await expect(page.locator(CONSOLE_OUTPUT)).not.toContainText(CHUNK_OUTPUT);
+    await expectHoldsFor(2000, async () => {
+      await expect(page.locator(CONSOLE_OUTPUT)).not.toContainText(CHUNK_OUTPUT);
+    });
 
     await executeCommand(page, 'executeCurrentChunk');
     await expect(page.locator(CONSOLE_OUTPUT)).toContainText(CHUNK_OUTPUT);
