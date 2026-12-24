@@ -109,8 +109,12 @@ class UnitTestReportTests(unittest.TestCase):
     def test_expectations_of_one_test_are_merged(self):
         case = '<testcase classname="A" name="t" time="1">{}</testcase>'
         failure = "<failure message=\"no. ('test-a.R:2:1')\">no.</failure>"
-        suite = self.suite(f"<testsuite>{case.format('')}{case.format(failure)}{case.format('')}</testsuite>", 0)
-        (test,) = suite.tests
+        namesake = '<testcase classname="B" name="t" time="5"/>'
+        suite = self.suite(
+            f"<testsuite>{case.format('')}{namesake}{case.format(failure)}{case.format('')}</testsuite>", 0
+        )
+        test, other = suite.tests
+        self.assertEqual((other.group, other.outcome, other.seconds), ("B", report.PASSED, 5))
         self.assertEqual((test.outcome, test.seconds), (report.FAILED, 3))
         self.assertEqual(test.messages, ["test-a.R:2:1\nno."])
 
@@ -163,8 +167,8 @@ class UnitTestReportTests(unittest.TestCase):
         )
         page, _ = self.render()
         self.assertIn('<p class="result ok">Passed: 1 passed, 0 failed, 1 skipped<', page)
-        self.assertIn("A: ok", page)
-        self.assertRegex(page, r"\bunusual\b[^:]")
+        self.assertIn('<td class="name">A: ok<', page)
+        self.assertIn('<td class="name">unusual<', page)
         self.assertIn("not on &lt;macOS&gt;", page)
 
     def test_page_of_several_suites(self):
