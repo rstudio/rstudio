@@ -86,6 +86,11 @@ the previous series go unread until `os-cache-seed-e2e-deps.yml` next runs on
 `main`. The sentinel's audit prefixes derive their major.minor from the same
 pin, so they follow automatically.
 
+The `ubuntu-24-x86_64` engine and Linux Server also cache the packages they
+install with apt (`.github/actions/os-apt-cache`), in one set for the builds and
+one for the tests. The seeds on `main` save them, and other engines download
+theirs each time.
+
 ## Architecture
 
 Architecture is not a second selection axis: every engine config is
