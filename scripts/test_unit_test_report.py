@@ -61,6 +61,12 @@ class UnitTestReportTests(unittest.TestCase):
     def test_clean_exit_without_results(self):
         self.assertIn("exited with code 0 without", self.suite(status=0).problem)
 
+    def test_failure_after_passing_results(self):
+        suite = self.suite(PASSING, 1)
+        self.assertFalse(suite.ok)
+        self.assertEqual(suite.count(report.PASSED), 1)
+        self.assertIn("exited with code 1, although no test", suite.problem)
+
     def test_crash_after_passing_results(self):
         suite = self.suite(PASSING, 139)
         self.assertFalse(suite.ok)
