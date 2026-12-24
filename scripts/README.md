@@ -10,7 +10,7 @@ Use these with caution, and read the scripts before using them; they can definit
 `RSTUDIO_TEST_REPORTS_DIR` and the test runners record their results there:
 
     export RSTUDIO_TEST_REPORTS_DIR="$(mktemp -d)"
-    ./build/src/cpp/rstudio-tests
+    (cd build/src/cpp && ./rstudio-tests)
     (cd src/gwt && ant unittest)
     scripts/unit_test_report.py "$RSTUDIO_TEST_REPORTS_DIR" /tmp/unit-test-report
 

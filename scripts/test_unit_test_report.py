@@ -133,6 +133,20 @@ class UnitTestReportTests(unittest.TestCase):
         self.assertIn('<a href="https://x/?a=1&amp;b=2">', page)
         self.assertIn("<title>T &amp; U</title>", page)
 
+    def test_page_of_several_suites(self):
+        for name, xml, status in [("one", PASSING, 0), ("two", PASSING, 139), ("three", FAILING, 1)]:
+            (self.dir / f"{name}.xml").write_text(xml)
+            (self.dir / f"{name}.status").write_text(f"{status}\n")
+            (self.dir / f"{name}.log").write_text(f"output of {name}")
+
+        page, stdout = self.render()
+        self.assertEqual(stdout, "2 passed, 1 failed, 0 skipped, did not complete cleanly: two\n")
+        self.assertIn('<p class="result bad">', page)
+        for name in ("one", "two", "three"):
+            self.assertIn(f'id="suite-{name}"', page)
+            self.assertIn(f'<a href="{name}.txt">', page)
+            self.assertIn(f"output of {name}", (self.dir / "out" / f"{name}.txt").read_text(encoding="utf-8-sig"))
+
     def test_no_results(self):
         output = self.dir / "out"
         with contextlib.redirect_stderr(io.StringIO()):
