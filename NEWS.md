@@ -47,6 +47,7 @@
 - ([#20106](https://github.com/rstudio/rstudio/issues/20106)): Fixed an issue where the Environment pane could keep showing an out-of-date list of objects, such as those from before R was restarted, until it was next refreshed
 - ([#20107](https://github.com/rstudio/rstudio/issues/20107)): Fixed an issue where, if the connection to the R session failed while RStudio was discarding changes to a document whose file had been deleted, no error was shown and the action that discarded them (e.g. closing all documents) did not go ahead
 - ([#20109](https://github.com/rstudio/rstudio/pull/20109)): The loading spinner in the Environment, Packages, Files and Plots panes is now vertically centered in the pane, rather than a fixed distance from the top
+- ([#20123](https://github.com/rstudio/rstudio/issues/20123)): Fixed an issue where, with an external code formatter and "Reformat documents on save" on, moving a tab to its own window or another source column while its save was waiting for the formatter could later overwrite newer changes saved from there
 
 ### Dependencies
 - Copilot Language Server 1.577.0

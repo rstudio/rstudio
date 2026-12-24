@@ -727,6 +727,22 @@ public class DocUpdateSentinel
                      // happened at once. Try again.
                      doSave(path, fileType, encoding, retryWrite, progress);
                   }
+                  else if (stopped_)
+                  {
+                     // The document was moved to another editor, which has
+                     // since changed the session's copy. A full save would undo
+                     // that change, so drop this one. It isn't an error to show
+                     // the user, but anyone told that it began has to hear that
+                     // it's over.
+                     isSaving_ = false;
+                     changesPending_ = false;
+
+                     if (progress != null)
+                        progress.clearProgress();
+
+                     if (path != null)
+                        eventBus_.fireEvent(new SaveFailedEvent(path, getId()));
+                  }
                   else
                   {
                      // Diff-based save failed; fall back to full save
@@ -1021,8 +1037,12 @@ public class DocUpdateSentinel
       return sourceDoc_;
    }
 
+   // Called when the editor is dismissed. The document can live on in another
+   // editor, with a sentinel of its own.
    public void stop()
    {
+      stopped_ = true;
+
       if (autosaver_ != null)
          autosaver_.suspend();
 
@@ -1126,6 +1146,7 @@ public class DocUpdateSentinel
    private HandlerRegistration closeHandlerReg_;
    private HandlerRegistration lastChanceSaveHandlerReg_;
    private boolean isSaving_;
+   private boolean stopped_ = false;
    private final List<SaveCompleteCommand> saveCommands_;
    private final HashMap<String, ValueChangeHandlerManager<String>> propertyChangeHandlers_;
    private final ChunkDefinition.Provider chunkDefProvider_;
