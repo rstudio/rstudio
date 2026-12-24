@@ -316,13 +316,10 @@ pipeline {
                 post {
                   always {
                     script {
-                      // Workbench results don't belong in the open source reports bucket
-                      if (!IS_PRO) {
-                        utils.publishUnitTestReport(
-                          "unit-tests/${env.BRANCH_NAME}/${RSTUDIO_VERSION_FILENAME}-${env.BUILD_NUMBER}/${OS}-${ARCH}-${FLAVOR.toLowerCase()}",
-                          "RStudio ${RSTUDIO_VERSION} unit tests (${OS} ${ARCH} ${FLAVOR})"
-                        )
-                      }
+                      utils.publishUnitTestReport(
+                        "unit-tests/${env.BRANCH_NAME}/${RSTUDIO_VERSION_FILENAME}-${env.BUILD_NUMBER}/${OS}-${ARCH}-${FLAVOR.toLowerCase()}",
+                        "RStudio ${RSTUDIO_VERSION} unit tests (${OS} ${ARCH} ${FLAVOR})"
+                      )
                     }
                   }
                 }

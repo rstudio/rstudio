@@ -266,16 +266,11 @@ pipeline {
               post {
                 always {
                   script {
-                    // Workbench results don't belong in the open source reports bucket
-                    if (!IS_PRO) {
-                      def link = utils.publishUnitTestReport(
-                        "pr-${env.CHANGE_ID}/jenkins-${env.BUILD_NUMBER}/unit-tests",
-                        "RStudio PR #${env.CHANGE_ID} unit tests"
-                      )
-                      if (link) {
-                        utils.appendToReviewChecks(["GWT Unit Tests", "C++ Unit Tests"], link)
-                      }
-                    }
+                    utils.publishUnitTestReport(
+                      "pr-${env.CHANGE_ID}/jenkins-${env.BUILD_NUMBER}/unit-tests",
+                      "RStudio PR #${env.CHANGE_ID} unit tests",
+                      ["GWT Unit Tests", "C++ Unit Tests"]
+                    )
                   }
                 }
               }

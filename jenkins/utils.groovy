@@ -715,11 +715,12 @@ def appendToReviewChecks(List titles, String text) {
 }
 
 /**
-  * The folder for stages that run unit tests to set RSTUDIO_TEST_REPORTS_DIR to.
-  * Named after the build, as some workspaces outlive theirs.
+  * The folder for stages that run unit tests to set RSTUDIO_TEST_REPORTS_DIR to,
+  * named after the build as some workspaces outlive theirs. Empty for Workbench,
+  * which turns reporting off: its results don't belong in the open source bucket.
   */
 String getUnitTestReportsDir() {
-  return "${env.WORKSPACE}/unit-test-reports-${env.BUILD_NUMBER}"
+  return IS_PRO ? '' : "${env.WORKSPACE}/unit-test-reports-${env.BUILD_NUMBER}"
 }
 
 /**
@@ -731,19 +732,18 @@ String getUnitTestReportsDir() {
   * that of a stage with parallel stages sees neither its environment nor theirs.
   *
   * Args:
-  *    path:  The folder in the bucket to publish to
-  *    title: The page's title
-  *
-  * Returns a markdown link to the report, or '' if none was published.
+  *    path:        The folder in the bucket to publish to
+  *    title:       The page's title
+  *    checkTitles: The review checks to link to the report from
   */
-String publishUnitTestReport(String path, String title) {
+def publishUnitTestReport(String path, String title, List checkTitles = []) {
+  // an empty path would name the workspace itself, which is deleted below
   def reportsDir = getUnitTestReportsDir()
-  if (!fileExists(reportsDir)) {
-    echo "No unit test results in ${reportsDir}; not publishing a report."
-    return ''
+  if (!reportsDir || !fileExists(reportsDir)) {
+    echo 'No unit test results; not publishing a report.'
+    return
   }
 
-  def link = ''
   catchError(
     message: 'Could not publish the unit test report',
     buildResult: 'SUCCESS',
@@ -767,14 +767,13 @@ String publishUnitTestReport(String path, String title) {
 
       def url = "https://rstudio-reports.tail00da2.ts.net/${path}/index.html"
       echo "Unit test report: ${url}"
-      link = "[View the unit test report :link:](${url}) (${summary})"
+      appendToReviewChecks(checkTitles, "[View the unit test report :link:](${url}) (${summary})")
     } finally {
       dir(reportsDir) {
         deleteDir()
       }
     }
   }
-  return link
 }
 
 def getStageUrl(String stageDisplayName) {
