@@ -413,9 +413,13 @@ def rebuildCheck() {
   }
 }
 
+def repoApiUrl() {
+  def ownerAndRepo = env.GIT_URL.replaceAll('^https://github.com[/:]', '').replaceAll('.git$', '')
+  return "https://api.github.com/repos/${ownerAndRepo}"
+}
+
 def prApiUrl() {
-  ownerAndRepo = env.GIT_URL.replaceAll('^https://github.com[/:]', '').replaceAll('.git$', '')
-  return "https://api.github.com/repos/${ownerAndRepo}/check-runs"
+  return "${repoApiUrl()}/check-runs"
 }
 
 /**
@@ -697,6 +701,98 @@ def runCheckCmd(String cmd, String checkName, String stageUrl, boolean hideDetai
 
 }
 
+
+/**
+  * Posts a commit status for the commit that is checked out. GitHub lists it with
+  * the commit's checks, but its row links to the URL, where the row of a review
+  * check opens a page on GitHub.
+  *
+  * Args:
+  *    context:     The name of the status; a later one of the same name replaces it
+  *    state:       One of 'error', 'failure', 'pending', 'success'
+  *    description: Text to show beside the name, of at most 140 characters
+  *    url:         Where the row links to
+  */
+def postCommitStatus(String context, String state, String description, String url) {
+  // not GIT_COMMIT, which is the branch's when a build was given a commit to check out
+  def commit = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
+  def payload = writeJSON(
+    json: [context: context, state: state, description: description, target_url: url],
+    returnText: true
+  )
+
+  def response = githubApiRequest('POST', "${repoApiUrl()}/statuses/${commit}", payload)
+  if (response.status != 201) {
+    echo "Failed to post commit status: ${response.status} ${response.content}"
+  }
+}
+
+/**
+  * The folder for stages that run unit tests to set RSTUDIO_TEST_REPORTS_DIR to,
+  * named after the build as some workspaces outlive theirs. Empty for Workbench,
+  * which turns reporting off: its results don't belong in the open source bucket.
+  */
+String getUnitTestReportsDir() {
+  return IS_PRO ? '' : "${env.WORKSPACE}/unit-test-reports-${env.BUILD_NUMBER}"
+}
+
+/**
+  * Renders the results in getUnitTestReportsDir() as an HTML page, publishes it with
+  * the suites' output where the e2e reports live, and links it from a commit status.
+  * Only the Posit tailnet can open it (see .github/e2e-reports/README.md).
+  * Best-effort: never fails the build.
+  *
+  * Doesn't read RSTUDIO_TEST_REPORTS_DIR, as this is called from post blocks, and
+  * that of a stage with parallel stages sees neither its environment nor theirs.
+  *
+  * Args:
+  *    path:          The folder in the bucket to publish to
+  *    title:         The page's title
+  *    statusContext: The name of the commit status
+  */
+def publishUnitTestReport(String path, String title, String statusContext) {
+  // an empty path would name the workspace itself, which is deleted below
+  def reportsDir = getUnitTestReportsDir()
+  if (!reportsDir) {
+    return
+  }
+
+  catchError(
+    message: 'Could not publish the unit test report',
+    buildResult: 'SUCCESS',
+    stageResult: 'SUCCESS',
+    catchInterruptions: false
+  ) {
+    if (!fileExists(reportsDir)) {
+      echo 'No unit test results; not publishing a report.'
+      return
+    }
+
+    try {
+      def status = readJSON(text: sh(
+        returnStdout: true,
+        script: """python3 scripts/unit_test_report.py '${reportsDir}' '${reportsDir}/report' \\
+          --title '${title}' \\
+          --info "Commit=\$(git rev-parse HEAD)" \\
+          --info 'Jenkins build=${env.BUILD_URL}'"""
+      ))
+
+      dir(reportsDir) {
+        withAWS(role: 'build', roleAccount: '749683154838', region: 'us-east-1') {
+          s3Upload bucket: 'rstudio-playwright-reports', file: 'report', path: "${path}/"
+        }
+      }
+
+      def url = "https://rstudio-reports.tail00da2.ts.net/${path}/index.html"
+      echo "Unit test report: ${url}"
+      postCommitStatus(statusContext, status.state, status.description, url)
+    } finally {
+      dir(reportsDir) {
+        deleteDir()
+      }
+    }
+  }
+}
 
 def getStageUrl(String stageDisplayName) {
     buildUrl = env.BUILD_URL

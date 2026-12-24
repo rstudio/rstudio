@@ -180,6 +180,7 @@ pipeline {
                 stage('Run GWT Unit Tests') {
                   environment {
                     STAGE_NODE_URL = utils.getStageUrl(STAGE_NAME)
+                    RSTUDIO_TEST_REPORTS_DIR = utils.getUnitTestReportsDir()
                   }
                   steps {
                     catchError(buildResult: null, stageResult: 'FAILURE') {
@@ -196,6 +197,7 @@ pipeline {
                 stage('Run C++ Unit Tests') {
                   environment {
                     STAGE_NODE_URL = utils.getStageUrl(STAGE_NAME)
+                    RSTUDIO_TEST_REPORTS_DIR = utils.getUnitTestReportsDir()
                   }
                   steps {
                     catchError(buildResult: null, stageResult: 'FAILURE') {
@@ -258,6 +260,17 @@ pipeline {
                         }
                       }
                     }
+                  }
+                }
+              }
+              post {
+                always {
+                  script {
+                    utils.publishUnitTestReport(
+                      "pr-${env.CHANGE_ID}/jenkins-${env.BUILD_NUMBER}/unit-tests",
+                      "RStudio PR #${env.CHANGE_ID} unit tests",
+                      "unit-test-report"
+                    )
                   }
                 }
               }

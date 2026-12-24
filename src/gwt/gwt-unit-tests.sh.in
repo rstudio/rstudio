@@ -1,5 +1,16 @@
 #!/usr/bin/env bash
 
+# As rstudio-tests does for its suites, leave a status file and the output next
+# to the results, so that scripts/unit_test_report.py can report a crash or a
+# failed compile. The path is made absolute as this changes directory below.
+if [ -n "${RSTUDIO_TEST_REPORTS_DIR}" ]; then
+    mkdir -p "${RSTUDIO_TEST_REPORTS_DIR}" || exit 1
+    RSTUDIO_TEST_REPORTS_DIR="$(cd "${RSTUDIO_TEST_REPORTS_DIR}" && pwd)"
+    export RSTUDIO_TEST_REPORTS_DIR
+    rm -f "${RSTUDIO_TEST_REPORTS_DIR}/gwt.xml"
+    echo "running" > "${RSTUDIO_TEST_REPORTS_DIR}/gwt.status"
+fi
+
 cd "@CMAKE_CURRENT_SOURCE_DIR@"
 
 if [ -n "@JAVA_HOME@" ]; then
@@ -7,11 +18,21 @@ if [ -n "@JAVA_HOME@" ]; then
     export JAVA_HOME
 fi
 
-echo "Running ant unittest target..."
+runTests() {
+    echo "Running ant unittest target..."
 
-ant -Dbuild.dir=@GWT_BIN_DIR@ \
-    -Dwww.dir=@GWT_WWW_DIR@ \
-    -Dextras.dir=@GWT_EXTRAS_DIR@ \
-    unittest
+    ant -Dbuild.dir=@GWT_BIN_DIR@ \
+        -Dwww.dir=@GWT_WWW_DIR@ \
+        -Dextras.dir=@GWT_EXTRAS_DIR@ \
+        unittest
+}
 
+if [ -z "${RSTUDIO_TEST_REPORTS_DIR}" ]; then
+    runTests
+    exit
+fi
 
+runTests 2>&1 | tee "${RSTUDIO_TEST_REPORTS_DIR}/gwt.log"
+STATUS="${PIPESTATUS[0]}"
+echo "${STATUS}" > "${RSTUDIO_TEST_REPORTS_DIR}/gwt.status"
+exit "${STATUS}"
