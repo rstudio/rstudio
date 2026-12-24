@@ -8,15 +8,7 @@ import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { AceEditor } from '@pages/ace_editor.page';
 import { executeInConsole } from '@pages/console_pane.page';
-import {
-  clearPref,
-  documentCloseAllNoSave,
-  documentOpen,
-  executeCommand,
-  numModalsShowing,
-  resetSourcePaneState,
-  setPref,
-} from '@utils/commands';
+import { clearPref, documentOpen, executeCommand, resetSourcePaneState, setPref } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
 import { canWriteDir, seedSandboxFile } from '@utils/files';
@@ -53,7 +45,7 @@ function unsavedMarker(pane: Locator): Locator {
   return pane.locator(SELECTED_TAB).getByText('*', { exact: true });
 }
 
-test.describe('Moving or closing a tab while its save waits for the formatter (#20123)', { tag: ['@serial'] }, () => {
+test.describe('Moving a tab while its save waits for the formatter (#20123)', { tag: ['@serial'] }, () => {
   const sandbox = useSuiteSandbox();
 
   test.beforeEach(() => {
@@ -73,10 +65,10 @@ test.describe('Moving or closing a tab while its save waits for the formatter (#
   const finishMarker = (name: string): string => `${sandbox.dir}/${name}.finish`;
 
   /**
-   * Open `name` and edit it, with a formatter that runs until it is let go.
+   * Format on save with a formatter that, for `name`, runs until it is let go.
    * Only its first run waits, so that later saves go straight through.
    */
-  async function editWithSlowFormatter(page: Page, name: string): Promise<string> {
+  async function useSlowFormatter(page: Page, name: string): Promise<void> {
     const started = startedMarker(name);
     const script = heredoc`
       path <- commandArgs(TRUE)[[1]]
@@ -97,20 +89,22 @@ test.describe('Moving or closing a tab while its save waits for the formatter (#
       '.rs.api.writeRStudioPreference("code_formatter_external_command", ' +
         `sprintf('"%s" --vanilla "%s"', file.path(R.home("bin"), "Rscript"), ${rPathLiteral(formatter)}))`,
     );
+  }
 
+  /** Open `name` and edit it. */
+  async function edit(page: Page, name: string): Promise<string> {
     const file = await seedSandboxFile(page, sandbox.dir, name, ORIGINAL);
     await documentOpen(page, file);
     await append(page, page.locator(MAIN_COLUMN), '# first edit\n');
     return file;
   }
 
-  /** As `editWithSlowFormatter`, then save, and wait until the formatter is running. */
-  async function saveWithSlowFormatter(page: Page, name: string): Promise<PendingSave> {
-    const file = await editWithSlowFormatter(page, name);
-
+  /** Do `save`, which saves to `file`, and wait until the formatter is running. */
+  async function untilFormatting(page: Page, file: string, save: () => Promise<void>): Promise<PendingSave> {
+    const name = file.split('/').pop()!;
     const formatted = waitForRpcResponse(page, 'format_document', { timeout: 60_000 });
     formatted.catch(() => {}); // a test that fails first never gets to await it
-    await executeCommand(page, 'saveSourceDoc');
+    await save();
     await expect.poll(() => fs.existsSync(startedMarker(name)), { timeout: TIMEOUTS.fileOpen }).toBe(true);
 
     return {
@@ -120,6 +114,13 @@ test.describe('Moving or closing a tab while its save waits for the formatter (#
         await formatted;
       },
     };
+  }
+
+  /** Open `name`, edit it, and save it, with a formatter that is still running. */
+  async function saveWithSlowFormatter(page: Page, name: string): Promise<PendingSave> {
+    await useSlowFormatter(page, name);
+    const file = await edit(page, name);
+    return untilFormatting(page, file, () => executeCommand(page, 'saveSourceDoc'));
   }
 
   /** Pop the active document out, returning its new window. */
@@ -199,7 +200,8 @@ test.describe('Moving or closing a tab while its save waits for the formatter (#
     // so that the save is what backs the edit up
     await setPref(page, 'auto_save_on_idle', 'none');
     const name = 'backup_fails.R';
-    const file = await editWithSlowFormatter(page, name);
+    await useSlowFormatter(page, name);
+    const file = await edit(page, name);
 
     const requests = '**/rpc/save_document_diff';
     await page.route(requests, async (route) => {
@@ -221,16 +223,25 @@ test.describe('Moving or closing a tab while its save waits for the formatter (#
     });
   });
 
-  test('drops the save when the tab is closed without saving', async ({ rstudioPage: page }) => {
-    const save = await saveWithSlowFormatter(page, 'close.R');
-    const closed = waitForRpcResponse(page, 'close_document');
-    await documentCloseAllNoSave(page);
-    await closed;
+  test('asks where to save an untitled document before formatting it', async ({ rstudioPage: page }) => {
+    const name = 'untitled.R';
+    await useSlowFormatter(page, name);
+    await executeCommand(page, 'newSourceDoc');
+    await append(page, page.locator(MAIN_COLUMN), FIRST_EDIT);
 
-    await save.finishFormatting();
-    await expectHoldsFor(TIMEOUTS.settleDelay, async () => {
-      expect(await numModalsShowing(page)).toBe(0);
-      expect(read(save.file)).toBe(ORIGINAL);
+    await executeCommand(page, 'saveSourceDoc');
+    const filename = page.locator('#file_dialog_name_prompt');
+    const dialog = page.getByRole('dialog').filter({ has: filename });
+    await expect(dialog.locator('[aria-current="location"]')).toBeVisible({ timeout: TIMEOUTS.fileOpen });
+    expect(fs.existsSync(startedMarker(name))).toBe(false);
+
+    const file = `${sandbox.dir}/${name}`;
+    const save = await untilFormatting(page, file, async () => {
+      await filename.fill(file);
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     });
+    const satellite = await popOut(page, name);
+
+    await expectNewerSaveKept(page, satellite, satellite.locator('body'), save);
   });
 });

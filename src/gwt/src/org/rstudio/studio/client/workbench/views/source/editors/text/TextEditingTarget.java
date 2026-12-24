@@ -4086,13 +4086,13 @@ public class TextEditingTarget implements
    @Override
    public void onDismiss(int dismissType)
    {
-      // A document that is moved belongs to its new editor from here on. A save
-      // still waiting for the formatter can't be left for later, as it could
-      // then undo newer changes; finish it now, without formatting.
-      List<Command> saves = new ArrayList<>(savesAwaitingFormat_);
-      savesAwaitingFormat_.clear();
       if (dismissType == DISMISS_TYPE_MOVE)
       {
+         // The document belongs to its new editor from here on. A save still
+         // waiting for the formatter can't be left for later, as it could then
+         // undo newer changes; finish it now, without formatting.
+         List<Command> saves = new ArrayList<>(savesAwaitingFormat_);
+         savesAwaitingFormat_.clear();
          for (Command save : saves)
             save.execute();
       }
@@ -5186,7 +5186,7 @@ public class TextEditingTarget implements
       });
    }
 
-   // Does nothing if onDismiss() has already dealt with the save.
+   // Does nothing if onDismiss() has already made the save.
    private void finishSaveAwaitingFormat(Command save)
    {
       if (savesAwaitingFormat_.remove(save))
@@ -5198,6 +5198,15 @@ public class TextEditingTarget implements
    {
       if (isSaving_)
          return;
+
+      // An untitled document is formatted once the user has chosen where to
+      // save it, so that a save waiting for the formatter can always be
+      // finished without asking.
+      if (getPath() == null)
+      {
+         saveThenExecute(null, true, postSaveCommand(true));
+         return;
+      }
 
       maybeFormatOnUserInitiatedSave(() ->
       {
