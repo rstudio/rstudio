@@ -21,6 +21,7 @@ import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.event.dom.client.DomEvent;
 import com.google.gwt.junit.client.GWTTestCase;
 import com.google.gwt.user.client.ui.HasWidgets;
+import com.google.gwt.user.client.ui.RootPanel;
 import com.google.gwt.user.client.ui.Widget;
 
 import org.rstudio.core.client.ElementIds;
@@ -69,6 +70,10 @@ public class FileDialogNavigationTests extends GWTTestCase
    @Override
    protected void gwtTearDown()
    {
+      // a failed listing shows an error dialog; left open, its OK button would
+      // take the next Enter key press, even one in another test class
+      RootPanel.get().clear();
+
       // the injected session outlives this suite
       RStudioGinjector.INSTANCE.getSession().setSessionInfo(appSessionInfo_);
    }
