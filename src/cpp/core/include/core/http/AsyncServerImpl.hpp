@@ -138,6 +138,15 @@ public:
       poolProbe_.setIntervalMs(intervalMs);
    }
 
+   // How long stop() waits for running handlers. Bounded because rserver calls
+   // stop() as it exits, and a blocked handler shouldn't keep it from exiting.
+   // Production callers use the default.
+   void setStopTimeout(const boost::posix_time::time_duration& timeout)
+   {
+      BOOST_ASSERT(!running_);
+      stopTimeout_ = timeout;
+   }
+
    virtual void addProxyHandler(const std::string& prefix,
                                 const AsyncUriHandlerFunction& handler)
    {
@@ -421,58 +430,30 @@ public:
    {
       LOG_DEBUG_MESSAGE("Stopping server: " + serverName_);
 
-      // Stop the service threads before closing any sockets. ioContext().stop()
-      // doesn't wait for handlers that are already running, and closing a socket
-      // that a handler is using from another thread can crash the process.
+      // stop dispatching handlers (this doesn't wait for those already running)
       acceptorService_.ioContext().stop();
-      waitForServiceThreads();
 
-      // close acceptor so we free up the main port
+      // close acceptor so we free up the main port immediately
       boost::system::error_code closeEc;
-      acceptorService_.closeAcceptor(closeEc);
-      if (closeEc)
-         LOG_ERROR(Error(closeEc, ERROR_LOCATION));
-
-      std::set<boost::weak_ptr<AsyncConnectionImpl<typename ProtocolType::socket> >> connections;
-      boost::shared_ptr<AsyncConnectionImpl<typename ProtocolType::socket>> pendingConnection;
       RECURSIVE_LOCK_MUTEX(mutex_)
       {
          running_ = false;
-         connections = connections_;
-         pendingConnection = ptrNextConnection_;
+         acceptorService_.closeAcceptor(closeEc);
       }
       END_LOCK_MUTEX
+      if (closeEc)
+         LOG_ERROR(Error(closeEc, ERROR_LOCATION));
 
-      // gracefully stop all open connections to ensure they are freed
-      // before our io service (socket acceptor) is freed - if this is
-      // not guaranteed, boost will crash when attempting to free socket objects
-      //
-      // note that we create a copy of the connections list here because as connections
-      // are closed, they will remove themselves from the list
-      //
-      // we do this outside of the lock to prevent potential deadlock
-      // since the connection mutex and the server mutex are intertwined here
-      for (const auto& connection : connections)
-      {
-         if (auto instance = connection.lock())
-            instance->close();
-      }
-
-      // the list should be empty now, but clear it to make sure
-      RECURSIVE_LOCK_MUTEX(mutex_)
-      {
-         connections_.clear();
-      }
-      END_LOCK_MUTEX
-
-      // ensure we "close" the empty connection that is always created to handle the next incoming connection
-      // if we do not specifically close it here, it will attempt to close itself when no shared_ptr to
-      // it is held by this server object, causing a bad_weak_ptr exception to be thrown
-      ptrNextConnection_->close();
+      // Closing a socket that a handler is using on another thread can crash the
+      // process, so if one is still running, leave this to waitUntilStopped().
+      if (waitForServiceThreads())
+         closeConnections();
+      else
+         LOG_WARNING_MESSAGE(serverName_ + " - stopping with a request handler still running");
 
       LOG_DEBUG_MESSAGE("Server stopped: " + serverName_);
    }
-   
+
    virtual void waitUntilStopped()
    {
       // wait until all of the threads in the pool exit
@@ -482,6 +463,9 @@ public:
          if (threads_[i]->joinable())
             threads_[i]->join();
       }
+
+      // stop() leaves this to us if it gave up waiting for a handler
+      closeConnections();
    }
    
    virtual bool isRunning()
@@ -525,16 +509,14 @@ private:
       CATCH_UNEXPECTED_EXCEPTION
    }
 
-   // How long stop() waits for running handlers. Bounded because rserver calls
-   // stop() as it exits, and a blocked handler shouldn't keep it from exiting.
-   static constexpr int kStopTimeoutSeconds = 5;
-
+   // Waits up to stopTimeout_ for the service threads to exit, and returns
+   // whether they did.
+   //
    // Not thread::joinOrAbandonThread(), which detaches a thread that times out:
    // waitUntilStopped() must still be able to wait for it.
-   void waitForServiceThreads()
+   bool waitForServiceThreads()
    {
-      boost::system_time deadline =
-         boost::get_system_time() + boost::posix_time::seconds(kStopTimeoutSeconds);
+      boost::system_time deadline = boost::get_system_time() + stopTimeout_;
 
       for (const boost::shared_ptr<boost::thread>& pThread : threads_)
       {
@@ -543,11 +525,49 @@ private:
             continue;
 
          if (!pThread->timed_join(deadline))
-         {
-            LOG_WARNING_MESSAGE(serverName_ + " - closing connections with a request handler still running");
-            return;
-         }
+            return false;
       }
+
+      return true;
+   }
+
+   // Only call this once no other thread is running a handler.
+   void closeConnections()
+   {
+      std::set<boost::weak_ptr<AsyncConnectionImpl<typename ProtocolType::socket> >> connections;
+      RECURSIVE_LOCK_MUTEX(mutex_)
+      {
+         connections = connections_;
+      }
+      END_LOCK_MUTEX
+
+      // gracefully stop all open connections to ensure they are freed
+      // before our io service (socket acceptor) is freed - if this is
+      // not guaranteed, boost will crash when attempting to free socket objects
+      //
+      // note that we create a copy of the connections list here because as connections
+      // are closed, they will remove themselves from the list
+      //
+      // we do this outside of the lock to prevent potential deadlock
+      // since the connection mutex and the server mutex are intertwined here
+      for (const auto& connection : connections)
+      {
+         if (auto instance = connection.lock())
+            instance->close();
+      }
+
+      // the list should be empty now, but clear it to make sure
+      RECURSIVE_LOCK_MUTEX(mutex_)
+      {
+         connections_.clear();
+      }
+      END_LOCK_MUTEX
+
+      // ensure we "close" the empty connection that is always created to handle the next incoming connection
+      // if we do not specifically close it here, it will attempt to close itself when no shared_ptr to
+      // it is held by this server object, causing a bad_weak_ptr exception to be thrown
+      if (ptrNextConnection_)
+         ptrNextConnection_->close();
    }
 
    void addConnection(const boost::weak_ptr<AsyncConnectionImpl<typename ProtocolType::socket>>& connection)
@@ -705,13 +725,18 @@ private:
          }
       ));
 
-      // wait for next connection
-      acceptorService_.asyncAccept(
-         ptrNextConnection_->socket(),
-         boost::bind(&AsyncServerImpl<ProtocolType>::handleAccept,
-                     this,
-                     boost::asio::placeholders::error)
-      );
+      // wait for next connection, holding the lock because stop() may be
+      // closing the acceptor on another thread
+      RECURSIVE_LOCK_MUTEX(mutex_)
+      {
+         acceptorService_.asyncAccept(
+            ptrNextConnection_->socket(),
+            boost::bind(&AsyncServerImpl<ProtocolType>::handleAccept,
+                        this,
+                        boost::asio::placeholders::error)
+         );
+      }
+      END_LOCK_MUTEX
    }
    
    void handleAccept(const boost::system::error_code& ec)
@@ -1171,6 +1196,7 @@ private:
    AsyncUriHandlers uriHandlers_;
    AsyncUriHandlerFunction defaultHandler_;
    std::vector<boost::shared_ptr<boost::thread> > threads_;
+   boost::posix_time::time_duration stopTimeout_ = boost::posix_time::seconds(5);
    boost::posix_time::time_duration scheduledCommandInterval_;
    boost::asio::system_timer scheduledCommandTimer_;
 
