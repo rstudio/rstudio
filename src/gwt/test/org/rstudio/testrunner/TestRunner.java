@@ -22,7 +22,7 @@ import org.junit.runner.Result;
 
 /**
  * Runs the named test classes as JUnitCore's own main() does, and also writes
- * the results to gwt.xml in RSTUDIO_TEST_REPORTS_DIR when that is set.
+ * the results to the file named by the test.report property, if any.
  *
  * Lives outside the 'client' packages because it's plain Java: GWT would try to
  * compile it to JavaScript there.
@@ -33,9 +33,9 @@ public class TestRunner
    {
       JUnitCore core = new JUnitCore();
 
-      String reportsDir = System.getenv("RSTUDIO_TEST_REPORTS_DIR");
-      if (reportsDir != null && !reportsDir.isEmpty())
-         core.addListener(new JUnitXmlListener(Path.of(reportsDir, "gwt.xml")));
+      String report = System.getProperty("test.report", "");
+      if (!report.isEmpty())
+         core.addListener(new JUnitXmlListener(Path.of(report)));
 
       Result result = core.runMain(new RealSystem(), args);
       System.exit(result.wasSuccessful() ? 0 : 1);

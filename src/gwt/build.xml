@@ -712,6 +712,14 @@ To build against another SDK instead, pass -Dgwt.sdk=&lt;path&gt;.</fail>
    <!-- Fully qualified, space-separated; see "GWT Tests" in .claude/CLAUDE.md. -->
    <property name="test.classes" value="org.rstudio.studio.client.RStudioUnitTestSuite"/>
 
+   <!-- Where to write the results as JUnit XML; empty for nowhere. -->
+   <condition property="test.report" value="${env.RSTUDIO_TEST_REPORTS_DIR}/gwt.xml" else="">
+      <and>
+         <isset property="env.RSTUDIO_TEST_REPORTS_DIR"/>
+         <not><equals arg1="${env.RSTUDIO_TEST_REPORTS_DIR}" arg2=""/></not>
+      </and>
+   </condition>
+
    <target name="unittest" description="Runs JUnit unit tests (-Dtest.classes=... for specific classes)" depends="build-unittests">
       <!-- JUnit given no classes runs nothing and still reports OK. -->
       <fail message="test.classes is empty; name at least one fully qualified test class">
@@ -732,6 +740,7 @@ To build against another SDK instead, pass -Dgwt.sdk=&lt;path&gt;.</fail>
          <!-- The default 1-minute wait for HtmlUnit to contact JUnitShell is too short on
               loaded CI agents; one timeout fails every remaining test in the suite. -->
          <jvmarg value="-Dgwt.args=-sourceLevel ${javac.version} -testBeginTimeout 3"/>
+         <sysproperty key="test.report" value="${test.report}"/>
          <arg line="${test.classes}"/>
      </java>
    </target>

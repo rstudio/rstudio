@@ -31,8 +31,8 @@ Run RStudio unit tests. Available flags:
 --www-port       Port for the rsession and r scopes' session to listen on in
                  desktop builds (default: 0, a free port the OS picks).
 
-Set RSTUDIO_TEST_REPORTS_DIR to also write each suite's results to that folder,
-for scripts/unit_test_report.py to render.
+Set RSTUDIO_TEST_REPORTS_DIR to also write each suite's results and output to
+that folder, for scripts/unit_test_report.py to render.
 EOF
 
 section () {
@@ -283,7 +283,49 @@ dumpHangBacktrace() {
 
 }
 
+# Runs a test suite under superviseProcess. When RSTUDIO_TEST_REPORTS_DIR is set,
+# leaves these files there, <suite> being RSTUDIO_TEST_SUITE or else the name of
+# the suite's binary:
+#
+#   <suite>.xml     the results, which the test framework writes only on finishing
+#   <suite>.status  "running", then the exit code; how a crash or a hang shows
+#   <suite>.log     the console output, including any backtrace dumped here
 runWatchdogProcess() {
+
+   if [ -z "${RSTUDIO_TEST_REPORTS_DIR}" ]; then
+      superviseProcess "$@"
+      return
+   fi
+
+   local REPORT REPORT_ENV TEE_PID
+   REPORT="${3%% *}"   # strip arguments when passed as a single string
+   REPORT="${RSTUDIO_TEST_REPORTS_DIR}/${RSTUDIO_TEST_SUITE:-${REPORT##*/}}"
+
+   # superviseProcess adds this to the suite's environment
+   REPORT_ENV="GTEST_OUTPUT=\"xml:${REPORT}.xml\" TESTTHAT_JUNIT_FILE=\"${REPORT}.xml\""
+
+   rm -f "${REPORT}.xml" "${REPORT}.fifo"
+   echo "running" > "${REPORT}.status"
+
+   # not a plain pipeline, as that would run superviseProcess in a subshell and
+   # lose the failures it records
+   mkfifo "${REPORT}.fifo"
+   tee "${REPORT}.log" < "${REPORT}.fifo" &
+   TEE_PID="$!"
+   superviseProcess "$@" > "${REPORT}.fifo" 2>&1
+   echo "${RETCODE}" > "${REPORT}.status"
+
+   # let tee finish, but not for long: a process orphaned by a crash or a hang
+   # can hold the pipe open
+   for _ in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 "${TEE_PID}" 2> /dev/null || break
+      sleep 0.5
+   done
+   rm -f "${REPORT}.fifo"
+
+}
+
+superviseProcess() {
 
    TIMEOUTS=(gtimeout timeout)
    for TIMEOUT in "${TIMEOUTS[@]}"; do
@@ -319,18 +361,6 @@ runWatchdogProcess() {
    local CRASH_LOG
    CRASH_LOG="$(mktemp)"
 
-   # The frameworks write their JUnit XML only on finishing, so a status file
-   # next to it is what tells unit_test_report.py about a crash or a hang.
-   # RSTUDIO_TEST_SUITE names the suite; its binary's name is the default.
-   local REPORT="" REPORT_ENV=""
-   if [ -n "${RSTUDIO_TEST_REPORTS_DIR}" ]; then
-      REPORT="${command%% *}"
-      REPORT="${RSTUDIO_TEST_REPORTS_DIR}/${RSTUDIO_TEST_SUITE:-${REPORT##*/}}"
-      REPORT_ENV="GTEST_OUTPUT=\"xml:${REPORT}.xml\" TESTTHAT_JUNIT_FILE=\"${REPORT}.xml\""
-      rm -f "${REPORT}.xml"
-      echo "running" > "${REPORT}.status"
-   fi
-
    # The sh wrapper records the test process's PID (exec keeps it), so a hang
    # is handled without searching by command line, which can miss the process
    # or match another one started from the same binary.
@@ -363,10 +393,6 @@ runWatchdogProcess() {
    fi
 
    RETCODE="$?"
-   if [ -n "${REPORT}" ]; then
-      echo "${RETCODE}" > "${REPORT}.status"
-   fi
-
    if [ "${RETCODE}" = "124" ]; then
       # process is hanging - use gdb to collect a stack trace to find out why
       echo "Hang detected. Dumping backtrace..."

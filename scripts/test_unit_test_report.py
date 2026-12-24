@@ -21,11 +21,20 @@ class UnitTestReportTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.dir = Path(folder.name)
 
-    def suite(self, xml=None, status=None):
+    def render(self, *args):
+        output = self.dir / "out"
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(report.main([str(self.dir), str(output), *args]), 0)
+        return (output / "index.html").read_text(encoding="utf-8"), stdout.getvalue()
+
+    def suite(self, xml=None, status=None, log=None):
         if xml is not None:
             (self.dir / "s.xml").write_text(xml, encoding="utf-8")
         if status is not None:
             (self.dir / "s.status").write_text(f"{status}\n")
+        if log is not None:
+            (self.dir / "s.log").write_bytes(log.encode("utf-8"))
         (suite,) = report.read_suites(self.dir)
         return suite
 
@@ -87,22 +96,40 @@ class UnitTestReportTests(unittest.TestCase):
         self.assertTrue(suite.ok)
         self.assertEqual(suite.count(report.SKIPPED), 2)
 
+    def test_document_type_is_refused(self):
+        bomb = '<!DOCTYPE x [<!ENTITY a "aaaa">]><testsuite><testcase name="&a;"/></testsuite>'
+        self.assertIn("document type declaration", self.suite(bomb, 0).problem)
+
+    def test_log_of_broken_suite_is_shown(self):
+        self.suite(status=139, log="BEGIN\n" + "line\n" * report.LOG_TAIL_LINES + "#0 <crash> here\n")
+        page, _ = self.render()
+        self.assertIn("#0 &lt;crash&gt; here", page)
+        self.assertNotIn("BEGIN", page)
+        self.assertIn('<a href="s.txt">', page)
+        self.assertIn("BEGIN", (self.dir / "out" / "s.txt").read_text(encoding="utf-8-sig"))
+
+    def test_log_of_finished_suite_is_only_linked(self):
+        self.suite(FAILING, 1, log="noise")
+        page, _ = self.render()
+        self.assertNotIn("noise", page)
+        self.assertIn('<a href="s.txt">s.txt</a>', page)
+
+    def test_log_is_plain_text(self):
+        link = "\x1b]8;;file:///a.R\x07a.R\x1b]8;;\x07 \x1b]8;;x\x1b\\b\x1b]8;;\x1b\\"
+        suite = self.suite(PASSING, 0, log=f"\x1b[?25h\x1b[38;5;214mFAIL\x1b[39m {link}\r\n50%\r100%\x07\u2714\n")
+        self.assertEqual(suite.log, "FAIL a.R b\n50%\n100%\u2714\n")
+
     def test_page(self):
         self.suite(FAILING, 1)
-        output = self.dir / "out" / "index.html"
-        stdout = io.StringIO()
-        with contextlib.redirect_stdout(stdout):
-            code = report.main([str(self.dir), str(output), "--title", "T & U", "--info", "Build=https://x/?a=1&b=2"])
-
-        page = output.read_text(encoding="utf-8")
-        self.assertEqual(code, 0)
-        self.assertEqual(stdout.getvalue(), "0 passed, 1 failed, 0 skipped\n")
+        page, stdout = self.render("--title", "T & U", "--info", "Build=https://x/?a=1&b=2")
+        self.assertEqual(stdout, "0 passed, 1 failed, 0 skipped\n")
+        self.assertNotIn("s.txt", page)
         self.assertIn("expected &lt;b&gt;", page)
         self.assertIn('<a href="https://x/?a=1&amp;b=2">', page)
         self.assertIn("<title>T &amp; U</title>", page)
 
     def test_no_results(self):
-        output = self.dir / "index.html"
+        output = self.dir / "out"
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(report.main([str(self.dir), str(output)]), 1)
         self.assertFalse(output.exists())

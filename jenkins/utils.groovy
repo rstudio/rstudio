@@ -715,9 +715,9 @@ def appendToReviewChecks(List titles, String text) {
 }
 
 /**
-  * Renders the unit test results in reportsDir as one HTML page and publishes it
-  * where the e2e reports live, which only the Posit tailnet can open (see
-  * .github/e2e-reports/README.md). Best-effort: never fails the build.
+  * Renders the unit test results in reportsDir as an HTML page and publishes it,
+  * with the suites' output, where the e2e reports live. Only the Posit tailnet can
+  * open it (see .github/e2e-reports/README.md). Best-effort: never fails the build.
   *
   * Args:
   *    reportsDir: The RSTUDIO_TEST_REPORTS_DIR the tests ran with. Removed
@@ -742,7 +742,7 @@ String publishUnitTestReport(String reportsDir, String path, String title) {
   ) {
     def summary = sh(
       returnStdout: true,
-      script: """python3 scripts/unit_test_report.py '${reportsDir}' '${reportsDir}/index.html' \\
+      script: """python3 scripts/unit_test_report.py '${reportsDir}' '${reportsDir}/report' \\
         --title '${title}' \\
         --info "Commit=\$(git rev-parse HEAD)" \\
         --info 'Jenkins build=${env.BUILD_URL}'"""
@@ -750,7 +750,7 @@ String publishUnitTestReport(String reportsDir, String path, String title) {
 
     dir(reportsDir) {
       withAWS(role: 'build', roleAccount: '749683154838', region: 'us-east-1') {
-        s3Upload bucket: 'rstudio-playwright-reports', file: 'index.html', path: "${path}/index.html"
+        s3Upload bucket: 'rstudio-playwright-reports', file: 'report', path: "${path}/"
       }
     }
 

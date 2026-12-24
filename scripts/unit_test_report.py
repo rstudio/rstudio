@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Render unit test results as a single HTML page.
+"""Render unit test results as an HTML page.
 
-usage: unit_test_report.py REPORTS_DIR OUTPUT_HTML [--title TITLE] [--info NAME=VALUE]...
+usage: unit_test_report.py REPORTS_DIR OUTPUT_DIR [--title TITLE] [--info NAME=VALUE]...
 
 REPORTS_DIR is a folder that rstudio-tests and gwt-unit-tests.sh wrote to because
-RSTUDIO_TEST_REPORTS_DIR named it. Each suite leaves two files there:
+RSTUDIO_TEST_REPORTS_DIR named it. Each suite leaves up to three files there:
 
     <suite>.xml      JUnit XML, written by the test framework once it finishes
     <suite>.status   "running" while the suite runs, then its exit code
+    <suite>.log      its console output
 
 A suite that crashed or hung has no XML, or has XML that doesn't mention the
-problem, so the page reports what the two say together.
+problem, so the page reports what these say together.
 
+Writes index.html to OUTPUT_DIR, and each suite's output to <suite>.txt beside it.
 Prints a one-line summary. Exits with 1, writing nothing, if there are no results.
 Uses only the standard library, and must run on the Python 3.9 in RHEL 9.
 """
@@ -25,6 +27,8 @@ import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
+from urllib.parse import quote
+from xml.parsers import expat
 
 PASSED = "passed"
 FAILED = "failed"
@@ -35,10 +39,17 @@ TIMEOUT_EXIT_CODE = 124
 
 SLOWEST_COUNT = 10
 
+# how much of the output to show for a suite that broke; rstudio-tests ends it
+# with the backtrace, whose last thread is the one that crashed
+LOG_TAIL_LINES = 400
+
 # what XML 1.0 forbids, raw or as a character reference; test output can hold
 # either (e.g. ANSI escapes), and the parser rejects the whole file over one
 ILLEGAL_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 CHARACTER_REFERENCE = re.compile(r"&#(?:x([0-9a-fA-F]+)|([0-9]+));")
+
+# terminal control sequences: hyperlinks and titles, styling, and the rest
+ANSI_SEQUENCE = re.compile(r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])")
 
 # testthat gives a result's location only at the end of its message
 TESTTHAT_LOCATION = re.compile(r" \('?([^()']+:\d+:\d+)'?\)$")
@@ -58,6 +69,7 @@ class Suite:
     name: str
     tests: List[Test] = field(default_factory=list)
     problem: Optional[str] = None
+    log: Optional[str] = None
 
     def count(self, outcome):
         return sum(test.outcome == outcome for test in self.tests)
@@ -70,15 +82,38 @@ class Suite:
     def ok(self):
         return self.problem is None and self.count(FAILED) == 0
 
+    @property
+    def log_file(self):
+        return f"{self.name}.txt"
+
+
+def refuse_doctype(*_):
+    raise ValueError("it has a document type declaration")
+
 
 def parse_xml(text):
+    """Parse without DTDs, the way to attack ElementTree's own parser before Python 3.11."""
+
     def drop_illegal(match):
         code = int(match.group(1), 16) if match.group(1) else int(match.group(2))
         legal = code <= 0x10FFFF and not ILLEGAL_XML.match(chr(code))
         return match.group(0) if legal else ""
 
     text = CHARACTER_REFERENCE.sub(drop_illegal, ILLEGAL_XML.sub("", text))
-    return ElementTree.fromstring(text.encode("utf-8"))
+
+    builder = ElementTree.TreeBuilder()
+    parser = expat.ParserCreate()
+    parser.StartDoctypeDeclHandler = refuse_doctype
+    parser.StartElementHandler = builder.start
+    parser.EndElementHandler = builder.end
+    parser.CharacterDataHandler = builder.data
+    parser.Parse(text.encode("utf-8"), True)
+    return builder.close()
+
+
+def clean_log(text):
+    text = ANSI_SEQUENCE.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
+    return ILLEGAL_XML.sub("", text)
 
 
 def failure_message(element):
@@ -123,15 +158,20 @@ def describe_exit(status):
     return f"exited with code {code}"
 
 
-def read_suite(name, xml_file, status_file):
+def read_suite(reports_dir, name):
+    xml_file, status_file, log_file = (reports_dir / f"{name}.{kind}" for kind in ("xml", "status", "log"))
+
     suite = Suite(name)
+    if log_file.exists():
+        suite.log = clean_log(log_file.read_text(encoding="utf-8", errors="replace"))
+
     status = (status_file.read_text().strip() or "running") if status_file.exists() else None
 
     parse_error = None
     if xml_file.exists():
         try:
             suite.tests = read_tests(parse_xml(xml_file.read_text(encoding="utf-8", errors="replace")))
-        except (ElementTree.ParseError, ValueError) as error:
+        except (expat.ExpatError, ValueError) as error:
             parse_error = error
 
     if status == "running":
@@ -152,10 +192,7 @@ def read_suite(name, xml_file, status_file):
 
 def read_suites(reports_dir):
     names = {file.stem for pattern in ("*.xml", "*.status") for file in reports_dir.glob(pattern)}
-    return [
-        read_suite(name, reports_dir / f"{name}.xml", reports_dir / f"{name}.status")
-        for name in sorted(names)
-    ]
+    return [read_suite(reports_dir, name) for name in sorted(names)]
 
 
 def summarize(suites):
@@ -181,12 +218,27 @@ def render_info(value):
     return escaped
 
 
+def render_log_link(suite, text):
+    if suite.log is None:
+        return ""
+    return f'<a href="{quote(suite.log_file)}">{html.escape(text)}</a>'
+
+
+def render_log_tail(suite):
+    if not suite.log:
+        return ""
+    tail = suite.log.rstrip().split("\n")[-LOG_TAIL_LINES:]
+    return f"""
+<p>The end of its output ({render_log_link(suite, 'see all of it')}):</p>
+<pre class="log" tabindex="0">{html.escape(chr(10).join(tail))}</pre>"""
+
+
 def render_problems(suites):
     items = []
     for suite in suites:
         name = html.escape(suite.name)
         if suite.problem:
-            items.append(f"<section><h3>{name}</h3><p>{html.escape(suite.problem)}</p></section>")
+            items.append(f"<section><h3>{name}</h3><p>{html.escape(suite.problem)}</p>{render_log_tail(suite)}</section>")
         for test in suite.tests:
             if test.outcome == FAILED:
                 items.append(f"<section><h3>{name} / {test_title(test)}</h3>{render_messages(test)}</section>")
@@ -206,6 +258,7 @@ def render_table(suites):
   <td class="number">{suite.count(FAILED)}</td>
   <td class="number">{suite.count(SKIPPED)}</td>
   <td class="number">{suite.seconds:.1f}</td>
+  <td>{render_log_link(suite, suite.log_file)}</td>
 </tr>"""
         for suite in suites
     )
@@ -216,6 +269,7 @@ def render_table(suites):
   <th scope="col">Suite</th><th scope="col">Result</th>
   <th scope="col" class="number">Passed</th><th scope="col" class="number">Failed</th>
   <th scope="col" class="number">Skipped</th><th scope="col" class="number">Seconds</th>
+  <th scope="col">Output</th>
 </tr></thead>
 <tbody>{rows}
 </tbody>
@@ -277,6 +331,7 @@ th, td { text-align: left; vertical-align: top; padding: 0.3rem 0.75rem 0.3rem 0
 .ok td:nth-child(2), .passed td:first-child, .result.ok { color: var(--ok); }
 .result { font-size: 1.15rem; }
 pre { background: var(--code); padding: 0.75rem; overflow-x: auto; white-space: pre-wrap; margin: 0.25rem 0; }
+.log { max-height: 40rem; overflow-y: auto; font-size: 0.85rem; }
 summary { cursor: pointer; padding: 0.4rem 0; font-weight: 600; }
 """
 
@@ -316,9 +371,9 @@ def parse_info(text):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Render unit test results as a single HTML page.")
+    parser = argparse.ArgumentParser(description="Render unit test results as an HTML page.")
     parser.add_argument("reports_dir", type=Path)
-    parser.add_argument("output", type=Path)
+    parser.add_argument("output_dir", type=Path)
     parser.add_argument("--title", default="RStudio unit tests")
     parser.add_argument("--info", type=parse_info, action="append", default=[], metavar="NAME=VALUE")
     args = parser.parse_args(argv)
@@ -328,8 +383,13 @@ def main(argv=None):
         print(f"no unit test results in {args.reports_dir}", file=sys.stderr)
         return 1
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(render(suites, args.title, args.info), encoding="utf-8")
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    (args.output_dir / "index.html").write_text(render(suites, args.title, args.info), encoding="utf-8")
+    for suite in suites:
+        if suite.log is not None:
+            # with a byte order mark, as the web server doesn't declare a charset
+            (args.output_dir / suite.log_file).write_text(suite.log, encoding="utf-8-sig")
+
     print(summarize(suites))
     return 0
 
