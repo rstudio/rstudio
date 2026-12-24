@@ -1,10 +1,11 @@
 name: "Cache: Seed E2E test dependency caches"
 
 # Re-warms the os-e2e-deps caches (R library, pak download cache, Playwright
-# browsers) that the PR-triggered e2e jobs restore. PR runs cannot save them,
-# and the build cache seeds use build_only=true, which skips the e2e job where
-# os-e2e-deps runs. Without this workflow, an evicted cache makes every PR
-# shard reinstall its R packages on the critical path, ~1-4 minutes apiece.
+# browsers) and the apt packages that the PR-triggered e2e jobs restore. PR runs
+# cannot save them, and the build cache seeds use build_only=true, which skips
+# the e2e job where os-e2e-deps runs. Without this workflow, an evicted cache
+# makes every PR shard reinstall its R packages on the critical path, ~1-4
+# minutes apiece.
 #
 # This seed runs os-e2e-deps on main for exactly the platform / cache-scope /
 # R-version combinations the PR orchestrator's e2e jobs use, so their key set
@@ -20,7 +21,12 @@ on:
       - "e2e/rstudio/required-packages.txt"
       - "e2e/rstudio/package-lock.json"
       - ".github/actions/os-e2e-deps/**"
+      - ".github/actions/os-apt-cache/**"
+      - ".github/e2e-linux/ubuntu/e2e-setup.sh"
       - ".github/workflows/os-cache-seed-e2e-deps.yml"
+  # Ubuntu updates its packages all the time; pick the new versions up nightly.
+  schedule:
+    - cron: '15 7 * * *'
   # Also dispatched by os-cache-seed-sentinel.yml when these caches have been
   # evicted from main's scope (repo quota, LRU eviction).
   workflow_dispatch:
@@ -56,7 +62,8 @@ jobs:
             cache-scope: "noble-amd64"
     name: seed (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    # Long enough for the Linux job to get through a slow apt mirror.
+    timeout-minutes: 60
     env:
       R_LIBS_USER: ${{ github.workspace }}/R-libs
 
@@ -70,6 +77,17 @@ jobs:
           node-version: 24
           cache: 'npm'
           cache-dependency-path: e2e/rstudio/package-lock.json
+
+      - name: Select Ubuntu package mirror
+        if: runner.os == 'Linux'
+        run: bash .github/e2e-linux/ubuntu/select-mirror.sh
+
+      - name: Restore apt packages
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/os-apt-cache
+        with:
+          mode: restore
+          scope: noble-amd64-e2e
 
       # No r-version: both this seed and the PR jobs whose caches it warms take
       # RSTUDIO_R_VERSION from dependencies/tools/rstudio-tools.sh, so they
@@ -85,10 +103,32 @@ jobs:
         uses: ./.github/actions/os-install-r-unix
 
       # The saves inside the action fire because this workflow only runs on
-      # refs/heads/main (push to main, or the sentinel's dispatch --ref main).
+      # refs/heads/main (push to main, the nightly schedule, or the sentinel's
+      # dispatch --ref main).
       - name: Install and cache e2e test dependencies
         uses: ./.github/actions/os-e2e-deps
         with:
           r-libs-user: ${{ env.R_LIBS_USER }}
           cache-scope: ${{ matrix.cache-scope }}
           install-required-packages: "true"
+
+      # The test jobs also install packages outside os-e2e-deps: the setup
+      # script's, the Server job's pandoc, the database stack's, and what the
+      # RStudio packages themselves depend on (package/linux/CMakeLists.txt).
+      # One missing from this list is only downloaded again by each shard.
+      - name: Download the other packages the test jobs install
+        if: runner.os == 'Linux'
+        run: |
+          bash .github/e2e-linux/ubuntu/e2e-setup.sh
+          sudo apt-get install -y --download-only \
+            pandoc \
+            unixodbc odbc-postgresql libsqliteodbc \
+            libacl1 libclang-dev libsqlite3-0 libssl-dev libxkbcommon-x11-0 \
+            lsb-release psmisc sudo
+
+      - name: Save apt packages
+        if: runner.os == 'Linux' && github.ref == 'refs/heads/main'
+        uses: ./.github/actions/os-apt-cache
+        with:
+          mode: save
+          scope: noble-amd64-e2e
