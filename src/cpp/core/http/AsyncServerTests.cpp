@@ -224,7 +224,7 @@ protected:
          "/block",
          [this](boost::shared_ptr<AsyncConnection> pConnection)
          {
-            pBlocked_ = boost::static_pointer_cast<ConnectionImpl>(pConnection);
+            pBlocked_ = pConnection;
             blocked_.set_value();
             released_.wait();
          });
@@ -316,7 +316,7 @@ protected:
 
    // after the server, whose io_context the connection's socket uses
    TcpIpAsyncServer server_{"test-server"};
-   boost::shared_ptr<ConnectionImpl> pBlocked_;
+   boost::shared_ptr<AsyncConnection> pBlocked_;
 };
 
 // asio sockets can't be used from two threads at once, so a stop() that closed
@@ -331,10 +331,11 @@ TEST_F(AsyncServerStop, ClosesThePortAtOnceButConnectionsOnlyAfterTheirHandlers)
    EXPECT_TRUE(waitForStopToBegin());
    EXPECT_TRUE(waitFor([this]() { return refusesConnections(); }, std::chrono::seconds(2)));
    EXPECT_FALSE(closesAConnection(1));
+   EXPECT_EQ(std::future_status::timeout, stopped.wait_for(std::chrono::seconds(0)));
 
    release();
    stopped.get();
-   EXPECT_TRUE(pBlocked_->closed());
+   EXPECT_EQ(0, server_.getActiveConnectionCount());
 }
 
 // rserver doesn't call waitUntilStopped(), and can take a while to exit
