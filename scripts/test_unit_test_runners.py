@@ -38,24 +38,23 @@ class RunnerTests(unittest.TestCase):
 
 
 class RstudioTestsTests(RunnerTests):
-    """Runs functions of rstudio-tests, with a stand-in for the one that starts a suite."""
+    """Runs functions of rstudio-tests, with a script standing in for a suite's binary."""
 
     def function(self, name):
         template = (SOURCE / "cpp" / "rstudio-tests.in").read_text()
         function = re.search(rf"^{name}\(\) \{{$.*?^\}}$", template, re.M | re.S).group()
         return function.replace("@CMAKE_CURRENT_BINARY_DIR@", str(self.dir))
 
-    def run_suite(self, command, **kwargs):
+    def run_suite(self, commands, **kwargs):
+        suite = self.dir / "suite"
+        suite.write_text(f"#!/bin/bash\n{commands}\n")
+        suite.chmod(0o755)
         return self.run_script(
             f"""
-superviseProcess() {{
-   bash -c "${{REPORT_ENV:+export ${{REPORT_ENV}};}} $3"
-   RETCODE="$?"
-   [ "${{RETCODE}}" = 0 ] || UNIT_TEST_FAILURE=true
-}}
+{self.function("superviseProcess")}
 {self.function("runWatchdogProcess")}
 UNIT_TEST_FAILURE=false
-RSTUDIO_TEST_SUITE=suite runWatchdogProcess 5m false '{command}'
+runWatchdogProcess 5m false '{suite}'
 echo "failure: ${{UNIT_TEST_FAILURE}}"
 """,
             **kwargs,
@@ -66,8 +65,13 @@ echo "failure: ${{UNIT_TEST_FAILURE}}"
         self.assertIn("hello", result.stdout)
         self.assertIn("failure: true", result.stdout)
         self.assertEqual(self.report("suite.xml"), "<xml/>\n")
-        self.assertEqual(self.report("suite.log"), "hello\n")
+        self.assertIn("hello\n", self.report("suite.log"))
         self.assertEqual(self.report("suite.status"), "3\n")
+
+    def test_tells_r_tests_where_to_write_results(self):
+        self.run_suite('echo "<xml/>" > "$TESTTHAT_JUNIT_FILE"')
+        self.assertEqual(self.report("suite.xml"), "<xml/>\n")
+        self.assertEqual(self.report("suite.status"), "0\n")
 
     def test_leaves_no_results_for_a_suite_that_wrote_none(self):
         (self.reports / "suite.xml").write_text("from an earlier run")
@@ -88,6 +92,7 @@ echo "failure: ${{UNIT_TEST_FAILURE}}"
         self.assertEqual(result.stdout.count("hello"), 1)
         self.assertIn("failure: true", result.stdout)
         self.assertEqual(self.report("suite.status"), "3\n")
+        self.assertFalse((self.reports / "suite.log").exists())
 
     def test_does_not_wait_for_an_orphaned_process(self):
         # which holds the output open for longer than run_script() waits for it to close
