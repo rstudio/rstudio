@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import re
 import tempfile
 import unittest
@@ -27,7 +28,7 @@ class UnitTestReportTests(unittest.TestCase):
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):
             self.assertEqual(report.main([str(self.dir), str(output), *args]), 0)
-        return (output / "index.html").read_text(encoding="utf-8"), stdout.getvalue()
+        return (output / "index.html").read_text(encoding="utf-8"), json.loads(stdout.getvalue())
 
     def suite(self, xml=None, status=None, log=None):
         if xml is not None:
@@ -152,8 +153,8 @@ class UnitTestReportTests(unittest.TestCase):
 
     def test_page(self):
         self.suite(FAILING, 1)
-        page, stdout = self.render("--title", "T & U", "--info", "Build=https://x/?a=1&b=2")
-        self.assertEqual(stdout, "0 passed, 1 failed, 0 skipped\n")
+        page, status = self.render("--title", "T & U", "--info", "Build=https://x/?a=1&b=2")
+        self.assertEqual(status, {"state": "failure", "description": "0 passed, 1 failed, 0 skipped"})
         self.assertNotIn("s.txt", page)
         self.assertIn("expected &lt;b&gt;", page)
         self.assertIn('<a href="https://x/?a=1&amp;b=2">', page)
@@ -165,7 +166,8 @@ class UnitTestReportTests(unittest.TestCase):
             '<testcase name="unusual"><skipped message="not on &lt;macOS&gt;"/></testcase></testsuite>',
             0,
         )
-        page, _ = self.render()
+        page, status = self.render()
+        self.assertEqual(status, {"state": "success", "description": "1 passed, 0 failed, 1 skipped"})
         self.assertIn('<p class="result ok">Passed: 1 passed, 0 failed, 1 skipped<', page)
         self.assertIn('<td class="name">A: ok<', page)
         self.assertIn('<td class="name">unusual<', page)
@@ -177,8 +179,8 @@ class UnitTestReportTests(unittest.TestCase):
             (self.dir / f"{name}.status").write_text(f"{status}\n")
             (self.dir / f"{name}.log").write_text(f"output of {name}")
 
-        page, stdout = self.render()
-        self.assertEqual(stdout, "2 passed, 1 failed, 0 skipped, did not complete cleanly: two\n")
+        page, status = self.render()
+        self.assertEqual(status["description"], "2 passed, 1 failed, 0 skipped, did not complete cleanly: two")
         self.assertIn('<p class="result bad">Failed', page)
         rows = re.findall(r'<tr class="(ok|bad)">.*?#suite-(\w+)".*?<td>(Passed|Failed)</td>', page, re.S)
         self.assertEqual(rows, [("ok", "one", "Passed"), ("bad", "three", "Failed"), ("bad", "two", "Failed")])
@@ -186,6 +188,19 @@ class UnitTestReportTests(unittest.TestCase):
             self.assertIn(f'id="suite-{name}"', page)
             self.assertIn(f'<a href="{name}.txt">', page)
             self.assertIn(f"output of {name}", (self.dir / "out" / f"{name}.txt").read_text(encoding="utf-8-sig"))
+
+    def test_status_of_broken_suite_without_failed_tests(self):
+        self.suite(PASSING, 139)
+        _, status = self.render()
+        self.assertEqual(status["state"], "failure")
+
+    def test_long_description_is_shortened(self):
+        for index in range(20):
+            (self.dir / f"suite-number-{index}.status").write_text("running\n")
+        page, status = self.render()
+        self.assertLessEqual(len(status["description"]), 140)
+        self.assertRegex(status["description"], r"^0 passed, .* suite-number-\d+, \.\.\.$")
+        self.assertIn("suite-number-9</p>", page)
 
     def test_no_results(self):
         output = self.dir / "out"

@@ -269,7 +269,7 @@ pipeline {
                     utils.publishUnitTestReport(
                       "pr-${env.CHANGE_ID}/jenkins-${env.BUILD_NUMBER}/unit-tests",
                       "RStudio PR #${env.CHANGE_ID} unit tests",
-                      ["GWT Unit Tests", "C++ Unit Tests"]
+                      "unit-test-report"
                     )
                   }
                 }

@@ -14,15 +14,18 @@ A suite that crashed or hung has no XML, or has XML that doesn't mention the
 problem, so the page reports what these say together.
 
 Writes index.html to OUTPUT_DIR, and each suite's output to <suite>.txt beside it.
-Prints a one-line summary. Exits with 1, writing nothing, if there are no results.
+Prints the outcome as JSON, with the state and description of a GitHub commit status.
+Exits with 1, writing nothing, if there are no results.
 Uses only the standard library, and must run on the Python 3.9 in RHEL 9.
 """
 
 import argparse
 import html
+import json
 import re
 import signal
 import sys
+import textwrap
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,6 +48,9 @@ SLOWEST_COUNT = 10
 # how much of the output to show for a suite that broke; rstudio-tests ends it
 # with the backtrace, whose last thread is the one that crashed
 LOG_TAIL_LINES = 400
+
+# GitHub rejects a commit status with a longer description
+MAX_DESCRIPTION_LENGTH = 140
 
 # what XML 1.0 forbids, raw or as a character reference; test output can hold
 # either (e.g. ANSI escapes), and the parser rejects the whole file over one
@@ -206,6 +212,18 @@ def summarize(suites):
     if broken:
         parts.append(f"did not complete cleanly: {', '.join(broken)}")
     return ", ".join(parts)
+
+
+def commit_status(suites):
+    return {
+        "state": "success" if all(suite.ok for suite in suites) else "failure",
+        "description": textwrap.shorten(
+            summarize(suites),
+            MAX_DESCRIPTION_LENGTH,
+            placeholder=" ...",
+            break_on_hyphens=False,
+        ),
+    }
 
 
 def test_title(test):
@@ -395,7 +413,7 @@ def main(argv=None):
             # with a byte order mark, as the web server doesn't declare a charset
             (args.output_dir / suite.log_file).write_text(suite.log, encoding="utf-8-sig")
 
-    print(summarize(suites))
+    print(json.dumps(commit_status(suites)))
     return 0
 
 

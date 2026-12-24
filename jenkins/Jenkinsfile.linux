@@ -318,7 +318,8 @@ pipeline {
                     script {
                       utils.publishUnitTestReport(
                         "unit-tests/${env.BRANCH_NAME}/${RSTUDIO_VERSION_FILENAME}-${env.BUILD_NUMBER}/${OS}-${ARCH}-${FLAVOR.toLowerCase()}",
-                        "RStudio ${RSTUDIO_VERSION} unit tests (${OS} ${ARCH} ${FLAVOR})"
+                        "RStudio ${RSTUDIO_VERSION} unit tests (${OS} ${ARCH} ${FLAVOR})",
+                        "unit-test-report/${OS}-${ARCH}-${FLAVOR.toLowerCase()}"
                       )
                     }
                   }
