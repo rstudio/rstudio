@@ -1555,10 +1555,7 @@ public class TextEditingTargetAssistantHelper
             },
             (message) ->
             {
-               // Not reported, as most requests are made as the user types. If
-               // this one was made by command, the next need not be.
-               if (requestId_ == requestId)
-                  completionTriggeredByCommand_ = false;
+               // not reported, as most requests are made as the user types
             });
          }
       };
