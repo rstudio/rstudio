@@ -561,6 +561,9 @@ if [ -n "${RSTUDIO_TEST_REPORTS_DIR}" ]; then
    mkdir -p "${RSTUDIO_TEST_REPORTS_DIR}" && [ -w "${RSTUDIO_TEST_REPORTS_DIR}" ] ||
       error "Unable to write to ${RSTUDIO_TEST_REPORTS_DIR}"
    RSTUDIO_TEST_REPORTS_DIR="$(cd "${RSTUDIO_TEST_REPORTS_DIR}" && pwd)"
+
+   # stands for the suites not run yet, should this script stop before its end
+   echo "running" > "${RSTUDIO_TEST_REPORTS_DIR}/rstudio-tests.status"
 fi
 
 UNIT_TEST_FAILURE=false
@@ -678,6 +681,10 @@ fi
 PRO_TESTS="${DIR}/rstudio-pro-tests"
 if [ -e "${PRO_TESTS}" ]; then
    source "${PRO_TESTS}"
+fi
+
+if [ -n "${RSTUDIO_TEST_REPORTS_DIR}" ]; then
+   rm -f "${RSTUDIO_TEST_REPORTS_DIR}/rstudio-tests.status"
 fi
 
 # return an error exit code if any unit tests failed

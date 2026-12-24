@@ -11,6 +11,8 @@ SOURCE = Path(__file__).resolve().parent.parent / "src"
 
 
 class RunnerTests(unittest.TestCase):
+    """Runs a script that CMake generates, with stand-ins for what it runs."""
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -18,11 +20,26 @@ class RunnerTests(unittest.TestCase):
         self.reports = self.dir / "unit test reports"
         self.reports.mkdir()
 
-    def run_script(self, script, reporting=True, **env):
-        env = {**os.environ, "RSTUDIO_TEST_REPORTS_DIR": str(self.reports) if reporting else "", **env}
+    def stand_in(self, path, commands):
+        file = self.dir / path
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(f"#!/bin/bash\n{commands}\n")
+        file.chmod(0o755)
+
+    def run_template(self, template, *args, reporting=True):
+        # '.' for every path, as rstudio-tests doesn't support spaces in those
+        script = self.dir / "script"
+        script.write_text(re.sub(r"@\w+@", ".", (SOURCE / template).read_text()))
         return subprocess.run(
-            ["bash", "-c", script],
-            env=env,
+            ["bash", str(script), *args],
+            cwd=self.dir,
+            env={
+                **os.environ,
+                "PATH": f"{self.dir}{os.pathsep}{os.environ['PATH']}",
+                "RSTUDIO_TEST_REPORTS_DIR": str(self.reports) if reporting else "",
+                # rstudio-tests' own, to not start itself again for want of a terminal
+                "RSTUDIO_TESTS_UNDER_SCRIPT": "1",
+            },
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -30,118 +47,101 @@ class RunnerTests(unittest.TestCase):
             timeout=30,
         )
 
-    def path_with_stand_ins(self):
-        return f"{self.dir}{os.pathsep}{os.environ['PATH']}"
-
     def report(self, name):
         return (self.reports / name).read_text()
 
+    def reported(self):
+        return sorted(file.name for file in self.reports.iterdir())
+
 
 class RstudioTestsTests(RunnerTests):
-    """Runs functions of rstudio-tests, with a script standing in for a suite's binary."""
+    def run_core(self, commands, **kwargs):
+        self.stand_in("core/rstudio-core-tests", commands)
+        return self.run_template("cpp/rstudio-tests.in", "--scope", "core", **kwargs)
 
-    def function(self, name):
-        template = (SOURCE / "cpp" / "rstudio-tests.in").read_text()
-        function = re.search(rf"^{name}\(\) \{{$.*?^\}}$", template, re.M | re.S).group()
-        return function.replace("@CMAKE_CURRENT_BINARY_DIR@", str(self.dir))
-
-    def run_suite(self, commands, **kwargs):
-        suite = self.dir / "suite"
-        suite.write_text(f"#!/bin/bash\n{commands}\n")
-        suite.chmod(0o755)
-        return self.run_script(
-            f"""
-{self.function("superviseProcess")}
-{self.function("runWatchdogProcess")}
-UNIT_TEST_FAILURE=false
-runWatchdogProcess 5m false '{suite}'
-echo "failure: ${{UNIT_TEST_FAILURE}}"
-""",
-            **kwargs,
-        )
+    def run_r(self, commands):
+        self.stand_in("core/rstudio-core-tests", "")
+        self.stand_in("session/rsession", commands)
+        return self.run_template("cpp/rstudio-tests.in", "--scope", "r")
 
     def test_records_results_output_and_exit_code(self):
-        result = self.run_suite('echo hello; echo "<xml/>" > "${GTEST_OUTPUT#xml:}"; exit 3')
+        result = self.run_core('echo hello; echo "<xml/>" > "${GTEST_OUTPUT#xml:}"; exit 3')
+        self.assertEqual(result.returncode, 1)
         self.assertIn("hello", result.stdout)
-        self.assertIn("failure: true", result.stdout)
-        self.assertEqual(self.report("suite.xml"), "<xml/>\n")
-        self.assertIn("hello\n", self.report("suite.log"))
-        self.assertEqual(self.report("suite.status"), "3\n")
-
-    def test_tells_r_tests_where_to_write_results(self):
-        self.run_suite('echo "<xml/>" > "$TESTTHAT_JUNIT_FILE"')
-        self.assertEqual(self.report("suite.xml"), "<xml/>\n")
-        self.assertEqual(self.report("suite.status"), "0\n")
+        self.assertEqual(self.reported(), ["core.log", "core.status", "core.xml"])
+        self.assertEqual(self.report("core.xml"), "<xml/>\n")
+        self.assertIn("hello\n", self.report("core.log"))
+        self.assertEqual(self.report("core.status"), "3\n")
 
     def test_leaves_no_results_for_a_suite_that_wrote_none(self):
-        (self.reports / "suite.xml").write_text("from an earlier run")
-        self.run_suite("exit 139")
-        self.assertEqual(sorted(file.name for file in self.reports.iterdir()), ["suite.log", "suite.status"])
-
-    def test_runs_the_suite_when_it_cannot_record_it(self):
-        self.reports.rmdir()
-        result = self.run_suite("echo hello; exit 3")
-        self.assertEqual(result.stdout.count("hello"), 1)
-        self.assertIn("failure: true", result.stdout)
+        (self.reports / "core.xml").write_text("from an earlier run")
+        self.run_core("exit 139")
+        self.assertEqual(self.reported(), ["core.log", "core.status"])
 
     def test_runs_the_suite_where_there_can_be_no_fifo(self):
-        mkfifo = self.dir / "mkfifo"
-        mkfifo.write_text("#!/bin/sh\nexit 1\n")
-        mkfifo.chmod(0o755)
-        result = self.run_suite("echo hello; exit 3", PATH=self.path_with_stand_ins())
+        self.stand_in("mkfifo", "exit 1")
+        result = self.run_core("echo hello; exit 3")
+        self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout.count("hello"), 1)
-        self.assertIn("failure: true", result.stdout)
-        self.assertEqual(self.report("suite.status"), "3\n")
-        self.assertFalse((self.reports / "suite.log").exists())
+        self.assertEqual(self.reported(), ["core.status"])
+        self.assertEqual(self.report("core.status"), "3\n")
 
     def test_does_not_wait_for_an_orphaned_process(self):
-        # which holds the output open for longer than run_script() waits for it to close
-        self.run_suite("sleep 40 & exit 139")
-        self.assertEqual(self.report("suite.status"), "139\n")
+        # which holds the output open for longer than run_template() waits for it to close
+        self.run_core("sleep 40 & exit 139")
+        self.assertEqual(self.report("core.status"), "139\n")
 
     def test_records_nothing_unless_asked(self):
-        result = self.run_suite("echo hello; exit 3", reporting=False)
+        result = self.run_core("echo hello; exit 3", reporting=False)
+        self.assertEqual(result.returncode, 1)
         self.assertIn("hello", result.stdout)
-        self.assertIn("failure: true", result.stdout)
-        self.assertEqual(list(self.reports.iterdir()), [])
+        self.assertEqual(self.reported(), [])
 
-    def check_r_failures(self, exit_code):
-        (self.reports / "r.status").write_text(f"{exit_code}\n")
-        self.run_script(f"{self.function('checkRUnitTestFailure')}\nRETCODE={exit_code}\ncheckRUnitTestFailure")
-        return self.report("r.status")
+    def test_rejects_a_folder_it_cannot_use(self):
+        self.reports.rmdir()
+        self.reports.write_text("")
+        result = self.run_core("echo hello")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Unable to write to", result.stdout)
+
+    def test_records_that_it_stopped_early(self):
+        self.stand_in("mktemp", "exit 1")
+        result = self.run_r("")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Unable to create temporary", result.stdout)
+        self.assertEqual(self.reported(), ["rstudio-tests.status"])
+        self.assertEqual(self.report("rstudio-tests.status"), "running\n")
+
+    def test_records_r_results(self):
+        result = self.run_r('echo "<xml/>" > "$TESTTHAT_JUNIT_FILE"; echo 0 > testthat-failures.log')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.reported(), ["r.log", "r.status", "r.xml"])
+        self.assertEqual(self.report("r.status"), "0\n")
 
     def test_records_r_failures_that_the_exit_code_hides(self):
-        self.assertEqual(self.check_r_failures(0), "1\n")  # no log of failures at all
-        self.assertEqual(self.check_r_failures(139), "139\n")
-        (self.dir / "testthat-failures.log").write_text("0")
-        self.assertEqual(self.check_r_failures(0), "0\n")
+        self.assertEqual(self.run_r("rm -f testthat-failures.log").returncode, 1)
+        self.assertEqual(self.report("r.status"), "1\n")
+        self.run_r("rm -f testthat-failures.log; exit 139")
+        self.assertEqual(self.report("r.status"), "139\n")
 
 
 class GwtUnitTestsTests(RunnerTests):
-    """Runs gwt-unit-tests.sh with a stand-in for Ant that fails to compile."""
-
     def run_gwt(self, **kwargs):
-        ant = self.dir / "ant"
-        ant.write_text("#!/bin/sh\necho 'compile error'\nexit 3\n")
-        ant.chmod(0o755)
-
-        template = (SOURCE / "gwt" / "gwt-unit-tests.sh.in").read_text()
-        script = template.replace("@CMAKE_CURRENT_SOURCE_DIR@", str(self.dir))
-        return self.run_script(re.sub(r"@\w+@", "", script), PATH=self.path_with_stand_ins(), **kwargs)
+        self.stand_in("ant", "echo 'compile error'; exit 3")
+        return self.run_template("gwt/gwt-unit-tests.sh.in", **kwargs)
 
     def test_records_a_failed_compile(self):
         (self.reports / "gwt.xml").write_text("from an earlier run")
         result = self.run_gwt()
         self.assertEqual(result.returncode, 3)
         self.assertIn("compile error", result.stdout)
+        self.assertEqual(self.reported(), ["gwt.log", "gwt.status"])
         self.assertIn("compile error", self.report("gwt.log"))
         self.assertEqual(self.report("gwt.status"), "3\n")
-        self.assertFalse((self.reports / "gwt.xml").exists())
 
     def test_records_nothing_unless_asked(self):
-        result = self.run_gwt(reporting=False)
-        self.assertEqual(result.returncode, 3)
-        self.assertEqual(list(self.reports.iterdir()), [])
+        self.assertEqual(self.run_gwt(reporting=False).returncode, 3)
+        self.assertEqual(self.reported(), [])
 
 
 if __name__ == "__main__":
