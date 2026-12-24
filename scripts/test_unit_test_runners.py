@@ -10,6 +10,7 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parent.parent / "src"
 
 
+@unittest.skipIf(os.name == "nt", "these scripts are for Unix")
 class RunnerTests(unittest.TestCase):
     """Runs a script that CMake generates, with stand-ins for what it runs."""
 
@@ -19,6 +20,12 @@ class RunnerTests(unittest.TestCase):
         self.dir = Path(temp.name)
         self.reports = self.dir / "unit test reports"
         self.reports.mkdir()
+
+        # rstudio-tests runs more suites as root, and looks for core dumps all
+        # over the system after a crash, to delete them
+        self.stand_in("id", "echo 1000")
+        self.stand_in("find", "")
+        self.stand_in("coredumpctl", "")
 
     def stand_in(self, path, commands):
         file = self.dir / path
@@ -36,6 +43,7 @@ class RunnerTests(unittest.TestCase):
             env={
                 **os.environ,
                 "PATH": f"{self.dir}{os.pathsep}{os.environ['PATH']}",
+                "TMPDIR": str(self.dir),
                 "RSTUDIO_TEST_REPORTS_DIR": str(self.reports) if reporting else "",
                 # rstudio-tests' own, to not start itself again for want of a terminal
                 "RSTUDIO_TESTS_UNDER_SCRIPT": "1",
@@ -109,8 +117,13 @@ class RstudioTestsTests(RunnerTests):
         result = self.run_r("")
         self.assertEqual(result.returncode, 1)
         self.assertIn("Unable to create temporary", result.stdout)
-        self.assertEqual(self.reported(), ["rstudio-tests.status"])
-        self.assertEqual(self.report("rstudio-tests.status"), "running\n")
+        self.assertEqual(self.reported(), ["rstudio-tests-r.status"])
+        self.assertEqual(self.report("rstudio-tests-r.status"), "running\n")
+
+        # and that running another scope doesn't hide it
+        (self.dir / "mktemp").unlink()
+        self.assertEqual(self.run_core("").returncode, 0)
+        self.assertEqual(self.reported(), ["core.log", "core.status", "rstudio-tests-r.status"])
 
     def test_records_r_results(self):
         result = self.run_r('echo "<xml/>" > "$TESTTHAT_JUNIT_FILE"; echo 0 > testthat-failures.log')

@@ -562,8 +562,10 @@ if [ -n "${RSTUDIO_TEST_REPORTS_DIR}" ]; then
       error "Unable to write to ${RSTUDIO_TEST_REPORTS_DIR}"
    RSTUDIO_TEST_REPORTS_DIR="$(cd "${RSTUDIO_TEST_REPORTS_DIR}" && pwd)"
 
-   # stands for the suites not run yet, should this script stop before its end
-   echo "running" > "${RSTUDIO_TEST_REPORTS_DIR}/rstudio-tests.status"
+   # stands for the suites not run yet, should this script stop before its end;
+   # has the scope in its name as Jenkins runs each by itself, with one folder
+   OWN_STATUS="${RSTUDIO_TEST_REPORTS_DIR}/rstudio-tests${TEST_SCOPE:+-${TEST_SCOPE}}.status"
+   echo "running" > "${OWN_STATUS}"
 fi
 
 UNIT_TEST_FAILURE=false
@@ -684,7 +686,7 @@ if [ -e "${PRO_TESTS}" ]; then
 fi
 
 if [ -n "${RSTUDIO_TEST_REPORTS_DIR}" ]; then
-   rm -f "${RSTUDIO_TEST_REPORTS_DIR}/rstudio-tests.status"
+   rm -f "${OWN_STATUS}"
 fi
 
 # return an error exit code if any unit tests failed
