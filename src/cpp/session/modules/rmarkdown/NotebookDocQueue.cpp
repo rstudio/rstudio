@@ -193,7 +193,7 @@ bool chunkIdEquals(const boost::shared_ptr<NotebookQueueUnit> unit,
    return unit->chunkId() == chunkId;
 }
 
-Error NotebookDocQueue::update(const boost::shared_ptr<NotebookQueueUnit> unit, 
+bool NotebookDocQueue::update(const boost::shared_ptr<NotebookQueueUnit> unit, 
       QueueOperation op, const std::string& before)
 {
    std::list<boost::shared_ptr<NotebookQueueUnit> >::iterator it;
@@ -212,10 +212,8 @@ Error NotebookDocQueue::update(const boost::shared_ptr<NotebookQueueUnit> unit,
          it = std::find_if(queue_.begin(), queue_.end(), 
                boost::bind(chunkIdEquals, _1, unit->chunkId()));
          if (it == queue_.end())
-         {
-            // no matching chunk ID in queue
-            break;
-         }
+            return false;
+
          (*it)->updateFrom(*unit);
 
          break;
@@ -224,7 +222,8 @@ Error NotebookDocQueue::update(const boost::shared_ptr<NotebookQueueUnit> unit,
          queue_.remove_if(boost::bind(chunkIdEquals, _1, unit->chunkId()));
          break;
    }
-   return Success();
+
+   return true;
 }
 
 std::string NotebookDocQueue::docId() const

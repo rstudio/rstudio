@@ -152,6 +152,8 @@ public class NotebookQueueState implements NotebookRangeExecutedEvent.Handler,
    
    public void clear()
    {
+      clearCount_++;
+
       if (queue_ != null)
       {
          for (int i = 0; i < queue_.getUnits().length(); i++) 
@@ -205,15 +207,36 @@ public class NotebookQueueState implements NotebookRangeExecutedEvent.Handler,
             if (unit.hasPendingRange(execRange))
                return;
 
+            // if the server has finished the unit by the time it hears of this
+            // range, the range runs as a unit of its own (made now, as the
+            // document can change meanwhile)
+            NotebookQueueUnit rangeUnit = unitFromScope(chunk);
+
             // unit is in the queue, modify it
             unit.addPendingRange(execRange);
 
             // redraw the pending lines
             renderQueueLineState(chunk.getScope(), unit);
 
-            server_.updateNotebookExecQueue(unit, 
-                  NotebookDocQueue.QUEUE_OP_UPDATE, "", 
-                  new VoidServerRequestCallback());
+            int clearCount = clearCount_;
+            updateServerQueue(unit, NotebookDocQueue.QUEUE_OP_UPDATE, () ->
+            {
+               // the queue was cleared meanwhile, and this range with it
+               if (clearCount != clearCount_)
+                  return;
+
+               if (isExecuting())
+               {
+                  queue_.addUnit(rangeUnit);
+                  executeUnit(rangeUnit);
+               }
+               else
+               {
+                  queue_ = createQueue(constants_.runChunk());
+                  queue_.addUnit(rangeUnit);
+                  executeQueue();
+               }
+            });
          }
       }
       else
@@ -226,7 +249,7 @@ public class NotebookQueueState implements NotebookRangeExecutedEvent.Handler,
    
    public void executeChunks(String jobDesc, List<ChunkExecUnit> units)
    {
-      createQueue(jobDesc);
+      queue_ = createQueue(jobDesc);
 
       // create queue units from scopes
       for (ChunkExecUnit chunk: units)
@@ -271,9 +294,8 @@ public class NotebookQueueState implements NotebookRangeExecutedEvent.Handler,
          {
             NotebookQueueUnit unit = queue_.getUnits().get(i);
             queue_.removeUnit(unit);
-            server_.updateNotebookExecQueue(unit, 
-                  NotebookDocQueue.QUEUE_OP_DELETE, "",
-                  new VoidServerRequestCallback());
+            // too late means that it has run already: there's nothing to undo
+            updateServerQueue(unit, NotebookDocQueue.QUEUE_OP_DELETE, () -> {});
             break;
          }
       }
@@ -565,18 +587,50 @@ public class NotebookQueueState implements NotebookRangeExecutedEvent.Handler,
             ChunkContextToolbar.STATE_QUEUED);
 
       queue_.addUnit(unit);
-      server_.updateNotebookExecQueue(unit, 
-            NotebookDocQueue.QUEUE_OP_ADD, "", 
-            new VoidServerRequestCallback());
+      updateServerQueue(unit, NotebookDocQueue.QUEUE_OP_ADD, () ->
+      {
+         // it's no longer in the queue if it was cancelled meanwhile
+         if (getUnit(unit.getChunkId()) == unit)
+            executeUnit(unit);
+      });
+   }
+
+   // Tell the server of a unit added to the queue, or changed in it. onTooLate is
+   // called if the server had finished with the queue, or the unit, by then.
+   private void updateServerQueue(NotebookQueueUnit unit, int op, Command onTooLate)
+   {
+      server_.updateNotebookExecQueue(unit, op, "", new ServerRequestCallback<Boolean>()
+      {
+         @Override
+         public void onResponseReceived(Boolean accepted)
+         {
+            if (!accepted)
+               onTooLate.execute();
+         }
+
+         @Override
+         public void onError(ServerError error)
+         {
+            Debug.logError(error);
+         }
+      });
+   }
+
+   // Execute a unit that is already in our queue, but that the server doesn't have.
+   private void executeUnit(NotebookQueueUnit unit)
+   {
+      NotebookDocQueue queue = createQueue(constants_.runChunk());
+      queue.addUnit(unit);
+      server_.executeNotebookChunks(queue, new VoidServerRequestCallback());
    }
    
-   private void createQueue(String jobDesc)
+   private NotebookDocQueue createQueue(String jobDesc)
    {
       // ensure width is up to date
       syncWidth();
       
       // create new queue
-      queue_ = NotebookDocQueue.create(sentinel_.getId(), jobDesc, 
+      return NotebookDocQueue.create(sentinel_.getId(), jobDesc, 
             StringUtil.notNull(rmdHelper_.getKnitWorkingDir(sentinel_)),
             notebook_.getCommitMode(), notebook_.getPlotWidth(), charWidth_);
    }
@@ -716,6 +770,9 @@ public class NotebookQueueState implements NotebookRangeExecutedEvent.Handler,
    }
    
    private NotebookDocQueue queue_;
+
+   // how many times the queue was cleared: by an error, an interrupt, or the user
+   private int clearCount_ = 0;
    
    private final DocDisplay docDisplay_;
    private final DocUpdateSentinel sentinel_;

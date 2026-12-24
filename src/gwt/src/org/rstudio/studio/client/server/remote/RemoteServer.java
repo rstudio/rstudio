@@ -6187,7 +6187,7 @@ public class RemoteServer implements Server
    }
 
    public void updateNotebookExecQueue(NotebookQueueUnit unit, int op,
-         String beforeChunkId, ServerRequestCallback<VoidResponse> requestCallback)
+         String beforeChunkId, ServerRequestCallback<Boolean> requestCallback)
    {
       JSONArray params = new JSONArray();
       params.set(0, new JSONObject(unit));
