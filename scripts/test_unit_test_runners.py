@@ -1,0 +1,90 @@
+"""Tests of how the unit test runners leave results for unit_test_report.py."""
+
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SOURCE = Path(__file__).resolve().parent.parent / "src"
+
+
+class RunnerTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        self.reports = self.dir / "reports"
+        self.reports.mkdir()
+
+    def run_script(self, script, reporting=True, **env):
+        env = {**os.environ, "RSTUDIO_TEST_REPORTS_DIR": str(self.reports) if reporting else "", **env}
+        return subprocess.run(
+            ["bash", "-c", script],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            timeout=30,
+        )
+
+    def report(self, name):
+        return (self.reports / name).read_text()
+
+
+class RstudioTestsTests(RunnerTests):
+    """Runs functions of rstudio-tests, with a stand-in for the one that starts a suite."""
+
+    def function(self, name):
+        template = (SOURCE / "cpp" / "rstudio-tests.in").read_text()
+        function = re.search(rf"^{name}\(\) \{{$.*?^\}}$", template, re.M | re.S).group()
+        return function.replace("@CMAKE_CURRENT_BINARY_DIR@", str(self.dir))
+
+    def run_suite(self, command, **kwargs):
+        return self.run_script(
+            f"""
+superviseProcess() {{
+   env ${{REPORT_ENV//\\"/}} bash -c "$3"
+   RETCODE="$?"
+   [ "${{RETCODE}}" = 0 ] || UNIT_TEST_FAILURE=true
+}}
+{self.function("runWatchdogProcess")}
+UNIT_TEST_FAILURE=false
+RSTUDIO_TEST_SUITE=suite runWatchdogProcess 5m false '{command}'
+echo "failure: ${{UNIT_TEST_FAILURE}}"
+""",
+            **kwargs,
+        )
+
+    def test_records_results_output_and_exit_code(self):
+        result = self.run_suite('echo hello; echo "<xml/>" > "${GTEST_OUTPUT#xml:}"; exit 3')
+        self.assertIn("hello", result.stdout)
+        self.assertIn("failure: true", result.stdout)
+        self.assertEqual(self.report("suite.xml"), "<xml/>\n")
+        self.assertEqual(self.report("suite.log"), "hello\n")
+        self.assertEqual(self.report("suite.status"), "3\n")
+
+    def test_leaves_no_results_for_a_suite_that_wrote_none(self):
+        (self.reports / "suite.xml").write_text("from an earlier run")
+        self.run_suite("exit 139")
+        self.assertEqual(sorted(file.name for file in self.reports.iterdir()), ["suite.log", "suite.status"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
+    def test_runs_the_suite_when_it_cannot_record_it(self):
+        self.reports.chmod(0o555)
+        self.addCleanup(self.reports.chmod, 0o755)
+        result = self.run_suite("echo hello; exit 3")
+        self.assertIn("hello", result.stdout)
+        self.assertIn("failure: true", result.stdout)
+
+    def test_records_nothing_unless_asked(self):
+        result = self.run_suite("echo hello; exit 3", reporting=False)
+        self.assertIn("hello", result.stdout)
+        self.assertIn("failure: true", result.stdout)
+        self.assertEqual(list(self.reports.iterdir()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
