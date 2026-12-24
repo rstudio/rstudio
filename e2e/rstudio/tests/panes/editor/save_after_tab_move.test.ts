@@ -4,6 +4,7 @@
 // what has been saved from the new editor since (#20123).
 
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { AceEditor } from '@pages/ace_editor.page';
@@ -59,7 +60,7 @@ test.describe('Moving a tab while its save waits for the formatter (#20123)', { 
     await resetSourcePaneState(page);
   });
 
-  const read = (path: string): string => fs.readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+  const read = (file: string): string => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 
   const startedMarker = (name: string): string => `${sandbox.dir}/${name}.started`;
   const finishMarker = (name: string): string => `${sandbox.dir}/${name}.finish`;
@@ -101,7 +102,7 @@ test.describe('Moving a tab while its save waits for the formatter (#20123)', { 
 
   /** Do `save`, which saves to `file`, and wait until the formatter is running. */
   async function untilFormatting(page: Page, file: string, save: () => Promise<void>): Promise<PendingSave> {
-    const name = file.split('/').pop()!;
+    const name = path.basename(file);
     const formatted = waitForRpcResponse(page, 'format_document', { timeout: 60_000 });
     formatted.catch(() => {}); // a test that fails first never gets to await it
     await save();
@@ -205,8 +206,8 @@ test.describe('Moving a tab while its save waits for the formatter (#20123)', { 
 
     const requests = '**/rpc/save_document_diff';
     await page.route(requests, async (route) => {
-      const [, path] = (route.request().postDataJSON() as { params: unknown[] }).params;
-      if (path === null) await route.fulfill({ json: { error: { code: 5, message: 'simulated failure' } } });
+      const [, savePath] = (route.request().postDataJSON() as { params: unknown[] }).params;
+      if (savePath === null) await route.fulfill({ json: { error: { code: 5, message: 'simulated failure' } } });
       else await route.fallback();
     });
     try {
