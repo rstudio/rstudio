@@ -297,47 +297,46 @@ dumpHangBacktrace() {
 #   <suite>.log     the console output, including any backtrace dumped here
 runWatchdogProcess() {
 
-   local SCRATCH
-   if [ -z "${RSTUDIO_TEST_REPORTS_DIR}" ] || ! SCRATCH="$(mktemp -d)"; then
+   if [ -z "${RSTUDIO_TEST_REPORTS_DIR}" ]; then
       superviseProcess "$@"
       return
    fi
-
-   # a suite's results go through this file, as some tests switch for good to a
-   # user who may not be able to write to the reports folder
-   touch "${SCRATCH}/results.xml"
-   chmod a+w "${SCRATCH}/results.xml"
-   chmod a+x "${SCRATCH}"
 
    local REPORT REPORT_ENV TEE_PID
    REPORT="${3%% *}"   # strip arguments when passed as a single string
    REPORT="${RSTUDIO_TEST_REPORTS_DIR}/${RSTUDIO_TEST_SUITE:-${REPORT##*/}}"
 
    # superviseProcess adds this to the suite's environment
-   REPORT_ENV="GTEST_OUTPUT=\"xml:${SCRATCH}/results.xml\" TESTTHAT_JUNIT_FILE=\"${SCRATCH}/results.xml\""
+   REPORT_ENV="GTEST_OUTPUT=\"xml:${REPORT}.xml\" TESTTHAT_JUNIT_FILE=\"${REPORT}.xml\""
 
-   rm -f "${REPORT}.xml"
+   rm -f "${REPORT}.xml" "${REPORT}.fifo"
    echo "running" > "${REPORT}.status"
 
    # not a plain pipeline, as that would run superviseProcess in a subshell and
    # lose the failures it records
-   mkfifo "${SCRATCH}/output"
-   tee "${REPORT}.log" < "${SCRATCH}/output" &
+   mkfifo "${REPORT}.fifo"
+   tee "${REPORT}.log" < "${REPORT}.fifo" &
    TEE_PID="$!"
-   superviseProcess "$@" > "${SCRATCH}/output" 2>&1
+   RETCODE=""
+   superviseProcess "$@" > "${REPORT}.fifo" 2>&1
+
+   # bash doesn't call a function whose output it can't redirect, which would
+   # pass for a suite that ran without failures
+   if [ -z "${RETCODE}" ]; then
+      echo "WARNING: could not capture the output of $3"
+      superviseProcess "$@"
+   fi
    echo "${RETCODE}" > "${REPORT}.status"
 
-   if [ -s "${SCRATCH}/results.xml" ]; then
-      cp "${SCRATCH}/results.xml" "${REPORT}.xml"
-   fi
-
    # let tee finish, but not for long: a process orphaned by a crash or a hang
-   # can hold the pipe open
+   # can hold the pipe open, and tee would then do the same to our own output
    for _ in 1 2 3 4 5 6 7 8 9 10; do
       kill -0 "${TEE_PID}" 2> /dev/null || break
       sleep 0.5
    done
-   rm -rf "${SCRATCH}"
+   kill "${TEE_PID}" 2> /dev/null
+   wait "${TEE_PID}" 2> /dev/null
+   rm -f "${REPORT}.fifo"
 
 }
 
@@ -580,10 +579,12 @@ if has-scope "core"; then
    # Invoke the *DropPrivTests separately because they must run as root
    # We need separate invocations because we cannot restore privs between test cases of PermanentlyDropPrivs
    # Only run these when already running as root (skip on local dev machines to avoid sudo prompts)
+   # Two are left out of any report: having become another user for good, they may not be
+   # able to write to it, and GoogleTest aborts when it can't write its results
    if [ "$(id -u)" = "0" ]; then
-      RSTUDIO_TEST_SUITE=core-drop-priv-primary-group runWatchdogProcess 5m true "@CMAKE_CURRENT_BINARY_DIR@/core/${RSTUDIO_CORETEST_BIN} --gtest_filter='PosixTestsRequiresPrivilege.DISABLED_PermanentlyDropPrivUsesPrimaryGroup' --gtest_also_run_disabled_tests"
+      RSTUDIO_TEST_REPORTS_DIR="" runWatchdogProcess 5m true "@CMAKE_CURRENT_BINARY_DIR@/core/${RSTUDIO_CORETEST_BIN} --gtest_filter='PosixTestsRequiresPrivilege.DISABLED_PermanentlyDropPrivUsesPrimaryGroup' --gtest_also_run_disabled_tests"
       RSTUDIO_TEST_SUITE=core-drop-priv-alternate-group runWatchdogProcess 5m true "@CMAKE_CURRENT_BINARY_DIR@/core/${RSTUDIO_CORETEST_BIN} --gtest_filter='PosixTestsRequiresPrivilege.DISABLED_PermanentlyDropPrivUsesAlternateGroup' --gtest_also_run_disabled_tests"
-      RSTUDIO_TEST_SUITE=core-drop-priv-group-membership runWatchdogProcess 5m true "@CMAKE_CURRENT_BINARY_DIR@/core/${RSTUDIO_CORETEST_BIN} --gtest_filter='PosixTestsRequiresPrivilege.DISABLED_PermanentlyDropPrivChecksGroupMembership' --gtest_also_run_disabled_tests"
+      RSTUDIO_TEST_REPORTS_DIR="" runWatchdogProcess 5m true "@CMAKE_CURRENT_BINARY_DIR@/core/${RSTUDIO_CORETEST_BIN} --gtest_filter='PosixTestsRequiresPrivilege.DISABLED_PermanentlyDropPrivChecksGroupMembership' --gtest_also_run_disabled_tests"
    fi 
 
    if [ -e "@CMAKE_CURRENT_BINARY_DIR@/server_core/rstudio-server-core-tests" ]; then

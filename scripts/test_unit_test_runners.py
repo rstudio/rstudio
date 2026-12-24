@@ -71,13 +71,16 @@ echo "failure: ${{UNIT_TEST_FAILURE}}"
         self.run_suite("exit 139")
         self.assertEqual(sorted(file.name for file in self.reports.iterdir()), ["suite.log", "suite.status"])
 
-    @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
     def test_runs_the_suite_when_it_cannot_record_it(self):
-        self.reports.chmod(0o555)
-        self.addCleanup(self.reports.chmod, 0o755)
+        self.reports.rmdir()
         result = self.run_suite("echo hello; exit 3")
         self.assertIn("hello", result.stdout)
         self.assertIn("failure: true", result.stdout)
+
+    def test_does_not_wait_for_an_orphaned_process(self):
+        # which holds the output open for longer than run_script() waits for it to close
+        self.run_suite("sleep 40 & exit 139")
+        self.assertEqual(self.report("suite.status"), "139\n")
 
     def test_records_nothing_unless_asked(self):
         result = self.run_suite("echo hello; exit 3", reporting=False)
