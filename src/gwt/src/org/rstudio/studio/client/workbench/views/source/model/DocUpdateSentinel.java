@@ -72,10 +72,13 @@ public class DocUpdateSentinel
       implements ValueChangeHandler<VoidResponse>,
       FoldChangeEvent.Handler
 {
-   private interface SaveCompleteCommand
+   private abstract class SaveCompleteCommand
    {
-      public void onCompleted();
-      public void onError(String message);
+      public abstract void onCompleted();
+      public abstract void onError(String message);
+
+      // the newest save in flight when the command was given
+      private final int saveId_ = lastSaveId_;
    }
 
    // Reports how a save went. A save refused because another process had the
@@ -692,19 +695,22 @@ public class DocUpdateSentinel
                   // Always log save errors.
                   Debug.logError(error);
 
+                  // This save is over. Whoever is told so below can start
+                  // another, or wait for that one.
                   changesPending_ = false;
+                  if (saveId == lastSaveId_)
+                     isSaving_ = false;
 
                   // A save to a file doesn't wait for a backup in flight. If
-                  // one was started since, what waits is left to it.
+                  // one was started since, it keeps the commands given since,
+                  // but no older ones: they can be from before a restart of R.
                   List<SaveCompleteCommand> waiting = new ArrayList<>();
-                  if (saveId == lastSaveId_)
+                  for (SaveCompleteCommand command : saveCommands_)
                   {
-                     // This save is over. Whoever is told so below can start
-                     // another, or wait for that one.
-                     isSaving_ = false;
-                     waiting.addAll(saveCommands_);
-                     saveCommands_.clear();
+                     if (command.saveId_ <= saveId)
+                        waiting.add(command);
                   }
+                  saveCommands_.removeAll(waiting);
 
                   // Report errors to indicator.
                   String errorMessage = constants_.errorSavingPathPlusMessage(

@@ -184,26 +184,44 @@ test.describe('Commands waiting for a backup that fails', { tag: ['@serial'] }, 
     await expectNextBackupToRunNothing(page);
   });
 
-  test('a chunk waiting for a save started after the failed backup still runs', async ({ rstudioPage: page }) => {
-    await openRmd(page, 'waiting_newer.Rmd');
-
+  /**
+   * Fail a backup while a save to the file, started since, is in flight, and
+   * then let that save through. The chunk is run before the save or after it.
+   */
+  async function failBackupDuringFileSave(page: Page, runChunk: 'before' | 'after'): Promise<void> {
     const backup = await holdNext(page, 'backup');
     await edit(page);
     const heldBackup = await backup.sent;
+    if (runChunk === 'before')
+      await executeCommand(page, 'executeCurrentChunk');
 
     const save = await holdNext(page, 'file save');
     await edit(page);
     await executeCommand(page, 'saveSourceDoc');
     const heldSave = await save.sent;
-    await executeCommand(page, 'executeCurrentChunk');
+    if (runChunk === 'after')
+      await executeCommand(page, 'executeCurrentChunk');
 
     await answer(page, heldBackup, REFUSED);
     await expectError(page, 'Error Autosaving File');
     await dismissErrors(page);
     await expect(page.locator(CONSOLE_OUTPUT)).not.toContainText(CHUNK_OUTPUT);
 
-    await heldSave.continue();
+    await Promise.all([page.waitForResponse(SAVE), heldSave.continue()]);
+  }
+
+  test('a chunk waiting for a save started since the failed backup still runs', async ({ rstudioPage: page }) => {
+    await openRmd(page, 'waiting_newer.Rmd');
+    await failBackupDuringFileSave(page, 'after');
     await expect(page.locator(CONSOLE_OUTPUT)).toContainText(CHUNK_OUTPUT);
+  });
+
+  test('a chunk waiting for the failed backup is not run by a save started since', async ({ rstudioPage: page }) => {
+    await openRmd(page, 'waiting_older.Rmd');
+    await failBackupDuringFileSave(page, 'before');
+    await expectHoldsFor(2000, async () => {
+      await expect(page.locator(CONSOLE_OUTPUT)).not.toContainText(CHUNK_OUTPUT);
+    });
   });
 
   test('a chunk is not run when starting its backup throws', async ({ rstudioPage: page }) => {
@@ -291,6 +309,25 @@ test.describe('Commands waiting for a backup that fails', { tag: ['@serial'] }, 
       await expect(popout.getByText('Error Saving File', { exact: true })).toHaveCount(0);
     });
     await waitForRestart(page);
+  });
+
+  test('the visual editor looks up cross references when its backup fails', async ({ rstudioPage: page }) => {
+    await setPref(page, 'auto_save_on_idle', 'none');
+    const text = 'A paragraph.';
+    const doc = `---\ntitle: "Lookup"\n---\n\n${text}\n`;
+    await openFile(page, await seedSandboxFile(page, sandbox.dir, 'waiting_visual.qmd', doc));
+    await source.ensureVisualMode();
+    await page.locator('.ProseMirror').getByText(text).click();
+
+    await refuseBackups(page);
+    const backup = page.waitForResponse(SAVE);
+    const lookup = page.waitForRequest(/\/rpc\/quarto_xref_index_for_file/);
+    await edit(page);
+    await page.getByRole('button', { name: 'Insert', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Cross Reference/ }).click();
+    await backup;
+    await lookup;
+    await expect(page.getByText('Error Saving File', { exact: true })).toHaveCount(0);
   });
 
   test('Save As goes on without formatting when the backup for it fails', async ({ rstudioPage: page }) => {
