@@ -293,14 +293,23 @@ protected:
       return ec == boost::asio::error::connection_refused;
    }
 
-   // Whether the server closes a connection within a moment. The server's count
-   // is what a closed connection is removed from, and is safe to read while
-   // other threads are running.
-   bool closesAConnection(int connections)
+   // Whether the server closes the connection of the "/block" request. Checked
+   // from the client's end, as the server forgets its connections when it stops
+   // whether or not it closed them.
+   bool closesBlockedConnection(std::chrono::milliseconds timeout)
    {
+      tcp::socket& client = clients_.front();
+      client.non_blocking(true);
       return waitFor(
-         [&]() { return server_.getActiveConnectionCount() < connections; },
-         std::chrono::milliseconds(250));
+         [&]()
+         {
+            char byte;
+            boost::system::error_code ec;
+            client.read_some(boost::asio::buffer(&byte, 1), ec);
+            return ec == boost::asio::error::eof ||
+                   ec == boost::asio::error::connection_reset;
+         },
+         timeout);
    }
 
    std::promise<void> blocked_;
@@ -330,12 +339,12 @@ TEST_F(AsyncServerStop, ClosesThePortAtOnceButConnectionsOnlyAfterTheirHandlers)
    std::future<void> stopped = std::async(std::launch::async, [this]() { server_.stop(); });
    EXPECT_TRUE(waitForStopToBegin());
    EXPECT_TRUE(waitFor([this]() { return refusesConnections(); }, std::chrono::seconds(2)));
-   EXPECT_FALSE(closesAConnection(1));
+   EXPECT_FALSE(closesBlockedConnection(std::chrono::milliseconds(250)));
    EXPECT_EQ(std::future_status::timeout, stopped.wait_for(std::chrono::seconds(0)));
 
    release();
    stopped.get();
-   EXPECT_EQ(0, server_.getActiveConnectionCount());
+   EXPECT_TRUE(closesBlockedConnection(std::chrono::seconds(2)));
 }
 
 // rserver doesn't call waitUntilStopped(), and can take a while to exit
@@ -347,11 +356,10 @@ TEST_F(AsyncServerStop, ClosesConnectionsOnceABlockedHandlerReturns)
 
    server_.stop();
    EXPECT_TRUE(refusesConnections());
-   EXPECT_FALSE(closesAConnection(1));
+   EXPECT_FALSE(closesBlockedConnection(std::chrono::milliseconds(250)));
 
    release();
-   EXPECT_TRUE(waitFor([this]() { return server_.getActiveConnectionCount() == 0; },
-                       std::chrono::seconds(2)));
+   EXPECT_TRUE(closesBlockedConnection(std::chrono::seconds(2)));
 }
 
 TEST_F(AsyncServerStop, WaitsForOtherHandlersWhenCalledFromAHandler)
@@ -362,15 +370,14 @@ TEST_F(AsyncServerStop, WaitsForOtherHandlersWhenCalledFromAHandler)
    sendRequest("/stop");
    ASSERT_FALSE(HasFatalFailure());
    ASSERT_TRUE(waitForStopToBegin());
-   EXPECT_FALSE(closesAConnection(2));
+   EXPECT_FALSE(closesBlockedConnection(std::chrono::milliseconds(250)));
    EXPECT_FALSE(stopReturned_);
 
    // well within the stop timeout, so this fails if stop() waits for itself
    release();
    EXPECT_TRUE(waitFor([this]() { return stopReturned_.load(); }, std::chrono::seconds(2)));
    EXPECT_FALSE(closedOwnConnection_);
-   EXPECT_TRUE(waitFor([this]() { return server_.getActiveConnectionCount() == 0; },
-                       std::chrono::seconds(2)));
+   EXPECT_TRUE(closesBlockedConnection(std::chrono::seconds(2)));
 }
 
 class AsyncServerAdmission : public ::testing::Test
