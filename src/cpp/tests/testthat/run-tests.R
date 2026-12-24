@@ -1,6 +1,6 @@
 library(testthat)
 
-runTests <- function(testDir = NULL, outputDir = NULL, filter = NULL) {
+runTests <- function(testDir = NULL, outputDir = NULL, filter = NULL, junitFile = NULL) {
 
    options(rstudio.tests.running = TRUE)
    on.exit(options(rstudio.tests.running = FALSE), add = TRUE)
@@ -40,7 +40,24 @@ runTests <- function(testDir = NULL, outputDir = NULL, filter = NULL) {
    testDir   <- testDir   %||% Sys.getenv("TESTTHAT_TESTS_DIR",  unset = NA)
    outputDir <- outputDir %||% Sys.getenv("TESTTHAT_OUTPUT_DIR", unset = NA)
    filter    <- filter    %||% Sys.getenv("TESTTHAT_FILTER",     unset = "")
-   
+   junitFile <- junitFile %||% Sys.getenv("TESTTHAT_JUNIT_FILE", unset = "")
+
+   # also record results as JUnit XML if asked to; JunitReporter needs xml2,
+   # whose absence shouldn't fail the tests themselves
+   reporter <- NULL
+   if (nzchar(junitFile) && requireNamespace("xml2", quietly = TRUE))
+   {
+      # JunitReporter strips styling from messages, but not from the locations
+      # it adds to them, where it garbles them
+      op <- options(cli.num_colors = 1, cli.hyperlink = FALSE)
+      on.exit(options(op), add = TRUE)
+
+      reporter <- testthat::MultiReporter$new(reporters = list(
+         testthat::ProgressReporter$new(),
+         testthat::JunitReporter$new(file = junitFile)
+      ))
+   }
+
    # run tests; test_dir() itself errors when a file fails to parse or the
    # filter matches no file, so count that as a failure rather than leaving
    # no log behind for rstudio-tests to read
@@ -48,6 +65,7 @@ runTests <- function(testDir = NULL, outputDir = NULL, filter = NULL) {
       testthat::test_dir(
          path            = testDir,
          filter          = filter,
+         reporter        = reporter,
          stop_on_failure = FALSE,
          stop_on_warning = FALSE
       ),

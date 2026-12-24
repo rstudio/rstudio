@@ -12,7 +12,11 @@ on:
     branches: [main]
     paths:
       - "dependencies/**"
+      # The GWT output's key: a PR recompiles GWT unless main has built exactly
+      # the same sources.
       - "src/gwt/src/**"
+      - "src/gwt/acesupport/**"
+      - "src/gwt/lib/**"
       - "src/gwt/build.xml"
       - "src/gwt/conf/**"
       - ".github/workflows/os-test-e2e-rstudio-desktop-os-windows-server-2025.yml"
@@ -26,10 +30,12 @@ on:
   # have been evicted from main's scope (repo quota, LRU eviction).
   workflow_dispatch:
 
-# Don't stack expensive Windows builds; the latest seed run wins.
+# Don't stack expensive Windows builds, but let a running seed finish:
+# cancelling it for every push would save nothing while main is busy. A push
+# made meanwhile waits, and replaces any that was already waiting.
 concurrency:
   group: cache-seed-windows-server-2025
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read

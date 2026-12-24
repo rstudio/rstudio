@@ -19,6 +19,12 @@ Clicking a report link works as long as the Tailscale client is running;
 without it the hostname does not even resolve. The report's trace viewer works
 because everything is served same-origin over HTTPS.
 
+Jenkins publishes its unit test reports to the same bucket
+(`publishUnitTestReport` in `jenkins/utils.groovy`), so the same host serves
+them: under `pr-<n>/jenkins-<build>/unit-tests/` for pull requests, and under
+`unit-tests/<branch>/` for Linux builds. The tested commit's `unit-test-report`
+status links to each.
+
     template.yaml      # CloudFormation: instance + role + security group; the host configures itself from user data
     deploy.sh          # create or update the stack
 

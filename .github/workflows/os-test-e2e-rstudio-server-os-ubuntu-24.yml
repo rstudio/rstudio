@@ -194,6 +194,9 @@ jobs:
       # agent records (window.rstudio.errors) carry decodable Java stack traces.
       # Consumed by src/gwt/CMakeLists.txt; folded into the GWT cache key below.
       GWT_STYLE: PRETTY
+      # Compress the .deb with zstd, which takes a fraction of the time xz does.
+      # Consumed by package/linux/make-package.
+      RSTUDIO_FAST_COMPRESSION: '1'
       # Build as C++20 so one Linux job exercises GCC/libstdc++ in that mode;
       # the macOS and Windows builds already require C++20, but Linux release
       # builds keep the C++17 minimum from cmake/compiler.cmake (#19095).
@@ -205,6 +208,12 @@ jobs:
 
       - name: Select Ubuntu package mirror
         run: bash .github/e2e-linux/ubuntu/select-mirror.sh
+
+      - name: Restore apt packages
+        uses: ./.github/actions/os-apt-cache
+        with:
+          mode: restore
+          scope: noble-amd64-build
 
       # Pre-built tool deps (Boost, SOCI, pandoc, quarto, GWT, node, panmirror,
       # copilot-language-server, sccache, etc.) all land under RSTUDIO_TOOLS_ROOT.
@@ -287,6 +296,13 @@ jobs:
       - name: Install build dependencies
         working-directory: dependencies/linux
         run: ./install-dependencies-noble
+
+      - name: Save apt packages
+        if: github.ref == 'refs/heads/main'
+        uses: ./.github/actions/os-apt-cache
+        with:
+          mode: save
+          scope: noble-amd64-build
 
       # Save the tools / R-libs caches only from main-scoped runs (the seed
       # and scheduled workflows), and only on a key miss. A cache saved from a
@@ -465,6 +481,12 @@ jobs:
 
       - name: Select Ubuntu package mirror
         run: bash .github/e2e-linux/ubuntu/select-mirror.sh
+
+      - name: Restore apt packages
+        uses: ./.github/actions/os-apt-cache
+        with:
+          mode: restore
+          scope: noble-amd64-e2e
 
       - name: Install OS dependencies
         run: |

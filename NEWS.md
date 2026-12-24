@@ -11,6 +11,7 @@
 - ([#19846](https://github.com/rstudio/rstudio/issues/19846)): Added a Console Language submenu to the Session menu, for switching the Console between R, Python and Julia
 
 ### Fixed
+- ([#20105](https://github.com/rstudio/rstudio/issues/20105)): Fixed an issue where edits to a document were treated as backed up after RStudio failed to back them up. RStudio Server now still warns about such edits when the browser tab is closed. Edits made just before R restarts are now backed up once it has restarted, and edits that could not be saved to their file are now backed up too, rather than only after the next edit
 - ([#20097](https://github.com/rstudio/rstudio/issues/20097)): Fixed an issue where restarting R could leave the "Restarting R..." or "Backing up R session..." progress on screen after the session had restarted, most often when R was busy as the restart was requested. While "Restarting R..." was stuck, later requests to restart R were ignored
 - ([#20103](https://github.com/rstudio/rstudio/issues/20103)): Fixed an issue where the Environment pane could stop refreshing, with its progress spinner left on, after R was restarted while busy. More generally, a request that R was too busy to answer before a restart no longer leaves the part of RStudio that sent it waiting for good
 - ([#20102](https://github.com/rstudio/rstudio/pull/20102)): Toolbar buttons with an icon beside their label, or with a dropdown arrow, now leave more room between the icon or arrow and the edge of the button's hover highlight. Previously, both sat tight against the highlight's edge, as on the project menu button
@@ -48,6 +49,8 @@
 - ([#20106](https://github.com/rstudio/rstudio/issues/20106)): Fixed an issue where the Environment pane could keep showing an out-of-date list of objects, such as those from before R was restarted, until it was next refreshed
 - ([#20107](https://github.com/rstudio/rstudio/issues/20107)): Fixed an issue where, if the connection to the R session failed while RStudio was discarding changes to a document whose file had been deleted, no error was shown and the action that discarded them (e.g. closing all documents) did not go ahead
 - ([#20109](https://github.com/rstudio/rstudio/pull/20109)): The loading spinner in the Environment, Packages, Files and Plots panes is now vertically centered in the pane, rather than a fixed distance from the top
+- ([#20123](https://github.com/rstudio/rstudio/issues/20123)): Fixed an issue where, with an external code formatter and "Reformat documents on save" on, moving a tab to its own window or another source column while its save was waiting for the formatter could later overwrite newer changes saved from there
+- ([#20121](https://github.com/rstudio/rstudio/pull/20121)): Fixed an issue where RStudio Server could, rarely, crash while shutting down if it was still handling a request
 
 ### Dependencies
 - Copilot Language Server 1.577.0

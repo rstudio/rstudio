@@ -26,7 +26,11 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <functional>
+#include <future>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -98,6 +102,19 @@ struct RawResponse
    std::string text;
    bool timedOut = false;
 };
+
+// Polls until the condition holds, and returns whether it did in time.
+bool waitFor(const std::function<bool()>& condition, std::chrono::milliseconds timeout)
+{
+   auto deadline = std::chrono::steady_clock::now() + timeout;
+   while (!condition())
+   {
+      if (std::chrono::steady_clock::now() >= deadline)
+         return false;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+   }
+   return true;
+}
 
 } // anonymous namespace
 
@@ -187,6 +204,180 @@ TEST(AsyncServerSmoke, ServesABasicRequest)
    EXPECT_FALSE(gotError);
    EXPECT_EQ(statusCode, 200);
    EXPECT_EQ(body, "pong");
+}
+
+// A server whose "/block" handler keeps its connection, and one of the server's
+// two service threads, until release() is called. "/stop" stops the server.
+class AsyncServerStop : public ::testing::Test
+{
+protected:
+   typedef boost::asio::ip::tcp tcp;
+   typedef AsyncConnectionImpl<tcp::socket> ConnectionImpl;
+
+   void SetUp() override
+   {
+      Error error = server_.init("127.0.0.1", "0");
+      ASSERT_FALSE(error) << error.getSummary();
+      endpoint_ = server_.localEndpoint();
+
+      server_.addHandler(
+         "/block",
+         [this](boost::shared_ptr<AsyncConnection> pConnection)
+         {
+            pBlocked_ = pConnection;
+            blocked_.set_value();
+            released_.wait();
+         });
+
+      server_.addHandler(
+         "/stop",
+         [this](boost::shared_ptr<AsyncConnection> pConnection)
+         {
+            server_.stop();
+            closedOwnConnection_ =
+               boost::static_pointer_cast<ConnectionImpl>(pConnection)->closed();
+            stopReturned_ = true;
+         });
+   }
+
+   void TearDown() override
+   {
+      release();
+      if (server_.isRunning())
+         server_.stop();
+      server_.waitUntilStopped();
+   }
+
+   // Starts the server, and returns once "/block" is being handled.
+   void startAndBlock()
+   {
+      Error error = server_.run(2);
+      ASSERT_FALSE(error) << error.getSummary();
+
+      sendRequest("/block");
+      ASSERT_EQ(std::future_status::ready,
+                blocked_.get_future().wait_for(std::chrono::seconds(5)));
+   }
+
+   void release()
+   {
+      if (!releaseCalled_)
+         release_.set_value();
+      releaseCalled_ = true;
+   }
+
+   // Sends a request without reading the response.
+   void sendRequest(const std::string& uri)
+   {
+      clients_.emplace_back(ioc_);
+      boost::system::error_code ec;
+      clients_.back().connect(endpoint_, ec);
+      ASSERT_FALSE(ec) << ec.message();
+
+      std::string request = "GET " + uri + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
+      boost::asio::write(clients_.back(), boost::asio::buffer(request), ec);
+      ASSERT_FALSE(ec) << ec.message();
+   }
+
+   bool waitForStopToBegin()
+   {
+      return waitFor([this]() { return server_.ioContext().stopped(); },
+                     std::chrono::seconds(5));
+   }
+
+   bool refusesConnections()
+   {
+      tcp::socket socket(ioc_);
+      boost::system::error_code ec;
+      socket.connect(endpoint_, ec);
+      return ec == boost::asio::error::connection_refused;
+   }
+
+   // Whether the server closes the connection of the "/block" request. Checked
+   // from the client's end, as the server forgets its connections when it stops
+   // whether or not it closed them.
+   bool closesBlockedConnection(std::chrono::milliseconds timeout)
+   {
+      tcp::socket& client = clients_.front();
+      client.non_blocking(true);
+      return waitFor(
+         [&]()
+         {
+            char byte;
+            boost::system::error_code ec;
+            client.read_some(boost::asio::buffer(&byte, 1), ec);
+            return ec == boost::asio::error::eof ||
+                   ec == boost::asio::error::connection_reset;
+         },
+         timeout);
+   }
+
+   std::promise<void> blocked_;
+   std::promise<void> release_;
+   std::shared_future<void> released_{release_.get_future()};
+   bool releaseCalled_ = false;
+   std::atomic<bool> stopReturned_{false};
+   std::atomic<bool> closedOwnConnection_{false};
+
+   boost::asio::io_context ioc_;
+   std::vector<tcp::socket> clients_;
+   tcp::endpoint endpoint_;
+
+   // after the server, whose io_context the connection's socket uses
+   TcpIpAsyncServer server_{"test-server"};
+   boost::shared_ptr<AsyncConnection> pBlocked_;
+};
+
+// asio sockets can't be used from two threads at once, so a stop() that closed
+// a connection while a service thread was still in one of its handlers could
+// crash (seen as a null dereference in epoll_reactor::start_op).
+TEST_F(AsyncServerStop, ClosesThePortAtOnceButConnectionsOnlyAfterTheirHandlers)
+{
+   startAndBlock();
+   ASSERT_FALSE(HasFatalFailure());
+
+   std::future<void> stopped = std::async(std::launch::async, [this]() { server_.stop(); });
+   EXPECT_TRUE(waitForStopToBegin());
+   EXPECT_TRUE(waitFor([this]() { return refusesConnections(); }, std::chrono::seconds(2)));
+   EXPECT_FALSE(closesBlockedConnection(std::chrono::milliseconds(250)));
+   EXPECT_EQ(std::future_status::timeout, stopped.wait_for(std::chrono::seconds(0)));
+
+   release();
+   stopped.get();
+   EXPECT_TRUE(closesBlockedConnection(std::chrono::seconds(2)));
+}
+
+// rserver doesn't call waitUntilStopped(), and can take a while to exit
+TEST_F(AsyncServerStop, ClosesConnectionsOnceABlockedHandlerReturns)
+{
+   server_.setStopTimeout(std::chrono::milliseconds(50));
+   startAndBlock();
+   ASSERT_FALSE(HasFatalFailure());
+
+   server_.stop();
+   EXPECT_TRUE(refusesConnections());
+   EXPECT_FALSE(closesBlockedConnection(std::chrono::milliseconds(250)));
+
+   release();
+   EXPECT_TRUE(closesBlockedConnection(std::chrono::seconds(2)));
+}
+
+TEST_F(AsyncServerStop, WaitsForOtherHandlersWhenCalledFromAHandler)
+{
+   startAndBlock();
+   ASSERT_FALSE(HasFatalFailure());
+
+   sendRequest("/stop");
+   ASSERT_FALSE(HasFatalFailure());
+   ASSERT_TRUE(waitForStopToBegin());
+   EXPECT_FALSE(closesBlockedConnection(std::chrono::milliseconds(250)));
+   EXPECT_FALSE(stopReturned_);
+
+   // well within the stop timeout, so this fails if stop() waits for itself
+   release();
+   EXPECT_TRUE(waitFor([this]() { return stopReturned_.load(); }, std::chrono::seconds(2)));
+   EXPECT_FALSE(closedOwnConnection_);
+   EXPECT_TRUE(closesBlockedConnection(std::chrono::seconds(2)));
 }
 
 class AsyncServerAdmission : public ::testing::Test

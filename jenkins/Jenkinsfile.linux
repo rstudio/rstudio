@@ -239,6 +239,9 @@ pipeline {
               }
 
               stage('Test') {
+                environment {
+                  RSTUDIO_TEST_REPORTS_DIR = "${utils.getUnitTestReportsDir()}"
+                }
                 stages {
                   stage ('Electron-Only Tests') {
                     when {
@@ -307,6 +310,17 @@ pipeline {
                           }
                         }
                       }
+                    }
+                  }
+                }
+                post {
+                  always {
+                    script {
+                      utils.publishUnitTestReport(
+                        "unit-tests/${env.BRANCH_NAME}/${RSTUDIO_VERSION_FILENAME}-${env.BUILD_NUMBER}/${OS}-${ARCH}-${FLAVOR.toLowerCase()}",
+                        "RStudio ${RSTUDIO_VERSION} unit tests (${OS} ${ARCH} ${FLAVOR})",
+                        "unit-test-report/${OS}-${ARCH}-${FLAVOR.toLowerCase()}"
+                      )
                     }
                   }
                 }

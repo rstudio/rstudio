@@ -4086,6 +4086,17 @@ public class TextEditingTarget implements
    @Override
    public void onDismiss(int dismissType)
    {
+      if (dismissType == DISMISS_TYPE_MOVE)
+      {
+         // The document belongs to its new editor from here on. A save still
+         // waiting for the formatter can't be left for later, as it could then
+         // undo newer changes; finish it now, without formatting.
+         List<Command> saves = new ArrayList<>(savesAwaitingFormat_);
+         savesAwaitingFormat_.clear();
+         for (Command save : saves)
+            save.execute();
+      }
+
       isClosing_ = true;
 
       docUpdateSentinel_.stop();
@@ -5124,14 +5135,16 @@ public class TextEditingTarget implements
       }
    }
 
-   private void maybeFormatOnUserInitiatedSave(Command onFormatted)
+   private void maybeFormatOnUserInitiatedSave(Command save)
    {
       // check for format on save
       if (!isFormatOnSaveEnabled())
       {
-         onFormatted.execute();
+         save.execute();
          return;
       }
+
+      savesAwaitingFormat_.add(save);
 
       // Format-on-save mirrors the "Reformat Document" command: it relies on
       // withFormatContext() to resolve the formatter (and any air.toml) for
@@ -5143,7 +5156,7 @@ public class TextEditingTarget implements
          // If no external formatter is configured, skip formatting on save
          if (useBuiltinFormatter(context))
          {
-            onFormatted.execute();
+            finishSaveAwaitingFormat(save);
             return;
          }
 
@@ -5156,24 +5169,33 @@ public class TextEditingTarget implements
                      @Override
                      public void onResponseReceived(FormatDocumentResult response)
                      {
-                        applyEdits(response);
-                        onFormatted.execute();
+                        if (savesAwaitingFormat_.contains(save))
+                           applyEdits(response);
+
+                        finishSaveAwaitingFormat(save);
                      }
 
                      @Override
                      public void onError(ServerError error)
                      {
                         Debug.logError(error);
-                        onFormatted.execute();
+                        finishSaveAwaitingFormat(save);
                      }
                   });
          },
          (message) ->
          {
             // save without formatting; that save reports its own errors
-            onFormatted.execute();
+            finishSaveAwaitingFormat(save);
          });
       });
+   }
+
+   // Does nothing if onDismiss() has already made the save.
+   private void finishSaveAwaitingFormat(Command save)
+   {
+      if (savesAwaitingFormat_.remove(save))
+         save.execute();
    }
 
    @Handler
@@ -5181,6 +5203,15 @@ public class TextEditingTarget implements
    {
       if (isSaving_)
          return;
+
+      // An untitled document is formatted once the user has chosen where to
+      // save it, so that a save waiting for the formatter can always be
+      // finished without asking.
+      if (getPath() == null)
+      {
+         saveThenExecute(null, true, postSaveCommand(true));
+         return;
+      }
 
       maybeFormatOnUserInitiatedSave(() ->
       {
@@ -10972,6 +11003,7 @@ public class TextEditingTarget implements
    // prevent multiple manual saves from queuing up
    private boolean documentChangedDuringDebugSession_ = false;
    private boolean isSaving_ = false;
+   private final List<Command> savesAwaitingFormat_ = new ArrayList<>();
    private long autoSaveInitiatedTime_ = 0;
    
    // track whether we're now closing the document

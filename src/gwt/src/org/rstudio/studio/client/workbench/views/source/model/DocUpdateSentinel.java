@@ -33,6 +33,7 @@ import org.rstudio.studio.client.RStudioGinjector;
 import org.rstudio.studio.client.application.ApplicationQuit;
 import org.rstudio.studio.client.application.Desktop;
 import org.rstudio.studio.client.application.events.EventBus;
+import org.rstudio.studio.client.application.events.RestartStatusEvent;
 import org.rstudio.studio.client.common.SimpleRequestCallback;
 import org.rstudio.studio.client.common.ValueChangeHandlerManager;
 import org.rstudio.studio.client.server.ServerError;
@@ -261,6 +262,13 @@ public class DocUpdateSentinel
                   }
                }
             });
+
+      // No backup is made while R restarts, and one that was in flight fails.
+      restartStatusHandlerReg_ = events.addHandler(RestartStatusEvent.TYPE, event ->
+      {
+         if (event.getStatus() == RestartStatusEvent.RESTART_COMPLETED)
+            backUpPendingChanges();
+      });
    }
    
    @Inject
@@ -522,24 +530,21 @@ public class DocUpdateSentinel
 
          public void clearProgress()
          {
-            if (autosaver_ != null)
-               autosaver_.resume();
+            resumeAutosave();
             if (progress != null)
                progress.clearProgress();
          }
 
          public void onCompleted()
          {
-            if (autosaver_!= null)
-               autosaver_.resume();
+            resumeAutosave();
             if (progress != null)
                progress.onCompleted();
          }
 
          public void onError(String message)
          {
-            if (autosaver_ != null)
-               autosaver_.resume();
+            resumeAutosave();
             if (progress != null)
                progress.onError(message);
          }
@@ -547,12 +552,29 @@ public class DocUpdateSentinel
          @Override
          public void onFileInUseError(String message)
          {
-            if (autosaver_ != null)
-               autosaver_.resume();
+            resumeAutosave();
             if (progress != null)
                progress.onFileInUseError(message);
          }
+
+         private void resumeAutosave()
+         {
+            if (autosaver_ != null)
+               autosaver_.resume();
+
+            // suspending the autosaver cancelled the backup that was due, and
+            // kept edits made since from scheduling one
+            backUpPendingChanges();
+         }
       });
+   }
+
+   // Don't call this when a backup fails: a session that keeps refusing them
+   // would be sent one after another.
+   private void backUpPendingChanges()
+   {
+      if (!stopped_ && changesPending_ && autosaver_ != null)
+         autosaver_.nudge();
    }
 
    // Returns false if there was nothing to save. The progress indicator, if any,
@@ -620,42 +642,20 @@ public class DocUpdateSentinel
       final int savedVersion = changeTracker_.getVersion();
 
       final String newContents = docDisplay_.getCode();
-      String oldContents = sourceDoc_.getContents();
       final String hash = sourceDoc_.getHash();
-
-      final String foldSpec = Fold.encode(Fold.flatten(docDisplay_.getFolds()));
-      String oldFoldSpec = sourceDoc_.getFoldSpec();
-
+      final String foldSpec = getEditorFoldSpec();
       final JsArray<ChunkDefinition> newChunkDefs = chunkDefProvider_.getChunkDefs();
-      JsArray<ChunkDefinition> oldChunkDefs =
-            sourceDoc_.getNotebookDoc().getChunkDefs();
-
-      SubstringDiff diff = new SubstringDiff(oldContents, newContents);
 
       // Don't auto-save when there are no changes. In addition to being
       // wasteful, it causes the server to think the document is dirty.
-      if (path == null && fileType == null && diff.isValid() && diff.isEmpty()
-          && foldSpec == oldFoldSpec
-          && (newChunkDefs == null ||
-              ChunkDefinition.equalTo(newChunkDefs, oldChunkDefs)))
+      if (path == null && fileType == null &&
+          sessionHas(newContents, foldSpec, newChunkDefs))
       {
          changesPending_ = false;
          return false;
       }
 
-      if (path == null && fileType == null
-          && oldContents.length() == 0
-          && newContents == "\n")
-      {
-         // This is necessary due to us adding an extra \n to empty
-         // documents, which we have to do or else CodeMirror starts
-         // acting funny. If we add the extra \n but don't do this
-         // check, then reloading the browser causes empty documents
-         // to appear dirty.
-         changesPending_ = false;
-         return false;
-      }
-
+      SubstringDiff diff = new SubstringDiff(sourceDoc_.getContents(), newContents);
 
       try
       {
@@ -697,7 +697,7 @@ public class DocUpdateSentinel
 
                   // This save is over. Whoever is told so below can start
                   // another, or wait for that one.
-                  changesPending_ = false;
+                  updateChangesPending();
                   if (saveId == lastSaveId_)
                      isSaving_ = false;
 
@@ -809,6 +809,32 @@ public class DocUpdateSentinel
       return true;
    }
 
+   private String getEditorFoldSpec()
+   {
+      return Fold.encode(Fold.flatten(docDisplay_.getFolds()));
+   }
+
+   // Whether the session's copy of the document matches this editor state.
+   private boolean sessionHas(String contents,
+                              String foldSpec,
+                              JsArray<ChunkDefinition> chunkDefs)
+   {
+      String sessionContents = sourceDoc_.getContents();
+
+      // This is necessary due to us adding an extra \n to empty
+      // documents, which we have to do or else CodeMirror starts
+      // acting funny. If we add the extra \n but don't do this
+      // check, then reloading the browser causes empty documents
+      // to appear dirty.
+      if (sessionContents.length() == 0 && contents == "\n")
+         return true;
+
+      return contents == sessionContents &&
+             foldSpec == sourceDoc_.getFoldSpec() &&
+             (chunkDefs == null ||
+              ChunkDefinition.equalTo(chunkDefs, sourceDoc_.getNotebookDoc().getChunkDefs()));
+   }
+
    // Only a Windows session reports Win32 error codes.
    private static boolean isFileInUseError(ServerError error)
    {
@@ -843,7 +869,6 @@ public class DocUpdateSentinel
                                    String fileType,
                                    String encoding)
    {
-      changesPending_ = false;
       sourceDoc_.setContents(contents);
       sourceDoc_.setHash(hash);
       if (path != null)
@@ -857,6 +882,22 @@ public class DocUpdateSentinel
       }
       if (encoding != null)
          sourceDoc_.setEncoding(encoding);
+
+      updateChangesPending();
+
+      // An edit undone while this save was in flight looked backed up when its
+      // own backup was due, as the session did not have the edit yet.
+      backUpPendingChanges();
+   }
+
+   // For when a save is over. Edits made while it was in flight were not part
+   // of it, and one that failed may have had nothing in it to back up.
+   private void updateChangesPending()
+   {
+      changesPending_ = !sessionHas(
+            docDisplay_.getCode(),
+            getEditorFoldSpec(),
+            chunkDefProvider_.getChunkDefs());
    }
 
    public boolean hasPendingChanges()
@@ -1090,6 +1131,8 @@ public class DocUpdateSentinel
 
    public void stop()
    {
+      stopped_ = true;
+
       if (autosaver_ != null)
          autosaver_.suspend();
 
@@ -1103,6 +1146,12 @@ public class DocUpdateSentinel
       {
          lastChanceSaveHandlerReg_.removeHandler();
          lastChanceSaveHandlerReg_ = null;
+      }
+
+      if (restartStatusHandlerReg_ != null)
+      {
+         restartStatusHandlerReg_.removeHandler();
+         restartStatusHandlerReg_ = null;
       }
    }
 
@@ -1180,6 +1229,10 @@ public class DocUpdateSentinel
 
    private int suspendDetectChanges_ = 0;
    private boolean changesPending_ = false;
+
+   // The session no longer has the document, though a save can be in flight.
+   private boolean stopped_ = false;
+
    private final ChangeTracker changeTracker_;
    private final SourceServerOperations server_;
    private final DocDisplay docDisplay_;
@@ -1193,6 +1246,7 @@ public class DocUpdateSentinel
    private WorkbenchContext workbenchContext_;
    private HandlerRegistration closeHandlerReg_;
    private HandlerRegistration lastChanceSaveHandlerReg_;
+   private HandlerRegistration restartStatusHandlerReg_;
    private boolean isSaving_;
    private int lastSaveId_ = 0;
    private final List<SaveCompleteCommand> saveCommands_;

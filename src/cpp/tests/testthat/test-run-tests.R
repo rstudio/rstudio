@@ -18,7 +18,7 @@ context("run-tests")
 # Runs runTests() over a fresh folder holding the given fixtures. Returns the
 # count it logged (NA if it wrote no log) and the run's output, so a failed
 # expectation can show which fixture was miscounted.
-runFixtures <- function(fixtures) {
+runFixtures <- function(fixtures, junitFile = "") {
 
    testDir <- tempfile("run-tests-fixtures-")
    outputDir <- tempfile("run-tests-output-")
@@ -36,8 +36,15 @@ runFixtures <- function(fixtures) {
    env <- new.env(parent = globalenv())
    sys.source(test_path("run-tests.R"), envir = env)
 
-   # an explicit empty filter keeps the outer run's TESTTHAT_FILTER out
-   output <- capture.output(env$runTests(testDir = testDir, outputDir = outputDir, filter = ""))
+   # explicit values keep the outer run's TESTTHAT_* variables out
+   output <- capture.output(
+      env$runTests(
+         testDir   = testDir,
+         outputDir = outputDir,
+         filter    = "",
+         junitFile = junitFile
+      )
+   )
 
    logFile <- file.path(outputDir, "testthat-failures.log")
    failures <- NA_character_
@@ -78,5 +85,37 @@ test_that("runTests() counts each failing test once", {
       run <- runFixtures(fixtures[name])
       expect_identical(run$failures, "1", info = paste0(name, "\n", run$output))
    }
+
+})
+
+test_that("runTests() records results as JUnit XML when asked to", {
+
+   skip_if_not_installed("xml2")
+
+   junitFile <- tempfile("run-tests-", fileext = ".xml")
+   on.exit(unlink(junitFile), add = TRUE)
+
+   run <- runFixtures(
+      list(
+         "test-pass.R"  = 'test_that("passes", expect_true(TRUE))',
+         "test-fail.R"  = 'test_that("fails", expect_true(FALSE))',
+         "test-error.R" = 'test_that("errors", stop("boom"))',
+         "test-skip.R"  = 'test_that("skips", skip("skipped"))'
+      ),
+      junitFile = junitFile
+   )
+
+   # the count rstudio-tests reads doesn't depend on the reporter
+   expect_identical(run$failures, "2", info = run$output)
+
+   doc <- xml2::read_xml(junitFile)
+   cases <- xml2::xml_find_all(doc, "//testcase")
+   outcomes <- xml2::xml_name(xml2::xml_find_first(cases, "failure|error|skipped"))
+   names(outcomes) <- xml2::xml_attr(cases, "name")
+   expect_mapequal(outcomes, c(passes = NA, fails = "failure", errors = "error", skips = "skipped"))
+
+   # the report shows where a test failed, which only the message says
+   message <- xml2::xml_attr(xml2::xml_find_first(doc, "//failure"), "message")
+   expect_match(message, "\\('test-fail\\.R:1:[0-9]+'\\)$")
 
 })

@@ -131,10 +131,27 @@ if(GWT_BUILD)
       COMMAND
          "${CMAKE_COMMAND}" -E touch "${GWT_BUILD_TIMESTAMP}")
 
+   # When GWT builds alongside C++, it has to start early to save any time. ninja
+   # 1.12+ starts the steps with the most steps still to come after them, however
+   # long each one takes, and so would leave GWT until the C++ build was nearly
+   # done. Give it a chain of trivial steps longer than any chain in the C++ build.
+   set(GWT_BUILD_FINAL_TIMESTAMP "${GWT_BUILD_TIMESTAMP}")
+   if(NOT GWT_BUILD_FIRST)
+      foreach(GWT_STEP RANGE 1 20)
+         set(GWT_STEP_TIMESTAMP "${GWT_BUILD_TIMESTAMP}-${GWT_STEP}")
+         add_custom_command(
+            OUTPUT "${GWT_STEP_TIMESTAMP}"
+            DEPENDS "${GWT_BUILD_FINAL_TIMESTAMP}"
+            COMMENT "Finishing GWT build (${GWT_STEP}/20)"
+            COMMAND "${CMAKE_COMMAND}" -E touch "${GWT_STEP_TIMESTAMP}")
+         set(GWT_BUILD_FINAL_TIMESTAMP "${GWT_STEP_TIMESTAMP}")
+      endforeach()
+   endif()
+
    # invoke ant to build
    add_custom_target(
       gwt_build ALL
-      DEPENDS "${GWT_BUILD_TIMESTAMP}")
+      DEPENDS "${GWT_BUILD_FINAL_TIMESTAMP}")
 
 endif()
 
