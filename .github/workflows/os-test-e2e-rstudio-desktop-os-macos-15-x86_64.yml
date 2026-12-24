@@ -228,6 +228,25 @@ jobs:
           key: rstudio-gwt-x86_64-${{ env.GWT_STYLE }}-v2-${{ hashFiles('src/gwt/src/**', 'src/gwt/acesupport/**', 'src/gwt/lib/**', 'src/gwt/build.xml', 'src/gwt/conf/**') }}
           restore-keys: |
             rstudio-gwt-x86_64-${{ env.GWT_STYLE }}-v2-
+
+      # Homebrew no longer publishes bottles for Intel, so a formula the runner
+      # image doesn't already have is compiled from source along with everything
+      # it depends on; r pulls in gcc, which alone ran for 90 minutes here
+      # without finishing (#20007). R and Java therefore come from outside
+      # Homebrew, and RSTUDIO_SKIP_FORMULAS below leaves their formulae out.
+      - name: Install R
+        uses: ./.github/actions/os-install-r-unix
+
+      # make-package prefers Homebrew's openjdk@17 and otherwise leaves
+      # JAVA_HOME alone, which on this image is a newer JDK.
+      - name: Select Java 17
+        run: |
+          if ! [ -x "${JAVA_HOME_17_X64:-}/bin/javac" ]; then
+            echo "::error::No JDK 17 at JAVA_HOME_17_X64 ('${JAVA_HOME_17_X64:-}'); the runner image may have dropped it."
+            exit 1
+          fi
+          echo "JAVA_HOME=${JAVA_HOME_17_X64}" >> "$GITHUB_ENV"
+
       # install-dependencies-osx (the entry-point script) adds local-dev
       # extras (PAM profile, i18n venv) we don't need in CI. Call the per-arch
       # script directly to install only x86_64 brew formulae; that script also
@@ -236,7 +255,16 @@ jobs:
       # pandoc/quarto + panmirror + copilot-language-server + sccache +
       # dictionaries + mathjax.
       - name: Install build dependencies
+        # Usually about 5 minutes. The limit is here so that a formula that
+        # starts building from source fails this step, not the whole job hours
+        # later.
+        timeout-minutes: 30
         working-directory: dependencies/osx
+        env:
+          # Besides R and Java: the image has its own AWS CLI, this build
+          # doesn't use coreutils, pidof or postgresql@14 (SOCI uses libpq), and
+          # Homebrew has disabled the last two.
+          RSTUDIO_SKIP_FORMULAS: awscli coreutils openjdk@17 pidof postgresql@14 r
         run: ./install-dependencies-osx-arch
 
       # Save the tools / R-libs caches only from main-scoped runs (the seed
