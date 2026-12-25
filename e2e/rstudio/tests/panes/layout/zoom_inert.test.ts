@@ -520,6 +520,20 @@ test.describe('Panes hidden by zoom leave the accessibility tree (#19181)', () =
     await expect.poll(() => hasFocusWithin(page, TABSET2_PANE)).toBe(true);
   });
 
+  // Only the tab switches here too. The Files tab stays visible, so nothing
+  // moves focus off it unless Zoom Help does.
+  test('Zoom Help while Files is zoomed focuses the help page', async ({ rstudioPage: page }) => {
+    await executeCommand(page, 'layoutZoomFiles');
+    await expectHidden(page, CONSOLE_PANE);
+    await page.locator(FILES_TAB).focus();
+    await expect(page.locator(FILES_TAB)).toBeFocused();
+
+    await executeCommand(page, 'layoutZoomHelp');
+    await expect(page.locator(HELP_FRAME)).toBeFocused();
+    expect(await isCommandChecked(page, 'layoutZoomHelp')).toBe(true);
+    await expectHidden(page, CONSOLE_PANE);
+  });
+
   // Terminal focuses itself only on selection, so its pane needs the fallback
   // to a control; Background Jobs (or whichever tab is last) takes focus.
   for (const [label, tabName] of [['Terminal', 'Terminal'], ['its last', null]] as const) {
