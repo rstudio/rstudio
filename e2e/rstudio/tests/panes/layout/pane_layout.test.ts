@@ -63,6 +63,14 @@ async function expectHelpShownInSidebar(page: Page): Promise<void> {
   await expect(page.locator(`${SIDEBAR_PANE} ${HELP_TAB}`)).toHaveAttribute('aria-selected', 'true');
 }
 
+// Adding a tab to a hidden sidebar in the dialog also shows the sidebar.
+async function showHelpInSidebarFromDialog(page: Page): Promise<void> {
+  await openPaneLayoutOptions(page);
+  await toggleTab(page, PL_SIDEBAR, 'Help');
+  await applyPaneLayoutOptions(page);
+  await expect(page.locator(`${SIDEBAR_PANE} ${HELP_TAB}`)).toHaveCount(1);
+}
+
 // Best-effort dialog dismissal for cleanup hooks. Unlike closePaneLayoutOptions,
 // this tolerates an already-closed dialog without failing the test.
 async function dismissDialogIfOpen(page: Page): Promise<void> {
@@ -674,11 +682,21 @@ test.describe('Pane layout changes while the sidebar is hidden (#20131)', { tag:
     await expectHelpShownInSidebar(page);
   });
 
-  test('Show Help finds Help in the sidebar after the tab sets swap places', async ({ rstudioPage: page }) => {
+  test('Show Help finds Help after the dialog hides the sidebar', async ({ rstudioPage: page }) => {
+    await showHelpInSidebarFromDialog(page);
+
     await openPaneLayoutOptions(page);
-    await toggleTab(page, PL_SIDEBAR, 'Help');
+    await page.locator(PL_SIDEBAR_VISIBLE).click();
+    await expect(page.locator(PL_SIDEBAR_VISIBLE)).not.toBeChecked();
     await applyPaneLayoutOptions(page);
-    await expect(page.locator(SIDEBAR_PANE)).toHaveCount(1);
+    await expect(page.locator(SIDEBAR_PANE)).toHaveCount(0);
+
+    await executeCommand(page, 'activateHelp');
+    await expectHelpShownInSidebar(page);
+  });
+
+  test('Show Help finds Help in the sidebar after the tab sets swap places', async ({ rstudioPage: page }) => {
+    await showHelpInSidebarFromDialog(page);
     await executeCommand(page, 'toggleSidebar');
     await expect(page.locator(SIDEBAR_PANE)).toHaveCount(0);
 
