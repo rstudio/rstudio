@@ -1618,14 +1618,15 @@ public class PaneManager
       if (rightTargetSize < 0)
          rightTargetSize = 0;
 
-      // Ensure focus is sent to Help iframe on activation.
-      final boolean activateHelp = maximizedTab_.equals(Tab.Help);
       Command onActivation = () ->
       {
          if (zoomHidFocus(focusedBeforeZoom))
             focusPane(window);
-         if (activateHelp)
-            commands_.activateHelp().execute();
+
+         // Ensure focus is sent to Help iframe on activation. The zoom may have
+         // ended or moved while it was animating, so don't raise Help here.
+         if (window.equals(maximizedWindow_) && maximizedTab_ == Tab.Help)
+            focusTab(Tab.Help);
       };
 
       // If sidebar is visible, we need to handle it during zoom

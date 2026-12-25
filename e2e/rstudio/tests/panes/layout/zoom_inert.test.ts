@@ -5,7 +5,7 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import {
   dismissAllModals, documentCloseAllNoSave, executeCommand, isCommandChecked, numModalsShowing,
-  resetLayoutZoom,
+  resetLayoutZoom, setPref,
 } from '@utils/commands';
 import { executeInConsole, focusConsole, waitForConsoleIdle } from '@pages/console_pane.page';
 import { captureResult, killAllTerminals, XTERM_SELECTOR } from '@utils/terminal';
@@ -21,6 +21,7 @@ const ENVIRONMENT_TAB = '#rstudio_workbench_tab_environment';
 const FILES_TAB = '#rstudio_workbench_tab_files';
 const HISTORY_TAB = '#rstudio_workbench_tab_history';
 const HELP_TAB = '#rstudio_workbench_tab_help';
+const HELP_FRAME = '#rstudio_help_frame';
 const PLOTS_TAB = '#rstudio_workbench_tab_plots';
 const VIEWER_TAB = '#rstudio_workbench_tab_viewer';
 const SIDEBAR_PANE = '#rstudio_Sidebar_pane';
@@ -142,6 +143,22 @@ async function setSidebarVisible(page: Page, visible: boolean): Promise<void> {
     return;
   await executeCommand(page, 'toggleSidebar');
   await expect(page.locator(SIDEBAR_PANE)).toHaveCount(visible ? 1 : 0);
+}
+
+// Runs the commands inside the page, the second one delayMs after the first, so
+// that round trips to the browser don't stretch the gap between them.
+async function runCommandsApart(
+  page: Page,
+  first: string,
+  second: string,
+  delayMs: number,
+): Promise<void> {
+  await page.evaluate(async ([first, second, delayMs]) => {
+    const commands = window.rstudio!.commands;
+    commands[first]();
+    await new Promise(resolve => setTimeout(resolve, delayMs));
+    commands[second]();
+  }, [first, second, delayMs] as const);
 }
 
 async function isSidebarOnLeft(page: Page): Promise<boolean> {
@@ -827,6 +844,51 @@ test.describe('Show pane commands reopen a column dragged shut (#19184)', () => 
       await expect(page.locator(HELP_TAB)).toHaveAttribute('aria-selected', 'true');
       expect(await isCommandChecked(page, 'layoutZoomLeftColumn')).toBe(false);
     });
+
+    // Help must not raise itself again once the command is done (#20129).
+    for (const command of ['activateHelp', 'layoutZoomHelp']) {
+      test(`the sidebar stays hidden when hidden right after ${command}`, async ({
+        rstudioPage: page,
+      }) => {
+        await runCommandsApart(page, command, 'toggleSidebar', 50);
+        for (let i = 0; i < 12; i++) {
+          expect(await page.locator(SIDEBAR_PANE).count(), `sample ${i}`).toBe(0);
+          await page.waitForTimeout(50);
+        }
+      });
+    }
+  });
+
+  test('Show Help focuses the help page, and leaves a tab shown right after it in front', async ({
+    rstudioPage: page,
+  }) => {
+    await focusConsole(page);
+    await executeCommand(page, 'activateHelp');
+    await expect(page.locator(HELP_FRAME)).toBeFocused();
+
+    await runCommandsApart(page, 'activateHelp', 'activateFiles', 50);
+    for (let i = 0; i < 12; i++) {
+      expect(await page.locator(FILES_TAB).getAttribute('aria-selected'), `sample ${i}`).toBe('true');
+      await page.waitForTimeout(50);
+    }
+  });
+
+  // The zoom's animation takes 300ms, so this moves on before it is over.
+  test('Move Focus to Console while Help is still zooming keeps focus in the Console', async ({
+    rstudioPage: page,
+  }) => {
+    await setPref(page, 'reduced_motion', false);
+    try {
+      await runCommandsApart(page, 'layoutZoomHelp', 'activateConsole', 100);
+      for (let i = 0; i < 16; i++) {
+        expect(await hasFocusWithin(page, CONSOLE_PANE), `sample ${i}`).toBe(true);
+        await page.waitForTimeout(50);
+      }
+      expect(await isCommandChecked(page, 'layoutZoomConsole')).toBe(true);
+    } finally {
+      await setPref(page, 'reduced_motion', true);
+      await resetLayoutZoom(page);
+    }
   });
 
   // history() shows History through an ActivatePaneEvent, which code also fires
