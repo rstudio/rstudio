@@ -3019,6 +3019,10 @@ public class PaneManager
     * (#19181) and the quadrants it hides are not rendered, so the browser
     * would drop focus to the page body. False if anything has moved focus
     * since the zoom began.
+    *
+    * Also true if focus was on the page body when the zoom began and still is.
+    * A command that moves the zoom to a pane and focuses it can't do the second
+    * part itself, as the pane is inert until the zoom is laid out (#20132).
     */
    private boolean zoomHidFocus(Element focusedBeforeZoom)
    {
@@ -3026,10 +3030,12 @@ public class PaneManager
          return false;
 
       Element active = DomUtils.getActiveElement();
-      if (active != focusedBeforeZoom && active != Document.get().getBody())
+      Element body = Document.get().getBody();
+      if (active != focusedBeforeZoom && active != body)
          return false;
 
-      return A11y.isInert(focusedBeforeZoom) ||
+      return focusedBeforeZoom == body ||
+             A11y.isInert(focusedBeforeZoom) ||
              !DomUtils.isEffectivelyVisible(focusedBeforeZoom);
    }
 

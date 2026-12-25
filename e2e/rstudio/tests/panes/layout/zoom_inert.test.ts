@@ -21,6 +21,7 @@ const ENVIRONMENT_TAB = '#rstudio_workbench_tab_environment';
 const FILES_TAB = '#rstudio_workbench_tab_files';
 const HISTORY_TAB = '#rstudio_workbench_tab_history';
 const HELP_TAB = '#rstudio_workbench_tab_help';
+const HELP_FRAME = '#rstudio_help_frame';
 const PLOTS_TAB = '#rstudio_workbench_tab_plots';
 const VIEWER_TAB = '#rstudio_workbench_tab_viewer';
 const SIDEBAR_PANE = '#rstudio_Sidebar_pane';
@@ -440,6 +441,35 @@ test.describe('Panes hidden by zoom leave the accessibility tree (#19181)', () =
     await executeCommand(page, 'layoutZoomFiles');
     await expectHidden(page, CONSOLE_PANE);
     await expect.poll(() => hasFocusWithin(page, TABSET2_PANE)).toBe(true);
+  });
+
+  // The Console can't take focus itself while the zoom has yet to reopen its
+  // column, so focus has to follow the zoom there (#20132). With Help zoomed, the
+  // command first clears focus from the help page's frame, to the page body.
+  test('Move Focus to Console while Help is zoomed focuses the Console', async ({ rstudioPage: page }) => {
+    await executeCommand(page, 'layoutZoomHelp');
+    await expectHidden(page, CONSOLE_PANE);
+    await expect(page.locator(HELP_FRAME)).toBeFocused();
+    // Help raises itself again 200ms after it is zoomed (#20129), which would
+    // take the zoom back.
+    await page.waitForTimeout(500);
+
+    await executeCommand(page, 'activateConsole');
+    await expectExposed(page, CONSOLE_PANE);
+    await expect.poll(() => hasFocusWithin(page, CONSOLE_PANE)).toBe(true);
+    expect(await isCommandChecked(page, 'layoutZoomConsole')).toBe(true);
+  });
+
+  test('Move Focus to Console during a zoom with nothing focused focuses the Console', async ({ rstudioPage: page }) => {
+    await focusConsole(page);
+    await executeCommand(page, 'layoutZoomFiles');
+    await expect.poll(() => hasFocusWithin(page, TABSET2_PANE)).toBe(true);
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+
+    await executeCommand(page, 'activateConsole');
+    await expectExposed(page, CONSOLE_PANE);
+    await expect.poll(() => hasFocusWithin(page, CONSOLE_PANE)).toBe(true);
   });
 
   test('a column zoom that hides the focused column focuses the zoomed column', async ({ rstudioPage: page }) => {
