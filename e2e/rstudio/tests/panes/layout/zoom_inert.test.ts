@@ -7,7 +7,9 @@ import {
   dismissAllModals, documentCloseAllNoSave, executeCommand, isCommandChecked, numModalsShowing,
   resetLayoutZoom,
 } from '@utils/commands';
-import { executeInConsole, focusConsole, waitForConsoleIdle } from '@pages/console_pane.page';
+import {
+  executeInConsole, focusConsole, waitForConsoleFocus, waitForConsoleIdle,
+} from '@pages/console_pane.page';
 import { captureResult, killAllTerminals, XTERM_SELECTOR } from '@utils/terminal';
 import { TIMEOUTS } from '@utils/constants';
 import type { Locator, Page } from 'playwright';
@@ -456,7 +458,7 @@ test.describe('Panes hidden by zoom leave the accessibility tree (#19181)', () =
 
     await executeCommand(page, 'activateConsole');
     await expectExposed(page, CONSOLE_PANE);
-    await expect.poll(() => hasFocusWithin(page, CONSOLE_PANE)).toBe(true);
+    await waitForConsoleFocus(page);
     expect(await isCommandChecked(page, 'layoutZoomConsole')).toBe(true);
   });
 
@@ -469,7 +471,7 @@ test.describe('Panes hidden by zoom leave the accessibility tree (#19181)', () =
 
     await executeCommand(page, 'activateConsole');
     await expectExposed(page, CONSOLE_PANE);
-    await expect.poll(() => hasFocusWithin(page, CONSOLE_PANE)).toBe(true);
+    await waitForConsoleFocus(page);
   });
 
   test('a column zoom that hides the focused column focuses the zoomed column', async ({ rstudioPage: page }) => {
