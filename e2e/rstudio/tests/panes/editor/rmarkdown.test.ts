@@ -60,6 +60,12 @@ test.describe('RMarkdown', () => {
     );
   });
 
+  // Here and not in the test that sets it, so that it also runs when that test
+  // fails: on an external server, prefs outlive the worker.
+  test.afterEach(async ({ rstudioPage: page }) => {
+    await clearPref(page, 'continue_comments_on_newline');
+  });
+
   test('create new rmarkdown and knit to HTML', async ({ rstudioPage: page }) => {
     // Original: test_desktop_RMarkdown.py::test_creating_new_rmarkdown_and_knitting
     const fileName = `rmarkdown_newandknit_${Date.now()}.rmd`;
@@ -173,7 +179,6 @@ test.describe('RMarkdown', () => {
 
     // Cleanup
     await sourceActions.closeSourceAndDeleteFile(rFileName);
-    await clearPref(page, 'continue_comments_on_newline');
   });
 
   test('spellcheck in source mode', async ({ rstudioPage: page }) => {

@@ -409,7 +409,8 @@ Prefer selectors in this order:
 
 The console and source editor use Ace, which has a hidden textarea behind an overlay:
 
-- **Always** `click({ force: true })` on `.ace_text-input` — the overlay intercepts normal clicks
+- **Always** `focus()` on `.ace_text-input`, never `click({ force: true })` — Ace moves the textarea to the top of the window for a moment while focusing it, so a forced click can land on the page header, and the typing that follows is lost
+- **To place the cursor**, click the visible text (`.ace_content`) or use the Ace API
 - **Use `pressSequentially()`** for typing in the console/editor — ensures character-by-character detection
 - **Never** use `ace.edit(element)` — it reinitializes the editor and breaks Copilot/NES
 
