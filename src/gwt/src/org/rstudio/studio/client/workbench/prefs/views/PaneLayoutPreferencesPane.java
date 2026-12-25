@@ -946,16 +946,12 @@ public class PaneLayoutPreferencesPane extends PreferencesPane
                // when first made visible, showSidebar(true) in the
                // ValueChangeHandler handles initialization.
                if (sidebarWasVisible)
-               {
-                  paneManager_.clearSidebarCache();
                   paneManager_.refreshSidebar();
-               }
             });
          }
          else
          {
             userPrefs_.panes().setGlobalValue(newConfig);
-            paneManager_.clearSidebarCache();
             paneManager_.refreshSidebar();
          }
 

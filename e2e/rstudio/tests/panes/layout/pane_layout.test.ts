@@ -1,7 +1,7 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { TIMEOUTS } from '@utils/constants';
 import { executeInConsole, CONSOLE_INPUT } from '@pages/console_pane.page';
-import { executeCommand } from '@utils/commands';
+import { executeCommand, isCommandChecked } from '@utils/commands';
 import type { Page } from 'playwright';
 
 // Pane layout dialog: quadrant containers
@@ -31,6 +31,7 @@ const SIDEBAR_PANE = '#rstudio_Sidebar_pane';
 const SOURCE1_PANE = '#rstudio_Source1_pane';
 const CONSOLE_PANE = '#rstudio_Console_pane';
 const TABSET2_PANE = '#rstudio_TabSet2_pane';
+const HELP_TAB = '#rstudio_workbench_tab_help';
 
 const ALL_TAB_NAMES = [
   'Environment', 'History', 'Connections', 'Build', 'VCS', 'Tutorial',
@@ -50,6 +51,16 @@ async function openPaneLayoutOptions(page: Page): Promise<void> {
 async function closePaneLayoutOptions(page: Page): Promise<void> {
   await page.keyboard.press('Escape');
   await page.waitForSelector(DIALOG_BOX, { state: 'detached', timeout: 10000 });
+}
+
+async function applyPaneLayoutOptions(page: Page): Promise<void> {
+  await page.locator(PL_OK).click();
+  await page.waitForSelector(DIALOG_BOX, { state: 'detached', timeout: 15000 });
+}
+
+async function expectHelpShownInSidebar(page: Page): Promise<void> {
+  await expect(page.locator(SIDEBAR_PANE)).toBeVisible();
+  await expect(page.locator(`${SIDEBAR_PANE} ${HELP_TAB}`)).toHaveAttribute('aria-selected', 'true');
 }
 
 // Best-effort dialog dismissal for cleanup hooks. Unlike closePaneLayoutOptions,
@@ -617,5 +628,66 @@ test.describe.serial('Pane Layout dialog (#test-automation-pane-layout)', { tag:
     expect(tabSetWidth, `TabSet width should be >= 100px, got: ${tabSetWidth}`).toBeGreaterThanOrEqual(100);
 
     await resetUILayout(page);
+  });
+});
+
+// Showing a tab that is in a hidden sidebar shows the sidebar, including
+// when the layout changed while the sidebar was hidden.
+test.describe('Pane layout changes while the sidebar is hidden (#20131)', { tag: ['@serial'] }, () => {
+  test.beforeEach(async ({ rstudioPage: page }) => {
+    await resetUILayout(page);
+    await expect(page.locator(SIDEBAR_PANE)).toHaveCount(0);
+  });
+
+  test.afterAll(async ({ rstudioPage: page }) => {
+    await dismissDialogIfOpen(page);
+    await resetUILayout(page);
+  });
+
+  for (const command of ['activateHelp', 'layoutZoomHelp']) {
+    test(`${command} finds Help moved to the sidebar by a preference`, async ({ rstudioPage: page }) => {
+      await executeInConsole(page, [
+        'local({ p <- .rs.readUiPref("panes")',
+        'p$tabSet2 <- as.list(setdiff(unlist(p$tabSet2), "Help"))',
+        'p$sidebar <- list("Help")',
+        '.rs.writeUiPref("panes", p) })',
+      ].join('; '));
+      await expect(page.locator(HELP_TAB)).toHaveCount(0);
+
+      await executeCommand(page, command);
+      await expectHelpShownInSidebar(page);
+      expect(await isCommandChecked(page, 'layoutZoomHelp')).toBe(command === 'layoutZoomHelp');
+    });
+  }
+
+  test('Show Help finds Help moved to the sidebar in the dialog', async ({ rstudioPage: page }) => {
+    await openPaneLayoutOptions(page);
+    await toggleTab(page, PL_SIDEBAR, 'Help');
+
+    // Adding a tab to the sidebar ticks this.
+    await page.locator(PL_SIDEBAR_VISIBLE).click();
+    await expect(page.locator(PL_SIDEBAR_VISIBLE)).not.toBeChecked();
+    await applyPaneLayoutOptions(page);
+    await expect(page.locator(HELP_TAB)).toHaveCount(0);
+
+    await executeCommand(page, 'activateHelp');
+    await expectHelpShownInSidebar(page);
+  });
+
+  test('Show Help finds Help in the sidebar after the tab sets swap places', async ({ rstudioPage: page }) => {
+    await openPaneLayoutOptions(page);
+    await toggleTab(page, PL_SIDEBAR, 'Help');
+    await applyPaneLayoutOptions(page);
+    await expect(page.locator(SIDEBAR_PANE)).toHaveCount(1);
+    await executeCommand(page, 'toggleSidebar');
+    await expect(page.locator(SIDEBAR_PANE)).toHaveCount(0);
+
+    await openPaneLayoutOptions(page);
+    await selectDropdownOption(page, PL_RIGHT_TOP, await getQuadrantDropdownText(page, PL_RIGHT_BOTTOM));
+    await applyPaneLayoutOptions(page);
+    await expect(page.locator(SIDEBAR_PANE)).toHaveCount(0);
+
+    await executeCommand(page, 'activateHelp');
+    await expectHelpShownInSidebar(page);
   });
 });
