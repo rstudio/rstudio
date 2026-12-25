@@ -44,7 +44,7 @@ test.describe('Diagnostic message rendering - rstudio-pro#12202', () => {
     const editor = new AceEditor(page, '');
     const sourceActions = new SourcePaneActions(page, new ConsolePaneActions(page));
     if (!(await editor.isFocused())) {
-      await sourceActions.sourcePane.aceTextInput.click({ force: true });
+      await sourceActions.sourcePane.aceTextInput.focus();
       await expect.poll(() => editor.isFocused()).toBe(true);
     }
     await editor.gotoLine(CONTENT.split('\n').length, 0);

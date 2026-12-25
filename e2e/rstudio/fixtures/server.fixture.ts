@@ -594,7 +594,7 @@ export async function launchServer(headless: boolean): Promise<ServerSession> {
   await setPref(page, 'reduced_motion', true);
   await sleep(1000);
 
-  await page.locator(CONSOLE_INPUT).click({ force: true });
+  await page.locator(CONSOLE_INPUT).focus();
   await sleep(500);
   await page.keyboard.press('Control+l');
   await sleep(500);

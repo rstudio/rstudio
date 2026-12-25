@@ -139,7 +139,7 @@ async function pollConfusables(page: Page, expectedCount: number): Promise<Ace.A
 // watching the annotations.
 async function relint(page: Page, sourceActions: SourcePaneActions, editor: AceEditor, content: string): Promise<void> {
   if (!(await editor.isFocused())) {
-    await sourceActions.sourcePane.aceTextInput.click({ force: true });
+    await sourceActions.sourcePane.aceTextInput.focus();
     await expect.poll(() => editor.isFocused()).toBe(true);
   }
   await editor.gotoLine(content.split('\n').length, 0);

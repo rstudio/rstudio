@@ -67,6 +67,8 @@ export interface EnvironmentVersions {
 // Backward-compatible exports (used by other tests & desktop.fixture.ts)
 // ---------------------------------------------------------------------------
 
+// An Ace textarea: use focus(), not a forced click (see aceTextInput in
+// source_pane.page.ts).
 export const CONSOLE_INPUT = '#rstudio_console_input .ace_text-input';
 export const CONSOLE_TAB = '#rstudio_workbench_tab_console';
 export const CONSOLE_OUTPUT = '#rstudio_workbench_panel_console';
@@ -606,7 +608,7 @@ export async function ensurePackageInstalled(
 
 export async function typeInConsole(page: Page, text: string, delayMs: number = 50): Promise<void> {
   await focusConsole(page);
-  await page.locator(CONSOLE_INPUT).click({ force: true });
+  await page.locator(CONSOLE_INPUT).focus();
   await sleep(300);
   await page.locator(CONSOLE_INPUT)
     .pressSequentially(text, { delay: delayMs, timeout: typingTimeout(text, delayMs) });

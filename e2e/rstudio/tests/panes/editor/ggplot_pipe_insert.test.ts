@@ -313,7 +313,7 @@ test.describe('Insert Pipe Operator in ggplot2 chains', () => {
   test.beforeEach(async ({ rstudioPage: page }) => {
     // a single Untitled R script, focused so the command reaches its editor
     await consoleActions.resetSourcePane();
-    await sourceActions.sourcePane.aceTextInput.click({ force: true });
+    await sourceActions.sourcePane.aceTextInput.focus();
     await expect
       .poll(() => new AceEditor(page, '').isFocused(), { timeout: TIMEOUTS.fileOpen })
       .toBe(true);

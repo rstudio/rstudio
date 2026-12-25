@@ -159,7 +159,7 @@ test.describe('Completion popup screen reader support', () => {
   test('editor completion popup announces the selected item', async ({ rstudioPage: page }) => {
     const fileName = `completion_aria_${Date.now()}.R`;
     await sourceActions.createAndOpenFile(fileName, '');
-    await sourceActions.sourcePane.aceTextInput.click({ force: true });
+    await sourceActions.sourcePane.aceTextInput.focus();
 
     await setAlwaysShowCompletionPopup(page, true);
     await trackActiveDescendantWrites(page);
@@ -202,7 +202,7 @@ test.describe('Completion popup screen reader support', () => {
       '  return 0;',
       '}',
     ].join('\n'));
-    await sourceActions.sourcePane.aceTextInput.click({ force: true });
+    await sourceActions.sourcePane.aceTextInput.focus();
     await page.evaluate(() => {
       const editor = window.rstudio?.documents.activeEditor() ?? null;
       if (!editor) throw new Error('No active source editor');

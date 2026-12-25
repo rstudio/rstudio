@@ -109,7 +109,7 @@ test.describe('Command Palette', () => {
     await expect(search).toBeHidden();
 
     // Insert the pipe into the R script; with the native pipe on it is "|>".
-    await sourceActions.sourcePane.aceTextInput.click({ force: true });
+    await sourceActions.sourcePane.aceTextInput.focus();
     await executeCommand(page, 'insertPipeOperator');
     await expect
       .poll(() => sourceActions.getEditorContent(), { timeout: TIMEOUTS.fileOpen })

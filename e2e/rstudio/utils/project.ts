@@ -125,7 +125,7 @@ export async function waitForSessionRestart(page: Page): Promise<void> {
   for (let attempt = 0; attempt < 12; attempt++) {
     try {
       await page.locator(CONSOLE_TAB).click();
-      await page.locator(CONSOLE_INPUT).click({ force: true });
+      await page.locator(CONSOLE_INPUT).focus();
       await sleep(200);
       await page.locator(CONSOLE_INPUT).pressSequentially(command);
       await page.locator(CONSOLE_INPUT).press('Enter');

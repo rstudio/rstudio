@@ -851,10 +851,9 @@ for (const [key, provider] of Object.entries(CODE_SUGGESTION_PROVIDERS)) {
           // Also type inside the code chunk's embedded Ace editor -- where a
           // user writes code and where completions would normally fire. Its
           // edits reach completions through the same source documentChanged
-          // handler the guard sits on. Force-click because an ace_content
-          // overlay intercepts normal clicks on the hidden textarea.
+          // handler the guard sits on.
           const chunkInput = page.locator('.ProseMirror textarea.ace_text-input').first();
-          await chunkInput.click({ force: true });
+          await chunkInput.focus();
           await page.keyboard.press('End');
           await page.keyboard.press('Enter');
           await page.keyboard.type('y <- fun');

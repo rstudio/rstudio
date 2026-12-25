@@ -9,7 +9,7 @@ import {
 } from '@pages/viewer_pane.page';
 import { clearWorkspace } from '@pages/environment_pane.page';
 import { useSuiteSandbox } from '@utils/sandbox';
-import { executeCommand, saveDocument, setPref } from '@utils/commands';
+import { clearPref, executeCommand, saveDocument, setPref } from '@utils/commands';
 
 test.describe('RMarkdown', () => {
   // Sets cwd to a per-spec sandbox; all relative file paths used by
@@ -173,6 +173,7 @@ test.describe('RMarkdown', () => {
 
     // Cleanup
     await sourceActions.closeSourceAndDeleteFile(rFileName);
+    await clearPref(page, 'continue_comments_on_newline');
   });
 
   test('spellcheck in source mode', async ({ rstudioPage: page }) => {

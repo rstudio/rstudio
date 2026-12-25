@@ -236,14 +236,14 @@ export class SourcePaneActions {
 
   /** Move cursor to end of document (cross-platform). */
   async goToEnd(): Promise<void> {
-    await this.sourcePane.aceTextInput.click({ force: true });
+    await this.sourcePane.aceTextInput.focus();
     const goToEnd = process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End';
     await this.page.keyboard.press(goToEnd);
   }
 
   /** Move cursor to top of document (cross-platform). */
   async goToTop(): Promise<void> {
-    await this.sourcePane.aceTextInput.click({ force: true });
+    await this.sourcePane.aceTextInput.focus();
     const goToTop = process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home';
     await this.page.keyboard.press(goToTop);
   }
@@ -266,7 +266,7 @@ export class SourcePaneActions {
    * Uses the Ace editor API to find the chunk header and position the cursor there.
    */
   async navigateToChunkByLabel(label: string): Promise<void> {
-    await this.sourcePane.aceTextInput.click({ force: true });
+    await this.sourcePane.aceTextInput.focus();
     await this.page.evaluate((lbl) => {
       const editors = document.querySelectorAll('.ace_editor');
       for (let i = 0; i < editors.length; i++) {
