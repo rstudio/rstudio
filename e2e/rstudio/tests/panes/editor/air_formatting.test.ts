@@ -395,6 +395,9 @@ async function saveFile(page: Page, sourceActions: SourcePaneActions): Promise<v
   await sourceActions.goToEnd();
   await page.keyboard.press('Enter');
   await page.keyboard.type('z<-4');
+  // saveDocument does nothing if the document isn't dirty, and then the cases
+  // that expect no formatting would pass without having saved
+  await expect.poll(() => sourceActions.getEditorContent()).toContain('z<-4');
   // saveDocument polls documents.active().dirty until the save (and any
   // pre-save formatter pass) has fully applied, so callers can read the
   // editor value next without further waits.

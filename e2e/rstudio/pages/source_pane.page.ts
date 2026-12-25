@@ -48,6 +48,9 @@ export class SourcePane extends PageObject {
     this.contentPane = page.locator("xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//*[starts-with(@id,'rstudio_source_text_editor')]//*[@class='ace_content' and not(ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ace_lineWidgetContainer ')])]");
     this.nesApply = page.locator("xpath=//*[text()='Apply']");
     this.nesSuggestionContent = page.locator('.ace_lineWidgetContainer .ace_content');
+    // Focus this with focus(), not a forced click. Ace pins its textarea to the
+    // top of the window for a moment while focusing it, so a click made then
+    // lands on the page header, and what is typed next goes nowhere.
     this.aceTextInput = page.locator("xpath=//div[@role='tabpanel' and not(contains(@style, 'display: none'))]//*[starts-with(@id,'rstudio_source_text_editor')]//textarea[contains(@class,'ace_text-input') and not(ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ace_lineWidgetContainer ')])]");
     this.nesInsertionPreview = page.locator('.ace_insertion_preview');
     this.nesDiscard = page.locator("xpath=//*[text()='Discard']");

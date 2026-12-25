@@ -9,7 +9,7 @@ import {
 } from '@pages/viewer_pane.page';
 import { clearWorkspace } from '@pages/environment_pane.page';
 import { useSuiteSandbox } from '@utils/sandbox';
-import { executeCommand, saveDocument, setPref } from '@utils/commands';
+import { clearPref, executeCommand, saveDocument, setPref } from '@utils/commands';
 
 test.describe('RMarkdown', () => {
   // Sets cwd to a per-spec sandbox; all relative file paths used by
@@ -139,40 +139,48 @@ test.describe('RMarkdown', () => {
     await sourceActions.closeSourceAndDeleteFile(fileName);
   });
 
-  test('continue comment newline preference', async ({ rstudioPage: page }) => {
-    // Original: test_desktop_RMarkdown.py::test_continue_comment_newline_preference
+  test.describe('Comment continuation', () => {
+    // Here and not in the test that sets it, so that it also runs when that test
+    // fails: on an external server, prefs outlive the worker.
+    test.afterEach(async ({ rstudioPage: page }) => {
+      await clearPref(page, 'continue_comments_on_newline');
+    });
 
-    // Enable the preference (setPref is a JS-side bridge call, no R round-trip)
-    await setPref(page, 'continue_comments_on_newline', true);
+    test('continue comment newline preference', async ({ rstudioPage: page }) => {
+      // Original: test_desktop_RMarkdown.py::test_continue_comment_newline_preference
 
-    // Create an RMarkdown file, verify no comment is inserted on newline
-    const rmdFileName = `rmarkdown_commentnewline_${Date.now()}.rmd`;
-    await consoleActions.executeInConsole(`file.create("${rmdFileName}")`, { wait: true });
-    await consoleActions.executeInConsole(`file.edit("${rmdFileName}")`);
-    await expect(sourceActions.sourcePane.selectedTab).toContainText(rmdFileName, { timeout: 20000 });
+      // Enable the preference (setPref is a JS-side bridge call, no R round-trip)
+      await setPref(page, 'continue_comments_on_newline', true);
 
-    await sourceActions.sendText('# Section');
-    await page.keyboard.press('Enter');
-    await expect(sourceActions.sourcePane.contentPane).toHaveText('# Section');
+      // Create an RMarkdown file, verify no comment is inserted on newline
+      const rmdFileName = `rmarkdown_commentnewline_${Date.now()}.rmd`;
+      await consoleActions.executeInConsole(`file.create("${rmdFileName}")`, { wait: true });
+      await consoleActions.executeInConsole(`file.edit("${rmdFileName}")`);
+      await expect(sourceActions.sourcePane.selectedTab).toContainText(rmdFileName, { timeout: 20000 });
 
-    await consoleActions.resetSourcePane();
-    await consoleActions.executeInConsole(`unlink("${rmdFileName}")`, { wait: true });
+      await sourceActions.sendText('# Section');
+      await page.keyboard.press('Enter');
+      await expect(sourceActions.sourcePane.contentPane).toHaveText('# Section');
 
-    // Check that an R file DOES insert a comment on newline
-    const rFileName = `rmarkdown_commentnewline_${Date.now()}.r`;
-    await consoleActions.executeInConsole(`file.create("${rFileName}")`, { wait: true });
-    await consoleActions.executeInConsole(`file.edit("${rFileName}")`);
-    await expect(sourceActions.sourcePane.selectedTab).toContainText(rFileName, { timeout: 20000 });
+      await consoleActions.resetSourcePane();
+      await consoleActions.executeInConsole(`unlink("${rmdFileName}")`, { wait: true });
 
-    await sourceActions.sendText('# This is a Comment');
-    await page.keyboard.press('Enter');
-    // Ace inserts a "# " continuation after the newline when the
-    // continue_comments_on_newline pref is set. innerText collapses the
-    // newline, so the polled text reads as "# This is a Comment# ".
-    await expect(sourceActions.sourcePane.contentPane).toContainText(/# This is a Comment.*# /);
+      // Check that an R file DOES insert a comment on newline
+      const rFileName = `rmarkdown_commentnewline_${Date.now()}.r`;
+      await consoleActions.executeInConsole(`file.create("${rFileName}")`, { wait: true });
+      await consoleActions.executeInConsole(`file.edit("${rFileName}")`);
+      await expect(sourceActions.sourcePane.selectedTab).toContainText(rFileName, { timeout: 20000 });
 
-    // Cleanup
-    await sourceActions.closeSourceAndDeleteFile(rFileName);
+      await sourceActions.sendText('# This is a Comment');
+      await page.keyboard.press('Enter');
+      // Ace inserts a "# " continuation after the newline when the
+      // continue_comments_on_newline pref is set. innerText collapses the
+      // newline, so the polled text reads as "# This is a Comment# ".
+      await expect(sourceActions.sourcePane.contentPane).toContainText(/# This is a Comment.*# /);
+
+      // Cleanup
+      await sourceActions.closeSourceAndDeleteFile(rFileName);
+    });
   });
 
   test('spellcheck in source mode', async ({ rstudioPage: page }) => {

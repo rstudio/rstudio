@@ -35,10 +35,12 @@ This file covers RStudio-specific gotchas that aren't in the README.
    can outrace the per-keystroke handler -- use `typeSlowly`
    (`@utils/constants`, 200ms/char).
 
-2. **Force-click Ace textareas:** `await locator.click({ force: true })`. An
-   `ace_content` div overlays the hidden textarea and intercepts normal
-   clicks. `focus()` is also unreliable -- keystrokes can land in the wrong
-   pane.
+2. **Focus Ace textareas with `focus()`, never a forced click.** An
+   `ace_content` div overlays the hidden textarea, so a normal click fails.
+   `click({ force: true })` skips that check, but Ace moves the textarea to
+   the top of the window for a moment while focusing it: a click made then
+   lands on the page header, and the typing that follows is lost. To place the
+   cursor, click the visible text (`.ace_content`) instead.
 
 3. **Derive selectors from source, never use `gwt-uid-XXXX`** (those change
    every restart):

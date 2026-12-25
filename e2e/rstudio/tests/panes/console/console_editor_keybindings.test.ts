@@ -74,7 +74,7 @@ test.describe.serial('Console honors custom editor keybindings', () => {
 
     // the console input is an Ace editor; the rebound command must fire there
     const input = consoleActions.consolePane.consoleInput;
-    await input.click({ force: true });
+    await input.focus();
     await waitForConsoleFocus(page);
     await setConsoleInput(page, 'alpha beta');
     await expect.poll(() => consoleActions.consolePane.consoleInputValue()).toBe('alpha beta');
@@ -94,7 +94,7 @@ test.describe.serial('Console honors custom editor keybindings', () => {
     await reloadAndWait(page);
 
     const input = consoleActions.consolePane.consoleInput;
-    await input.click({ force: true });
+    await input.focus();
     await waitForConsoleFocus(page);
 
     // `ready` says R's deferred init is done; it says nothing about the
@@ -135,7 +135,7 @@ test.describe.serial('Console honors custom editor keybindings', () => {
 
     // the reset reached the console: the custom shortcut no longer fires there
     const input = consoleActions.consolePane.consoleInput;
-    await input.click({ force: true });
+    await input.focus();
     await waitForConsoleFocus(page);
     await setConsoleInput(page, 'epsilon zeta');
     await expect.poll(() => consoleActions.consolePane.consoleInputValue()).toBe('epsilon zeta');

@@ -59,7 +59,7 @@ test.describe('Console pane', () => {
     await expect(consoleActions.consolePane.consoleOutput).toContainText('three');
 
     const input = consoleActions.consolePane.consoleInput;
-    await input.click({ force: true });
+    await input.focus();
     await waitForConsoleFocus(page);
 
     const readInput = () => consoleActions.consolePane.consoleInputValue();
@@ -89,7 +89,7 @@ test.describe('Console pane', () => {
     const command = `x <- c(${Array.from({ length: 80 }, (_, i) => i + 1).join(', ')})`;
 
     test.beforeEach(async ({ rstudioPage: page }) => {
-      await consoleActions.consolePane.consoleInput.click({ force: true });
+      await consoleActions.consolePane.consoleInput.focus();
       await waitForConsoleFocus(page);
       await setConsoleInput(page, command);
 
@@ -147,7 +147,7 @@ test.describe('Console pane', () => {
       { timeout: TIMEOUTS.consoleReady, polling: 100 },
     );
 
-    await consoleActions.consolePane.consoleInput.click({ force: true });
+    await consoleActions.consolePane.consoleInput.focus();
     await waitForConsoleFocus(page);
 
     const readInput = () => consoleActions.consolePane.consoleInputValue();

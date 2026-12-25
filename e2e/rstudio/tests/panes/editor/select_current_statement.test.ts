@@ -55,7 +55,7 @@ test.describe.serial('Select Current Statement', () => {
     await writeAndOpenFile(page, sandbox.dir, fileName, SCRIPT);
     try {
       const editor = new AceEditor(page, '');
-      await sourceActions.sourcePane.aceTextInput.click({ force: true });
+      await sourceActions.sourcePane.aceTextInput.focus();
 
       // inside "nudge_x = 0.25" on the fifth line of the statement
       await editor.gotoLine(8, 12);
@@ -92,7 +92,7 @@ test.describe.serial('Select Current Statement', () => {
     await writeAndOpenFile(page, sandbox.dir, fileName, rmd);
     try {
       const editor = new AceEditor(page, '');
-      await sourceActions.sourcePane.aceTextInput.click({ force: true });
+      await sourceActions.sourcePane.aceTextInput.focus();
 
       await editor.gotoLine(7, 8);
       await executeCommand(page, 'selectCurrentStatement');

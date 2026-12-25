@@ -53,7 +53,7 @@ async function isWordFlagged(editor: AceEditor): Promise<boolean> {
 
 async function focusEditor(page: Page, sourceActions: SourcePaneActions, editor: AceEditor): Promise<void> {
   if (!(await editor.isFocused())) {
-    await sourceActions.sourcePane.aceTextInput.click({ force: true });
+    await sourceActions.sourcePane.aceTextInput.focus();
     await expect.poll(() => editor.isFocused()).toBe(true);
   }
 }

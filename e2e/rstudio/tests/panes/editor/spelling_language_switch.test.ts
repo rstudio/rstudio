@@ -57,7 +57,7 @@ async function primeSpelling(
   editor: AceEditor,
 ): Promise<void> {
   if (!(await editor.isFocused())) {
-    await sourceActions.sourcePane.aceTextInput.click({ force: true });
+    await sourceActions.sourcePane.aceTextInput.focus();
     await expect.poll(() => editor.isFocused()).toBe(true);
   }
   await editor.gotoLine(2, 0);
@@ -256,7 +256,7 @@ test.describe('Change Spelling Language', () => {
       await expect(async () => {
         expect(await editor.getValue()).toBe(CONTENT);
       }).toPass({ timeout: TIMEOUTS.fileOpen });
-      await satellite.locator('.ace_text-input').first().click({ force: true });
+      await satellite.locator('.ace_text-input').first().focus();
       await editor.gotoLine(2, 0);
       await satellite.keyboard.type(' ');
       await satellite.keyboard.press('Backspace');

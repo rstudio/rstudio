@@ -52,7 +52,7 @@ async function resetAfterTest(): Promise<void> {
 // CDP's Input.insertText so R's parser sees it as one input and emits the
 // continuation prompts ("+ ") the regression depends on.
 async function consoleSubmitMultiline(page: Page, text: string): Promise<void> {
-  await page.locator('#rstudio_console_input .ace_text-input').click({ force: true });
+  await page.locator('#rstudio_console_input .ace_text-input').focus();
   await waitForConsoleFocus(page);
   await page.keyboard.insertText(text);
   // insertText returns once the CDP frame has been delivered, not after Ace
