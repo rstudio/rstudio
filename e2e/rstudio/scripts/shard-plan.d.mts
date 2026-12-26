@@ -18,3 +18,9 @@ export function planShards(
 ): { files: string[]; seconds: number }[];
 
 export function selectedFiles(report: { suites?: unknown[] }): { file: string; tests: number }[];
+
+export function resolveShardRun(
+  cli: string,
+  cliArgs: string[],
+  env: NodeJS.ProcessEnv,
+): { env: Record<string, string>; args: string[] };

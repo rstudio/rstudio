@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import type { FileTimings } from '../../scripts/shard-plan.mjs';
 
@@ -147,5 +149,27 @@ test.describe('shard plan', () => {
       { file: 'panes/editor/editor.test.ts', tests: 1 },
       { file: 'panes/files/files.test.ts', tests: 2 },
     ]);
+  });
+
+  test('plans a shard when RUNNER_TEMP is not usable', async ({}, testInfo) => {
+    const { resolveShardRun } = await planner;
+    // Stands in for the Playwright CLI: writes the listing `--list` would.
+    const cli = testInfo.outputPath('list-stub.cjs');
+    const specs = ['a/one.test.ts', 'b/two.test.ts'].map((file) => ({ file, tests: [{ projectName: LABEL }] }));
+    fs.writeFileSync(
+      cli,
+      `require('node:fs').writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE, ${JSON.stringify(JSON.stringify({ suites: [{ specs }] }))});`,
+    );
+
+    const run = resolveShardRun(cli, ['test'], {
+      ...process.env,
+      PW_SHARD: '1',
+      PW_SHARD_TOTAL: '2',
+      PW_PROJECT_LABEL: LABEL,
+      RUNNER_TEMP: path.join(testInfo.outputDir, 'missing'),
+    });
+
+    expect(JSON.parse(run.env.PW_SHARD_EXCLUDE)).toHaveLength(1);
+    expect(run.args).toEqual([]);
   });
 });

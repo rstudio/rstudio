@@ -227,7 +227,9 @@ export function resolveShardRun(cli, cliArgs, env) {
   if (shard > total)
     throw new Error(`PW_SHARD=${shard} is greater than PW_SHARD_TOTAL=${total}`);
 
-  const workDir = fs.mkdtempSync(path.join(env.RUNNER_TEMP || os.tmpdir(), 'pw-shard-'));
+  // Not RUNNER_TEMP: container engines run this as a non-root user, who cannot
+  // write there.
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-shard-'));
   let report;
   try {
     report = listSelectedTests(cli, cliArgs, env, workDir);
