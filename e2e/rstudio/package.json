@@ -32,5 +32,10 @@
     "cross-env": "^10.1.0",
     "tsx": "^4.20.3",
     "typescript": "^6.0.3"
+  },
+  "allowScripts": {
+    "better-sqlite3": false,
+    "esbuild": false,
+    "fsevents": false
   }
 }
