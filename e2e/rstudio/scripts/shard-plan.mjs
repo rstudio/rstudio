@@ -197,6 +197,15 @@ function listSelectedTests(cli, cliArgs, env, workDir) {
   return JSON.parse(fs.readFileSync(reportFile, 'utf8'));
 }
 
+function listWithRetry(cli, cliArgs, env, workDir) {
+  try {
+    return listSelectedTests(cli, cliArgs, env, workDir);
+  } catch (err) {
+    console.log(`[shard-plan] listing the tests failed (${err}); trying once more`);
+    return listSelectedTests(cli, cliArgs, env, workDir);
+  }
+}
+
 function positiveInteger(value) {
   return /^[1-9][0-9]*$/.test(value ?? '') ? Number(value) : null;
 }
@@ -232,10 +241,9 @@ export function resolveShardRun(cli, cliArgs, env) {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-shard-'));
   let report;
   try {
-    report = listSelectedTests(cli, cliArgs, env, workDir);
-  } catch (err) {
-    console.log(`[shard-plan] listing the tests failed (${err}); trying once more`);
-    report = listSelectedTests(cli, cliArgs, env, workDir);
+    report = listWithRetry(cli, cliArgs, env, workDir);
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
   }
 
   const selected = selectedFiles(report);

@@ -151,14 +151,17 @@ test.describe('shard plan', () => {
     ]);
   });
 
-  test('plans a shard when RUNNER_TEMP is not usable', async ({}, testInfo) => {
+  test('plans a shard without RUNNER_TEMP, and cleans up after itself', async ({}, testInfo) => {
     const { resolveShardRun } = await planner;
     // Stands in for the Playwright CLI: writes the listing `--list` would.
     const cli = testInfo.outputPath('list-stub.cjs');
     const specs = ['a/one.test.ts', 'b/two.test.ts'].map((file) => ({ file, tests: [{ projectName: LABEL }] }));
+    const usedPath = testInfo.outputPath('report-path.txt');
     fs.writeFileSync(
       cli,
-      `require('node:fs').writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE, ${JSON.stringify(JSON.stringify({ suites: [{ specs }] }))});`,
+      `const fs = require('node:fs');
+      fs.writeFileSync(${JSON.stringify(usedPath)}, process.env.PLAYWRIGHT_JSON_OUTPUT_FILE);
+      fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE, ${JSON.stringify(JSON.stringify({ suites: [{ specs }] }))});`,
     );
 
     const run = resolveShardRun(cli, ['test'], {
@@ -171,5 +174,7 @@ test.describe('shard plan', () => {
 
     expect(JSON.parse(run.env.PW_SHARD_EXCLUDE)).toHaveLength(1);
     expect(run.args).toEqual([]);
+    // nothing else cleans the system temp directory
+    expect(fs.existsSync(path.dirname(fs.readFileSync(usedPath, 'utf8')))).toBe(false);
   });
 });
