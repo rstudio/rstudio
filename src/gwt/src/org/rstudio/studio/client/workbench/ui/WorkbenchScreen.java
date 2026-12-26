@@ -64,7 +64,6 @@ import org.rstudio.studio.client.workbench.views.console.ConsoleResources;
 import org.rstudio.studio.client.workbench.views.edit.Edit;
 import org.rstudio.studio.client.workbench.views.edit.Edit.Shim;
 import org.rstudio.studio.client.workbench.views.edit.events.ShowEditorEvent;
-import org.rstudio.studio.client.workbench.views.help.events.ActivateHelpEvent;
 import org.rstudio.studio.client.workbench.views.plots.PlotsTab;
 import org.rstudio.studio.client.workbench.views.source.events.LastSourceDocClosedEvent;
 
@@ -76,9 +75,7 @@ import com.google.gwt.event.logical.shared.ResizeEvent;
 import com.google.gwt.event.logical.shared.ResizeHandler;
 import com.google.gwt.event.logical.shared.SelectionEvent;
 import com.google.gwt.event.logical.shared.SelectionHandler;
-import com.google.gwt.event.shared.GwtEvent;
 import com.google.gwt.user.client.Command;
-import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.ui.Composite;
 import com.google.gwt.user.client.ui.RequiresResize;
 import com.google.gwt.user.client.ui.SplitterResizedEvent;
@@ -330,18 +327,6 @@ public class WorkbenchScreen extends Composite
       paneManager_.activateTabLeavingZoom(event.getPane());
    }
 
-   private void fireEventDelayed(final GwtEvent<?> event, int delayMs)
-   {
-      new Timer()
-      {
-         @Override
-         public void run()
-         {
-            eventBus_.fireEvent(event);
-         }
-      }.schedule(delayMs);
-   }
-
    @Handler
    void onActivateEnvironment() { showTab(commands_.activateEnvironment(), Tab.Environment); }
    @Handler
@@ -368,7 +353,7 @@ public class WorkbenchScreen extends Composite
          return;
 
       paneManager_.activateTab(Tab.Help);
-      fireEventDelayed(new ActivateHelpEvent(), 200);
+      paneManager_.focusTab(Tab.Help);
    }
    @Handler
    void onActivateVcs() { showTab(commands_.activateVcs(), Tab.VCS); }
@@ -413,7 +398,7 @@ public class WorkbenchScreen extends Composite
    void onLayoutZoomHelp()
    {
       paneManager_.zoomTab(Tab.Help);
-      fireEventDelayed(new ActivateHelpEvent(), 200);
+      paneManager_.focusTab(Tab.Help);
    }
    @Handler
    void onLayoutZoomVcs() { paneManager_.zoomTab(Tab.VCS); }
