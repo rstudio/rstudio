@@ -499,6 +499,8 @@ public class PaneManager
 
          // manage sidebar
          showSidebar(newConfig.getSidebarVisible());
+         if (sidebar_ == null)
+            assignTabsToHiddenSidebar(newConfig);
 
          // manage source column commands
          boolean visible = userPrefs.allowSourceColumns().getValue() &&
@@ -1359,13 +1361,32 @@ public class PaneManager
       }
    }
 
-   public void clearSidebarCache()
+   private void clearSidebarCache()
    {
       // Remove the cached sidebar window so it gets recreated with new tabs.
+      // The caller must put a new one in its place at once: activateTab() shows
+      // a hidden sidebar only for a tab whose window is getSidebarWindow().
       LogicalWindow oldWindow =
             panesByName_.remove(UserPrefsAccessor.Panes.QUADRANTS_SIDEBAR);
       if (oldWindow != null)
          disposeSidebarPanel(oldWindow);
+   }
+
+   /**
+    * A hidden sidebar's tabs are not built until showSidebar() shows it. Map
+    * them to it anyway when the layout changes, or activateTab() would look for
+    * a tab moved to the sidebar in the pane it came from (#20131).
+    */
+   private void assignTabsToHiddenSidebar(PaneConfig config)
+   {
+      LogicalWindow window = getSidebarWindow();
+
+      // A sidebar hidden since page load still has the tabs it was built with.
+      disposeSidebarPanel(window);
+
+      WorkbenchTabPanel panel = (WorkbenchTabPanel) window.getNormal().getFillWidget();
+      for (Tab tab : tabNamesToTabs(config.getSidebar()))
+         tabToPanel_.put(tab, panel);
    }
 
    /**
