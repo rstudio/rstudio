@@ -70,9 +70,9 @@ Pane tabs, such as Console and Terminal, and editor tabs work the same way from 
 - Left Arrow and Right Arrow move from tab to tab, and Home and End move to the first and last tab. This only moves focus; it doesn't open the tab.
 - Enter or the spacebar opens the focused tab.
 - Delete closes the focused tab if it shows an "x". On macOS, Backspace (labeled "delete" on Mac keyboards) does too.
-- The Menu key or Shift+F10 opens a menu with Close and other actions, on tabs that can be closed.
+- The Menu key or Shift+F10 opens a menu on tabs that can be closed. It has Close and, on editor tabs, other actions.
 
-After a tab closes, focus moves to the tab next to it, or to the Console if there is none.
+After a tab closes, focus moves to the tab next to it, or to the Console if there is none. Closing the last tab in a separate source window closes the window.
 
 ## Reduced motion
 
