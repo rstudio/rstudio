@@ -1,14 +1,19 @@
 // Keyboard use of the editor tab strip (#20139): arrow keys only move focus, in
-// the order the tabs are displayed, and Enter or Space opens the focused document.
+// the order the tabs are displayed, Enter or Space opens the focused document, and
+// Delete closes it.
 
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
-import { documentOpen, resetSourcePaneState } from '@utils/commands';
-import { sleep } from '@utils/constants';
+import { CONSOLE_INPUT } from '@pages/console_pane.page';
+import { CANCEL_BTN, NO_BTN, YES_BTN } from '@pages/modals.page';
+import { documentOpen, executeCommand, resetSourcePaneState } from '@utils/commands';
+import { TIMEOUTS, sleep } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
 import { removeSandboxFile, seedSandboxFile } from '@utils/files';
+import { holdRpc } from '@utils/rpc';
 import { useSuiteSandbox } from '@utils/sandbox';
-import { dragMiddleSplitter, holdKey, swapTabs } from '@utils/tab-strip';
+import { SOURCE_WINDOW_URL, closeSourceWindows } from '@utils/source-windows';
+import { TAB_CLOSE_BUTTON, dragMiddleSplitter, holdKey, swapTabs } from '@utils/tab-strip';
 
 const SOURCE_TABS = '.rstudio_source_panel [role="tab"]';
 const EDITOR_INPUT = '.rstudio_source_panel .ace_text-input';
@@ -24,6 +29,7 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
   let files: string[] = [];
 
   test.afterEach(async ({ rstudioPage: page }) => {
+    await closeSourceWindows(page);
     await resetSourcePaneState(page);
     for (const file of files)
       await removeSandboxFile(page, file);
@@ -95,6 +101,182 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
     });
     await page.keyboard.press('ArrowRight');
     await expect(c).toBeFocused();
+  });
+
+  test.describe('closing with Delete', () => {
+    const focusedEditor = (page: Page) => page.locator(`${EDITOR_INPUT}:focus`);
+
+    /** Select a document and type in it. */
+    async function makeUnsaved(page: Page, tab: Locator): Promise<void> {
+      await select(tab);
+      await expect(focusedEditor(page)).toHaveCount(1);
+      await page.keyboard.type('x');
+      await expect.poll(() => page.evaluate(() => window.rstudio!.documents.active()!.dirty)).toBe(true);
+    }
+
+    async function pressDeleteOn(page: Page, tab: Locator): Promise<void> {
+      await tab.focus();
+      await expect(tab).toBeFocused();
+      await page.keyboard.press('Delete');
+    }
+
+    /** Focus must land there and stay, whatever else the close sets off. */
+    async function expectFocusStaysOn(target: Locator): Promise<void> {
+      await expect(target).toBeFocused();
+      await expectHoldsFor(SETTLE_MS, () => expect(target).toBeFocused());
+    }
+
+    test('Delete closes an unselected tab', async ({ rstudioPage: page }) => {
+      const [a, b, c] = await openFiles(page, ['close_a.R', 'close_b.R', 'close_c.R']);
+      await pressDeleteOn(page, a);
+      await expect(a).toHaveCount(0);
+      await expectFocusStaysOn(b);
+      await expect(c).toHaveAttribute('aria-selected', 'true');
+    });
+
+    test('Delete on the selected tab focuses its neighbor', async ({ rstudioPage: page }) => {
+      const [a, b, c] = await openFiles(page, ['near_a.R', 'near_b.R', 'near_c.R']);
+      // The most recent document is selected next, whichever is nearest.
+      await select(a);
+      await select(b);
+      await b.focus();
+      await page.evaluate((editor) => {
+        document.addEventListener('focusin', (event) => {
+          if ((event.target as Element).matches(editor))
+            document.body.dataset.pwEditorFocused = 'true';
+        });
+        delete document.body.dataset.pwEditorFocused;
+      }, EDITOR_INPUT);
+
+      await page.keyboard.press('Delete');
+      await expect(b).toHaveCount(0);
+      await expectFocusStaysOn(c);
+      await expect(a).toHaveAttribute('aria-selected', 'true');
+      expect(await page.evaluate(() => document.body.dataset.pwEditorFocused)).toBeUndefined();
+    });
+
+    test('Delete follows the displayed order', async ({ rstudioPage: page }) => {
+      const [a, b] = await openFiles(page, ['order_a.R', 'order_b.R', 'order_c.R']);
+      await swapTabs(page, a, b);
+      await pressDeleteOn(page, b);
+      await expect(b).toHaveCount(0);
+      await expectFocusStaysOn(a);
+    });
+
+    test('Cancel returns focus to the tab', async ({ rstudioPage: page }) => {
+      const [, b, c] = await openFiles(page, ['cancel_a.R', 'cancel_b.R', 'cancel_c.R']);
+      await makeUnsaved(page, b);
+      await select(c);
+      await pressDeleteOn(page, b);
+      await page.locator(CANCEL_BTN).click();
+      await expectFocusStaysOn(b);
+    });
+
+    for (const [name, button] of [['Save', YES_BTN], ["Don't Save", NO_BTN]]) {
+      test(`${name} moves focus along`, async ({ rstudioPage: page }) => {
+        const [, b, c] = await openFiles(page, ['prompt_a.R', 'prompt_b.R', 'prompt_c.R']);
+        await makeUnsaved(page, b);
+        await pressDeleteOn(page, b);
+        await page.locator(button).click();
+        await expect(b).toHaveCount(0);
+        await expectFocusStaysOn(c);
+      });
+    }
+
+    for (const where of ['tab', 'editor']) {
+      test(`an ordinary close after a cancel focuses the editor, from the ${where}`, async ({ rstudioPage: page }) => {
+        const [, b] = await openFiles(page, ['later_a.R', 'later_b.R', 'later_c.R']);
+        await makeUnsaved(page, b);
+        await pressDeleteOn(page, b);
+        await page.locator(CANCEL_BTN).click();
+        await expectFocusStaysOn(b);
+        if (where === 'editor') {
+          await page.locator('.rstudio_source_panel .ace_content:visible').first().click();
+          await expect(focusedEditor(page)).toHaveCount(1);
+        }
+
+        await executeCommand(page, 'closeSourceDoc');
+        await page.locator(YES_BTN).click();
+        await expect(b).toHaveCount(0);
+        await expectHoldsFor(SETTLE_MS, () => expect(focusedEditor(page)).toHaveCount(1));
+      });
+    }
+
+    test('Cancel after a mouse close still returns to the editor', async ({ rstudioPage: page }) => {
+      const [, b] = await openFiles(page, ['mouse_a.R', 'mouse_b.R', 'mouse_c.R']);
+      await makeUnsaved(page, b);
+      await b.locator(TAB_CLOSE_BUTTON).click();
+      await page.locator(CANCEL_BTN).click();
+      await expect(focusedEditor(page)).toHaveCount(1);
+      await expect(b).toHaveAttribute('aria-selected', 'true');
+    });
+
+    test('closing the last document focuses the console input', async ({ rstudioPage: page }) => {
+      const tab = page.locator(SOURCE_TABS);
+      await expect(tab).toHaveCount(1);
+      await pressDeleteOn(page, tab);
+      await expect(tab).toHaveCount(0);
+      await expectFocusStaysOn(page.locator(CONSOLE_INPUT));
+    });
+
+    for (const where of ['the console', 'another tab']) {
+      test(`focus moved to ${where} during a slow save stays there`, async ({ rstudioPage: page }) => {
+        const [a, b] = await openFiles(page, ['slow_a.R', 'slow_b.R', 'slow_c.R']);
+        await makeUnsaved(page, b);
+        const target = where === 'the console' ? page.locator(CONSOLE_INPUT) : a;
+        const held = [await holdRpc(page, 'save_document'), await holdRpc(page, 'save_document_diff')];
+        try {
+          await pressDeleteOn(page, b);
+          await page.locator(YES_BTN).click();
+          await expect(b).toBeFocused();
+          if (target === a)
+            await page.keyboard.press('ArrowLeft');
+          else
+            await target.focus();
+          await expect(target).toBeFocused();
+          await expect(b).toHaveCount(1);
+        } finally {
+          for (const rpc of held)
+            await rpc.release();
+        }
+        await expect(b).toHaveCount(0);
+        await expectFocusStaysOn(target);
+      });
+    }
+
+    test('the last tab in a source window closes the window', async ({ rstudioPage: page }) => {
+      await openFiles(page, ['window.R']);
+      const opened = page.context().waitForEvent('page');
+      await executeCommand(page, 'popoutDoc');
+      const satellite = await opened;
+      await satellite.waitForURL(SOURCE_WINDOW_URL);
+      const tab = editorTab(satellite, 'window.R');
+      await expect(tab).toBeVisible({ timeout: TIMEOUTS.fileOpen });
+      const closed = satellite.waitForEvent('close');
+      await pressDeleteOn(satellite, tab);
+      await closed;
+    });
+
+    test('Delete typed in the editor closes nothing', async ({ rstudioPage: page }) => {
+      const [a, b] = await openFiles(page, ['typed_a.R', 'typed_b.R']);
+      await select(b);
+      await expect(focusedEditor(page)).toHaveCount(1);
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.press('Delete');
+      await page.keyboard.type('ab');
+      await page.keyboard.press('Backspace');
+      expect(await activeText(page)).toBe('a');
+      await expect(a).toBeVisible();
+      await expect(b).toBeVisible();
+    });
+
+    test('the mouse still focuses the next editor', async ({ rstudioPage: page }) => {
+      const [, b] = await openFiles(page, ['next_a.R', 'next_b.R', 'next_c.R']);
+      await select(b);
+      await b.locator(TAB_CLOSE_BUTTON).click();
+      await expect(b).toHaveCount(0);
+      await expect(focusedEditor(page)).toHaveCount(1);
+    });
   });
 
   test.describe('with more tabs than fit', () => {

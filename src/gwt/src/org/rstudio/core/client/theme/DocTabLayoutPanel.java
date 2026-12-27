@@ -38,6 +38,7 @@ import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
 import org.rstudio.core.client.theme.res.ThemeStyles;
 import org.rstudio.core.client.widget.DecorativeImage;
+import org.rstudio.core.client.widget.ModalReturnFocus;
 import org.rstudio.core.client.widget.ToolbarPopupMenu;
 import org.rstudio.studio.client.RStudioGinjector;
 import org.rstudio.studio.client.application.Desktop;
@@ -78,6 +79,8 @@ import com.google.gwt.dom.client.Style.Position;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.event.dom.client.DragStartEvent;
 import com.google.gwt.event.dom.client.DragStartHandler;
+import com.google.gwt.event.dom.client.KeyDownEvent;
+import com.google.gwt.event.dom.client.KeyUpEvent;
 import com.google.gwt.event.shared.HandlerRegistration;
 import com.google.gwt.user.client.Command;
 import com.google.gwt.user.client.DOM;
@@ -128,6 +131,15 @@ public class DocTabLayoutPanel
       ClassIds.assignClassId(this, ClassIds.SOURCE_PANEL);
       dragManager_ = new DragManager();
       setManualActivation(true);
+      addDomHandler(event -> onTabKey(event.getNativeEvent()), KeyDownEvent.getType());
+      addDomHandler(event -> onTabKey(event.getNativeEvent()), KeyUpEvent.getType());
+
+      // Once the user is back in an editor, a canceled close is over.
+      DomUtils.addEventListener(getElement(), "focusin", false, event ->
+      {
+         if (getFocusedTabIndex() == -1)
+            endKeyboardClose();
+      });
 
       // listen for global drag events (these are broadcast from other windows
       // to notify us of incoming drags)
@@ -284,7 +296,96 @@ public class DocTabLayoutPanel
       }
    }
 
+   private void onTabKey(NativeEvent event)
+   {
+      // The panel also contains the editors, so keys typed there get here too.
+      int index = getFocusedTabIndex();
+      Element tab = index == -1 ? null : getTabElement(index);
+      if (tabKeys_.isCloseRelease(event, tab))
+         closeTabFromKeyboard(index);
+   }
+
+   /**
+    * Closes a tab like its "x" does, except that focus then moves to the next
+    * tab, or stays on this one if the user cancels.
+    *
+    * A document can close long after this returns, once the user has answered a
+    * prompt and it was saved, and nothing reports a cancel. So the tab is only
+    * remembered here, and remove() does the rest.
+    */
+   private void closeTabFromKeyboard(int index)
+   {
+      endKeyboardClose();
+      Widget child = getWidget(index);
+      keyboardClose_ = child;
+
+      // The source pane returns focus from a dialog to the editor; the newest
+      // handler is asked first.
+      keyboardCloseReturnFocus_ = ModalReturnFocus.registerReturnFocusHandler(element ->
+      {
+         int current = getWidgetIndex(child);
+         if (current == -1 || getTabElement(current) != element)
+            return false;
+         focusTab(current);
+         return true;
+      });
+
+      // This selects an unsaved document before asking about it.
+      withoutEditorFocus(() -> requestClose(index, null));
+   }
+
+   private void endKeyboardClose()
+   {
+      keyboardClose_ = null;
+      if (keyboardCloseReturnFocus_ != null)
+      {
+         keyboardCloseReturnFocus_.removeHandler();
+         keyboardCloseReturnFocus_ = null;
+      }
+   }
+
+   /**
+    * Runs a command, during which selecting a tab doesn't focus its editor.
+    */
+   private void withoutEditorFocus(Command command)
+   {
+      suppressEditorFocus_ = true;
+      try
+      {
+         command.execute();
+      }
+      finally
+      {
+         suppressEditorFocus_ = false;
+      }
+   }
+
+   /**
+    * @param neighbor What the tab next to the closed one shows; null if there
+    *    was none.
+    */
+   private void focusAfterClose(Widget neighbor)
+   {
+      if (!TabStripKeys.isFocusLost())
+         return;
+
+      int index = neighbor == null ? -1 : getWidgetIndex(neighbor);
+      if (index == -1)
+         index = getSelectedIndex();
+
+      if (index != -1)
+         focusTab(index);
+      else if (!Satellite.isCurrentWindowSatellite())
+         commands_.activateConsole().execute();
+   }
+
    public boolean tryCloseTab(int index, Command onClosed)
+   {
+      endKeyboardClose();
+      return requestClose(index, onClosed);
+   }
+
+   private boolean requestClose(int index, Command onClosed)
    {
       TabClosingEvent event = new TabClosingEvent(index);
       fireEvent(event);
@@ -345,7 +446,11 @@ public class DocTabLayoutPanel
       super.selectTab(index, false);
 
       boolean focused = alwaysFocus;
-      if (!focused)
+      if (suppressEditorFocus_)
+      {
+         focused = false;
+      }
+      else if (!focused)
       {
          // determine whether focus is currently inside the container
          focused = DomUtils.contains(getElement(), DomUtils.getActiveElement());
@@ -481,6 +586,22 @@ public class DocTabLayoutPanel
         return false;
       }
 
+      if (getWidget(index) != keyboardClose_)
+         return removeTab(index);
+
+      int neighborIndex = getAdjacentTabIndex(index);
+      Widget neighbor = neighborIndex == -1 ? null : getWidget(neighborIndex);
+      endKeyboardClose();
+      withoutEditorFocus(() -> removeTab(index));
+
+      // Deferred because a dialog that asked about closing can still be open,
+      // and restores focus itself.
+      Scheduler.get().scheduleDeferred(() -> focusAfterClose(neighbor));
+      return true;
+   }
+
+   private boolean removeTab(int index)
+   {
       fireEvent(new TabCloseEvent(index));
 
       if (getSelectedIndex() == index)
@@ -1508,5 +1629,13 @@ public class DocTabLayoutPanel
    private final ThemeStyles styles_;
    private Animation currentAnimation_;
    private final DragManager dragManager_;
+   private final TabStripKeys tabKeys_ = new TabStripKeys();
+
+   // What the tab being closed from the keyboard shows. Kept until it closes, or
+   // the user goes back to an editor or closes a tab in another way.
+   private Widget keyboardClose_;
+   private HandlerRegistration keyboardCloseReturnFocus_;
+   private boolean suppressEditorFocus_ = false;
+
    private static final CoreClientConstants constants_ = GWT.create(CoreClientConstants.class);
 }
