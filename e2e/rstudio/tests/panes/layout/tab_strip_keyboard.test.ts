@@ -361,6 +361,8 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
     });
 
     test.describe('with a busy terminal', () => {
+      test.skip(process.platform === 'win32', 'RStudio does not detect busy terminals on Windows');
+
       test.beforeEach(async ({ rstudioPage: page }) => {
         await openTerminal(page);
         await retryTerminalInput(
