@@ -237,63 +237,78 @@ public class DocTabLayoutPanel
       int widgetIndex = getWidgetIndex(child);
       if (widgetIndex >= 0)
       {
+         getTabElement(widgetIndex).setAttribute("aria-haspopup", "menu");
          setTabContextMenuHandler(widgetIndex, contextMenuEvent ->
          {
-            final ToolbarPopupMenu menu = new ToolbarPopupMenu();
-            final NativeEvent nativeEvent = contextMenuEvent.getNativeEvent();
-
-            EditingTarget target = RStudioGinjector.INSTANCE.getSourceColumnManager().findEditor(docId);
-            if (target != null && target.getExtendedFileType() != null && target.getPath() != null)
-            {
-               final String filePath = target.getPath();
-               final FileSystemItem dir = FileSystemItem.createFile(filePath).getContainingDir();
-               menu.addItem(ElementIds.TAB_RENAME_FILE, new MenuItem(constants_.renameMenuItem(), () ->
-               {
-                  events_.fireEvent(new RenameSourceFileEvent(filePath));
-               }));
-               menu.addSeparator();
-               menu.addItem(ElementIds.TAB_COPY_PATH, new MenuItem(constants_.copyPathMenuItem(), () ->
-               {
-                  events_.fireEvent(new CopySourcePathEvent(filePath));
-               }));
-               if (dir != null)
-               {
-                  menu.addItem(ElementIds.TAB_SET_WORKING_DIR, new MenuItem(constants_.setWorkingDirMenuItem(), () ->
-                  {
-                     events_.fireEvent(new SendToConsoleEvent(
-                        "setwd(" + RUtil.asStringLiteral(dir.getPath()) + ")", true));
-                     events_.fireEvent(new DirectoryNavigateEvent(dir, false));
-                  }));
-                  menu.addItem(ElementIds.TAB_SET_FILES_PANE, new MenuItem(commands_.showActiveDocDirInFiles().getMenuLabel(false), () ->
-                  {
-                     events_.fireEvent(new DirectoryNavigateEvent(dir, true));
-                  }));
-               }
-               menu.addSeparator();
-            }
-
-            menu.addItem(ElementIds.TAB_CLOSE, new MenuItem(constants_.closeMenuItem(), () ->
-            {
-               events_.fireEvent(new DocumentCloseEvent(docId));
-            }));
-
-            menu.addItem(ElementIds.TAB_CLOSE_ALL, new MenuItem(constants_.closeAllMenuItem(), () ->
-            {
-               commands_.closeAllSourceDocs().execute();
-            }));
-
-            menu.addItem(ElementIds.TAB_CLOSE_OTHERS, new MenuItem(constants_.closeOthersMenuItem(), () ->
-            {
-               events_.fireEvent(new CloseAllSourceDocsExceptEvent(docId));
-            }));
-
-            menu.showRelativeTo(nativeEvent.getClientX(),
-                                nativeEvent.getClientY(),
-                                ElementIds.EDITOR_TAB_CONTEXT);
+            int index = getWidgetIndex(child);
+            NativeEvent nativeEvent = contextMenuEvent.getNativeEvent();
+            if (TabStripKeys.isKeyboardMenuEvent(contextMenuEvent, getTabElement(index)))
+               showMenuFromKeyboard(index);
+            else
+               createTabMenu(docId, () -> events_.fireEvent(new DocumentCloseEvent(docId)))
+                  .showRelativeTo(nativeEvent.getClientX(),
+                                  nativeEvent.getClientY(),
+                                  ElementIds.EDITOR_TAB_CONTEXT);
             contextMenuEvent.preventDefault();
             contextMenuEvent.stopPropagation();
          });
       }
+   }
+
+   private void showMenuFromKeyboard(int index)
+   {
+      Widget child = getWidget(index);
+      String docId = ((DocTab) getTabWidget(index)).getDocId();
+      ToolbarPopupMenu menu = createTabMenu(docId, () -> closeTabFromKeyboard(getWidgetIndex(child)));
+      TabStripKeys.showMenu(menu, getTabElement(index), ElementIds.EDITOR_TAB_CONTEXT);
+   }
+
+   private ToolbarPopupMenu createTabMenu(String docId, Command onClose)
+   {
+      final ToolbarPopupMenu menu = new ToolbarPopupMenu();
+      EditingTarget target = RStudioGinjector.INSTANCE.getSourceColumnManager().findEditor(docId);
+      if (target != null && target.getExtendedFileType() != null && target.getPath() != null)
+      {
+         final String filePath = target.getPath();
+         final FileSystemItem dir = FileSystemItem.createFile(filePath).getContainingDir();
+         menu.addItem(ElementIds.TAB_RENAME_FILE, new MenuItem(constants_.renameMenuItem(), () ->
+         {
+            events_.fireEvent(new RenameSourceFileEvent(filePath));
+         }));
+         menu.addSeparator();
+         menu.addItem(ElementIds.TAB_COPY_PATH, new MenuItem(constants_.copyPathMenuItem(), () ->
+         {
+            events_.fireEvent(new CopySourcePathEvent(filePath));
+         }));
+         if (dir != null)
+         {
+            menu.addItem(ElementIds.TAB_SET_WORKING_DIR, new MenuItem(constants_.setWorkingDirMenuItem(), () ->
+            {
+               events_.fireEvent(new SendToConsoleEvent(
+                  "setwd(" + RUtil.asStringLiteral(dir.getPath()) + ")", true));
+               events_.fireEvent(new DirectoryNavigateEvent(dir, false));
+            }));
+            menu.addItem(ElementIds.TAB_SET_FILES_PANE, new MenuItem(commands_.showActiveDocDirInFiles().getMenuLabel(false), () ->
+            {
+               events_.fireEvent(new DirectoryNavigateEvent(dir, true));
+            }));
+         }
+         menu.addSeparator();
+      }
+
+      menu.addItem(ElementIds.TAB_CLOSE, TabStripKeys.closeMenuItem(constants_.closeMenuItem(), onClose));
+
+      menu.addItem(ElementIds.TAB_CLOSE_ALL, new MenuItem(constants_.closeAllMenuItem(), () ->
+      {
+         commands_.closeAllSourceDocs().execute();
+      }));
+
+      menu.addItem(ElementIds.TAB_CLOSE_OTHERS, new MenuItem(constants_.closeOthersMenuItem(), () ->
+      {
+         events_.fireEvent(new CloseAllSourceDocsExceptEvent(docId));
+      }));
+
+      return menu;
    }
 
    private void onTabKey(NativeEvent event)
@@ -303,6 +318,12 @@ public class DocTabLayoutPanel
       Element tab = index == -1 ? null : getTabElement(index);
       if (tabKeys_.isCloseRelease(event, tab))
          closeTabFromKeyboard(index);
+
+      if (tab != null && TabStripKeys.isMenuKey(event))
+      {
+         event.preventDefault();
+         showMenuFromKeyboard(index);
+      }
    }
 
    /**

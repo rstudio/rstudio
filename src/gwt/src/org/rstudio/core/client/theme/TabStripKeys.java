@@ -15,26 +15,33 @@
 package org.rstudio.core.client.theme;
 
 import org.rstudio.core.client.BrowseCap;
+import org.rstudio.core.client.command.KeyCombination;
 import org.rstudio.core.client.command.KeyboardShortcut;
 import org.rstudio.core.client.dom.DomUtils;
+import org.rstudio.core.client.widget.ToolbarPopupMenu;
 
 import com.google.gwt.dom.client.BrowserEvents;
 import com.google.gwt.dom.client.Document;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.NativeEvent;
+import com.google.gwt.event.dom.client.ContextMenuEvent;
 import com.google.gwt.event.dom.client.KeyCodes;
+import com.google.gwt.safehtml.shared.SafeHtml;
+import com.google.gwt.safehtml.shared.SafeHtmlBuilder;
+import com.google.gwt.safehtml.shared.SafeHtmlUtils;
+import com.google.gwt.user.client.Command;
+import com.google.gwt.user.client.ui.MenuItem;
 
 /**
- * The keys that close the focused tab of a pane or the editor.
- *
- * They act on release. Closing a tab moves focus, so a key still held would
- * otherwise close the next tab too, or erase text in the console or editor.
+ * The keys that close the focused tab of a pane or the editor, or open its menu.
  * Use one instance per tab strip.
  */
 public class TabStripKeys
 {
    /**
-    * Takes the keydown and keyup events sent to a tab.
+    * Takes the keydown and keyup events sent to a tab. Close keys act on release:
+    * closing a tab moves focus, so a key still held would otherwise close the
+    * next tab too, or erase text in the console or editor.
     *
     * @param tab The focused tab, or null if focus isn't on a tab.
     * @return true if the event is the release of a close key pressed on this
@@ -78,6 +85,66 @@ public class TabStripKeys
    {
       Element active = DomUtils.getActiveElement();
       return active == null || active == Document.get().getBody();
+   }
+
+   /**
+    * Whether a keydown opens the focused tab's menu. Other platforms' browsers
+    * send a contextmenu event for Shift+F10 instead, and all do for the Menu key.
+    */
+   public static boolean isMenuKey(NativeEvent event)
+   {
+      return BrowseCap.isMacintosh() &&
+             BrowserEvents.KEYDOWN.equals(event.getType()) &&
+             event.getKeyCode() == KeyCodes.KEY_F10 &&
+             KeyboardShortcut.getModifierValue(event) == KeyboardShortcut.SHIFT;
+   }
+
+   /**
+    * Whether a contextmenu event came from the keyboard. It is then sent to the
+    * focused tab itself, and not to something inside it, and has no position.
+    */
+   public static boolean isKeyboardMenuEvent(ContextMenuEvent event, Element tab)
+   {
+      NativeEvent nativeEvent = event.getNativeEvent();
+      return nativeEvent.getEventTarget().equals(tab) &&
+             nativeEvent.getButton() != NativeEvent.BUTTON_RIGHT;
+   }
+
+   /**
+    * Shows a menu opened from the keyboard: below the tab, and with focus, which
+    * the tab gets back when the menu closes.
+    */
+   public static void showMenu(ToolbarPopupMenu menu, Element tab, String elementId)
+   {
+      menu.addCloseHandler(event ->
+      {
+         if (ToolbarPopupMenu.focusLostOnClose(event))
+            tab.focus();
+      });
+      menu.showRelativeTo(tab.getAbsoluteLeft(), tab.getAbsoluteBottom(), elementId);
+      menu.focus();
+   }
+
+   /**
+    * Creates a menu item for closing a tab, which shows the key that does it.
+    */
+   public static MenuItem closeMenuItem(String label, Command command)
+   {
+      int keyCode = BrowseCap.isMacintosh() ? KeyCodes.KEY_BACKSPACE : KeyCodes.KEY_DELETE;
+      String key = BrowseCap.isMacintosh() ? "Backspace" : "Delete";
+      String shortcut = new KeyCombination(key, keyCode, KeyboardShortcut.NONE).toString(true);
+
+      // Not AppCommand.formatMenuLabel, which leaves room for an icon: no other
+      // item in these menus has one.
+      SafeHtml html = new SafeHtmlBuilder()
+         .appendHtmlConstant("<div role=\"presentation\" " +
+                             "style=\"display: flex; justify-content: space-between\"><span>")
+         .appendEscaped(label)
+         .appendHtmlConstant("</span><span>&nbsp;&nbsp;&nbsp;&nbsp;")
+         .append(SafeHtmlUtils.fromTrustedString(shortcut))
+         .appendHtmlConstant("</span></div>")
+         .toSafeHtml();
+      return new MenuItem(html, command);
    }
 
    private static boolean isCloseKey(int keyCode)

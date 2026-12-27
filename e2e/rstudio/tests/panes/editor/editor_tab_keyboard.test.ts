@@ -13,7 +13,9 @@ import { removeSandboxFile, seedSandboxFile } from '@utils/files';
 import { holdRpc } from '@utils/rpc';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { SOURCE_WINDOW_URL, closeSourceWindows } from '@utils/source-windows';
-import { TAB_CLOSE_BUTTON, dragMiddleSplitter, holdKey, swapTabs } from '@utils/tab-strip';
+import {
+  MENU_KEYS, TAB_CLOSE_BUTTON, dragMiddleSplitter, expectMenuBelowTab, holdKey, swapTabs,
+} from '@utils/tab-strip';
 
 const SOURCE_TABS = '.rstudio_source_panel [role="tab"]';
 const EDITOR_INPUT = '.rstudio_source_panel .ace_text-input';
@@ -276,6 +278,45 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
       await b.locator(TAB_CLOSE_BUTTON).click();
       await expect(b).toHaveCount(0);
       await expect(focusedEditor(page)).toHaveCount(1);
+    });
+  });
+
+  test.describe('context menu', () => {
+    const menu = (page: Page) => page.locator('#rstudio_editor_tab_context');
+
+    for (const key of MENU_KEYS) {
+      test(`${key} opens it below the focused tab`, async ({ rstudioPage: page }) => {
+        const [a, b, c] = await openFiles(page, ['menu_a.R', 'menu_b.R', 'menu_c.R']);
+        await a.focus();
+        await page.keyboard.press(key);
+        await expectMenuBelowTab(page, menu(page), a);
+
+        await page.keyboard.press('Escape');
+        await expect(menu(page)).toBeHidden();
+        await expect(a).toBeFocused();
+        await expect(c).toHaveAttribute('aria-selected', 'true');
+
+        // Close acts as Delete does.
+        await page.keyboard.press(key);
+        await expectMenuBelowTab(page, menu(page), a);
+        await page.locator('#rstudio_tab_close').hover();
+        await page.keyboard.press('Enter');
+        await expect(a).toHaveCount(0);
+        await expectHoldsFor(SETTLE_MS, () => expect(b).toBeFocused());
+        await expect(c).toHaveAttribute('aria-selected', 'true');
+      });
+    }
+
+    test('a right-click still opens it at the pointer', async ({ rstudioPage: page }) => {
+      const [a] = await openFiles(page, ['pointer_a.R', 'pointer_b.R']);
+      const box = (await a.boundingBox())!;
+      const x = box.x + 40;
+      await page.mouse.click(x, box.y + box.height / 2, { button: 'right' });
+      await expect(menu(page)).toBeVisible();
+      // Popup menus have a -6px margin.
+      expect(Math.abs((await menu(page).boundingBox())!.x + 6 - x)).toBeLessThanOrEqual(2);
+      await page.keyboard.press('Escape');
+      await expect(menu(page)).toBeHidden();
     });
   });
 

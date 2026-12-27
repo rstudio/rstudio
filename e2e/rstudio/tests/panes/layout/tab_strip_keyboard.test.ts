@@ -15,7 +15,9 @@ import { seedSandboxFile } from '@utils/files';
 import { heredoc } from '@utils/heredoc';
 import { rPathLiteral } from '@utils/r';
 import { useSuiteSandbox } from '@utils/sandbox';
-import { TAB_CLOSE_BUTTON, dragMiddleSplitter, holdKey } from '@utils/tab-strip';
+import {
+  MENU_KEYS, TAB_CLOSE_BUTTON, dragMiddleSplitter, expectMenuBelowTab, holdKey,
+} from '@utils/tab-strip';
 import {
   XTERM_SELECTOR, captureResult, killAllTerminals, openTerminal, retryTerminalInput,
 } from '@utils/terminal';
@@ -390,6 +392,54 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
           await expectSelected(page, CONSOLE_TAB);
         });
       });
+    });
+  });
+
+  test.describe('context menu', () => {
+    const menu = (page: Page) => page.locator('#rstudio_feature_tab_context');
+
+    for (const key of MENU_KEYS) {
+      test(`${key} opens it below the focused tab`, async ({ rstudioPage: page }) => {
+        const tab = page.locator(TERMINAL_TAB);
+        await focusTab(page, TERMINAL_TAB);
+        await page.keyboard.press(key);
+        await expectMenuBelowTab(page, menu(page), tab);
+
+        await page.keyboard.press('Escape');
+        await expect(menu(page)).toBeHidden();
+        await expect(tab).toBeFocused();
+
+        // Close acts as Delete does.
+        await page.keyboard.press(key);
+        await expectMenuBelowTab(page, menu(page), tab);
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Enter');
+        await expect(tab).toBeHidden();
+        await expectHoldsFor(SETTLE_MS, async () => {
+          await expect(page.locator(JOBS_TAB)).toBeFocused();
+          await expectSelected(page, CONSOLE_TAB);
+        });
+      });
+
+      test(`${key} does nothing on a tab that cannot close`, async ({ rstudioPage: page }) => {
+        await focusTab(page, CONSOLE_TAB);
+        await page.keyboard.press(key);
+        await expectHoldsFor(SETTLE_MS, async () => {
+          await expect(menu(page)).toHaveCount(0);
+          await expect(page.locator(CONSOLE_TAB)).toBeFocused();
+        });
+      });
+    }
+
+    test('a right-click still opens it at the pointer', async ({ rstudioPage: page }) => {
+      const box = (await page.locator(TERMINAL_TAB).boundingBox())!;
+      const x = box.x + 25;
+      await page.mouse.click(x, box.y + box.height / 2, { button: 'right' });
+      await expect(menu(page)).toBeVisible();
+      // Popup menus have a -6px margin.
+      expect(Math.abs((await menu(page).boundingBox())!.x + 6 - x)).toBeLessThanOrEqual(2);
+      await page.keyboard.press('Escape');
+      await expect(menu(page)).toBeHidden();
     });
   });
 

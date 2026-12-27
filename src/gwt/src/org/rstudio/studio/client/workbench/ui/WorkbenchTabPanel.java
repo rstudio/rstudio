@@ -53,7 +53,6 @@ import com.google.gwt.user.client.ui.Composite;
 import com.google.gwt.user.client.ui.FlowPanel;
 import com.google.gwt.user.client.ui.HTML;
 import com.google.gwt.user.client.ui.LayoutPanel;
-import com.google.gwt.user.client.ui.MenuItem;
 import com.google.gwt.user.client.ui.ProvidesResize;
 import com.google.gwt.user.client.ui.RequiresResize;
 import com.google.gwt.user.client.ui.Widget;
@@ -294,23 +293,20 @@ class WorkbenchTabPanel
       int widgetIndex = tabPanel_.getWidgetIndex(tab);
       if (widgetIndex >= 0)
       {
+         if (tab.closeable())
+            tabPanel_.getTabElement(widgetIndex).setAttribute("aria-haspopup", "menu");
+
          // add context menu to the Tab
          tabPanel_.setTabContextMenuHandler(widgetIndex, contextMenuEvent ->
          {
-            if (tab.closeable())
-            {
-               final ToolbarPopupMenu menu = new ToolbarPopupMenu();
-               final NativeEvent nativeEvent = contextMenuEvent.getNativeEvent();
-
-               menu.addItem(ElementIds.TAB_CLOSE, new MenuItem(constants_.closeText(), () ->
-               {
-                  closeTab(tab, false);
-               }));
-
-               menu.showRelativeTo(nativeEvent.getClientX(),
-                                   nativeEvent.getClientY(),
-                                   ElementIds.FEATURE_TAB_CONTEXT);
-            }
+            Element tabElement = tabPanel_.getTabElement(tabPanel_.getWidgetIndex(widget));
+            NativeEvent nativeEvent = contextMenuEvent.getNativeEvent();
+            if (TabStripKeys.isKeyboardMenuEvent(contextMenuEvent, tabElement))
+               showMenuFromKeyboard(tab, tabElement);
+            else if (tab.closeable())
+               createTabMenu(tab, false).showRelativeTo(nativeEvent.getClientX(),
+                                                        nativeEvent.getClientY(),
+                                                        ElementIds.FEATURE_TAB_CONTEXT);
 
             // a tab that isn't closable will no-op when right-clicked, seems
             // preferable to bringing up the browser context menu
@@ -349,6 +345,26 @@ class WorkbenchTabPanel
       Element tabElement = index == -1 ? null : tabPanel_.getTabElement(index);
       if (tabKeys_.isCloseRelease(event, tabElement) && tabPanel_.hasCloseButton(index))
          closeTab(tabs_.get(index), true);
+
+      if (tabElement != null && TabStripKeys.isMenuKey(event))
+      {
+         event.preventDefault();
+         showMenuFromKeyboard(tabs_.get(index), tabElement);
+      }
+   }
+
+   private void showMenuFromKeyboard(WorkbenchTab tab, Element tabElement)
+   {
+      if (tab.closeable())
+         TabStripKeys.showMenu(createTabMenu(tab, true), tabElement, ElementIds.FEATURE_TAB_CONTEXT);
+   }
+
+   private ToolbarPopupMenu createTabMenu(WorkbenchTab tab, boolean fromKeyboard)
+   {
+      ToolbarPopupMenu menu = new ToolbarPopupMenu();
+      menu.addItem(ElementIds.TAB_CLOSE,
+                   TabStripKeys.closeMenuItem(constants_.closeText(), () -> closeTab(tab, fromKeyboard)));
+      return menu;
    }
 
    /**

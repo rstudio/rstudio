@@ -49,3 +49,18 @@ export async function dragMiddleSplitter(page: Page, deltaX: number): Promise<vo
   await page.mouse.move(x + deltaX, y, { steps: 10 });
   await page.mouse.up();
 }
+
+/**
+ * The keys that open a context menu. macOS browsers don't turn Shift+F10 into a
+ * contextmenu event as others do, so the IDE handles it there.
+ */
+export const MENU_KEYS = ['Shift+F10', 'ContextMenu'] as const;
+
+/** Check that a tab's menu opened from the keyboard: below the tab, with focus. */
+export async function expectMenuBelowTab(page: Page, menu: Locator, tab: Locator): Promise<void> {
+  await expect(menu).toBeVisible();
+  const tabBox = (await tab.boundingBox())!;
+  const menuBox = (await menu.boundingBox())!;
+  expect(menuBox.y).toBeGreaterThanOrEqual(Math.floor(tabBox.y + tabBox.height));
+  await expect.poll(() => menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+}
