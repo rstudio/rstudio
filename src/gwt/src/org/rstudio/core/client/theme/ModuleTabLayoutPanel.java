@@ -459,7 +459,7 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
       {
          Scheduler.get().scheduleDeferred(() -> {
             updateTabBarWidth();
-            ensureSelectedTabIsVisible(!reducedMotion());
+            ensureCurrentTabIsVisible(!reducedMotion());
          });
       }
       return result;
@@ -520,6 +520,18 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
       int selectedIndex = getSelectedIndex();
       if (selectedIndex >= 0)
          ensureTabIsVisible(selectedIndex, animate);
+   }
+
+   /**
+    * Scrolls to the tab that has focus, or to the selected one if none has.
+    */
+   private void ensureCurrentTabIsVisible(boolean animate)
+   {
+      int focusedIndex = getFocusedTabIndex();
+      if (focusedIndex >= 0)
+         ensureTabIsVisible(focusedIndex, animate);
+      else
+         ensureSelectedTabIsVisible(animate);
    }
 
    private void ensureTabIsVisible(int index, boolean animate)
@@ -585,13 +597,7 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
    {
       super.onResize();
       updateTabBarWidth();
-
-      // Resizing must not hide the tab that has focus. No animation on resize.
-      int focusedIndex = getFocusedTabIndex();
-      if (focusedIndex >= 0)
-         ensureTabIsVisible(focusedIndex, false);
-      else
-         ensureSelectedTabIsVisible(false);
+      ensureCurrentTabIsVisible(false);  // No animation on resize
    }
 
    @Override

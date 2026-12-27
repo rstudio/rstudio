@@ -341,11 +341,14 @@ public class DocTabLayoutPanel
       keyboardClose_ = child;
 
       // The source pane returns focus from a dialog to the editor; the newest
-      // handler is asked first.
+      // handler is asked first. A second dialog, such as for the file's name,
+      // tries to return focus to a button of the first, which is gone.
       keyboardCloseReturnFocus_ = ModalReturnFocus.registerReturnFocusHandler(element ->
       {
          int current = getWidgetIndex(child);
-         if (current == -1 || getTabElement(current) != element)
+         if (current == -1)
+            return false;
+         if (element != getTabElement(current) && Document.get().getBody().isOrHasChild(element))
             return false;
          focusTab(current);
          return true;
@@ -387,7 +390,11 @@ public class DocTabLayoutPanel
     */
    private void focusAfterClose(Widget neighbor)
    {
-      if (!TabStripKeys.isFocusLost())
+      // Some documents take focus whenever they are shown, such as Object
+      // Explorer. It wasn't the user: that would have ended the keyboard close.
+      boolean taken = getFocusedTabIndex() == -1 &&
+            DomUtils.contains(getElement(), DomUtils.getActiveElement());
+      if (!taken && !TabStripKeys.isFocusLost())
          return;
 
       int index = neighbor == null ? -1 : getWidgetIndex(neighbor);
@@ -505,6 +512,18 @@ public class DocTabLayoutPanel
       ensureTabIsVisible(getSelectedTabElement(), animate);
    }
 
+   /**
+    * Scrolls to the tab that has focus, or to the selected one if none has.
+    */
+   private void ensureCurrentTabIsVisible(boolean animate)
+   {
+      int focusedIndex = getFocusedTabIndex();
+      if (focusedIndex >= 0)
+         ensureTabIsVisible(getTabElement(focusedIndex), animate);
+      else
+         ensureSelectedTabIsVisible(animate);
+   }
+
    private void ensureTabIsVisible(Element tab, boolean animate)
    {
       if (currentAnimation_ != null)
@@ -590,13 +609,7 @@ public class DocTabLayoutPanel
    public void onResize()
    {
       super.onResize();
-
-      // Resizing must not hide the tab that has focus.
-      int focusedIndex = getFocusedTabIndex();
-      if (focusedIndex >= 0)
-         ensureTabIsVisible(getTabElement(focusedIndex), false);
-      else
-         ensureSelectedTabIsVisible(false);
+      ensureCurrentTabIsVisible(false);
    }
 
 
@@ -639,7 +652,7 @@ public class DocTabLayoutPanel
          return false;
 
       fireEvent(new TabClosedEvent(index));
-      ensureSelectedTabIsVisible(!RStudioGinjector.INSTANCE.getUserPrefs().reducedMotion().getValue());
+      ensureCurrentTabIsVisible(!RStudioGinjector.INSTANCE.getUserPrefs().reducedMotion().getValue());
       return true;
    }
 
