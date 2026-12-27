@@ -6,6 +6,7 @@ import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { CONSOLE_INPUT, executeInConsole, getConsolePromptCount } from '@pages/console_pane.page';
 import { CONFIRM_BTN, NO_BTN, YES_BTN } from '@pages/modals.page';
+import type { AceEditorElement } from '@utils/ace';
 import {
   clearPref, documentOpen, executeCommand, getPref, resetSourcePaneState, setPref,
 } from '@utils/commands';
@@ -99,6 +100,11 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
   test.afterEach(async ({ rstudioPage: page }) => {
     await restoreConsoleTabs(page);
   });
+
+  async function consoleInputText(page: Page): Promise<string> {
+    return page.evaluate(() =>
+      (document.getElementById('rstudio_console_input') as AceEditorElement).env!.editor!.getValue());
+  }
 
   async function closeJobsTabWithMouse(page: Page): Promise<void> {
     await page.locator(`${JOBS_TAB} ${TAB_CLOSE_BUTTON}`).click();
@@ -434,8 +440,8 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
       });
     }
 
-    for (const how of ['keyboard', 'mouse']) {
-      test(`holding Enter on Close runs nothing in the console, in a menu opened with the ${how}`, async ({ rstudioPage: page }) => {
+    for (const [key, how] of [['Enter', 'keyboard'], ['Space', 'keyboard'], ['Enter', 'mouse']]) {
+      test(`holding ${key} on Close types nothing in the console, in a menu opened with the ${how}`, async ({ rstudioPage: page }) => {
         await closeJobsTabWithMouse(page);
         await page.locator(CONSOLE_INPUT).focus();
         await page.keyboard.type('held_20139 <- 1');
@@ -448,16 +454,32 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
           await page.locator(TERMINAL_TAB).click({ button: 'right' });
           await menu(page).getByRole('menuitem').hover();
         }
-        await holdKey(page, 'Enter');
+        await holdKey(page, key);
         await expect(page.locator(TERMINAL_TAB)).toBeHidden();
         await expect(page.locator(CONSOLE_INPUT)).toBeFocused();
         await expectHoldsFor(SETTLE_MS, async () => {
-          expect(await page.locator('#rstudio_console_input').innerText()).toContain('held_20139 <- 1');
+          expect(await consoleInputText(page)).toBe('held_20139 <- 1');
         });
         await page.keyboard.press('Escape');
         await expect(page.locator('#rstudio_console_input')).not.toContainText('held_20139');
       });
     }
+
+    test('Enter with no item selected selects the first', async ({ rstudioPage: page }) => {
+      await focusTab(page, TERMINAL_TAB);
+      await page.keyboard.press('Shift+F10');
+      await expectMenuBelowTab(page, menu(page), page.locator(TERMINAL_TAB));
+      // Moving the pointer off an item clears the selection.
+      const selected = menu(page).locator('.gwt-MenuItem-selected');
+      await menu(page).getByRole('menuitem').hover();
+      await page.mouse.move(5, 5);
+      await expect(selected).toHaveCount(0);
+      await page.keyboard.press('Enter');
+      await expect(selected).toHaveCount(1);
+      await expect(page.locator(TERMINAL_TAB)).toBeVisible();
+      await page.keyboard.press('Enter');
+      await expect(page.locator(TERMINAL_TAB)).toBeHidden();
+    });
 
     test('a right-click still opens it at the pointer', async ({ rstudioPage: page }) => {
       const box = (await page.locator(TERMINAL_TAB).boundingBox())!;

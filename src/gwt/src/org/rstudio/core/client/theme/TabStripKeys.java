@@ -111,28 +111,34 @@ public class TabStripKeys
    }
 
    /**
-    * Creates a menu for a tab, in which Enter acts on release. Closing a tab moves
-    * focus or shows a prompt, so a key still held would otherwise run what is
-    * typed in the console, or answer the prompt.
+    * Creates a menu for a tab, in which Enter and Space act on release. Closing a
+    * tab moves focus or shows a prompt, so a key still held would otherwise run
+    * what is typed in the console, or answer the prompt.
     */
    public static ToolbarPopupMenu createMenu()
    {
       ToolbarPopupMenu menu = new ToolbarPopupMenu();
-      boolean[] pressed = { false };
+      int[] pressed = { 0 };
       DomUtils.addEventListener(menu.getElement(), BrowserEvents.KEYDOWN, true, event ->
       {
-         if (event.getKeyCode() != KeyCodes.KEY_ENTER)
+         int keyCode = event.getKeyCode();
+         if (keyCode != KeyCodes.KEY_ENTER && keyCode != KeyCodes.KEY_SPACE)
             return;
          if (!KeyboardShortcut.isRepeating(event))
-            pressed[0] = true;
+         {
+            // The menu then only selects its first item.
+            if (!menu.hasSelectedItem())
+               return;
+            pressed[0] = keyCode;
+         }
          event.preventDefault();
          event.stopPropagation();
       });
       DomUtils.addEventListener(menu.getElement(), BrowserEvents.KEYUP, true, event ->
       {
-         if (event.getKeyCode() != KeyCodes.KEY_ENTER || !pressed[0])
+         if (pressed[0] == 0 || event.getKeyCode() != pressed[0])
             return;
-         pressed[0] = false;
+         pressed[0] = 0;
          menu.activateSelectedItem();
       });
       return menu;
