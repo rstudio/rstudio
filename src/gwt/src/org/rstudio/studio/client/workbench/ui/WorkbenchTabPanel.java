@@ -347,12 +347,8 @@ class WorkbenchTabPanel
       // The panel also contains what the tabs show, so keys typed there get here.
       int index = tabPanel_.getFocusedTabIndex();
       Element tabElement = index == -1 ? null : tabPanel_.getTabElement(index);
-      if (!tabKeys_.isCloseRelease(event, tabElement))
-         return;
-
-      WorkbenchTab tab = tabs_.get(index);
-      if (tab.closeable())
-         closeTab(tab, true);
+      if (tabKeys_.isCloseRelease(event, tabElement) && tabPanel_.hasCloseButton(index))
+         closeTab(tabs_.get(index), true);
    }
 
    /**
@@ -387,7 +383,7 @@ class WorkbenchTabPanel
             // before it closes, and then restores focus itself.
             Scheduler.get().scheduleDeferred(() ->
             {
-               if (TabStripKeys.canMoveFocus(tabPanel_))
+               if (TabStripKeys.isFocusLost())
                   focusAfterClose(neighbor);
             });
          }

@@ -129,6 +129,15 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
          });
       }
 
+      /**
+       * @return Whether the tab has a close button now. While what it shows is
+       *    busy, there is a spinner instead.
+       */
+      public boolean hasCloseButton()
+      {
+         return closeButton_ != null && closeButton_.isVisible();
+      }
+
       @Override
       public void onBusy(BusyEvent event)
       {
@@ -496,6 +505,14 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
    {
       super.focusTab(index);
       ensureTabIsVisible(index, !reducedMotion());
+   }
+
+   /**
+    * @return Whether the tab has a close button now; a busy one doesn't.
+    */
+   public boolean hasCloseButton(int index)
+   {
+      return ((ModuleTab) getTabWidget(index)).hasCloseButton();
    }
 
    private void ensureSelectedTabIsVisible(boolean animate)

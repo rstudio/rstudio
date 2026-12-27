@@ -3,16 +3,22 @@
 
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
+import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { CONSOLE_INPUT, executeInConsole, getConsolePromptCount } from '@pages/console_pane.page';
 import { CONFIRM_BTN, NO_BTN, YES_BTN } from '@pages/modals.page';
-import { clearPref, executeCommand, getPref, setPref } from '@utils/commands';
+import {
+  clearPref, documentOpen, executeCommand, getPref, resetSourcePaneState, setPref,
+} from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
 import { seedSandboxFile } from '@utils/files';
+import { heredoc } from '@utils/heredoc';
 import { rPathLiteral } from '@utils/r';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { TAB_CLOSE_BUTTON, dragMiddleSplitter, holdKey } from '@utils/tab-strip';
-import { XTERM_SELECTOR, killAllTerminals, openTerminal } from '@utils/terminal';
+import {
+  XTERM_SELECTOR, captureResult, killAllTerminals, openTerminal, retryTerminalInput,
+} from '@utils/terminal';
 
 const CONSOLE_TAB = '#rstudio_workbench_tab_console';
 const TERMINAL_TAB = '#rstudio_workbench_tab_terminal';
@@ -236,6 +242,48 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
       }
     });
 
+    // Something running shows a spinner in place of the "x". For some tabs,
+    // closing would end the run without asking.
+    test('Delete does nothing on a tab with something running', async ({ rstudioPage: page }) => {
+      test.setTimeout(300000);
+      const missing = await new ConsolePaneActions(page).ensurePackages(['rmarkdown'], 180_000);
+      test.skip(missing.length > 0, `required R package(s) not available: ${missing.join(', ')}`);
+
+      // Renders until told to finish, and then fails, so nothing opens to show it.
+      const fence = '```';
+      const document = await seedSandboxFile(page, sandbox.dir, 'busy.Rmd', heredoc`
+        ---
+        title: "Busy"
+        output: html_document
+        ---
+
+        ${fence}{r}
+        for (i in 1:600) if (file.exists(${rPathLiteral(`${sandbox.dir}/finish_render`)})) break else Sys.sleep(0.1)
+        stop("finished")
+        ${fence}
+      `);
+      const renderTab = '#rstudio_workbench_tab_render';
+      const closeButton = page.locator(`${renderTab} ${TAB_CLOSE_BUTTON}`);
+      await documentOpen(page, document);
+      try {
+        await executeCommand(page, 'knitDocument');
+        await expect(page.locator(renderTab)).toBeVisible({ timeout: TIMEOUTS.fileOpen });
+        await expect(closeButton).toBeHidden();
+
+        await pressDeleteOn(page, renderTab);
+        await expectHoldsFor(SETTLE_MS, async () => {
+          await expect(page.locator(renderTab)).toBeVisible();
+          await expect(page.locator(renderTab)).toBeFocused();
+        });
+      } finally {
+        await seedSandboxFile(page, sandbox.dir, 'finish_render', '');
+      }
+      await expect(closeButton).toBeVisible({ timeout: 90000 });
+      await pressDeleteOn(page, renderTab);
+      await expect(page.locator(renderTab)).toBeHidden();
+      await resetSourcePaneState(page);
+    });
+
     test('modifiers are ignored', async ({ rstudioPage: page }) => {
       for (const key of ['Shift+Delete', 'Meta+Backspace']) {
         await pressDeleteOn(page, TERMINAL_TAB, key);
@@ -287,15 +335,14 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
       const finish = `${sandbox.dir}/finish_job`;
       const script = await seedSandboxFile(page, sandbox.dir, 'waiting_job.R',
         `for (i in 1:600) if (file.exists(${rPathLiteral(finish)})) break else Sys.sleep(0.1)\n`);
-      await executeInConsole(page, `invisible(.rs.api.runScriptJob(${rPathLiteral(script)}))`, { wait: true });
-      await executeCommand(page, 'activateBackgroundJobs');
-      const jobs = page.locator('#rstudio_workbench_panel_background_jobs');
-      // The tab only refuses to close once the job runs. It is listed before
-      // that, but has an elapsed time only then.
-      await expect(jobs.getByText(/^\d+:\d\d$/).first())
-        .toBeVisible({ timeout: TIMEOUTS.consoleReady });
+      const jobState = () => captureResult(page, '.rs.api.getJobState(job_20139)');
+      await executeInConsole(page, `job_20139 <- .rs.api.runScriptJob(${rPathLiteral(script)})`, { wait: true });
 
       try {
+        // The tab only refuses to close once the job runs. The page hears of
+        // that before it shows this answer, since events arrive in order.
+        await expect.poll(jobState, { timeout: TIMEOUTS.consoleReady }).toBe('running');
+
         await pressDeleteOn(page, JOBS_TAB);
         const dialog = page.getByRole('alertdialog', { name: 'Background Jobs Still Running' });
         await expect(dialog).toBeVisible();
@@ -306,22 +353,23 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
         });
       } finally {
         await seedSandboxFile(page, sandbox.dir, 'finish_job', '');
-        await executeCommand(page, 'activateBackgroundJobs');
-        await expect(jobs.getByTitle('Stop background job').first())
-          .toBeHidden({ timeout: TIMEOUTS.consoleReady });
-        await executeCommand(page, 'clearBackgroundJobs');
-        await page.locator(YES_BTN).click();
-        await expect(jobs.getByText('waiting_job.R')).toHaveCount(0);
+        await expect.poll(jobState, { timeout: TIMEOUTS.consoleReady }).toBe('succeeded');
+        await executeInConsole(page, '.rs.api.removeJob(job_20139); rm(job_20139)', { wait: true });
       }
     });
 
     test.describe('with a busy terminal', () => {
       test.beforeEach(async ({ rstudioPage: page }) => {
         await openTerminal(page);
-        await page.keyboard.type('sleep 60');
-        await page.keyboard.press('Enter');
-        await expect(page.locator('#rstudio_workbench_panel_terminal').getByText('(busy)'))
-          .toBeVisible({ timeout: TIMEOUTS.consoleReady });
+        await retryTerminalInput(
+          page,
+          async () => {
+            await page.keyboard.type('sleep 60');
+            await page.keyboard.press('Enter');
+          },
+          () => expect(page.locator('#rstudio_workbench_panel_terminal').getByText('(busy)'))
+            .toBeVisible({ timeout: TIMEOUTS.consoleReady }),
+        );
         await pressDeleteOn(page, TERMINAL_TAB);
         await expect(page.locator(NO_BTN)).toBeVisible();
       });

@@ -23,7 +23,6 @@ import com.google.gwt.dom.client.Document;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.event.dom.client.KeyCodes;
-import com.google.gwt.user.client.ui.TabLayoutPanel;
 
 /**
  * The keys that close the focused tab of a pane or the editor.
@@ -72,15 +71,13 @@ public class TabStripKeys
    }
 
    /**
-    * Whether focus can move to another tab after one was closed: not if the
-    * user has moved it out of the strip since, such as during a slow save.
+    * Whether a tab that just closed took focus with it, so that focus has to be
+    * moved. The user can have moved it already, such as during a slow save.
     */
-   public static boolean canMoveFocus(TabLayoutPanel tabs)
+   public static boolean isFocusLost()
    {
       Element active = DomUtils.getActiveElement();
-      return active == null ||
-             active == Document.get().getBody() ||
-             tabs.getFocusedTabIndex() != -1;
+      return active == null || active == Document.get().getBody();
    }
 
    private static boolean isCloseKey(int keyCode)
