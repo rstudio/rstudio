@@ -417,6 +417,21 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
       });
     }
 
+    test('canceling a file name during Close All returns focus to the tab', async ({ rstudioPage: page }) => {
+      const untitled = page.locator(SOURCE_TABS).first();
+      await makeUnsaved(page, untitled);
+      const [b, c] = await openFiles(page, ['multi_b.R', 'multi_c.R']);
+      await makeUnsaved(page, b);
+      await closeAllFrom(page, c);
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Save Selected', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: /^Save File/ });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(c).toBeFocused();
+      await expectHoldsFor(SETTLE_MS, () => expect(c).toBeFocused());
+    });
+
     test('canceling Close All returns focus to the tab', async ({ rstudioPage: page }) => {
       const [a, b] = await openFiles(page, ['undo_a.R', 'undo_b.R']);
       await makeUnsaved(page, b);
