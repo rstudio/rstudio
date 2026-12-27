@@ -1426,14 +1426,15 @@ body.avoid-move-cursor .gwt-SplitLayoutPanel-VDragger {
    margin-left: 4px;
 }
 
-.closeTabButton {
-   filter: literal("alpha(opacity = 40)") !important;
-   opacity: 0.4;
+/* A darker hover would drop the "x" below 3:1 contrast on a selected tab in the dark theme. */
+.closeTabButton:hover {
+   background: rgba(0, 0, 0, 0.08) !important;
+   border-radius: 2px;
 }
 
-.closeTabButton:hover {
-   filter: literal("alpha(opacity = 100)") !important;
-   opacity: 1.0;
+/* Widens the background past the edges of the 9px "x" without moving anything. */
+.gwt-TabLayoutPanelTab .closeTabButton:hover {
+   box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.08);
 }
 .tabLayout {
 }

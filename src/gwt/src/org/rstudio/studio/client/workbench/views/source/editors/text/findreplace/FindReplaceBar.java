@@ -186,7 +186,7 @@ public class FindReplaceBar extends Composite implements Display, RequiresResize
       btnClose_.addStyleName(ThemeStyles.INSTANCE.handCursor());
       Roles.getButtonRole().setAriaLabelProperty(btnClose_.getElement(), constants_.closeFindAndReplace());
       btnClose_.getElement().appendChild(
-            new DecorativeImage(new ImageResource2x(ThemeResources.INSTANCE.closeTab2x())).getElement());
+            new DecorativeImage(new ImageResource2x(ThemeResources.INSTANCE.closeTabSolid2x())).getElement());
 
       txtFind_.addKeyDownHandler(keyDownEvent ->
       {

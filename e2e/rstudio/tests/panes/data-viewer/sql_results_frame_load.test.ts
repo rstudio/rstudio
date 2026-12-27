@@ -129,23 +129,23 @@ async function previewFrame(page: Page, title: string, frame: string): Promise<v
 }
 
 // Best effort, for cleanup: a failed test may not have opened the tab.
-async function closeTabIfOpen(page: Page, tab: string, closeAlt: string): Promise<void> {
+async function closeTabIfOpen(page: Page, tab: string): Promise<void> {
   const locator = page.locator(tab);
   if (!(await locator.isVisible())) {
     return;
   }
-  await locator.getByAltText(closeAlt).click();
+  await locator.locator('.rstudio_tab_close_button').click();
   await expect(locator).toBeHidden();
 }
 
 async function closeResultsTab(page: Page): Promise<void> {
-  await closeTabIfOpen(page, RESULTS_TAB, 'Close SQL Results tab');
+  await closeTabIfOpen(page, RESULTS_TAB);
 }
 
 // Closing the tab also clears the markers on the server, so nothing is
 // restored for later specs.
 async function closeMarkersTab(page: Page): Promise<void> {
-  await closeTabIfOpen(page, MARKERS_TAB, 'Close Markers tab');
+  await closeTabIfOpen(page, MARKERS_TAB);
 }
 
 test.describe('SQL Results grid viewer load - #19480', () => {

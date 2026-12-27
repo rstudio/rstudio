@@ -14,6 +14,7 @@
  */
 package org.rstudio.core.client.theme;
 
+import org.rstudio.core.client.ClassIds;
 import org.rstudio.core.client.CoreClientConstants;
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.Point;
@@ -21,6 +22,7 @@ import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
 import org.rstudio.core.client.theme.res.ThemeStyles;
+import org.rstudio.core.client.widget.DecorativeImage;
 import org.rstudio.core.client.widget.DoubleClickState;
 import org.rstudio.core.client.widget.ProgressSpinner;
 import org.rstudio.core.client.widget.model.ProvidesBusy;
@@ -84,10 +86,11 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
          center.add(label);
          if (canClose)
          {
-            closeButton_ = new Image(new ImageResource2x(ThemeResources.INSTANCE.closeTab2x()));
+            closeButton_ = new DecorativeImage(
+                  new ImageResource2x(ThemeResources.INSTANCE.closeTabSolid2x()));
             closeButton_.setStylePrimaryName(styles.closeTabButton());
             closeButton_.addStyleName(ThemeStyles.INSTANCE.handCursor());
-            closeButton_.setAltText(constants_.closeButtonText(title));
+            ClassIds.assignClassId(closeButton_, ClassIds.TAB_CLOSE_BUTTON);
             center.add(closeButton_);
          }
          layoutPanel.add(center);

@@ -71,7 +71,6 @@ public interface CoreClientConstants extends com.google.gwt.i18n.client.Messages
     String closeMenuItem();
     String closeAllMenuItem();
     String closeOthersMenuItem();
-    String closeTabText();
     String docPropErrorMessage();
     String closePopupText();
     String themeButtonOnErrorMessage();
@@ -169,7 +168,6 @@ public interface CoreClientConstants extends com.google.gwt.i18n.client.Messages
     String restartRequiredMessage();
     String minimizedTabListRole(String accessibleName);
     String closeText();
-    String closeButtonText(String title);
     String minimizeState(String name);
     String maximizeState(String name);
     String normalState(String name);

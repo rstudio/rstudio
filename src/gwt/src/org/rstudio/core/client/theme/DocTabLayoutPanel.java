@@ -37,6 +37,7 @@ import org.rstudio.core.client.js.JsObject;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
 import org.rstudio.core.client.theme.res.ThemeStyles;
+import org.rstudio.core.client.widget.DecorativeImage;
 import org.rstudio.core.client.widget.ToolbarPopupMenu;
 import org.rstudio.studio.client.RStudioGinjector;
 import org.rstudio.studio.client.application.Desktop;
@@ -1227,10 +1228,11 @@ public class DocTabLayoutPanel
 
          appendDirtyMarker();
 
-         Image img = new Image(new ImageResource2x(ThemeResources.INSTANCE.closeTab2x()));
+         Image img = new DecorativeImage(
+               new ImageResource2x(ThemeResources.INSTANCE.closeTabSolid2x()));
          img.setStylePrimaryName(styles_.closeTabButton());
          img.addStyleName(ThemeStyles.INSTANCE.handCursor());
-         img.setAltText(constants_.closeTabText());
+         ClassIds.assignClassId(img, ClassIds.TAB_CLOSE_BUTTON);
          contentPanel_.add(img);
 
          layoutPanel.add(contentPanel_);
