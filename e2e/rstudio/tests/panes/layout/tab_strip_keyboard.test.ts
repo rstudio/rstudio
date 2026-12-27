@@ -1,18 +1,23 @@
 // Keyboard use of the pane tab strips (#20139): arrow keys only move focus, and
-// Enter or Space activates the focused tab, as a click does.
+// Enter or Space activates the focused tab, as a click does. Delete closes it.
 
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
-import { CONSOLE_INPUT, getConsolePromptCount } from '@pages/console_pane.page';
+import { CONSOLE_INPUT, executeInConsole, getConsolePromptCount } from '@pages/console_pane.page';
+import { CONFIRM_BTN, NO_BTN, YES_BTN } from '@pages/modals.page';
 import { executeCommand, getPref, setPref } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
+import { seedSandboxFile } from '@utils/files';
+import { rPathLiteral } from '@utils/r';
+import { useSuiteSandbox } from '@utils/sandbox';
 import { TAB_CLOSE_BUTTON, dragMiddleSplitter, holdKey } from '@utils/tab-strip';
-import { XTERM_SELECTOR, killAllTerminals } from '@utils/terminal';
+import { XTERM_SELECTOR, killAllTerminals, openTerminal } from '@utils/terminal';
 
 const CONSOLE_TAB = '#rstudio_workbench_tab_console';
 const TERMINAL_TAB = '#rstudio_workbench_tab_terminal';
 const JOBS_TAB = '#rstudio_workbench_tab_background_jobs';
+const ENVIRONMENT_TAB = '#rstudio_workbench_tab_environment';
 const TERMINAL_XTERM = `#rstudio_workbench_panel_terminal ${XTERM_SELECTOR}`;
 const TABSET2_PANE = '#rstudio_TabSet2_pane';
 
@@ -144,6 +149,186 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
     await expect(page.locator(JOBS_TAB)).toBeHidden();
     await expectSelected(page, CONSOLE_TAB);
     await expect(page.locator(CONSOLE_INPUT)).toBeFocused();
+  });
+
+  test.describe('closing with Delete', () => {
+    const sandbox = useSuiteSandbox();
+
+    async function pressDeleteOn(page: Page, tab: string, key = 'Delete'): Promise<void> {
+      await focusTab(page, tab);
+      await page.keyboard.press(key);
+    }
+
+    async function closeJobsTabWithMouse(page: Page): Promise<void> {
+      await page.locator(`${JOBS_TAB} ${TAB_CLOSE_BUTTON}`).click();
+      await expect(page.locator(JOBS_TAB)).toBeHidden();
+    }
+
+    /** Count how often the console input takes focus from now on. */
+    async function countConsoleFocus(page: Page): Promise<() => Promise<number>> {
+      await page.locator(CONSOLE_INPUT).evaluate((input) => {
+        input.dataset.pwFocusCount = '0';
+        input.addEventListener('focusin', () => {
+          input.dataset.pwFocusCount = String(Number(input.dataset.pwFocusCount) + 1);
+        });
+      });
+      return () => page.locator(CONSOLE_INPUT)
+        .evaluate((input) => Number(input.dataset.pwFocusCount));
+    }
+
+    const closeKeys = process.platform === 'darwin' ? ['Delete', 'Backspace'] : ['Delete'];
+    for (const key of closeKeys) {
+      test(`${key} closes an unselected tab`, async ({ rstudioPage: page }) => {
+        await pressDeleteOn(page, TERMINAL_TAB, key);
+        await expect(page.locator(TERMINAL_TAB)).toBeHidden();
+        await expectHoldsFor(SETTLE_MS, async () => {
+          await expect(page.locator(JOBS_TAB)).toBeFocused();
+          await expectSelected(page, CONSOLE_TAB);
+          await expect(page.locator(TERMINAL_XTERM)).toHaveCount(0);
+        });
+      });
+    }
+
+    test('Delete on the selected tab selects Console without focusing it', async ({ rstudioPage: page }) => {
+      await page.locator(JOBS_TAB).click();
+      await expectSelected(page, JOBS_TAB);
+      const consoleFocusCount = await countConsoleFocus(page);
+
+      await pressDeleteOn(page, JOBS_TAB);
+      await expect(page.locator(JOBS_TAB)).toBeHidden();
+      // Last in the strip, so focus goes to the tab before it.
+      await expectHoldsFor(SETTLE_MS, async () => {
+        await expect(page.locator(TERMINAL_TAB)).toBeFocused();
+        await expectSelected(page, CONSOLE_TAB);
+        await expect(page.locator(TERMINAL_XTERM)).toHaveCount(0);
+      });
+      expect(await consoleFocusCount()).toBe(0);
+    });
+
+    test('closing the last closeable tab focuses the console input', async ({ rstudioPage: page }) => {
+      await closeJobsTabWithMouse(page);
+      await pressDeleteOn(page, TERMINAL_TAB);
+      await expect(page.locator(TERMINAL_TAB)).toBeHidden();
+      await expect(page.locator(CONSOLE_INPUT)).toBeFocused();
+    });
+
+    test('Delete does nothing on a tab that cannot close', async ({ rstudioPage: page }) => {
+      for (const tab of [CONSOLE_TAB, ENVIRONMENT_TAB]) {
+        await pressDeleteOn(page, tab);
+        await expectHoldsFor(SETTLE_MS, async () => {
+          await expect(page.locator(tab)).toBeVisible();
+          await expect(page.locator(tab)).toBeFocused();
+        });
+      }
+    });
+
+    test('modifiers are ignored', async ({ rstudioPage: page }) => {
+      for (const key of ['Shift+Delete', 'Meta+Backspace']) {
+        await pressDeleteOn(page, TERMINAL_TAB, key);
+        await expectHoldsFor(SETTLE_MS, async () => {
+          await expect(page.locator(TERMINAL_TAB)).toBeVisible();
+          await expect(page.locator(TERMINAL_TAB)).toBeFocused();
+        });
+      }
+    });
+
+    test('holding Delete closes one tab', async ({ rstudioPage: page }) => {
+      await focusTab(page, TERMINAL_TAB);
+      await holdKey(page, 'Delete');
+      await expect(page.locator(TERMINAL_TAB)).toBeHidden();
+      await expectHoldsFor(SETTLE_MS, async () => {
+        await expect(page.locator(JOBS_TAB)).toBeFocused();
+      });
+
+      // Focus goes to the console this time. The cursor is before the text, so
+      // Delete would erase from it.
+      await page.locator(CONSOLE_INPUT).focus();
+      await page.keyboard.type('abc');
+      await page.keyboard.press('Home');
+      await focusTab(page, JOBS_TAB);
+      await holdKey(page, 'Delete');
+      await expect(page.locator(JOBS_TAB)).toBeHidden();
+      await expect(page.locator(CONSOLE_INPUT)).toBeFocused();
+      const text = page.locator('#rstudio_console_input .ace_line').first();
+      await expectHoldsFor(SETTLE_MS, async () => {
+        await expect(text).toHaveText('abc');
+      });
+      await page.keyboard.press('Escape');
+    });
+
+    test('Delete typed in the console closes nothing', async ({ rstudioPage: page }) => {
+      await page.locator(CONSOLE_INPUT).focus();
+      await page.keyboard.type('abc');
+      await page.keyboard.press('Home');
+      await page.keyboard.press('Delete');
+      await page.keyboard.press('End');
+      await page.keyboard.press('Backspace');
+      await expect(page.locator('#rstudio_console_input .ace_line').first()).toHaveText('b');
+      for (const tab of [CONSOLE_TAB, TERMINAL_TAB, JOBS_TAB])
+        await expect(page.locator(tab)).toBeVisible();
+      await page.keyboard.press('Escape');
+    });
+
+    test('a refused close returns focus to the tab', async ({ rstudioPage: page }) => {
+      const finish = `${sandbox.dir}/finish_job`;
+      const script = await seedSandboxFile(page, sandbox.dir, 'waiting_job.R',
+        `for (i in 1:600) if (file.exists(${rPathLiteral(finish)})) break else Sys.sleep(0.1)\n`);
+      await executeInConsole(page, `invisible(.rs.api.runScriptJob(${rPathLiteral(script)}))`, { wait: true });
+      await executeCommand(page, 'activateBackgroundJobs');
+      const jobs = page.locator('#rstudio_workbench_panel_background_jobs');
+      // The tab only refuses to close once the job runs. It is listed before
+      // that, but has an elapsed time only then.
+      await expect(jobs.getByText(/^\d+:\d\d$/).first())
+        .toBeVisible({ timeout: TIMEOUTS.consoleReady });
+
+      try {
+        await pressDeleteOn(page, JOBS_TAB);
+        const dialog = page.getByRole('alertdialog', { name: 'Background Jobs Still Running' });
+        await expect(dialog).toBeVisible();
+        await page.locator(CONFIRM_BTN).click();
+        await expect(dialog).toBeHidden();
+        await expectHoldsFor(SETTLE_MS, async () => {
+          await expect(page.locator(JOBS_TAB)).toBeFocused();
+        });
+      } finally {
+        await seedSandboxFile(page, sandbox.dir, 'finish_job', '');
+        await executeCommand(page, 'activateBackgroundJobs');
+        await expect(jobs.getByTitle('Stop background job').first())
+          .toBeHidden({ timeout: TIMEOUTS.consoleReady });
+        await executeCommand(page, 'clearBackgroundJobs');
+        await page.locator(YES_BTN).click();
+        await expect(jobs.getByText('waiting_job.R')).toHaveCount(0);
+      }
+    });
+
+    test.describe('with a busy terminal', () => {
+      test.beforeEach(async ({ rstudioPage: page }) => {
+        await openTerminal(page);
+        await page.keyboard.type('sleep 60');
+        await page.keyboard.press('Enter');
+        await expect(page.locator('#rstudio_workbench_panel_terminal').getByText('(busy)'))
+          .toBeVisible({ timeout: TIMEOUTS.consoleReady });
+        await pressDeleteOn(page, TERMINAL_TAB);
+        await expect(page.locator(NO_BTN)).toBeVisible();
+      });
+
+      test('a canceled close returns focus to the tab', async ({ rstudioPage: page }) => {
+        await page.locator(NO_BTN).click();
+        await expect(page.locator(NO_BTN)).toBeHidden();
+        await expectHoldsFor(SETTLE_MS, async () => {
+          await expect(page.locator(TERMINAL_TAB)).toBeFocused();
+        });
+      });
+
+      test('a confirmed close moves focus along', async ({ rstudioPage: page }) => {
+        await page.locator(YES_BTN).click();
+        await expect(page.locator(TERMINAL_TAB)).toBeHidden();
+        await expectHoldsFor(SETTLE_MS, async () => {
+          await expect(page.locator(JOBS_TAB)).toBeFocused();
+          await expectSelected(page, CONSOLE_TAB);
+        });
+      });
+    });
   });
 
   test.describe('in a pane too narrow for its tabs', () => {

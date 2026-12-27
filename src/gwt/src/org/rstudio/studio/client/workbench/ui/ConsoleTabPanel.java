@@ -336,6 +336,31 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
       managePanels();
    }
 
+   @Override
+   protected void hideTab(WorkbenchTab tab, boolean fromKeyboard)
+   {
+      // Closing the selected tab selects Console, which normally takes focus.
+      consolePane_.setFocusOnSelected(!fromKeyboard);
+      try
+      {
+         super.hideTab(tab, fromKeyboard);
+      }
+      finally
+      {
+         consolePane_.setFocusOnSelected(true);
+      }
+   }
+
+   @Override
+   protected void focusAfterClose(WorkbenchTab neighbor)
+   {
+      // Alone, Console is shown without tabs.
+      if (consoleOnly_)
+         consolePane_.focus();
+      else
+         super.focusAfterClose(neighbor);
+   }
+
    private void managePanels()
    {
       boolean consoleOnly = !terminalTabVisible_ &&

@@ -134,7 +134,7 @@ public class Shell implements ConsoleHistoryAddedEvent.Handler,
    {
       void onBeforeUnselected();
       void onBeforeSelected();
-      void onSelected();
+      void onSelected(boolean focus);
 
       void onConsoleFind();
 
@@ -1068,9 +1068,9 @@ public class Shell implements ConsoleHistoryAddedEvent.Handler,
       view_.onBeforeSelected();
    }
 
-   public void onSelected()
+   public void onSelected(boolean focus)
    {
-      view_.onSelected();
+      view_.onSelected(focus);
    }
 
    private void configureLiveAnnouncements()

@@ -27,6 +27,7 @@ import org.rstudio.core.client.events.HasEnsureHeightHandlers;
 import org.rstudio.core.client.events.HasEnsureVisibleHandlers;
 import org.rstudio.core.client.layout.LogicalWindow;
 import org.rstudio.core.client.theme.ModuleTabLayoutPanel;
+import org.rstudio.core.client.theme.TabStripKeys;
 import org.rstudio.core.client.theme.WindowFrame;
 import org.rstudio.core.client.theme.res.ThemeStyles;
 import org.rstudio.core.client.widget.ThemedButton;
@@ -35,14 +36,19 @@ import org.rstudio.core.client.widget.model.ProvidesBusy;
 import org.rstudio.studio.client.workbench.commands.Commands;
 
 import com.google.gwt.core.client.GWT;
+import com.google.gwt.core.client.Scheduler;
+import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.dom.client.Style;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.event.dom.client.ClickEvent;
 import com.google.gwt.event.dom.client.ClickHandler;
+import com.google.gwt.event.dom.client.KeyDownEvent;
+import com.google.gwt.event.dom.client.KeyUpEvent;
 import com.google.gwt.event.logical.shared.HasSelectionHandlers;
 import com.google.gwt.event.logical.shared.SelectionHandler;
 import com.google.gwt.event.shared.HandlerRegistration;
+import com.google.gwt.user.client.Command;
 import com.google.gwt.user.client.ui.Composite;
 import com.google.gwt.user.client.ui.FlowPanel;
 import com.google.gwt.user.client.ui.HTML;
@@ -70,6 +76,8 @@ class WorkbenchTabPanel
 
       tabPanel_ = new ModuleTabLayoutPanel(owner, tabListName);
       tabPanel_.setActivateHandler(index -> selectTab(index.intValue()));
+      tabPanel_.addDomHandler(event -> onTabKey(event.getNativeEvent()), KeyDownEvent.getType());
+      tabPanel_.addDomHandler(event -> onTabKey(event.getNativeEvent()), KeyUpEvent.getType());
       panel_.add(tabPanel_);
       panel_.setWidgetTopBottom(tabPanel_, 0, Unit.PX, 0, Unit.PX);
       panel_.setWidgetLeftRight(tabPanel_, 0, Unit.PX, 0, Unit.PX);
@@ -278,7 +286,7 @@ class WorkbenchTabPanel
          @Override
          public void onClick(ClickEvent event)
          {
-            tab.confirmClose(() -> tab.ensureHidden());
+            closeTab(tab, false);
          }
       },
       tab instanceof ProvidesBusy ? (ProvidesBusy) tab : null);
@@ -296,7 +304,7 @@ class WorkbenchTabPanel
 
                menu.addItem(ElementIds.TAB_CLOSE, new MenuItem(constants_.closeText(), () ->
                {
-                  tab.confirmClose(() -> tab.ensureHidden());
+                  closeTab(tab, false);
                }));
 
                menu.showRelativeTo(nativeEvent.getClientX(),
@@ -332,6 +340,78 @@ class WorkbenchTabPanel
 
       registrations.add(
             tab.addEnsureHeightHandler(ensureHeightEvent -> fireEvent(ensureHeightEvent)));
+   }
+
+   private void onTabKey(NativeEvent event)
+   {
+      // The panel also contains what the tabs show, so keys typed there get here.
+      int index = tabPanel_.getFocusedTabIndex();
+      Element tabElement = index == -1 ? null : tabPanel_.getTabElement(index);
+      if (!tabKeys_.isCloseRelease(event, tabElement))
+         return;
+
+      WorkbenchTab tab = tabs_.get(index);
+      if (tab.closeable())
+         closeTab(tab, true);
+   }
+
+   /**
+    * Closes a tab, unless it refuses to or the user cancels.
+    *
+    * @param fromKeyboard Whether to move focus to a neighboring tab afterward.
+    */
+   private void closeTab(WorkbenchTab tab, boolean fromKeyboard)
+   {
+      int neighborIndex = fromKeyboard ?
+            tabPanel_.getAdjacentTabIndex(tabs_.indexOf(tab)) : -1;
+      WorkbenchTab neighbor = neighborIndex == -1 ? null : tabs_.get(neighborIndex);
+
+      tab.confirmClose(new Command()
+      {
+         @Override
+         public void execute()
+         {
+            // some tabs confirm twice
+            if (closed_)
+               return;
+            closed_ = true;
+
+            hideTab(tab, fromKeyboard);
+            if (!fromKeyboard)
+               return;
+
+            // Deferred because a dialog that asked about closing runs this
+            // before it closes, and then restores focus itself.
+            Scheduler.get().scheduleDeferred(() ->
+            {
+               if (TabStripKeys.canMoveFocus(tabPanel_))
+                  focusAfterClose(neighbor);
+            });
+         }
+
+         private boolean closed_ = false;
+      });
+   }
+
+   /**
+    * @param fromKeyboard Whether focus is about to move to a neighboring tab, so
+    *    that nothing shown instead of this one should take it.
+    */
+   protected void hideTab(WorkbenchTab tab, boolean fromKeyboard)
+   {
+      tab.ensureHidden();
+   }
+
+   /**
+    * @param neighbor The tab that was next to the closed one; may be gone too.
+    */
+   protected void focusAfterClose(WorkbenchTab neighbor)
+   {
+      int index = tabs_.indexOf(neighbor);
+      if (index == -1)
+         index = getSelectedIndex();
+      if (index != -1)
+         tabPanel_.focusTab(index);
    }
 
    public void selectNextTab()
@@ -539,6 +619,7 @@ class WorkbenchTabPanel
    }-*/;
 
    private ModuleTabLayoutPanel tabPanel_;
+   private final TabStripKeys tabKeys_ = new TabStripKeys();
    private ArrayList<WorkbenchTab> tabs_ = new ArrayList<>();
    private final LogicalWindow parentWindow_;
    private final HandlerRegistrations releaseOnUnload_ = new HandlerRegistrations();
