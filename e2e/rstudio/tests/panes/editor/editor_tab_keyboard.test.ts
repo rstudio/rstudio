@@ -228,34 +228,41 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
       });
     }
 
-    test('a canceled close does not take focus from a later dialog', async ({ rstudioPage: page }) => {
-      const [, b] = await openFiles(page, ['stale_a.R', 'stale_b.R']);
-      await makeUnsaved(page, b);
-      await pressDeleteOn(page, b);
-      await page.locator(CANCEL_BTN).click();
-      await expectFocusStaysOn(b);
-      await page.locator(CONSOLE_INPUT).focus();
+    for (const where of ['the console', 'another tab']) {
+      test(`a canceled close does not take focus from a later dialog, from ${where}`, async ({ rstudioPage: page }) => {
+        const [a, b] = await openFiles(page, ['stale_a.R', 'stale_b.R']);
+        await makeUnsaved(page, b);
+        await pressDeleteOn(page, b);
+        await page.locator(CANCEL_BTN).click();
+        await expectFocusStaysOn(b);
+        if (where === 'the console') {
+          await page.locator(CONSOLE_INPUT).focus();
+        } else {
+          await page.keyboard.press('ArrowLeft');
+          await expect(a).toBeFocused();
+        }
 
-      // Declining a personal library opens a second dialog from the first, whose
-      // button is gone by the time the second one tries to return focus to it.
-      const context = {
-        cranMirrorConfigured: [true], selectedRepositoryNames: ['CRAN'], packageArchiveExtension: ['.tgz'],
-        defaultLibraryPath: ['/library'], defaultLibraryWriteable: [false], writeableLibraryPaths: [],
-        defaultUserLibraryPath: ['~/library'], devModeOn: [false],
-      };
-      const rpc = /\/rpc\/get_package_install_context(?:\?|$)/;
-      await page.route(rpc, (route) => route.fulfill({ json: { result: context } }));
-      try {
-        await executeCommand(page, 'installPackage');
-        await page.getByRole('alertdialog', { name: 'Create Package Library' }).locator(NO_BTN).click();
-        const second = page.getByRole('alertdialog', { name: 'Install Packages' });
-        await second.locator(CONFIRM_BTN).click();
-        await expect(second).toBeHidden();
-      } finally {
-        await page.unroute(rpc);
-      }
-      await expectHoldsFor(SETTLE_MS, () => expect(b).not.toBeFocused());
-    });
+        // Declining a personal library opens a second dialog from the first, whose
+        // button is gone by the time the second one tries to return focus to it.
+        const context = {
+          cranMirrorConfigured: [true], selectedRepositoryNames: ['CRAN'], packageArchiveExtension: ['.tgz'],
+          defaultLibraryPath: ['/library'], defaultLibraryWriteable: [false], writeableLibraryPaths: [],
+          defaultUserLibraryPath: ['~/library'], devModeOn: [false],
+        };
+        const rpc = /\/rpc\/get_package_install_context(?:\?|$)/;
+        await page.route(rpc, (route) => route.fulfill({ json: { result: context } }));
+        try {
+          await executeCommand(page, 'installPackage');
+          await page.getByRole('alertdialog', { name: 'Create Package Library' }).locator(NO_BTN).click();
+          const second = page.getByRole('alertdialog', { name: 'Install Packages' });
+          await second.locator(CONFIRM_BTN).click();
+          await expect(second).toBeHidden();
+        } finally {
+          await page.unroute(rpc);
+        }
+        await expectHoldsFor(SETTLE_MS, () => expect(b).not.toBeFocused());
+      });
+    }
 
     test('Cancel after a mouse close still returns to the editor', async ({ rstudioPage: page }) => {
       const [, b] = await openFiles(page, ['mouse_a.R', 'mouse_b.R', 'mouse_c.R']);

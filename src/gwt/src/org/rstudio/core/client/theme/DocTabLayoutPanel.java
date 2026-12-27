@@ -361,13 +361,19 @@ public class DocTabLayoutPanel
          return true;
       });
 
-      // Nothing reports a cancel, but once focus is anywhere other than a tab or
-      // a dialog, the user has moved on and later dialogs are not about this.
+      // Nothing reports a cancel, but once focus leaves the tab for anything but
+      // a dialog, later dialogs are not about this. On another tab the close can
+      // still be under way, and must not move focus into an editor.
       keyboardCloseFocusIn_ = DomUtils.addEventListener(
             Document.get().getBody(), "focusin", false, event ->
       {
-         if (getFocusedTabIndex() == -1 && ModalDialogTracker.numModalsShowing() == 0)
+         if (ModalDialogTracker.numModalsShowing() > 0)
+            return;
+         int focused = getFocusedTabIndex();
+         if (focused == -1)
             endKeyboardClose();
+         else if (focused != getWidgetIndex(child))
+            stopReturningFocus();
       });
 
       // This selects an unsaved document before asking about it.
@@ -377,15 +383,20 @@ public class DocTabLayoutPanel
    private void endKeyboardClose()
    {
       keyboardClose_ = null;
-      if (keyboardCloseReturnFocus_ != null)
-      {
-         keyboardCloseReturnFocus_.removeHandler();
-         keyboardCloseReturnFocus_ = null;
-      }
+      stopReturningFocus();
       if (keyboardCloseFocusIn_ != null)
       {
          keyboardCloseFocusIn_.removeHandler();
          keyboardCloseFocusIn_ = null;
+      }
+   }
+
+   private void stopReturningFocus()
+   {
+      if (keyboardCloseReturnFocus_ != null)
+      {
+         keyboardCloseReturnFocus_.removeHandler();
+         keyboardCloseReturnFocus_ = null;
       }
    }
 
