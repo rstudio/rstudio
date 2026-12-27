@@ -127,6 +127,7 @@ public class DocTabLayoutPanel
       addStyleName(styles_.moduleTabPanel());
       ClassIds.assignClassId(this, ClassIds.SOURCE_PANEL);
       dragManager_ = new DragManager();
+      setManualActivation(true);
 
       // listen for global drag events (these are broadcast from other windows
       // to notify us of incoming drags)
@@ -363,7 +364,22 @@ public class DocTabLayoutPanel
       selectTab(index, false);
    }
 
+   // Scrolls here and not when a tab gets focus, because pressing the mouse on a
+   // tab focuses it too, and scrolling then would move it from under the pointer.
+   @Override
+   public void focusTab(int index)
+   {
+      super.focusTab(index);
+      ensureTabIsVisible(getTabElement(index),
+                         !RStudioGinjector.INSTANCE.getUserPrefs().reducedMotion().getValue());
+   }
+
    public void ensureSelectedTabIsVisible(boolean animate)
+   {
+      ensureTabIsVisible(getSelectedTabElement(), animate);
+   }
+
+   private void ensureTabIsVisible(Element tab, boolean animate)
    {
       if (currentAnimation_ != null)
       {
@@ -371,12 +387,11 @@ public class DocTabLayoutPanel
          currentAnimation_ = null;
       }
 
-      Element selectedTab = getSelectedTabElement();
-      if (selectedTab == null)
+      if (tab == null)
       {
          return;
       }
-      selectedTab = selectedTab.getFirstChildElement()
+      Element tabContents = tab.getFirstChildElement()
                                .getFirstChildElement();
 
       Element tabBar = getTabBarElement();
@@ -392,7 +407,7 @@ public class DocTabLayoutPanel
 
       final int start = tabBarParent.getScrollLeft();
       int end = DomUtils.ensureVisibleHoriz(tabBarParent,
-                                                  selectedTab,
+                                                  tabContents,
                                                   padding_,
                                                   padding_ + rightMargin_,
                                                   true);

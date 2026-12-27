@@ -68,6 +68,7 @@ class WorkbenchTabPanel
       parentWindow_ = parentWindow;
 
       tabPanel_ = new ModuleTabLayoutPanel(owner, tabListName);
+      tabPanel_.setActivateHandler(index -> selectTab(index.intValue()));
       panel_.add(tabPanel_);
       panel_.setWidgetTopBottom(tabPanel_, 0, Unit.PX, 0, Unit.PX);
       panel_.setWidgetLeftRight(tabPanel_, 0, Unit.PX, 0, Unit.PX);

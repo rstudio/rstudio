@@ -15,6 +15,7 @@
 package org.rstudio.core.client.theme;
 
 import org.rstudio.core.client.ClassIds;
+import org.rstudio.core.client.CommandWithArg;
 import org.rstudio.core.client.CoreClientConstants;
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.Point;
@@ -176,6 +177,7 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
       super(BAR_HEIGHT, Style.Unit.PX, tabListName);
       owner_ = owner;
       styles_ = ThemeResources.INSTANCE.themeStyles();
+      setManualActivation(true);
       addStyleName(styles_.moduleTabPanel());
 
       MouseDownHandler onMouseDown = mouseDownEvent ->
@@ -463,31 +465,58 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
       Scheduler.get().scheduleFinally(() -> ensureSelectedTabIsVisible(!reducedMotion()));
    }
 
+   /**
+    * Sets what happens when a tab is activated with Enter or Space. This is
+    * called for the selected tab too, unlike a selection handler.
+    */
+   public void setActivateHandler(CommandWithArg<Integer> handler)
+   {
+      activateHandler_ = handler;
+   }
+
+   @Override
+   protected void activateTab(int index)
+   {
+      if (activateHandler_ != null)
+         activateHandler_.execute(index);
+      else
+         super.activateTab(index);
+   }
+
+   @Override
+   public void focusTab(int index)
+   {
+      super.focusTab(index);
+      ensureTabIsVisible(index, !reducedMotion());
+   }
+
    private void ensureSelectedTabIsVisible(boolean animate)
+   {
+      int selectedIndex = getSelectedIndex();
+      if (selectedIndex >= 0)
+         ensureTabIsVisible(selectedIndex, animate);
+   }
+
+   private void ensureTabIsVisible(int index, boolean animate)
    {
       Element tabBar = getTabBarElement();
       if (tabBar == null || !isVisible() || !isAttached())
          return;
 
-      int selectedIndex = getSelectedIndex();
-      if (selectedIndex < 0)
-         return;
-
-      // Get the selected tab widget's element
-      Widget tabWidget = getTabWidget(selectedIndex);
+      Widget tabWidget = getTabWidget(index);
       if (tabWidget == null)
          return;
 
-      Element selectedTab = tabWidget.getElement();
+      Element tab = tabWidget.getElement();
       Element tabBarParent = tabBar.getParentElement();
       if (tabBarParent == null)
          return;
 
       // Use getRelativePosition for more accurate positioning relative to scroll container
       // (matches the pattern used in DocTabLayoutPanel)
-      Point tabPosition = DomUtils.getRelativePosition(tabBarParent, selectedTab);
+      Point tabPosition = DomUtils.getRelativePosition(tabBarParent, tab);
       int tabLeft = tabPosition.x;
-      int tabRight = tabLeft + selectedTab.getOffsetWidth();
+      int tabRight = tabLeft + tab.getOffsetWidth();
       int scrollLeft = tabBarParent.getScrollLeft();
       int viewportWidth = tabBarParent.getOffsetWidth() - BUTTON_AREA_WIDTH;
 
@@ -545,6 +574,7 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
    private static final int SCROLL_AMOUNT = 100;     // Pixels per scroll event
    private final WindowFrame owner_;
    private static final CoreClientConstants constants_ = GWT.create(CoreClientConstants.class);
+   private CommandWithArg<Integer> activateHandler_;
    private Animation currentAnimation_;
    private WheelEventListener wheelEventListener_;
 }

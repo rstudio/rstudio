@@ -151,6 +151,7 @@ test.describe('Workbench tabs', () => {
 
     try {
       await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter');
       await expect(historyTab).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator(HISTORY_PANEL)).toBeVisible();
       await expect(historyList).toBeAttached();
