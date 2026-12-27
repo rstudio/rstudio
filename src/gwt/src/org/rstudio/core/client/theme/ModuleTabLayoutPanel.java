@@ -16,7 +16,6 @@ package org.rstudio.core.client.theme;
 
 import org.rstudio.core.client.ClassIds;
 import org.rstudio.core.client.CommandWithArg;
-import org.rstudio.core.client.CoreClientConstants;
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.Point;
 import org.rstudio.core.client.dom.DomUtils;
@@ -32,7 +31,6 @@ import org.rstudio.studio.client.workbench.events.BusyEvent;
 
 import com.google.gwt.animation.client.Animation;
 import com.google.gwt.aria.client.Roles;
-import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
 import com.google.gwt.dom.client.Element;
@@ -573,7 +571,6 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
    private static final int BUTTON_AREA_WIDTH = 55;  // Space for min/max buttons
    private static final int SCROLL_AMOUNT = 100;     // Pixels per scroll event
    private final WindowFrame owner_;
-   private static final CoreClientConstants constants_ = GWT.create(CoreClientConstants.class);
    private CommandWithArg<Integer> activateHandler_;
    private Animation currentAnimation_;
    private WheelEventListener wheelEventListener_;
