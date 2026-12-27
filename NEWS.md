@@ -52,6 +52,7 @@
 - ([#20123](https://github.com/rstudio/rstudio/issues/20123)): Fixed an issue where, with an external code formatter and "Reformat documents on save" on, moving a tab to its own window or another source column while its save was waiting for the formatter could later overwrite newer changes saved from there
 - ([#20121](https://github.com/rstudio/rstudio/pull/20121)): Fixed an issue where RStudio Server could, rarely, crash while shutting down if it was still handling a request
 - ([#20126](https://github.com/rstudio/rstudio/pull/20126)): Fixed an issue where a notebook chunk, or a line of one, run just as the previous one finished could stay marked as queued and never run.
+- ([#20139](https://github.com/rstudio/rstudio/issues/20139)): [Accessibility] Pane tabs and editor tabs can now be closed from the keyboard, with Delete (or Backspace on macOS) or from a context menu opened with the Menu key or Shift+F10. Arrow keys on these tabs now only move focus, in the order the tabs are displayed, and Enter or Space opens the focused tab; previously each tab they reached was opened at once, which could move focus out of the tabs or start a terminal. The "x" on tabs and find bars is also easier to see.
 
 ### Dependencies
 - Copilot Language Server 1.577.0

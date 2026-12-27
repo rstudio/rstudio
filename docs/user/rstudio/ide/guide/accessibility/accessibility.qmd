@@ -63,6 +63,17 @@ If you wish to customize these shortcuts, they are named "Show File Menu", "Show
 
 When a dialog box such as Global Options is opened, you can move around it using a combination of arrow keys and Tab and Shift+Tab. Generally the spacebar and/or Enter key can be used to "click" a button, just like other desktop applications.
 
+### Navigating tabs
+
+Pane tabs, such as Console and Terminal, and editor tabs work the same way from the keyboard. Use Tab or Shift+Tab to move to a row of tabs, then:
+
+- Left Arrow and Right Arrow move from tab to tab, and Home and End move to the first and last tab. This only moves focus; it doesn't open the tab.
+- Enter or the spacebar opens the focused tab.
+- Delete closes the focused tab. On macOS, Backspace (labeled "delete" on Mac keyboards) does too. Pane tabs without an "x", such as Console and Environment, can't be closed.
+- The Menu key or Shift+F10 opens a menu of actions for the focused tab, including Close.
+
+After a tab closes, focus moves to the tab next to it.
+
 ## Reduced motion
 
 Some aspects of RStudio's user interface use subtle motion or animations. There is an option to eliminate these via the **Tools** > **Global Options** > **Accessibility** > **Reduce User Interface Animations** checkbox.
