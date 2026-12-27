@@ -120,7 +120,13 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
 
       public HandlerRegistration addCloseButtonClickHandler(ClickHandler handler)
       {
-         return closeButton_.addClickHandler(handler);
+         return closeButton_.addClickHandler(event ->
+         {
+            // Otherwise the click also reaches the tab, or the strip once the
+            // tab is gone, and changes which tab is selected.
+            event.stopPropagation();
+            handler.onClick(event);
+         });
       }
 
       @Override

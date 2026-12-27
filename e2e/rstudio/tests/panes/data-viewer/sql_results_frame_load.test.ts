@@ -11,7 +11,7 @@
 // that did not exist yet, threw, and the pane stayed empty.
 //
 // The frame also reloads (and so empties) whenever the console tab panel is
-// rebuilt, which happens when any console tab is shown or hidden; the replay
+// rebuilt, which happens when any console tab is shown; the replay
 // covers that too.
 //
 // The tests hold the frame's DataViewer.js while previews arrive, then let it

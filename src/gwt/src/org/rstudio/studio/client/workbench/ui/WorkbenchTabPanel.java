@@ -16,6 +16,7 @@
 package org.rstudio.studio.client.workbench.ui;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 
 import org.rstudio.core.client.Debug;
 import org.rstudio.core.client.ElementIds;
@@ -197,16 +198,55 @@ class WorkbenchTabPanel
       if (areTabsIdentical(tabs))
          return;
 
+      if (!removeMissingTab(tabs))
+      {
+         removeAllTabs();
+         for (WorkbenchTab tab : tabs)
+            add(tab);
+      }
+
+      updateEmptyStateVisibility();
+   }
+
+   private void removeAllTabs()
+   {
       clearing_ = true;
-      tabEventRegistrations_.detach();
+      for (HandlerRegistrations registrations : tabEventRegistrations_.values())
+         registrations.detach();
+      tabEventRegistrations_.clear();
       tabPanel_.clear();
       tabs_.clear();
       clearing_ = false;
+   }
 
-      for (WorkbenchTab tab : tabs)
-         add(tab);
+   /**
+    * If the given tabs are the current ones less one, removes that one and
+    * leaves the rest alone, which keeps the selection, focus, and iframes in
+    * other tabs loaded.
+    *
+    * @return Whether that was the change to make.
+    */
+   private boolean removeMissingTab(ArrayList<WorkbenchTab> tabs)
+   {
+      // In case tab panels were removed implicitly (such as Console)
+      if (tabPanel_.getWidgetCount() != tabs_.size())
+         return false;
 
-      updateEmptyStateVisibility();
+      ArrayList<WorkbenchTab> remaining = new ArrayList<>(tabs_);
+      remaining.retainAll(tabs);
+      if (remaining.size() != tabs_.size() - 1 || !remaining.equals(tabs))
+         return false;
+
+      int index = 0;
+      while (index < remaining.size() && tabs_.get(index) == remaining.get(index))
+         index++;
+
+      // Update the list first: removing the selected tab selects another, and
+      // the selection handlers look that up in the list.
+      WorkbenchTab removed = tabs_.remove(index);
+      tabEventRegistrations_.remove(removed).detach();
+      tabPanel_.remove(index);
+      return true;
    }
 
    private boolean areTabsIdentical(ArrayList<WorkbenchTab> tabs)
@@ -271,13 +311,15 @@ class WorkbenchTabPanel
          });
       }
 
-      // Retain these registrations so setTabs()/clear() can detach them. Tabs
+      // Retain these registrations so removing the tab can detach them. Tabs
       // are long-lived singletons that a pane-layout change can move to a
       // different panel; without the detach, this panel keeps forwarding the
       // moved tab's events to its old quadrant's window -- e.g. a Viewer
       // moved to the sidebar still maximized the TabSet2 quadrant on a
       // height = "maximize" request (#18448).
-      tabEventRegistrations_.add(tab.addEnsureVisibleHandler(ensureVisibleEvent ->
+      HandlerRegistrations registrations = new HandlerRegistrations();
+      tabEventRegistrations_.put(tab, registrations);
+      registrations.add(tab.addEnsureVisibleHandler(ensureVisibleEvent ->
       {
          if (!neverVisible_)
          {
@@ -288,7 +330,7 @@ class WorkbenchTabPanel
          }
       }));
 
-      tabEventRegistrations_.add(
+      registrations.add(
             tab.addEnsureHeightHandler(ensureHeightEvent -> fireEvent(ensureHeightEvent)));
    }
 
@@ -404,11 +446,7 @@ class WorkbenchTabPanel
 
    public void clear()
    {
-      clearing_ = true;
-      tabEventRegistrations_.detach();
-      tabPanel_.clear();
-      tabs_.clear();
-      clearing_ = false;
+      removeAllTabs();
       updateEmptyStateVisibility();
    }
 
@@ -504,10 +542,10 @@ class WorkbenchTabPanel
    private ArrayList<WorkbenchTab> tabs_ = new ArrayList<>();
    private final LogicalWindow parentWindow_;
    private final HandlerRegistrations releaseOnUnload_ = new HandlerRegistrations();
-   // Per-tab event forwarding, detached when the tab set changes -- not on
+   // Per-tab event forwarding, detached when the tab is removed -- not on
    // unload, because a panel that is detached and re-attached by a layout
    // change keeps its tabs and must keep forwarding their events.
-   private final HandlerRegistrations tabEventRegistrations_ = new HandlerRegistrations();
+   private final HashMap<WorkbenchTab, HandlerRegistrations> tabEventRegistrations_ = new HashMap<>();
    private boolean clearing_ = false;
    private boolean neverVisible_ = false;
    private LayoutPanel panel_;

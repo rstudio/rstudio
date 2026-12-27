@@ -5,8 +5,9 @@ import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { CONSOLE_INPUT, getConsolePromptCount } from '@pages/console_pane.page';
 import { executeCommand } from '@utils/commands';
+import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
-import { holdKey } from '@utils/tab-strip';
+import { TAB_CLOSE_BUTTON, holdKey } from '@utils/tab-strip';
 import { XTERM_SELECTOR, killAllTerminals } from '@utils/terminal';
 
 const CONSOLE_TAB = '#rstudio_workbench_tab_console';
@@ -44,6 +45,23 @@ async function rightEdge(locator: Locator): Promise<number> {
   return box.x + box.width;
 }
 
+/**
+ * Bring back the tabs next to Console that a test closed. Showing Terminal
+ * starts a shell; let it finish starting before ending it.
+ */
+async function restoreConsoleTabs(page: Page): Promise<void> {
+  if (!(await page.locator(JOBS_TAB).isVisible()))
+    await executeCommand(page, 'activateBackgroundJobs');
+  if (!(await page.locator(TERMINAL_TAB).isVisible())) {
+    await executeCommand(page, 'activateTerminal');
+    await expect(page.locator(TERMINAL_XTERM)).toBeVisible({ timeout: TIMEOUTS.consoleReady });
+  }
+  await killAllTerminals(page);
+  await executeCommand(page, 'activateConsole');
+  for (const tab of [CONSOLE_TAB, TERMINAL_TAB, JOBS_TAB])
+    await expect(page.locator(tab)).toBeVisible();
+}
+
 test.describe('Pane tab strip keyboard use (#20139)', () => {
   test.beforeEach(async ({ rstudioPage: page }) => {
     // Selecting Terminal with no terminal open starts one, so a terminal left
@@ -52,6 +70,10 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
     await executeCommand(page, 'activateConsole');
     await expectSelected(page, CONSOLE_TAB);
     await expect(page.locator(TERMINAL_XTERM)).toHaveCount(0);
+  });
+
+  test.afterEach(async ({ rstudioPage: page }) => {
+    await restoreConsoleTabs(page);
   });
 
   test('arrows move focus without activating', async ({ rstudioPage: page }) => {
@@ -98,6 +120,25 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
     await expectHoldsFor(SETTLE_MS, async () => {
       expect(await getConsolePromptCount(page)).toBe(prompts);
     });
+  });
+
+  test('closing an unselected tab with the mouse keeps the selection', async ({ rstudioPage: page }) => {
+    await page.locator(JOBS_TAB).click();
+    await expectSelected(page, JOBS_TAB);
+    await page.locator(`${TERMINAL_TAB} ${TAB_CLOSE_BUTTON}`).click();
+    await expect(page.locator(TERMINAL_TAB)).toBeHidden();
+    await expectHoldsFor(SETTLE_MS, async () => {
+      await expectSelected(page, JOBS_TAB);
+    });
+  });
+
+  test('closing the selected tab with the mouse selects Console', async ({ rstudioPage: page }) => {
+    await page.locator(JOBS_TAB).click();
+    await expectSelected(page, JOBS_TAB);
+    await page.locator(`${JOBS_TAB} ${TAB_CLOSE_BUTTON}`).click();
+    await expect(page.locator(JOBS_TAB)).toBeHidden();
+    await expectSelected(page, CONSOLE_TAB);
+    await expect(page.locator(CONSOLE_INPUT)).toBeFocused();
   });
 
   test('a tab scrolled out of view is brought into view', async ({ rstudioPage: page }) => {

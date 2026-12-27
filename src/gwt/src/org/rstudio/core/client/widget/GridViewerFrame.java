@@ -50,9 +50,10 @@ public class GridViewerFrame extends RStudioThemedFrame
 
       // The page's API (setOption/setData in DataViewer.js) is not there
       // until gridviewer.html has loaded, and a reload empties the grid. The
-      // frame is re-inserted, and so reloaded, whenever its tab panel changes
-      // (WorkbenchTabPanel.setTabs clears and re-adds every tab), so the
-      // latest pushes are kept and replayed from every load.
+      // frame is re-inserted, and so reloaded, whenever its tab panel is rebuilt
+      // (WorkbenchTabPanel.setTabs clears and re-adds every tab, unless it only
+      // has to remove one), so the latest pushes are kept and replayed from
+      // every load.
       addLoadHandler(event -> onGridViewerLoaded());
    }
    
