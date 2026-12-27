@@ -5,7 +5,7 @@ import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { CONSOLE_INPUT, executeInConsole, getConsolePromptCount } from '@pages/console_pane.page';
 import { CONFIRM_BTN, NO_BTN, YES_BTN } from '@pages/modals.page';
-import { executeCommand, getPref, setPref } from '@utils/commands';
+import { clearPref, executeCommand, getPref, setPref } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
 import { seedSandboxFile } from '@utils/files';
@@ -71,6 +71,10 @@ async function restoreConsoleTabs(page: Page): Promise<void> {
   await executeCommand(page, 'activateConsole');
   for (const tab of [CONSOLE_TAB, TERMINAL_TAB, JOBS_TAB])
     await expect(page.locator(tab)).toBeVisible();
+
+  // Closing and reopening these tabs is remembered for the next session.
+  for (const pref of ['jobs_tab_visibility', 'show_terminal_tab'])
+    await clearPref(page, pref);
 }
 
 test.describe('Pane tab strip keyboard use (#20139)', () => {
@@ -132,14 +136,24 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
     });
   });
 
-  test('closing an unselected tab with the mouse keeps the selection', async ({ rstudioPage: page }) => {
+  test('closing an unselected tab with the mouse keeps the selection and focus', async ({ rstudioPage: page }) => {
     await page.locator(JOBS_TAB).click();
     await expectSelected(page, JOBS_TAB);
+    await focusTab(page, JOBS_TAB);
     await page.locator(`${TERMINAL_TAB} ${TAB_CLOSE_BUTTON}`).click();
     await expect(page.locator(TERMINAL_TAB)).toBeHidden();
     await expectHoldsFor(SETTLE_MS, async () => {
       await expectSelected(page, JOBS_TAB);
+      await expect(page.locator(JOBS_TAB)).toBeFocused();
     });
+  });
+
+  test('closing the focused, unselected tab with the mouse keeps focus in the strip', async ({ rstudioPage: page }) => {
+    await focusTab(page, TERMINAL_TAB);
+    await page.locator(`${TERMINAL_TAB} ${TAB_CLOSE_BUTTON}`).click();
+    await expect(page.locator(TERMINAL_TAB)).toBeHidden();
+    await expect(page.locator(JOBS_TAB)).toBeFocused();
+    await expectSelected(page, CONSOLE_TAB);
   });
 
   test('closing the selected tab with the mouse selects Console', async ({ rstudioPage: page }) => {
@@ -381,10 +395,16 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
       await setPref(page, 'reduced_motion', false);
       await firstTab(page).focus();
       // In one task, so the scroll that End starts can't have moved yet.
-      await page.evaluate(() => {
-        for (const keyCode of [35 /* End */, 36 /* Home */])
-          document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { keyCode, bubbles: true }));
+      const lastId = await lastTab(page).getAttribute('id');
+      const idAfterEnd = await page.evaluate(() => {
+        const press = (keyCode: number) => document.activeElement!
+          .dispatchEvent(new KeyboardEvent('keydown', { keyCode, bubbles: true }));
+        press(35 /* End */);
+        const { id } = document.activeElement!;
+        press(36 /* Home */);
+        return id;
       });
+      expect(idAfterEnd).toBe(lastId);
       await expect(firstTab(page)).toBeFocused();
       await expect(() => expectFirstTabInView(page)).toPass({ timeout: SCROLL_MS });
       await expectHoldsFor(SETTLE_MS, () => expectFirstTabInView(page));

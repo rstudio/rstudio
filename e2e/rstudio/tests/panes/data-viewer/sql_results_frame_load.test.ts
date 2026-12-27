@@ -251,6 +251,14 @@ test.describe('SQL Results grid viewer load - #19480', () => {
       // only visible once SQL Results is in front again.
       await page.locator(RESULTS_TAB).click();
       await expect(results.getByText('reload_cell_19480')).toBeVisible({ timeout: TIMEOUTS.fileOpen });
+
+      // Closing a tab removes only that one, so the frame isn't reloaded.
+      await resultsFrame(page)!.evaluate(() => {
+        (window as unknown as { marked19480: boolean }).marked19480 = true;
+      });
+      await closeMarkersTab(page);
+      expect(await resultsFrame(page)!.evaluate(
+        () => (window as unknown as { marked19480?: boolean }).marked19480)).toBe(true);
     } finally {
       await closeMarkersTab(page);
       await closeResultsTab(page);

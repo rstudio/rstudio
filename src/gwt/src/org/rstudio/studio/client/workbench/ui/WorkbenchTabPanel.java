@@ -356,14 +356,17 @@ class WorkbenchTabPanel
    }
 
    /**
-    * Closes a tab, unless it refuses to or the user cancels.
-    *
-    * @param fromKeyboard Whether to move focus to a neighboring tab afterward.
+    * Closes a tab, unless it refuses to or the user cancels. After a close from
+    * the keyboard, focus moves to a neighboring tab.
     */
    private void closeTab(WorkbenchTab tab, boolean fromKeyboard)
    {
-      int neighborIndex = fromKeyboard ?
-            tabPanel_.getAdjacentTabIndex(tabs_.indexOf(tab)) : -1;
+      // With the mouse, focus is lost only if it was on an unselected tab: when
+      // the selected one closes, the tab selected instead takes focus.
+      int index = tabs_.indexOf(tab);
+      boolean moveFocus = fromKeyboard ||
+            (index == tabPanel_.getFocusedTabIndex() && index != getSelectedIndex());
+      int neighborIndex = moveFocus ? tabPanel_.getAdjacentTabIndex(index) : -1;
       WorkbenchTab neighbor = neighborIndex == -1 ? null : tabs_.get(neighborIndex);
 
       tab.confirmClose(new Command()
@@ -376,8 +379,8 @@ class WorkbenchTabPanel
                return;
             closed_ = true;
 
-            hideTab(tab, fromKeyboard);
-            if (!fromKeyboard)
+            hideTab(tab, moveFocus);
+            if (!moveFocus)
                return;
 
             // Deferred because a dialog that asked about closing runs this
@@ -394,10 +397,10 @@ class WorkbenchTabPanel
    }
 
    /**
-    * @param fromKeyboard Whether focus is about to move to a neighboring tab, so
+    * @param movingFocus Whether focus is about to move to a neighboring tab, so
     *    that nothing shown instead of this one should take it.
     */
-   protected void hideTab(WorkbenchTab tab, boolean fromKeyboard)
+   protected void hideTab(WorkbenchTab tab, boolean movingFocus)
    {
       tab.ensureHidden();
    }

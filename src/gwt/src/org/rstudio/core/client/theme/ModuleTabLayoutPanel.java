@@ -494,8 +494,6 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
    @Override
    public void focusTab(int index)
    {
-      // A scroll still heading for another tab would carry this one out of view.
-      cancelScrollAnimation();
       super.focusTab(index);
       ensureTabIsVisible(index, !reducedMotion());
    }
@@ -512,6 +510,9 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
       Element tabBar = getTabBarElement();
       if (tabBar == null || !isVisible() || !isAttached())
          return;
+
+      // A scroll still heading for another tab would carry this one out of view.
+      cancelScrollAnimation();
 
       Widget tabWidget = getTabWidget(index);
       if (tabWidget == null)

@@ -337,13 +337,13 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
    }
 
    @Override
-   protected void hideTab(WorkbenchTab tab, boolean fromKeyboard)
+   protected void hideTab(WorkbenchTab tab, boolean movingFocus)
    {
       // Closing the selected tab selects Console, which normally takes focus.
-      consolePane_.setFocusOnSelected(!fromKeyboard);
+      consolePane_.setFocusOnSelected(!movingFocus);
       try
       {
-         super.hideTab(tab, fromKeyboard);
+         super.hideTab(tab, movingFocus);
       }
       finally
       {
