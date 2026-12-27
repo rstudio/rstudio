@@ -190,6 +190,8 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
       await executeInConsole(page, 'View(list(a = 1, b = 2), "taker")', { wait: true });
       const explorer = editorTab(page, 'taker');
       await expect(explorer).toHaveAttribute('aria-selected', 'true');
+      // It also takes focus when its data arrives, whatever the user is doing.
+      await expect(page.locator('.rstudio_source_panel').getByText('List of length 2')).toBeVisible();
       await expect(page.locator('.rstudio_source_panel :focus')).toHaveCount(1);
       const [a] = await openFiles(page, ['taker_a.R']);
       await pressDeleteOn(page, a);
