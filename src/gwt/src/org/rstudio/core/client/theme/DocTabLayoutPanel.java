@@ -259,7 +259,12 @@ public class DocTabLayoutPanel
    {
       Widget child = getWidget(index);
       String docId = ((DocTab) getTabWidget(index)).getDocId();
-      ToolbarPopupMenu menu = createTabMenu(docId, () -> closeTabFromKeyboard(getWidgetIndex(child)));
+      ToolbarPopupMenu menu = createTabMenu(docId, () ->
+      {
+         int current = getWidgetIndex(child);
+         if (current >= 0)
+            closeTabFromKeyboard(current);
+      });
       TabStripKeys.showMenu(menu, getTabElement(index), ElementIds.EDITOR_TAB_CONTEXT);
    }
 

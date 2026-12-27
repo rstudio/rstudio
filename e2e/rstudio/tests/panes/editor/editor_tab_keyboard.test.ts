@@ -323,7 +323,10 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
         // Close acts as Delete does.
         await page.keyboard.press(key);
         await expectMenuBelowTab(page, menu(page), a);
-        await page.locator('#rstudio_tab_close').hover();
+        // Close All and Close All Others are after it.
+        for (const step of ['End', 'ArrowUp', 'ArrowUp'])
+          await page.keyboard.press(step);
+        await expect(page.locator('#rstudio_tab_close')).toHaveClass(/gwt-MenuItem-selected/);
         await page.keyboard.press('Enter');
         await expect(a).toHaveCount(0);
         await expectHoldsFor(SETTLE_MS, () => expect(b).toBeFocused());
