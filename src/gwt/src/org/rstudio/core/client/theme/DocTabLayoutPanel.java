@@ -38,6 +38,7 @@ import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
 import org.rstudio.core.client.theme.res.ThemeStyles;
 import org.rstudio.core.client.widget.DecorativeImage;
+import org.rstudio.core.client.widget.ModalDialogTracker;
 import org.rstudio.core.client.widget.ModalReturnFocus;
 import org.rstudio.core.client.widget.ToolbarPopupMenu;
 import org.rstudio.studio.client.RStudioGinjector;
@@ -133,13 +134,6 @@ public class DocTabLayoutPanel
       setManualActivation(true);
       addDomHandler(event -> onTabKey(event.getNativeEvent()), KeyDownEvent.getType());
       addDomHandler(event -> onTabKey(event.getNativeEvent()), KeyUpEvent.getType());
-
-      // Once the user is back in an editor, a canceled close is over.
-      DomUtils.addEventListener(getElement(), "focusin", false, event ->
-      {
-         if (getFocusedTabIndex() == -1)
-            endKeyboardClose();
-      });
 
       // listen for global drag events (these are broadcast from other windows
       // to notify us of incoming drags)
@@ -359,6 +353,15 @@ public class DocTabLayoutPanel
          return true;
       });
 
+      // Nothing reports a cancel, but once focus is anywhere other than a tab or
+      // a dialog, the user has moved on and later dialogs are not about this.
+      keyboardCloseFocusIn_ = DomUtils.addEventListener(
+            Document.get().getBody(), "focusin", false, event ->
+      {
+         if (getFocusedTabIndex() == -1 && ModalDialogTracker.numModalsShowing() == 0)
+            endKeyboardClose();
+      });
+
       // This selects an unsaved document before asking about it.
       withoutEditorFocus(() -> requestClose(index, null));
    }
@@ -370,6 +373,11 @@ public class DocTabLayoutPanel
       {
          keyboardCloseReturnFocus_.removeHandler();
          keyboardCloseReturnFocus_ = null;
+      }
+      if (keyboardCloseFocusIn_ != null)
+      {
+         keyboardCloseFocusIn_.removeHandler();
+         keyboardCloseFocusIn_ = null;
       }
    }
 
@@ -1671,9 +1679,10 @@ public class DocTabLayoutPanel
    private final TabStripKeys tabKeys_ = new TabStripKeys();
 
    // What the tab being closed from the keyboard shows. Kept until it closes, or
-   // the user goes back to an editor or closes a tab in another way.
+   // the user moves focus elsewhere or closes a tab in another way.
    private Widget keyboardClose_;
    private HandlerRegistration keyboardCloseReturnFocus_;
+   private HandlerRegistration keyboardCloseFocusIn_;
    private boolean suppressEditorFocus_ = false;
 
    private static final CoreClientConstants constants_ = GWT.create(CoreClientConstants.class);

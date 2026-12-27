@@ -5,7 +5,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { CONSOLE_INPUT, executeInConsole } from '@pages/console_pane.page';
-import { CANCEL_BTN, NO_BTN, YES_BTN } from '@pages/modals.page';
+import { CANCEL_BTN, CONFIRM_BTN, NO_BTN, YES_BTN } from '@pages/modals.page';
 import { documentOpen, executeCommand, resetSourcePaneState } from '@utils/commands';
 import { TIMEOUTS, sleep } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
@@ -227,6 +227,35 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
         await expectHoldsFor(SETTLE_MS, () => expect(focusedEditor(page)).toHaveCount(1));
       });
     }
+
+    test('a canceled close does not take focus from a later dialog', async ({ rstudioPage: page }) => {
+      const [, b] = await openFiles(page, ['stale_a.R', 'stale_b.R']);
+      await makeUnsaved(page, b);
+      await pressDeleteOn(page, b);
+      await page.locator(CANCEL_BTN).click();
+      await expectFocusStaysOn(b);
+      await page.locator(CONSOLE_INPUT).focus();
+
+      // Declining a personal library opens a second dialog from the first, whose
+      // button is gone by the time the second one tries to return focus to it.
+      const context = {
+        cranMirrorConfigured: [true], selectedRepositoryNames: ['CRAN'], packageArchiveExtension: ['.tgz'],
+        defaultLibraryPath: ['/library'], defaultLibraryWriteable: [false], writeableLibraryPaths: [],
+        defaultUserLibraryPath: ['~/library'], devModeOn: [false],
+      };
+      const rpc = /\/rpc\/get_package_install_context(?:\?|$)/;
+      await page.route(rpc, (route) => route.fulfill({ json: { result: context } }));
+      try {
+        await executeCommand(page, 'installPackage');
+        await page.getByRole('alertdialog', { name: 'Create Package Library' }).locator(NO_BTN).click();
+        const second = page.getByRole('alertdialog', { name: 'Install Packages' });
+        await second.locator(CONFIRM_BTN).click();
+        await expect(second).toBeHidden();
+      } finally {
+        await page.unroute(rpc);
+      }
+      await expectHoldsFor(SETTLE_MS, () => expect(b).not.toBeFocused());
+    });
 
     test('Cancel after a mouse close still returns to the editor', async ({ rstudioPage: page }) => {
       const [, b] = await openFiles(page, ['mouse_a.R', 'mouse_b.R', 'mouse_c.R']);
