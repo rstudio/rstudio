@@ -4,10 +4,10 @@
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { CONSOLE_INPUT, getConsolePromptCount } from '@pages/console_pane.page';
-import { executeCommand } from '@utils/commands';
+import { executeCommand, getPref, setPref } from '@utils/commands';
 import { TIMEOUTS } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
-import { TAB_CLOSE_BUTTON, holdKey } from '@utils/tab-strip';
+import { TAB_CLOSE_BUTTON, dragMiddleSplitter, holdKey } from '@utils/tab-strip';
 import { XTERM_SELECTOR, killAllTerminals } from '@utils/terminal';
 
 const CONSOLE_TAB = '#rstudio_workbench_tab_console';
@@ -15,10 +15,12 @@ const TERMINAL_TAB = '#rstudio_workbench_tab_terminal';
 const JOBS_TAB = '#rstudio_workbench_tab_background_jobs';
 const TERMINAL_XTERM = `#rstudio_workbench_panel_terminal ${XTERM_SELECTOR}`;
 const TABSET2_PANE = '#rstudio_TabSet2_pane';
-const MIDDLE_COLUMN_SPLITTER = '#rstudio_middle_column_splitter';
 
 // Outlasts the deferred commands that move focus or start a shell.
 const SETTLE_MS = 500;
+
+// Long enough for the strip to scroll, animated or not.
+const SCROLL_MS = 5000;
 
 async function expectSelected(page: Page, tab: string): Promise<void> {
   await expect(page.locator(tab)).toHaveAttribute('aria-selected', 'true');
@@ -30,19 +32,23 @@ async function focusTab(page: Page, tab: string): Promise<void> {
   await expect(page.locator(tab)).toBeFocused();
 }
 
-async function dragSplitter(page: Page, deltaX: number): Promise<void> {
-  const box = (await page.locator(MIDDLE_COLUMN_SPLITTER).boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + deltaX, y, { steps: 10 });
-  await page.mouse.up();
-}
-
 async function rightEdge(locator: Locator): Promise<number> {
   const box = (await locator.boundingBox())!;
   return box.x + box.width;
+}
+
+/**
+ * Close tabs such as Render or Find in Files that an earlier spec left open,
+ * so the only tabs next to Console are Terminal and Background Jobs.
+ */
+async function closeOutputTabs(page: Page): Promise<void> {
+  const output = page.locator('#rstudio_Console_pane [role="tab"]')
+    .and(page.locator(`:not(${CONSOLE_TAB}):not(${TERMINAL_TAB}):not(${JOBS_TAB})`));
+  while (await output.count() > 0) {
+    const count = await output.count();
+    await output.first().locator(TAB_CLOSE_BUTTON).click();
+    await expect(output).toHaveCount(count - 1);
+  }
 }
 
 /**
@@ -67,6 +73,7 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
     // Selecting Terminal with no terminal open starts one, so a terminal left
     // by an earlier spec would hide that.
     await killAllTerminals(page);
+    await closeOutputTabs(page);
     await executeCommand(page, 'activateConsole');
     await expectSelected(page, CONSOLE_TAB);
     await expect(page.locator(TERMINAL_XTERM)).toHaveCount(0);
@@ -86,12 +93,10 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
     });
   });
 
-  test('Enter activates and enters the pane', async ({ rstudioPage: page }) => {
+  test('Enter and Space activate and enter the pane', async ({ rstudioPage: page }) => {
     // Background Jobs takes no focus of its own, so it stays on the tab.
-    await focusTab(page, CONSOLE_TAB);
-    await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('Enter');
+    await focusTab(page, JOBS_TAB);
+    await page.keyboard.press('Space');
     await expectHoldsFor(SETTLE_MS, async () => {
       await expectSelected(page, JOBS_TAB);
       await expect(page.locator(JOBS_TAB)).toBeFocused();
@@ -141,32 +146,73 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
     await expect(page.locator(CONSOLE_INPUT)).toBeFocused();
   });
 
-  test('a tab scrolled out of view is brought into view', async ({ rstudioPage: page }) => {
-    const pane = page.locator(TABSET2_PANE);
-    const tabs = pane.getByRole('tab');
-    const startWidth = (await pane.boundingBox())!.width;
-    const narrowing = startWidth - 300;
-    await dragSplitter(page, narrowing);
-    try {
-      await expect.poll(async () => (await pane.boundingBox())!.width).toBeLessThan(320);
-      const minimize = pane.locator('[class*="rstudio_panel_min_btn"]').first();
-      const minimizeLeft = (await minimize.boundingBox())!.x;
-      expect(await rightEdge(tabs.last())).toBeGreaterThan(minimizeLeft);
+  test.describe('in a pane too narrow for its tabs', () => {
+    let startWidth: number;
+    let fixtureReducedMotion: boolean;
 
-      await tabs.first().focus();
-      await page.keyboard.press('End');
-      await expect(tabs.last()).toBeFocused();
-      await expect.poll(() => rightEdge(tabs.last())).toBeLessThanOrEqual(minimizeLeft);
+    test.beforeEach(async ({ rstudioPage: page }) => {
+      fixtureReducedMotion = await getPref(page, 'reduced_motion') as boolean;
+      startWidth = await paneWidth(page);
+      await dragMiddleSplitter(page, startWidth - 300);
+      await expect.poll(() => paneWidth(page)).toBeLessThan(320);
+      expect(await rightEdge(lastTab(page))).toBeGreaterThan(await minimizeLeft(page));
+    });
 
-      const paneLeft = (await pane.boundingBox())!.x;
-      await page.keyboard.press('Home');
-      await expect(tabs.first()).toBeFocused();
-      await expect.poll(async () => (await tabs.first().boundingBox())!.x)
-        .toBeGreaterThanOrEqual(paneLeft);
-    } finally {
-      await dragSplitter(page, -narrowing);
+    test.afterEach(async ({ rstudioPage: page }) => {
+      await setPref(page, 'reduced_motion', fixtureReducedMotion);
+      await dragMiddleSplitter(page, (await paneWidth(page)) - startWidth);
+      await expect.poll(async () => Math.abs((await paneWidth(page)) - startWidth))
+        .toBeLessThanOrEqual(2);
+    });
+
+    const paneWidth = async (page: Page) => (await page.locator(TABSET2_PANE).boundingBox())!.width;
+    const tabs = (page: Page) => page.locator(TABSET2_PANE).getByRole('tab');
+    const firstTab = (page: Page) => tabs(page).first();
+    const lastTab = (page: Page) => tabs(page).last();
+    const minimizeLeft = async (page: Page) =>
+      (await page.locator(`${TABSET2_PANE} [class*="rstudio_panel_min_btn"]`).first().boundingBox())!.x;
+
+    async function expectFirstTabInView(page: Page): Promise<void> {
+      const paneLeft = (await page.locator(TABSET2_PANE).boundingBox())!.x;
+      expect((await firstTab(page).boundingBox())!.x).toBeGreaterThanOrEqual(paneLeft);
     }
-    await expect.poll(async () => Math.abs((await pane.boundingBox())!.width - startWidth))
-      .toBeLessThanOrEqual(2);
+
+    async function expectLastTabInView(page: Page): Promise<void> {
+      expect(await rightEdge(lastTab(page))).toBeLessThanOrEqual(await minimizeLeft(page));
+    }
+
+    test('a tab focused by key is scrolled clear of the pane buttons', async ({ rstudioPage: page }) => {
+      await firstTab(page).focus();
+      await page.keyboard.press('End');
+      await expect(lastTab(page)).toBeFocused();
+      await expect(() => expectLastTabInView(page)).toPass({ timeout: SCROLL_MS });
+
+      await page.keyboard.press('Home');
+      await expect(firstTab(page)).toBeFocused();
+      await expect(() => expectFirstTabInView(page)).toPass({ timeout: SCROLL_MS });
+    });
+
+    test('a key pressed during a scroll wins over it', async ({ rstudioPage: page }) => {
+      await setPref(page, 'reduced_motion', false);
+      await firstTab(page).focus();
+      // In one task, so the scroll that End starts can't have moved yet.
+      await page.evaluate(() => {
+        for (const keyCode of [35 /* End */, 36 /* Home */])
+          document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { keyCode, bubbles: true }));
+      });
+      await expect(firstTab(page)).toBeFocused();
+      await expect(() => expectFirstTabInView(page)).toPass({ timeout: SCROLL_MS });
+      await expectHoldsFor(SETTLE_MS, () => expectFirstTabInView(page));
+    });
+
+    test('resizing the pane keeps the focused tab in view', async ({ rstudioPage: page }) => {
+      await firstTab(page).focus();
+      await page.keyboard.press('End');
+      await expect(() => expectLastTabInView(page)).toPass({ timeout: SCROLL_MS });
+      await dragMiddleSplitter(page, 20);
+      await expect(lastTab(page)).toBeFocused();
+      await expect(() => expectLastTabInView(page)).toPass({ timeout: SCROLL_MS });
+      await expectHoldsFor(SETTLE_MS, () => expectLastTabInView(page));
+    });
   });
 });

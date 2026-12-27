@@ -3,18 +3,21 @@
 
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
-import { documentOpen, resetSourcePaneState, setPref, clearPref } from '@utils/commands';
+import { documentOpen, resetSourcePaneState } from '@utils/commands';
 import { sleep } from '@utils/constants';
 import { expectHoldsFor } from '@utils/expect-holds';
 import { removeSandboxFile, seedSandboxFile } from '@utils/files';
 import { useSuiteSandbox } from '@utils/sandbox';
-import { holdKey, swapTabs } from '@utils/tab-strip';
+import { dragMiddleSplitter, holdKey, swapTabs } from '@utils/tab-strip';
 
 const SOURCE_TABS = '.rstudio_source_panel [role="tab"]';
 const EDITOR_INPUT = '.rstudio_source_panel .ace_text-input';
 
 // Outlasts the deferred commands that move focus into an editor.
 const SETTLE_MS = 500;
+
+// Long enough for the strip to scroll, animated or not.
+const SCROLL_MS = 5000;
 
 test.describe('Editor tab strip keyboard use (#20139)', () => {
   const sandbox = useSuiteSandbox();
@@ -65,17 +68,19 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
     expect(await activeText(page)).toContain('enter_a.R');
   });
 
-  test('holding Enter does not change the document', async ({ rstudioPage: page }) => {
-    const [first, second] = await openFiles(page, ['hold_a.R', 'hold_b.R']);
-    await second.focus();
-    await page.keyboard.press('ArrowLeft');
-    await holdKey(page, 'Enter');
-    await expect(first).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator(`${EDITOR_INPUT}:focus`)).toHaveCount(1);
-    await expectHoldsFor(SETTLE_MS, async () => {
-      expect(await activeText(page)).toBe('# hold_a.R\n');
+  for (const key of ['Enter', 'Space']) {
+    test(`holding ${key} does not change the document`, async ({ rstudioPage: page }) => {
+      const [first, second] = await openFiles(page, ['hold_a.R', 'hold_b.R']);
+      await second.focus();
+      await page.keyboard.press('ArrowLeft');
+      await holdKey(page, key);
+      await expect(first).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator(`${EDITOR_INPUT}:focus`)).toHaveCount(1);
+      await expectHoldsFor(SETTLE_MS, async () => {
+        expect(await activeText(page)).toBe('# hold_a.R\n');
+      });
     });
-  });
+  }
 
   test('arrows follow the displayed order after a drag', async ({ rstudioPage: page }) => {
     const [a, b, c] = await openFiles(page, ['drag_a.R', 'drag_b.R', 'drag_c.R']);
@@ -92,38 +97,57 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
     await expect(c).toBeFocused();
   });
 
-  // Pressing the mouse focuses an editor tab. If that scrolled the tab into view,
-  // the release would land on something else and the click would be lost.
-  test('a partly hidden tab can still be clicked', async ({ rstudioPage: page }) => {
-    const names = [1, 2, 3, 4, 5].map((i) => `partly_hidden_with_a_long_name_${i}.R`);
-    const tabs = await openFiles(page, names);
-    // Not the last one: with no tab after it, it can't scroll out from under the mouse.
-    const target = tabs[3];
-    await setPref(page, 'reduced_motion', true);
-    try {
+  test.describe('with more tabs than fit', () => {
+    const NAMES = [1, 2, 3, 4, 5].map((i) => `overflowing_with_a_long_name_${i}.R`);
+    const minimizeLeft = async (page: Page) =>
+      (await page.locator('#rstudio_Source_pane [class*="rstudio_panel_min_btn"]').first().boundingBox())!.x;
+
+    // Pressing the mouse focuses an editor tab. If that scrolled the tab into
+    // view, the release would land on something else and the click would be lost.
+    test('a partly hidden tab can still be clicked', async ({ rstudioPage: page }) => {
+      const tabs = await openFiles(page, NAMES);
+      // Not the last one: with no tab after it, it can't scroll out from under the mouse.
+      const target = tabs[3];
       await select(tabs[0]);
-      // Leave only the start of the tab showing.
-      const visible = await target.evaluate((tab) => {
+      // Leave only the start of the tab showing, clear of the button that lists
+      // hidden tabs, which overlaps the strip's end.
+      const point = await target.evaluate((tab, right) => {
         const strip = tab.parentElement!.parentElement!;
-        // Clear of the button that lists hidden tabs, which overlaps the strip's end.
         const shown = 80;
         strip.scrollLeft = 0;
-        const { left } = tab.getBoundingClientRect();
-        const right = document.querySelector('#rstudio_Source_pane [class*="rstudio_panel_min_btn"]')!
-          .getBoundingClientRect().left;
-        strip.scrollLeft = left + shown - right;
+        strip.scrollLeft = tab.getBoundingClientRect().left + shown - right;
         const box = tab.getBoundingClientRect();
         return { x: box.left + 25, y: box.top + box.height / 2, cutOff: box.right - right };
-      });
-      expect(visible.cutOff, 'the tab has to be cut off').toBeGreaterThan(50);
+      }, await minimizeLeft(page));
+      expect(point.cutOff, 'the tab has to be cut off').toBeGreaterThan(50);
 
-      await page.mouse.move(visible.x, visible.y);
+      await page.mouse.move(point.x, point.y);
       await page.mouse.down();
       await sleep(90);
       await page.mouse.up();
       await expect(target).toHaveAttribute('aria-selected', 'true');
-    } finally {
-      await clearPref(page, 'reduced_motion');
-    }
+    });
+
+    test('resizing the pane keeps the focused tab in view', async ({ rstudioPage: page }) => {
+      const tabs = await openFiles(page, NAMES);
+      const last = tabs[tabs.length - 1];
+      const expectLastInView = async () => {
+        const box = (await last.boundingBox())!;
+        expect(box.x + box.width).toBeLessThanOrEqual(await minimizeLeft(page));
+      };
+      await select(tabs[0]);
+      await tabs[0].focus();
+      await page.keyboard.press('End');
+      await expect(expectLastInView).toPass({ timeout: SCROLL_MS });
+
+      await dragMiddleSplitter(page, -30);
+      try {
+        await expect(last).toBeFocused();
+        await expect(expectLastInView).toPass({ timeout: SCROLL_MS });
+        await expectHoldsFor(SETTLE_MS, expectLastInView);
+      } finally {
+        await dragMiddleSplitter(page, 30);
+      }
+    });
   });
 });

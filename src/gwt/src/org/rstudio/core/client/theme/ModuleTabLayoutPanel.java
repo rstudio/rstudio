@@ -365,10 +365,18 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
       }
    }
 
-   private void animateScrollTo(final Element tabBarParent, final int targetScroll)
+   private void cancelScrollAnimation()
    {
       if (currentAnimation_ != null)
+      {
          currentAnimation_.cancel();
+         currentAnimation_ = null;
+      }
+   }
+
+   private void animateScrollTo(final Element tabBarParent, final int targetScroll)
+   {
+      cancelScrollAnimation();
 
       final int startScroll = tabBarParent.getScrollLeft();
       final int delta = targetScroll - startScroll;
@@ -452,11 +460,7 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
    public void selectTab(int index)
    {
       // Cancel any ongoing scroll animation BEFORE selection to prevent timing conflicts
-      if (currentAnimation_ != null)
-      {
-         currentAnimation_.cancel();
-         currentAnimation_ = null;
-      }
+      cancelScrollAnimation();
 
       super.selectTab(Math.max(0, Math.min(index, getWidgetCount() - 1)));
       if (index == 0)
@@ -490,6 +494,8 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
    @Override
    public void focusTab(int index)
    {
+      // A scroll still heading for another tab would carry this one out of view.
+      cancelScrollAnimation();
       super.focusTab(index);
       ensureTabIsVisible(index, !reducedMotion());
    }
@@ -561,7 +567,13 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
    {
       super.onResize();
       updateTabBarWidth();
-      ensureSelectedTabIsVisible(false);  // No animation on resize
+
+      // Resizing must not hide the tab that has focus. No animation on resize.
+      int focusedIndex = getFocusedTabIndex();
+      if (focusedIndex >= 0)
+         ensureTabIsVisible(focusedIndex, false);
+      else
+         ensureSelectedTabIsVisible(false);
    }
 
    @Override

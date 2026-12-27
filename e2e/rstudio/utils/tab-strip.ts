@@ -38,3 +38,14 @@ export async function swapTabs(page: Page, tab: Locator, next: Locator): Promise
   await expect.poll(async () => (await next.boundingBox())!.x < (await tab.boundingBox())!.x)
     .toBe(true);
 }
+
+/** Drag the splitter between the source column and the right-hand column. */
+export async function dragMiddleSplitter(page: Page, deltaX: number): Promise<void> {
+  const box = (await page.locator('#rstudio_middle_column_splitter').boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + deltaX, y, { steps: 10 });
+  await page.mouse.up();
+}

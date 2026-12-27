@@ -464,7 +464,13 @@ public class DocTabLayoutPanel
    public void onResize()
    {
       super.onResize();
-      ensureSelectedTabIsVisible(false);
+
+      // Resizing must not hide the tab that has focus.
+      int focusedIndex = getFocusedTabIndex();
+      if (focusedIndex >= 0)
+         ensureTabIsVisible(getTabElement(focusedIndex), false);
+      else
+         ensureSelectedTabIsVisible(false);
    }
 
 
