@@ -26,10 +26,12 @@ import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.event.dom.client.ContextMenuEvent;
 import com.google.gwt.event.dom.client.KeyCodes;
+import com.google.gwt.event.shared.HandlerRegistration;
 import com.google.gwt.safehtml.shared.SafeHtml;
 import com.google.gwt.safehtml.shared.SafeHtmlBuilder;
 import com.google.gwt.safehtml.shared.SafeHtmlUtils;
 import com.google.gwt.user.client.Command;
+import com.google.gwt.user.client.Event;
 import com.google.gwt.user.client.ui.MenuItem;
 
 /**
@@ -118,6 +120,7 @@ public class TabStripKeys
    {
       menu.addCloseHandler(event ->
       {
+         ignoreHeldKey();
          if (ToolbarPopupMenu.focusLostOnClose(event))
             tab.focus();
       });
@@ -145,6 +148,24 @@ public class TabStripKeys
          .appendHtmlConstant("</span></div>")
          .toSafeHtml();
       return new MenuItem(html, command);
+   }
+
+   /**
+    * Ignores repeats of a key until it is released or another is pressed. A menu
+    * item is chosen when Enter goes down, and closing a tab moves focus, so
+    * holding Enter would otherwise run what is typed in the console.
+    */
+   private static void ignoreHeldKey()
+   {
+      HandlerRegistration[] registration = new HandlerRegistration[1];
+      registration[0] = Event.addNativePreviewHandler(preview ->
+      {
+         int type = preview.getTypeInt();
+         if (type == Event.ONKEYDOWN && KeyboardShortcut.isRepeating(preview.getNativeEvent()))
+            preview.cancel();
+         else if (type == Event.ONKEYDOWN || type == Event.ONKEYUP)
+            registration[0].removeHandler();
+      });
    }
 
    private static boolean isCloseKey(int keyCode)

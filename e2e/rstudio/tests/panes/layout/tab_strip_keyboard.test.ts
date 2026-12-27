@@ -100,6 +100,11 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
     await restoreConsoleTabs(page);
   });
 
+  async function closeJobsTabWithMouse(page: Page): Promise<void> {
+    await page.locator(`${JOBS_TAB} ${TAB_CLOSE_BUTTON}`).click();
+    await expect(page.locator(JOBS_TAB)).toBeHidden();
+  }
+
   test('arrows move focus without activating', async ({ rstudioPage: page }) => {
     await focusTab(page, CONSOLE_TAB);
     await page.keyboard.press('ArrowRight');
@@ -179,11 +184,6 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
     async function pressDeleteOn(page: Page, tab: string, key = 'Delete'): Promise<void> {
       await focusTab(page, tab);
       await page.keyboard.press(key);
-    }
-
-    async function closeJobsTabWithMouse(page: Page): Promise<void> {
-      await page.locator(`${JOBS_TAB} ${TAB_CLOSE_BUTTON}`).click();
-      await expect(page.locator(JOBS_TAB)).toBeHidden();
     }
 
     /** Count how often the console input takes focus from now on. */
@@ -433,6 +433,24 @@ test.describe('Pane tab strip keyboard use (#20139)', () => {
         });
       });
     }
+
+    test('holding Enter on Close runs nothing in the console', async ({ rstudioPage: page }) => {
+      await closeJobsTabWithMouse(page);
+      await page.locator(CONSOLE_INPUT).focus();
+      await page.keyboard.type('held_20139 <- 1');
+      await focusTab(page, TERMINAL_TAB);
+      await page.keyboard.press('Shift+F10');
+      await expectMenuBelowTab(page, menu(page), page.locator(TERMINAL_TAB));
+      await page.keyboard.press('ArrowDown');
+      await holdKey(page, 'Enter');
+      await expect(page.locator(TERMINAL_TAB)).toBeHidden();
+      await expect(page.locator(CONSOLE_INPUT)).toBeFocused();
+      await expectHoldsFor(SETTLE_MS, async () => {
+        expect(await page.locator('#rstudio_console_input').innerText()).toContain('held_20139 <- 1');
+      });
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#rstudio_console_input')).not.toContainText('held_20139');
+    });
 
     test('a right-click still opens it at the pointer', async ({ rstudioPage: page }) => {
       const box = (await page.locator(TERMINAL_TAB).boundingBox())!;

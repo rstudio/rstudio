@@ -392,6 +392,31 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
       });
     }
 
+    for (const [name, steps] of [['Close', ['End', 'ArrowUp', 'ArrowUp']], ['Close All', ['End', 'ArrowUp']]] as const) {
+      test(`holding Enter on ${name} runs nothing in the console`, async ({ rstudioPage: page }) => {
+        const tab = page.locator(SOURCE_TABS);
+        await expect(tab).toHaveCount(1);
+        await page.locator(CONSOLE_INPUT).focus();
+        await page.keyboard.type('held_20139 <- 1');
+        await tab.focus();
+        await page.keyboard.press('Shift+F10');
+        await expectMenuBelowTab(page, menu(page), tab);
+        for (const step of steps)
+          await page.keyboard.press(step);
+        await holdKey(page, 'Enter');
+        await expect(tab).toHaveCount(0);
+        await expect(page.locator(CONSOLE_INPUT)).toBeFocused();
+        await expectHoldsFor(SETTLE_MS, async () => {
+          expect(await page.locator('#rstudio_console_input').innerText()).toContain('held_20139 <- 1');
+        });
+
+        // The next press is a new one.
+        await page.keyboard.press('Enter');
+        await expect(page.locator('#rstudio_console_input')).not.toContainText('held_20139');
+        await executeInConsole(page, 'rm(held_20139)', { wait: true });
+      });
+    }
+
     test('canceling Close All returns focus to the tab', async ({ rstudioPage: page }) => {
       const [a, b] = await openFiles(page, ['undo_a.R', 'undo_b.R']);
       await makeUnsaved(page, b);
