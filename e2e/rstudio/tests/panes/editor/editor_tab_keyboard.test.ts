@@ -417,6 +417,21 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
       });
     }
 
+    test('holding Enter on Close does not answer the prompt it opens', async ({ rstudioPage: page }) => {
+      const [, b] = await openFiles(page, ['ask_a.R', 'ask_b.R']);
+      await makeUnsaved(page, b);
+      await b.focus();
+      await page.keyboard.press('Shift+F10');
+      await expectMenuBelowTab(page, menu(page), b);
+      for (const step of ['End', 'ArrowUp', 'ArrowUp'])
+        await page.keyboard.press(step);
+      await holdKey(page, 'Enter');
+      await expect(page.locator(CANCEL_BTN)).toBeVisible();
+      await expectHoldsFor(SETTLE_MS, () => expect(page.locator(CANCEL_BTN)).toBeVisible());
+      await page.locator(CANCEL_BTN).click();
+      await expect(b).toBeFocused();
+    });
+
     test('canceling a file name during Close All returns focus to the tab', async ({ rstudioPage: page }) => {
       const untitled = page.locator(SOURCE_TABS).first();
       await makeUnsaved(page, untitled);

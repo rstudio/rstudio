@@ -267,7 +267,7 @@ public class DocTabLayoutPanel
 
    private ToolbarPopupMenu createTabMenu(String docId, Command onClose, Command onCloseAll)
    {
-      final ToolbarPopupMenu menu = new ToolbarPopupMenu();
+      final ToolbarPopupMenu menu = TabStripKeys.createMenu();
       EditingTarget target = RStudioGinjector.INSTANCE.getSourceColumnManager().findEditor(docId);
       if (target != null && target.getExtendedFileType() != null && target.getPath() != null)
       {

@@ -361,7 +361,7 @@ class WorkbenchTabPanel
 
    private ToolbarPopupMenu createTabMenu(WorkbenchTab tab, boolean fromKeyboard)
    {
-      ToolbarPopupMenu menu = new ToolbarPopupMenu();
+      ToolbarPopupMenu menu = TabStripKeys.createMenu();
       menu.addItem(ElementIds.TAB_CLOSE,
                    TabStripKeys.closeMenuItem(constants_.closeText(), () -> closeTab(tab, fromKeyboard)));
       return menu;
