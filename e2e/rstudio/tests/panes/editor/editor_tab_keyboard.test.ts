@@ -363,6 +363,53 @@ test.describe('Editor tab strip keyboard use (#20139)', () => {
       });
     }
 
+    async function closeAllFrom(page: Page, tab: Locator): Promise<void> {
+      await tab.focus();
+      await page.keyboard.press('Shift+F10');
+      await expectMenuBelowTab(page, menu(page), tab);
+      for (const step of ['End', 'ArrowUp'])
+        await page.keyboard.press(step);
+      await expect(page.locator('#rstudio_tab_close_all')).toHaveClass(/gwt-MenuItem-selected/);
+      await page.keyboard.press('Enter');
+    }
+
+    for (const which of ['selected', 'unselected']) {
+      test(`Close All on the ${which} tab focuses the console input`, async ({ rstudioPage: page }) => {
+        const [a, b, c] = await openFiles(page, ['all_a.R', 'all_b.R', 'all_c.R']);
+        await select(b);
+        await closeAllFrom(page, which === 'selected' ? b : c);
+        for (const tab of [a, b, c])
+          await expect(tab).toHaveCount(0);
+        await expect(page.locator(CONSOLE_INPUT)).toBeFocused();
+        await expectHoldsFor(SETTLE_MS, () => expect(page.locator(CONSOLE_INPUT)).toBeFocused());
+      });
+    }
+
+    test('canceling Close All returns focus to the tab', async ({ rstudioPage: page }) => {
+      const [a, b] = await openFiles(page, ['undo_a.R', 'undo_b.R']);
+      await makeUnsaved(page, b);
+      await closeAllFrom(page, a);
+      await page.locator(CANCEL_BTN).click();
+      await expect(a).toBeFocused();
+      await expectHoldsFor(SETTLE_MS, () => expect(a).toBeFocused());
+    });
+
+    for (const [name, button] of [['Save', YES_BTN], ["Don't Save", NO_BTN]]) {
+      // Tabs close in order, each selecting the next one.
+      for (const where of ['before', 'after']) {
+        test(`${name} in Close All, on a tab ${where} the unsaved one, focuses the console input`, async ({ rstudioPage: page }) => {
+          const [a, b] = await openFiles(page, ['answer_a.R', 'answer_b.R']);
+          await makeUnsaved(page, where === 'before' ? b : a);
+          await closeAllFrom(page, where === 'before' ? a : b);
+          await page.locator(button).click();
+          for (const tab of [a, b])
+            await expect(tab).toHaveCount(0);
+          await expect(page.locator(CONSOLE_INPUT)).toBeFocused();
+          await expectHoldsFor(SETTLE_MS, () => expect(page.locator(CONSOLE_INPUT)).toBeFocused());
+        });
+      }
+    }
+
     test('a right-click still opens it at the pointer', async ({ rstudioPage: page }) => {
       const [a] = await openFiles(page, ['pointer_a.R', 'pointer_b.R']);
       const box = (await a.boundingBox())!;

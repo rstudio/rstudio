@@ -239,7 +239,9 @@ public class DocTabLayoutPanel
             if (TabStripKeys.isKeyboardMenuEvent(contextMenuEvent, getTabElement(index)))
                showMenuFromKeyboard(index);
             else
-               createTabMenu(docId, () -> events_.fireEvent(new DocumentCloseEvent(docId)))
+               createTabMenu(docId,
+                             () -> events_.fireEvent(new DocumentCloseEvent(docId)),
+                             () -> commands_.closeAllSourceDocs().execute())
                   .showRelativeTo(nativeEvent.getClientX(),
                                   nativeEvent.getClientY(),
                                   ElementIds.EDITOR_TAB_CONTEXT);
@@ -258,11 +260,12 @@ public class DocTabLayoutPanel
          int current = getWidgetIndex(child);
          if (current >= 0)
             closeTabFromKeyboard(current);
-      });
+      },
+      () -> closeFromKeyboard(child, () -> commands_.closeAllSourceDocs().execute()));
       TabStripKeys.showMenu(menu, getTabElement(index), ElementIds.EDITOR_TAB_CONTEXT);
    }
 
-   private ToolbarPopupMenu createTabMenu(String docId, Command onClose)
+   private ToolbarPopupMenu createTabMenu(String docId, Command onClose, Command onCloseAll)
    {
       final ToolbarPopupMenu menu = new ToolbarPopupMenu();
       EditingTarget target = RStudioGinjector.INSTANCE.getSourceColumnManager().findEditor(docId);
@@ -297,10 +300,7 @@ public class DocTabLayoutPanel
 
       menu.addItem(ElementIds.TAB_CLOSE, TabStripKeys.closeMenuItem(constants_.closeMenuItem(), onClose));
 
-      menu.addItem(ElementIds.TAB_CLOSE_ALL, new MenuItem(constants_.closeAllMenuItem(), () ->
-      {
-         commands_.closeAllSourceDocs().execute();
-      }));
+      menu.addItem(ElementIds.TAB_CLOSE_ALL, new MenuItem(constants_.closeAllMenuItem(), onCloseAll));
 
       menu.addItem(ElementIds.TAB_CLOSE_OTHERS, new MenuItem(constants_.closeOthersMenuItem(), () ->
       {
@@ -328,15 +328,23 @@ public class DocTabLayoutPanel
    /**
     * Closes a tab like its "x" does, except that focus then moves to the next
     * tab, or stays on this one if the user cancels.
+    */
+   private void closeTabFromKeyboard(int index)
+   {
+      closeFromKeyboard(getWidget(index), () -> requestClose(index, null));
+   }
+
+   /**
+    * Runs a command that closes the focused tab, and maybe others, and looks
+    * after focus.
     *
     * A document can close long after this returns, once the user has answered a
     * prompt and it was saved, and nothing reports a cancel. So the tab is only
     * remembered here, and remove() does the rest.
     */
-   private void closeTabFromKeyboard(int index)
+   private void closeFromKeyboard(Widget child, Command close)
    {
       endKeyboardClose();
-      Widget child = getWidget(index);
       keyboardClose_ = child;
 
       // The source pane returns focus from a dialog to the editor; the newest
@@ -363,7 +371,7 @@ public class DocTabLayoutPanel
       });
 
       // This selects an unsaved document before asking about it.
-      withoutEditorFocus(() -> requestClose(index, null));
+      withoutEditorFocus(close);
    }
 
    private void endKeyboardClose()
