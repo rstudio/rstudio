@@ -113,4 +113,62 @@ test.describe('Closing a popped-out source window (#18987)', () => {
     await closeAndExpectDocumentReleased(page, satellite);
     await expectNoSourceWindowAfterReload(page);
   });
+
+  // A window can refuse to close with the page: it asks while its edits are
+  // being backed up. It no longer asks once it was told to close, so the main
+  // window must go on ignoring its closure, or it would discard its edits.
+  test('a window that stayed open with the page keeps its edits when closed', {
+    tag: ['@server_only'],
+  }, async ({ rstudioPage: page }) => {
+    const edited = 'source_window_edited.R';
+    const other = 'source_window_other.R';
+    await openFile(page, await seedSandboxFile(page, sandbox.dir, edited, '# saved\n'));
+    const survivor = await popOutActiveDoc(page, edited);
+
+    // Hold the backup of an edit made in the window.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const isBackup = /\/rpc\/save_document_diff/;
+    await page.context().route(isBackup, async (route) => {
+      await held;
+      await route.continue();
+    });
+    try {
+      const backingUp = page.context().waitForEvent('request', (r) => isBackup.test(r.url()));
+      await survivor.locator('.ace_text-input').first().focus();
+      await survivor.keyboard.type('# edited');
+      await backingUp;
+
+      // The window asks first, and the page only once that is answered.
+      const windowAsked = survivor.waitForEvent('dialog').then((dialog) => dialog.dismiss());
+      await Promise.all([windowAsked, stayOnPage(page)]);
+      expect(survivor.isClosed()).toBe(false);
+
+      const backedUp = page.context().waitForEvent('response', (r) => isBackup.test(r.url()));
+      release();
+      await backedUp;
+    } finally {
+      release();
+      await page.context().unroute(isBackup);
+    }
+
+    await openFile(page, await seedSandboxFile(page, sandbox.dir, other, '# other\n'));
+    await popOutActiveDoc(page, other);
+
+    // The main window looks for a closed window every 250ms.
+    await closeLikeUser(survivor);
+    await page.waitForTimeout(1000);
+
+    // Both windows reopen with the page, and the document still has its edit.
+    const windows: Page[] = [];
+    page.context().on('page', (window) => windows.push(window));
+    await page.reload();
+    await expect
+      .poll(async () => {
+        const editors = await Promise.all(
+          windows.map((window) => window.locator('.ace_content').allTextContents()));
+        return editors.flat();
+      }, { timeout: TIMEOUTS.sessionRestart })
+      .toContainEqual(expect.stringContaining('# edited'));
+  });
 });

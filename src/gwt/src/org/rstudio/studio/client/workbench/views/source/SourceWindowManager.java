@@ -17,6 +17,7 @@ package org.rstudio.studio.client.workbench.views.source;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Set;
 
 import org.rstudio.core.client.Debug;
@@ -785,13 +786,14 @@ public class SourceWindowManager implements PopoutDocEvent.Handler,
    @Override
    public void onSatelliteClosed(final SatelliteClosedEvent event)
    {
-      // if this satellite is closing for quit/shutdown/close/etc., ignore it
-      // (we only care about user-initiated window closure)
-      if (windowsClosing_)
-         return;
-
       // ignore closure when not a source window
       if (!event.getName().startsWith(SourceSatellite.NAME_PREFIX))
+         return;
+
+      // if this satellite is closing for quit/shutdown/close/etc., ignore it
+      // (we only care about user-initiated window closure)
+      String closingWindowId = sourceWindowId(event.getName());
+      if (windowsToldToClose_.contains(closingWindowId))
          return;
 
       // we get this event when the window is unloaded; it could be that the
@@ -800,9 +802,7 @@ public class SourceWindowManager implements PopoutDocEvent.Handler,
       // if the closing satellite was the last focused window, reset the
       // pointer back to the main window so stale references aren't used
       // for menu command routing
-      String closingWindowId = sourceWindowId(event.getName());
-      if (closingWindowId != null &&
-          closingWindowId.equals(MainWindowObject.lastFocusedWindowId().get()))
+      if (closingWindowId.equals(MainWindowObject.lastFocusedWindowId().get()))
       {
          MainWindowObject.lastFocusedWindow().set(WindowEx.getNative());
          MainWindowObject.lastFocusedWindowId().set(getSourceWindowId());
@@ -829,14 +829,14 @@ public class SourceWindowManager implements PopoutDocEvent.Handler,
    @Override
    public void onSourceWindowUnloading(SourceWindowUnloadingEvent event)
    {
-      if (windowsClosing_)
+      String windowId = sourceWindowId(event.originWindowName());
+      if (windowsToldToClose_.contains(windowId))
          return;
 
       // remember the window's unsaved documents until we learn whether it
       // closed (keep them) or reloaded (it keeps them itself); a window that
       // reloaded and then unloads again within that time replaces its entry
-      unsavedDocsByWindow_.put(sourceWindowId(event.originWindowName()),
-                               event.getUnsavedDocs());
+      unsavedDocsByWindow_.put(windowId, event.getUnsavedDocs());
    }
 
    @Override
@@ -848,7 +848,7 @@ public class SourceWindowManager implements PopoutDocEvent.Handler,
    @Override
    public void onAllSatellitesClosing(AllSatellitesClosingEvent event)
    {
-      windowsClosing_ = true;
+      windowsToldToClose_.addAll(sourceWindows_.keySet());
    }
 
    @Override
@@ -1050,11 +1050,6 @@ public class SourceWindowManager implements PopoutDocEvent.Handler,
    private void openSourceWindow(String windowId, Point position,
          String docId, SourcePosition sourcePosition)
    {
-      // the windows we closed as the page was about to unload are gone; if
-      // we're opening another, the user chose to stay on the page, so heed
-      // window closures again
-      windowsClosing_ = false;
-
       // create default options
       Size size = new Size(800, 800);
       Integer ordinal = null;
@@ -1655,9 +1650,14 @@ public class SourceWindowManager implements PopoutDocEvent.Handler,
    // unsaved docs reported by source windows that unloaded without a prompt,
    // keyed by window id, until the window is known to have closed or reloaded
    private final HashMap<String, JsArray<UnsavedDoc>> unsavedDocsByWindow_ = new HashMap<>();
+
+   // ids of source windows told to close along with this page. The page may stay
+   // open after all, so windows opened later aren't among them; one that was told
+   // to close can stay open too, but no longer asks about its unsaved changes
+   private final HashSet<String> windowsToldToClose_ = new HashSet<>();
+
    private JsArray<SourceDocument> sourceDocs_ =
          JsArray.createArray().cast();
-   private boolean windowsClosing_ = false;
    private JsObject windowGeometry_ = JsObject.createJsObject();
    private int maxOrdinal_ = 0;
    private int thisWindowOrdinal_ = 0;
