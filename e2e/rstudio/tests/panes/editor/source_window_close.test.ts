@@ -52,6 +52,19 @@ async function closeAndExpectDocumentReleased(page: Page, satellite: Page): Prom
   await released;
 }
 
+// Try to close the page, and choose to stay when the browser asks.
+async function stayOnPage(page: Page): Promise<void> {
+  // An evaluate counts as the user gesture the browser needs to show the prompt.
+  await page.evaluate(() => {
+    window.addEventListener('beforeunload', (event) => event.preventDefault(), { once: true });
+  });
+  const asked = page.waitForEvent('dialog');
+  await page.close({ runBeforeUnload: true });
+  const dialog = await asked;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.dismiss();
+}
+
 test.describe('Closing a popped-out source window (#18987)', () => {
   const sandbox = useSuiteSandbox();
 
@@ -78,6 +91,22 @@ test.describe('Closing a popped-out source window (#18987)', () => {
 
   test('a closed editor window does not come back on reload', async ({ rstudioPage: page }) => {
     const fileName = 'source_window_close.R';
+    await openFile(page, await seedSandboxFile(page, sandbox.dir, fileName, '# closed\n'));
+
+    const satellite = await popOutActiveDoc(page, fileName);
+    await closeAndExpectDocumentReleased(page, satellite);
+    await expectNoSourceWindowAfterReload(page);
+  });
+
+  // Leaving the page closes every window RStudio opened, and the main window
+  // ignores those closures so that they reopen with it. If the user stays after
+  // all, it has to heed the closing of windows popped out from then on.
+  test('a window closed after staying on the page does not come back on reload', {
+    tag: ['@server_only'],
+  }, async ({ rstudioPage: page }) => {
+    await stayOnPage(page);
+
+    const fileName = 'source_window_close_after_stay.R';
     await openFile(page, await seedSandboxFile(page, sandbox.dir, fileName, '# closed\n'));
 
     const satellite = await popOutActiveDoc(page, fileName);

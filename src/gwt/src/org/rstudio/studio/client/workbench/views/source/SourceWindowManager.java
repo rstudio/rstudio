@@ -1050,6 +1050,11 @@ public class SourceWindowManager implements PopoutDocEvent.Handler,
    private void openSourceWindow(String windowId, Point position,
          String docId, SourcePosition sourcePosition)
    {
+      // the windows we closed as the page was about to unload are gone; if
+      // we're opening another, the user chose to stay on the page, so heed
+      // window closures again
+      windowsClosing_ = false;
+
       // create default options
       Size size = new Size(800, 800);
       Integer ordinal = null;
