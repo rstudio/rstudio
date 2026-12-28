@@ -98,6 +98,7 @@ import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.JsArray;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
+import com.google.gwt.dom.client.Document;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.event.logical.shared.ValueChangeHandler;
 import com.google.gwt.event.shared.HandlerRegistration;
@@ -550,8 +551,10 @@ public class VisualMode implements VisualModeEditorSync,
             // clear progress
             progress_.endProgressOperation();
             
-            // re-activate panmirror widget
-            editorContainer.activateWidget(panmirror_, focus);
+            // re-activate panmirror widget; if the user has moved focus elsewhere
+            // in the meantime, leave it there
+            boolean focusLost = Document.get().getBody().equals(DomUtils.getActiveElement());
+            editorContainer.activateWidget(panmirror_, focus && focusLost);
             
          }, false);
       }
