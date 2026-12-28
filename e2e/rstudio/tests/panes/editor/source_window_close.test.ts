@@ -149,15 +149,20 @@ test.describe('Closing a popped-out source window (#18987)', () => {
     const otherWindow = await popOutActiveDoc(page, other);
 
     // Checking whether the window closed or reloaded raises an error of its own,
-    // which isn't under test. Errors after this one still fail the test.
+    // which isn't under test.
     await awayWindow.goto('data:text/html,elsewhere');
     await expect
-      .poll(async () => (await drainClientExceptions(page)).length, { timeout: TIMEOUTS.fileOpen })
-      .toBeGreaterThan(0);
+      .poll(async () => (await drainClientExceptions(page)).map((e) => e.message), {
+        timeout: TIMEOUTS.fileOpen,
+      })
+      .toEqual([expect.stringContaining('SecurityError')]);
 
     const closed = otherWindow.waitForEvent('close');
     await stayOnPage(page);
     await closed;
+    expect(await drainClientExceptions(page)).toEqual([]);
+
+    // The main window can't close this one.
     await awayWindow.close();
 
     // Both reopen with the page; wait for them, so that they can be cleaned up.
