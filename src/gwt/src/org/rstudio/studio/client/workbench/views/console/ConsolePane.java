@@ -313,7 +313,15 @@ public class ConsolePane extends WorkbenchPane
    @Override
    public void onSelected()
    {
-      shell_.onSelected();
+      shell_.onSelected(focusOnSelected_);
+   }
+
+   /**
+    * Sets whether selecting the Console tab moves focus to the console input.
+    */
+   public void setFocusOnSelected(boolean focus)
+   {
+      focusOnSelected_ = focus;
    }
 
    @Override
@@ -484,6 +492,7 @@ public class ConsolePane extends WorkbenchPane
    LocalJobProgress lastProgress_;
    private final Commands commands_;
    private Shell shell_;
+   private boolean focusOnSelected_ = true;
    private ConsoleContents mainPanel_;
    private RenvConsoleNotice renvNotice_;
    private final AriaLiveService ariaLive_;

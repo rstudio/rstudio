@@ -80,6 +80,7 @@ public class ClassIds
    public final static String PANEL_MIN_BTN = "panel_min_btn";
    public final static String PANEL_MAX_BTN = "panel_max_btn";
    public final static String PANEL_CLOSE_BTN = "panel_close_btn";
+   public final static String TAB_CLOSE_BUTTON = "tab_close_button";
 
    // Chunk Context (combined with unique suffix for each panel)
    public final static String CHUNK = "chunk";

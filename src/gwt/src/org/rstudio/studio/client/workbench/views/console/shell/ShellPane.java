@@ -120,13 +120,14 @@ public class ShellPane extends ShellWidget implements Shell.Display
    }
 
    @Override
-   public void onSelected()
+   public void onSelected(boolean focus)
    {
       Scheduler.get().scheduleDeferred(() ->
       {
          doOnLoad();
          scrollPanel_.restoreScrollPosition();
-         input_.focus();
+         if (focus)
+            input_.focus();
       });
    }
 

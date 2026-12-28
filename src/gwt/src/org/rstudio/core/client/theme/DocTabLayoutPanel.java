@@ -37,6 +37,9 @@ import org.rstudio.core.client.js.JsObject;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
 import org.rstudio.core.client.theme.res.ThemeStyles;
+import org.rstudio.core.client.widget.DecorativeImage;
+import org.rstudio.core.client.widget.ModalDialogTracker;
+import org.rstudio.core.client.widget.ModalReturnFocus;
 import org.rstudio.core.client.widget.ToolbarPopupMenu;
 import org.rstudio.studio.client.RStudioGinjector;
 import org.rstudio.studio.client.application.Desktop;
@@ -77,6 +80,8 @@ import com.google.gwt.dom.client.Style.Position;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.event.dom.client.DragStartEvent;
 import com.google.gwt.event.dom.client.DragStartHandler;
+import com.google.gwt.event.dom.client.KeyDownEvent;
+import com.google.gwt.event.dom.client.KeyUpEvent;
 import com.google.gwt.event.shared.HandlerRegistration;
 import com.google.gwt.user.client.Command;
 import com.google.gwt.user.client.DOM;
@@ -126,6 +131,9 @@ public class DocTabLayoutPanel
       addStyleName(styles_.moduleTabPanel());
       ClassIds.assignClassId(this, ClassIds.SOURCE_PANEL);
       dragManager_ = new DragManager();
+      setManualActivation(true);
+      addDomHandler(event -> onTabKey(event.getNativeEvent()), KeyDownEvent.getType());
+      addDomHandler(event -> onTabKey(event.getNativeEvent()), KeyUpEvent.getType());
 
       // listen for global drag events (these are broadcast from other windows
       // to notify us of incoming drags)
@@ -223,66 +231,221 @@ public class DocTabLayoutPanel
       int widgetIndex = getWidgetIndex(child);
       if (widgetIndex >= 0)
       {
+         getTabElement(widgetIndex).setAttribute("aria-haspopup", "menu");
          setTabContextMenuHandler(widgetIndex, contextMenuEvent ->
          {
-            final ToolbarPopupMenu menu = new ToolbarPopupMenu();
-            final NativeEvent nativeEvent = contextMenuEvent.getNativeEvent();
-
-            EditingTarget target = RStudioGinjector.INSTANCE.getSourceColumnManager().findEditor(docId);
-            if (target != null && target.getExtendedFileType() != null && target.getPath() != null)
-            {
-               final String filePath = target.getPath();
-               final FileSystemItem dir = FileSystemItem.createFile(filePath).getContainingDir();
-               menu.addItem(ElementIds.TAB_RENAME_FILE, new MenuItem(constants_.renameMenuItem(), () ->
-               {
-                  events_.fireEvent(new RenameSourceFileEvent(filePath));
-               }));
-               menu.addSeparator();
-               menu.addItem(ElementIds.TAB_COPY_PATH, new MenuItem(constants_.copyPathMenuItem(), () ->
-               {
-                  events_.fireEvent(new CopySourcePathEvent(filePath));
-               }));
-               if (dir != null)
-               {
-                  menu.addItem(ElementIds.TAB_SET_WORKING_DIR, new MenuItem(constants_.setWorkingDirMenuItem(), () ->
-                  {
-                     events_.fireEvent(new SendToConsoleEvent(
-                        "setwd(" + RUtil.asStringLiteral(dir.getPath()) + ")", true));
-                     events_.fireEvent(new DirectoryNavigateEvent(dir, false));
-                  }));
-                  menu.addItem(ElementIds.TAB_SET_FILES_PANE, new MenuItem(commands_.showActiveDocDirInFiles().getMenuLabel(false), () ->
-                  {
-                     events_.fireEvent(new DirectoryNavigateEvent(dir, true));
-                  }));
-               }
-               menu.addSeparator();
-            }
-
-            menu.addItem(ElementIds.TAB_CLOSE, new MenuItem(constants_.closeMenuItem(), () ->
-            {
-               events_.fireEvent(new DocumentCloseEvent(docId));
-            }));
-
-            menu.addItem(ElementIds.TAB_CLOSE_ALL, new MenuItem(constants_.closeAllMenuItem(), () ->
-            {
-               commands_.closeAllSourceDocs().execute();
-            }));
-
-            menu.addItem(ElementIds.TAB_CLOSE_OTHERS, new MenuItem(constants_.closeOthersMenuItem(), () ->
-            {
-               events_.fireEvent(new CloseAllSourceDocsExceptEvent(docId));
-            }));
-
-            menu.showRelativeTo(nativeEvent.getClientX(),
-                                nativeEvent.getClientY(),
-                                ElementIds.EDITOR_TAB_CONTEXT);
+            int index = getWidgetIndex(child);
+            NativeEvent nativeEvent = contextMenuEvent.getNativeEvent();
+            if (TabStripKeys.isKeyboardMenuEvent(contextMenuEvent, getTabElement(index)))
+               showMenuFromKeyboard(index);
+            else
+               createTabMenu(docId,
+                             () -> events_.fireEvent(new DocumentCloseEvent(docId)),
+                             () -> commands_.closeAllSourceDocs().execute())
+                  .showRelativeTo(nativeEvent.getClientX(),
+                                  nativeEvent.getClientY(),
+                                  ElementIds.EDITOR_TAB_CONTEXT);
             contextMenuEvent.preventDefault();
             contextMenuEvent.stopPropagation();
          });
       }
    }
 
+   private void showMenuFromKeyboard(int index)
+   {
+      Widget child = getWidget(index);
+      String docId = ((DocTab) getTabWidget(index)).getDocId();
+      ToolbarPopupMenu menu = createTabMenu(docId, () ->
+      {
+         int current = getWidgetIndex(child);
+         if (current >= 0)
+            closeTabFromKeyboard(current);
+      },
+      () -> closeFromKeyboard(child, () -> commands_.closeAllSourceDocs().execute()));
+      TabStripKeys.showMenu(menu, getTabElement(index), ElementIds.EDITOR_TAB_CONTEXT);
+   }
+
+   private ToolbarPopupMenu createTabMenu(String docId, Command onClose, Command onCloseAll)
+   {
+      final ToolbarPopupMenu menu = TabStripKeys.createMenu();
+      EditingTarget target = RStudioGinjector.INSTANCE.getSourceColumnManager().findEditor(docId);
+      if (target != null && target.getExtendedFileType() != null && target.getPath() != null)
+      {
+         final String filePath = target.getPath();
+         final FileSystemItem dir = FileSystemItem.createFile(filePath).getContainingDir();
+         menu.addItem(ElementIds.TAB_RENAME_FILE, new MenuItem(constants_.renameMenuItem(), () ->
+         {
+            events_.fireEvent(new RenameSourceFileEvent(filePath));
+         }));
+         menu.addSeparator();
+         menu.addItem(ElementIds.TAB_COPY_PATH, new MenuItem(constants_.copyPathMenuItem(), () ->
+         {
+            events_.fireEvent(new CopySourcePathEvent(filePath));
+         }));
+         if (dir != null)
+         {
+            menu.addItem(ElementIds.TAB_SET_WORKING_DIR, new MenuItem(constants_.setWorkingDirMenuItem(), () ->
+            {
+               events_.fireEvent(new SendToConsoleEvent(
+                  "setwd(" + RUtil.asStringLiteral(dir.getPath()) + ")", true));
+               events_.fireEvent(new DirectoryNavigateEvent(dir, false));
+            }));
+            menu.addItem(ElementIds.TAB_SET_FILES_PANE, new MenuItem(commands_.showActiveDocDirInFiles().getMenuLabel(false), () ->
+            {
+               events_.fireEvent(new DirectoryNavigateEvent(dir, true));
+            }));
+         }
+         menu.addSeparator();
+      }
+
+      menu.addItem(ElementIds.TAB_CLOSE, TabStripKeys.closeMenuItem(constants_.closeMenuItem(), onClose));
+
+      menu.addItem(ElementIds.TAB_CLOSE_ALL, new MenuItem(constants_.closeAllMenuItem(), onCloseAll));
+
+      menu.addItem(ElementIds.TAB_CLOSE_OTHERS, new MenuItem(constants_.closeOthersMenuItem(), () ->
+      {
+         events_.fireEvent(new CloseAllSourceDocsExceptEvent(docId));
+      }));
+
+      return menu;
+   }
+
+   private void onTabKey(NativeEvent event)
+   {
+      // The panel also contains the editors, so keys typed there get here too.
+      int index = getFocusedTabIndex();
+      Element tab = index == -1 ? null : getTabElement(index);
+      if (tabKeys_.isCloseRelease(event, tab))
+         closeTabFromKeyboard(index);
+
+      if (tab != null && TabStripKeys.isMenuKey(event))
+      {
+         event.preventDefault();
+         showMenuFromKeyboard(index);
+      }
+   }
+
+   /**
+    * Closes a tab like its "x" does, except that focus then moves to the next
+    * tab, or stays on this one if the user cancels.
+    */
+   private void closeTabFromKeyboard(int index)
+   {
+      closeFromKeyboard(getWidget(index), () -> requestClose(index, null));
+   }
+
+   /**
+    * Runs a command that closes the focused tab, and maybe others, and looks
+    * after focus.
+    *
+    * A document can close long after this returns, once the user has answered a
+    * prompt and it was saved, and nothing reports a cancel. So the tab is only
+    * remembered here, and remove() does the rest.
+    */
+   private void closeFromKeyboard(Widget child, Command close)
+   {
+      endKeyboardClose();
+      keyboardClose_ = child;
+
+      // The source pane returns focus from a dialog to the editor; the newest
+      // handler is asked first. A second dialog, such as for the file's name,
+      // tries to return focus to a button of the first, which is gone.
+      keyboardCloseReturnFocus_ = ModalReturnFocus.registerReturnFocusHandler(element ->
+      {
+         int current = getWidgetIndex(child);
+         if (current == -1)
+            return false;
+         if (element != getTabElement(current) && Document.get().getBody().isOrHasChild(element))
+            return false;
+         focusTab(current);
+         return true;
+      });
+
+      // Nothing reports a cancel, but once focus leaves the tab for anything but
+      // a dialog, later dialogs are not about this. On another tab the close can
+      // still be under way, and must not move focus into an editor.
+      keyboardCloseFocusIn_ = DomUtils.addEventListener(
+            Document.get().getBody(), "focusin", false, event ->
+      {
+         if (ModalDialogTracker.numModalsShowing() > 0)
+            return;
+         int focused = getFocusedTabIndex();
+         if (focused == -1)
+            endKeyboardClose();
+         else if (focused != getWidgetIndex(child))
+            stopReturningFocus();
+      });
+
+      // This selects an unsaved document before asking about it.
+      withoutEditorFocus(close);
+   }
+
+   private void endKeyboardClose()
+   {
+      keyboardClose_ = null;
+      stopReturningFocus();
+      if (keyboardCloseFocusIn_ != null)
+      {
+         keyboardCloseFocusIn_.removeHandler();
+         keyboardCloseFocusIn_ = null;
+      }
+   }
+
+   private void stopReturningFocus()
+   {
+      if (keyboardCloseReturnFocus_ != null)
+      {
+         keyboardCloseReturnFocus_.removeHandler();
+         keyboardCloseReturnFocus_ = null;
+      }
+   }
+
+   /**
+    * Runs a command, during which selecting a tab doesn't focus its editor.
+    */
+   private void withoutEditorFocus(Command command)
+   {
+      suppressEditorFocus_ = true;
+      try
+      {
+         command.execute();
+      }
+      finally
+      {
+         suppressEditorFocus_ = false;
+      }
+   }
+
+   /**
+    * @param neighbor What the tab next to the closed one shows; null if there
+    *    was none.
+    */
+   private void focusAfterClose(Widget neighbor)
+   {
+      // Some documents take focus whenever they are shown, such as Object
+      // Explorer. It wasn't the user: that would have ended the keyboard close.
+      boolean taken = getFocusedTabIndex() == -1 &&
+            DomUtils.contains(getElement(), DomUtils.getActiveElement());
+      if (!taken && !TabStripKeys.isFocusLost())
+         return;
+
+      int index = neighbor == null ? -1 : getWidgetIndex(neighbor);
+      if (index == -1)
+         index = getSelectedIndex();
+
+      if (index != -1)
+         focusTab(index);
+      else if (!Satellite.isCurrentWindowSatellite())
+         commands_.activateConsole().execute();
+   }
+
    public boolean tryCloseTab(int index, Command onClosed)
+   {
+      endKeyboardClose();
+      return requestClose(index, onClosed);
+   }
+
+   private boolean requestClose(int index, Command onClosed)
    {
       TabClosingEvent event = new TabClosingEvent(index);
       fireEvent(event);
@@ -343,7 +506,11 @@ public class DocTabLayoutPanel
       super.selectTab(index, false);
 
       boolean focused = alwaysFocus;
-      if (!focused)
+      if (suppressEditorFocus_)
+      {
+         focused = false;
+      }
+      else if (!focused)
       {
          // determine whether focus is currently inside the container
          focused = DomUtils.contains(getElement(), DomUtils.getActiveElement());
@@ -362,7 +529,34 @@ public class DocTabLayoutPanel
       selectTab(index, false);
    }
 
+   // Scrolls here and not when a tab gets focus, because pressing the mouse on a
+   // tab focuses it too, and scrolling then would move it from under the pointer.
+   @Override
+   public void focusTab(int index)
+   {
+      super.focusTab(index);
+      ensureTabIsVisible(getTabElement(index),
+                         !RStudioGinjector.INSTANCE.getUserPrefs().reducedMotion().getValue());
+   }
+
    public void ensureSelectedTabIsVisible(boolean animate)
+   {
+      ensureTabIsVisible(getSelectedTabElement(), animate);
+   }
+
+   /**
+    * Scrolls to the tab that has focus, or to the selected one if none has.
+    */
+   private void ensureCurrentTabIsVisible(boolean animate)
+   {
+      int focusedIndex = getFocusedTabIndex();
+      if (focusedIndex >= 0)
+         ensureTabIsVisible(getTabElement(focusedIndex), animate);
+      else
+         ensureSelectedTabIsVisible(animate);
+   }
+
+   private void ensureTabIsVisible(Element tab, boolean animate)
    {
       if (currentAnimation_ != null)
       {
@@ -370,12 +564,11 @@ public class DocTabLayoutPanel
          currentAnimation_ = null;
       }
 
-      Element selectedTab = getSelectedTabElement();
-      if (selectedTab == null)
+      if (tab == null)
       {
          return;
       }
-      selectedTab = selectedTab.getFirstChildElement()
+      Element tabContents = tab.getFirstChildElement()
                                .getFirstChildElement();
 
       Element tabBar = getTabBarElement();
@@ -391,7 +584,7 @@ public class DocTabLayoutPanel
 
       final int start = tabBarParent.getScrollLeft();
       int end = DomUtils.ensureVisibleHoriz(tabBarParent,
-                                                  selectedTab,
+                                                  tabContents,
                                                   padding_,
                                                   padding_ + rightMargin_,
                                                   true);
@@ -448,7 +641,7 @@ public class DocTabLayoutPanel
    public void onResize()
    {
       super.onResize();
-      ensureSelectedTabIsVisible(false);
+      ensureCurrentTabIsVisible(false);
    }
 
 
@@ -459,6 +652,22 @@ public class DocTabLayoutPanel
         return false;
       }
 
+      if (getWidget(index) != keyboardClose_)
+         return removeTab(index);
+
+      int neighborIndex = getAdjacentTabIndex(index);
+      Widget neighbor = neighborIndex == -1 ? null : getWidget(neighborIndex);
+      endKeyboardClose();
+      withoutEditorFocus(() -> removeTab(index));
+
+      // Deferred because a dialog that asked about closing can still be open,
+      // and restores focus itself.
+      Scheduler.get().scheduleDeferred(() -> focusAfterClose(neighbor));
+      return true;
+   }
+
+   private boolean removeTab(int index)
+   {
       fireEvent(new TabCloseEvent(index));
 
       if (getSelectedIndex() == index)
@@ -475,7 +684,7 @@ public class DocTabLayoutPanel
          return false;
 
       fireEvent(new TabClosedEvent(index));
-      ensureSelectedTabIsVisible(!RStudioGinjector.INSTANCE.getUserPrefs().reducedMotion().getValue());
+      ensureCurrentTabIsVisible(!RStudioGinjector.INSTANCE.getUserPrefs().reducedMotion().getValue());
       return true;
    }
 
@@ -1227,10 +1436,11 @@ public class DocTabLayoutPanel
 
          appendDirtyMarker();
 
-         Image img = new Image(new ImageResource2x(ThemeResources.INSTANCE.closeTab2x()));
+         Image img = new DecorativeImage(
+               new ImageResource2x(ThemeResources.INSTANCE.closeTabSolid2x()));
          img.setStylePrimaryName(styles_.closeTabButton());
          img.addStyleName(ThemeStyles.INSTANCE.handCursor());
-         img.setAltText(constants_.closeTabText());
+         ClassIds.assignClassId(img, ClassIds.TAB_CLOSE_BUTTON);
          contentPanel_.add(img);
 
          layoutPanel.add(contentPanel_);
@@ -1485,5 +1695,14 @@ public class DocTabLayoutPanel
    private final ThemeStyles styles_;
    private Animation currentAnimation_;
    private final DragManager dragManager_;
+   private final TabStripKeys tabKeys_ = new TabStripKeys();
+
+   // What the tab being closed from the keyboard shows. Kept until it closes, or
+   // the user moves focus elsewhere or closes a tab in another way.
+   private Widget keyboardClose_;
+   private HandlerRegistration keyboardCloseReturnFocus_;
+   private HandlerRegistration keyboardCloseFocusIn_;
+   private boolean suppressEditorFocus_ = false;
+
    private static final CoreClientConstants constants_ = GWT.create(CoreClientConstants.class);
 }

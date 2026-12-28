@@ -206,6 +206,11 @@ public class ToolbarPopupMenu extends ThemedPopupPanel
       menuBar_.activateSelectedItem();
    }
 
+   public boolean hasSelectedItem()
+   {
+      return menuBar_.getSelectedIndex() != -1;
+   }
+
    public void moveSelectionFwd(int numElements)
    {
       menuBar_.moveSelectionFwd(numElements);

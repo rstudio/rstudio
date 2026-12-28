@@ -367,7 +367,7 @@ test.describe('Console pane', () => {
     const neighbors = ['terminal', 'background_jobs'];
     if (alone) {
       for (const id of neighbors) {
-        const close = page.locator(`#rstudio_workbench_tab_${id} img[alt^="Close"]`);
+        const close = page.locator(`#rstudio_workbench_tab_${id} .rstudio_tab_close_button`);
         if (await close.isVisible())
           await close.click();
       }

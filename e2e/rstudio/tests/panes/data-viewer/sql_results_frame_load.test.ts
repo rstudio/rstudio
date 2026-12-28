@@ -11,7 +11,7 @@
 // that did not exist yet, threw, and the pane stayed empty.
 //
 // The frame also reloads (and so empties) whenever the console tab panel is
-// rebuilt, which happens when any console tab is shown or hidden; the replay
+// rebuilt, which happens when any console tab is shown; the replay
 // covers that too.
 //
 // The tests hold the frame's DataViewer.js while previews arrive, then let it
@@ -129,23 +129,23 @@ async function previewFrame(page: Page, title: string, frame: string): Promise<v
 }
 
 // Best effort, for cleanup: a failed test may not have opened the tab.
-async function closeTabIfOpen(page: Page, tab: string, closeAlt: string): Promise<void> {
+async function closeTabIfOpen(page: Page, tab: string): Promise<void> {
   const locator = page.locator(tab);
   if (!(await locator.isVisible())) {
     return;
   }
-  await locator.getByAltText(closeAlt).click();
+  await locator.locator('.rstudio_tab_close_button').click();
   await expect(locator).toBeHidden();
 }
 
 async function closeResultsTab(page: Page): Promise<void> {
-  await closeTabIfOpen(page, RESULTS_TAB, 'Close SQL Results tab');
+  await closeTabIfOpen(page, RESULTS_TAB);
 }
 
 // Closing the tab also clears the markers on the server, so nothing is
 // restored for later specs.
 async function closeMarkersTab(page: Page): Promise<void> {
-  await closeTabIfOpen(page, MARKERS_TAB, 'Close Markers tab');
+  await closeTabIfOpen(page, MARKERS_TAB);
 }
 
 test.describe('SQL Results grid viewer load - #19480', () => {
@@ -251,6 +251,14 @@ test.describe('SQL Results grid viewer load - #19480', () => {
       // only visible once SQL Results is in front again.
       await page.locator(RESULTS_TAB).click();
       await expect(results.getByText('reload_cell_19480')).toBeVisible({ timeout: TIMEOUTS.fileOpen });
+
+      // Closing a tab removes only that one, so the frame isn't reloaded.
+      await resultsFrame(page)!.evaluate(() => {
+        (window as unknown as { marked19480: boolean }).marked19480 = true;
+      });
+      await closeMarkersTab(page);
+      expect(await resultsFrame(page)!.evaluate(
+        () => (window as unknown as { marked19480?: boolean }).marked19480)).toBe(true);
     } finally {
       await closeMarkersTab(page);
       await closeResultsTab(page);

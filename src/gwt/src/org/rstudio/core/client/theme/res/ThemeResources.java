@@ -91,6 +91,9 @@ public interface ThemeResources extends ClientBundle
    @Source("closeTabSelected_2x.png")
    ImageResource closeTab2x();
 
+   @Source("closeTabSolid_2x.png")
+   ImageResource closeTabSolid2x();
+
    @Source("closeTabSelected_2x.png")
    DataResource closePane2x();
 

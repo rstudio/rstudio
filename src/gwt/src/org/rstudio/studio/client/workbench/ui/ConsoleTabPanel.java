@@ -107,8 +107,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
       {
          compilePdfTabVisible_ = false;
          managePanels();
-         if (!consoleOnly_)
-            selectTab(0);
       });
 
       findResultsTab.addEnsureVisibleHandler(ensureVisibleEvent ->
@@ -123,8 +121,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
          findResultsTab_.onDismiss();
          findResultsTabVisible_ = false;
          managePanels();
-         if (!consoleOnly_)
-            selectTab(0);
       });
       
       sourceCppTab.addEnsureVisibleHandler(ensureVisibleEvent ->
@@ -138,8 +134,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
       {
          sourceCppTabVisible_ = false;
          managePanels();
-         if (!consoleOnly_)
-            selectTab(0);
       });
 
       renderRmdTab.addEnsureVisibleHandler(ensureVisibleEvent ->
@@ -153,8 +147,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
       {
          renderRmdTabVisible_ = false;
          managePanels();
-         if (!consoleOnly_)
-            selectTab(0);
       });
 
       testsTab.addEnsureVisibleHandler(ensureVisibleEvent ->
@@ -168,8 +160,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
       {
          testsTabVisible_ = false;
          managePanels();
-         if (!consoleOnly_)
-            selectTab(0);
       });
 
       dataTab.addEnsureVisibleHandler(ensureVisibleEvent ->
@@ -183,8 +173,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
       {
          dataTabVisible_ = false;
          managePanels();
-         if (!consoleOnly_)
-            selectTab(0);
       });
 
       deployContentTab.addEnsureVisibleHandler(ensureVisibleEvent ->
@@ -198,8 +186,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
       {
          deployContentTabVisible_ = false;
          managePanels();
-         if (!consoleOnly_)
-            selectTab(0);
       });
       
       markersTab.addEnsureVisibleHandler(ensureVisibleEvent ->
@@ -214,8 +200,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
          markersTab_.onDismiss();
          markersTabVisible_ = false;
          managePanels();
-         if (!consoleOnly_)
-            selectTab(0);
       });
 
       terminalTab.addEnsureVisibleHandler(ensureVisibleEvent ->
@@ -229,8 +213,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
       {
          terminalTabVisible_ = false;
          managePanels();
-         if (!consoleOnly_)
-            selectTab(0);
       });
 
       backgroundJobsTab.addEnsureVisibleHandler(ensureVisibleEvent ->
@@ -244,8 +226,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
       {
          backgroundJobsTabVisible_ = false;
          managePanels();
-         if (!consoleOnly_)
-            selectTab(0);
       });
 
       workbenchJobsTab.addEnsureVisibleHandler(ensureVisibleEvent ->
@@ -259,8 +239,6 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
       {
          workbenchJobsTabVisible_ = false;
          managePanels();
-         if (!consoleOnly_)
-            selectTab(0);
       });
       
       events.addHandler(WorkingDirChangedEvent.TYPE, workingDirChangedEvent ->
@@ -356,6 +334,31 @@ public class ConsoleTabPanel extends WorkbenchTabPanel
       // up with terminal tab on by default or not.
       consoleOnly_ = terminalTabVisible_ || backgroundJobsTabVisible_ || workbenchJobsTabVisible_;
       managePanels();
+   }
+
+   @Override
+   protected void hideTab(WorkbenchTab tab, boolean movingFocus)
+   {
+      // Closing the selected tab selects Console, which normally takes focus.
+      consolePane_.setFocusOnSelected(!movingFocus);
+      try
+      {
+         super.hideTab(tab, movingFocus);
+      }
+      finally
+      {
+         consolePane_.setFocusOnSelected(true);
+      }
+   }
+
+   @Override
+   protected void focusAfterClose(WorkbenchTab neighbor)
+   {
+      // Alone, Console is shown without tabs.
+      if (consoleOnly_)
+         consolePane_.focus();
+      else
+         super.focusAfterClose(neighbor);
    }
 
    private void managePanels()

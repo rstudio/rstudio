@@ -14,13 +14,15 @@
  */
 package org.rstudio.core.client.theme;
 
-import org.rstudio.core.client.CoreClientConstants;
+import org.rstudio.core.client.ClassIds;
+import org.rstudio.core.client.CommandWithArg;
 import org.rstudio.core.client.ElementIds;
 import org.rstudio.core.client.Point;
 import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
 import org.rstudio.core.client.theme.res.ThemeStyles;
+import org.rstudio.core.client.widget.DecorativeImage;
 import org.rstudio.core.client.widget.DoubleClickState;
 import org.rstudio.core.client.widget.ProgressSpinner;
 import org.rstudio.core.client.widget.model.ProvidesBusy;
@@ -29,7 +31,6 @@ import org.rstudio.studio.client.workbench.events.BusyEvent;
 
 import com.google.gwt.animation.client.Animation;
 import com.google.gwt.aria.client.Roles;
-import com.google.gwt.core.client.GWT;
 import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.core.client.Scheduler.ScheduledCommand;
 import com.google.gwt.dom.client.Element;
@@ -84,10 +85,11 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
          center.add(label);
          if (canClose)
          {
-            closeButton_ = new Image(new ImageResource2x(ThemeResources.INSTANCE.closeTab2x()));
+            closeButton_ = new DecorativeImage(
+                  new ImageResource2x(ThemeResources.INSTANCE.closeTabSolid2x()));
             closeButton_.setStylePrimaryName(styles.closeTabButton());
             closeButton_.addStyleName(ThemeStyles.INSTANCE.handCursor());
-            closeButton_.setAltText(constants_.closeButtonText(title));
+            ClassIds.assignClassId(closeButton_, ClassIds.TAB_CLOSE_BUTTON);
             center.add(closeButton_);
          }
          layoutPanel.add(center);
@@ -118,7 +120,22 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
 
       public HandlerRegistration addCloseButtonClickHandler(ClickHandler handler)
       {
-         return closeButton_.addClickHandler(handler);
+         return closeButton_.addClickHandler(event ->
+         {
+            // Otherwise the click also reaches the tab, or the strip once the
+            // tab is gone, and changes which tab is selected.
+            event.stopPropagation();
+            handler.onClick(event);
+         });
+      }
+
+      /**
+       * @return Whether the tab has a close button now. While what it shows is
+       *    busy, there is a spinner instead.
+       */
+      public boolean hasCloseButton()
+      {
+         return closeButton_ != null && closeButton_.isVisible();
       }
 
       @Override
@@ -173,6 +190,7 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
       super(BAR_HEIGHT, Style.Unit.PX, tabListName);
       owner_ = owner;
       styles_ = ThemeResources.INSTANCE.themeStyles();
+      setManualActivation(true);
       addStyleName(styles_.moduleTabPanel());
 
       MouseDownHandler onMouseDown = mouseDownEvent ->
@@ -356,10 +374,18 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
       }
    }
 
-   private void animateScrollTo(final Element tabBarParent, final int targetScroll)
+   private void cancelScrollAnimation()
    {
       if (currentAnimation_ != null)
+      {
          currentAnimation_.cancel();
+         currentAnimation_ = null;
+      }
+   }
+
+   private void animateScrollTo(final Element tabBarParent, final int targetScroll)
+   {
+      cancelScrollAnimation();
 
       final int startScroll = tabBarParent.getScrollLeft();
       final int delta = targetScroll - startScroll;
@@ -433,7 +459,7 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
       {
          Scheduler.get().scheduleDeferred(() -> {
             updateTabBarWidth();
-            ensureSelectedTabIsVisible(!reducedMotion());
+            ensureCurrentTabIsVisible(!reducedMotion());
          });
       }
       return result;
@@ -443,11 +469,7 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
    public void selectTab(int index)
    {
       // Cancel any ongoing scroll animation BEFORE selection to prevent timing conflicts
-      if (currentAnimation_ != null)
-      {
-         currentAnimation_.cancel();
-         currentAnimation_ = null;
-      }
+      cancelScrollAnimation();
 
       super.selectTab(Math.max(0, Math.min(index, getWidgetCount() - 1)));
       if (index == 0)
@@ -460,31 +482,81 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
       Scheduler.get().scheduleFinally(() -> ensureSelectedTabIsVisible(!reducedMotion()));
    }
 
+   /**
+    * Sets what happens when a tab is activated with Enter or Space. This is
+    * called for the selected tab too, unlike a selection handler.
+    */
+   public void setActivateHandler(CommandWithArg<Integer> handler)
+   {
+      activateHandler_ = handler;
+   }
+
+   @Override
+   protected void activateTab(int index)
+   {
+      if (activateHandler_ != null)
+         activateHandler_.execute(index);
+      else
+         super.activateTab(index);
+   }
+
+   @Override
+   public void focusTab(int index)
+   {
+      super.focusTab(index);
+      ensureTabIsVisible(index, !reducedMotion());
+   }
+
+   /**
+    * @return Whether the tab has a close button now; a busy one doesn't.
+    */
+   public boolean hasCloseButton(int index)
+   {
+      return ((ModuleTab) getTabWidget(index)).hasCloseButton();
+   }
+
    private void ensureSelectedTabIsVisible(boolean animate)
+   {
+      int selectedIndex = getSelectedIndex();
+      if (selectedIndex >= 0)
+         ensureTabIsVisible(selectedIndex, animate);
+   }
+
+   /**
+    * Scrolls to the tab that has focus, or to the selected one if none has.
+    */
+   private void ensureCurrentTabIsVisible(boolean animate)
+   {
+      int focusedIndex = getFocusedTabIndex();
+      if (focusedIndex >= 0)
+         ensureTabIsVisible(focusedIndex, animate);
+      else
+         ensureSelectedTabIsVisible(animate);
+   }
+
+   private void ensureTabIsVisible(int index, boolean animate)
    {
       Element tabBar = getTabBarElement();
       if (tabBar == null || !isVisible() || !isAttached())
          return;
 
-      int selectedIndex = getSelectedIndex();
-      if (selectedIndex < 0)
-         return;
+      // A scroll still heading for another tab would carry this one out of view.
+      cancelScrollAnimation();
 
-      // Get the selected tab widget's element
-      Widget tabWidget = getTabWidget(selectedIndex);
+      Widget tabWidget = getTabWidget(index);
       if (tabWidget == null)
          return;
 
-      Element selectedTab = tabWidget.getElement();
+      Element tab = tabWidget.getElement();
       Element tabBarParent = tabBar.getParentElement();
       if (tabBarParent == null)
          return;
 
       // Use getRelativePosition for more accurate positioning relative to scroll container
       // (matches the pattern used in DocTabLayoutPanel)
-      Point tabPosition = DomUtils.getRelativePosition(tabBarParent, selectedTab);
+      Point tabPosition = DomUtils.getRelativePosition(tabBarParent, tab);
       int tabLeft = tabPosition.x;
-      int tabRight = tabLeft + selectedTab.getOffsetWidth();
+      int tabRight = tabLeft + tab.getOffsetWidth();
       int scrollLeft = tabBarParent.getScrollLeft();
       int viewportWidth = tabBarParent.getOffsetWidth() - BUTTON_AREA_WIDTH;
 
@@ -525,7 +597,7 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
    {
       super.onResize();
       updateTabBarWidth();
-      ensureSelectedTabIsVisible(false);  // No animation on resize
+      ensureCurrentTabIsVisible(false);  // No animation on resize
    }
 
    @Override
@@ -541,7 +613,7 @@ public class ModuleTabLayoutPanel extends TabLayoutPanel
    private static final int BUTTON_AREA_WIDTH = 55;  // Space for min/max buttons
    private static final int SCROLL_AMOUNT = 100;     // Pixels per scroll event
    private final WindowFrame owner_;
-   private static final CoreClientConstants constants_ = GWT.create(CoreClientConstants.class);
+   private CommandWithArg<Integer> activateHandler_;
    private Animation currentAnimation_;
    private WheelEventListener wheelEventListener_;
 }
