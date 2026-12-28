@@ -87,7 +87,8 @@ test.describe('Missing-package banner', () => {
     });
 
   // https://github.com/rstudio/rstudio/issues/20149
-  test('actions work from the keyboard',
+  // https://github.com/rstudio/rstudio/issues/20150
+  test('is announced as a warning, and its actions work from the keyboard',
     async ({ rstudioPage: page }) => {
       await writeAndOpenFile(
         page,
@@ -99,6 +100,10 @@ test.describe('Missing-package banner', () => {
 
       const banner = bannerLocator(page, TEST_PKG);
       await expect(banner).toBeVisible({ timeout: 60000 });
+      await expect(
+        page.getByRole('status')
+          .filter({ hasText: `Package ${TEST_PKG} required but is not installed.` }),
+      ).toHaveText(/^Warning: /);
 
       const install = page.getByRole('link', { name: 'Install', exact: true });
       const dismiss = page.getByRole('link', { name: "Don't show for this file" });

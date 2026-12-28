@@ -59,13 +59,16 @@ public class InfoBar extends Composite
       {
       case WARNING:
          icon_ = new DecorativeImage(new ImageResource2x(ThemeResources.INSTANCE.warningSmall2x()));
+         modeLabel_ = constants_.dialogWarningText();
          break;
       case ERROR:
          icon_ = new DecorativeImage(new ImageResource2x(ThemeResources.INSTANCE.errorSmall2x()));
+         modeLabel_ = constants_.dialogErrorText();
          break;
       case INFO:
       default:
          icon_ = new DecorativeImage(new ImageResource2x(ThemeResources.INSTANCE.infoSmall2x()));
+         modeLabel_ = constants_.dialogInfoText();
          break;
       }
      
@@ -103,7 +106,12 @@ public class InfoBar extends Composite
    public void setText(String text)
    {
       label_.setText(text);
-      Timers.singleShot(AriaLiveService.UI_ANNOUNCEMENT_DELAY, () -> live_.setText(text));
+
+      // Screen readers read this instead of the label. It names the mode, so that
+      // they convey what the icon does; the icon itself has no alt text, which
+      // would repeat it.
+      String announcement = constants_.infoBarAnnouncement(modeLabel_, text);
+      Timers.singleShot(AriaLiveService.UI_ANNOUNCEMENT_DELAY, () -> live_.setText(announcement));
       labelRight_.clear();
    }
 
@@ -202,6 +210,8 @@ public class InfoBar extends Composite
       label.getElement().getStyle().setWhiteSpace(WhiteSpace.NOWRAP);
       return label;
    }
+
+   private final String modeLabel_;
 
    @UiField
    protected DockLayoutPanel container_;
