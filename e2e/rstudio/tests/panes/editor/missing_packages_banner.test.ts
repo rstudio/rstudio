@@ -139,8 +139,9 @@ test.describe('Missing-package banner', () => {
       );
       await saveDocument(page);
 
-      const install = page.getByRole('link', { name: 'Install', exact: true });
-      await expect(install).toBeVisible({ timeout: 60000 });
+      // not the first link, so that focusing just any link doesn't pass
+      const dismiss = page.getByRole('link', { name: "Don't show for this file" });
+      await expect(dismiss).toBeVisible({ timeout: 60000 });
 
       await setPref(page, 'auto_save_on_blur', true);
       try {
@@ -150,11 +151,11 @@ test.describe('Missing-package banner', () => {
         await page.keyboard.type('# edited');
 
         // The mark goes away with the link it is on, showing the bar was rebuilt.
-        await install.evaluate((el) => el.setAttribute('data-e2e-original', ''));
-        await install.focus();
+        await dismiss.evaluate((el) => el.setAttribute('data-e2e-original', ''));
+        await dismiss.focus();
         await expect(page.locator('[data-e2e-original]')).toHaveCount(0, { timeout: 30000 });
 
-        await expect(install).toBeFocused();
+        await expect(dismiss).toBeFocused();
       } finally {
         await clearPref(page, 'auto_save_on_blur');
       }
