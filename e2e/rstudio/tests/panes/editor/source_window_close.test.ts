@@ -13,7 +13,7 @@ import { useSuiteSandbox } from '@utils/sandbox';
 import { TIMEOUTS } from '@utils/constants';
 import { openFile, seedSandboxFile } from '@utils/files';
 import { waitForRpcResponse } from '@utils/rpc';
-import { executeCommand, resetSourcePaneState } from '@utils/commands';
+import { drainClientExceptions, executeCommand, resetSourcePaneState } from '@utils/commands';
 import { SOURCE_WINDOW_URL, closeSourceWindows, expectNoSourceWindowAfterReload, sourceWindows } from '@utils/source-windows';
 
 const SELECTED_DOC_TAB = "[class*='rstudio_source_panel'] [class*='PanelTab-selected']";
@@ -134,6 +134,43 @@ test.describe('Closing a popped-out source window (#18987)', () => {
 
     await closeAndExpectDocumentReleased(page, satellite);
     await expectNoSourceWindowAfterReload(page);
+  });
+
+  // As when its login expired and it was sent to a sign-in page elsewhere. The
+  // browser doesn't let the main window examine it then.
+  test('a window showing another site does not keep others from closing with the page', {
+    tag: ['@server_only'],
+  }, async ({ rstudioPage: page }) => {
+    const away = 'source_window_away.R';
+    const other = 'source_window_beside_away.R';
+    await openFile(page, await seedSandboxFile(page, sandbox.dir, away, '# away\n'));
+    const awayWindow = await popOutActiveDoc(page, away);
+    await openFile(page, await seedSandboxFile(page, sandbox.dir, other, '# other\n'));
+    const otherWindow = await popOutActiveDoc(page, other);
+
+    // Checking whether the window closed or reloaded raises an error of its own,
+    // which isn't under test. Errors after this one still fail the test.
+    await awayWindow.goto('data:text/html,elsewhere');
+    await expect
+      .poll(async () => (await drainClientExceptions(page)).length, { timeout: TIMEOUTS.fileOpen })
+      .toBeGreaterThan(0);
+
+    const closed = otherWindow.waitForEvent('close');
+    await stayOnPage(page);
+    await closed;
+    await awayWindow.close();
+
+    // Both reopen with the page; wait for them, so that they can be cleaned up.
+    await page.reload();
+    for (const name of [away, other]) {
+      await expect
+        .poll(async () => {
+          const tabs = await Promise.all(
+            sourceWindows(page).map((window) => window.locator(SELECTED_DOC_TAB).allTextContents()));
+          return tabs.flat().join('|');
+        }, { timeout: TIMEOUTS.sessionRestart })
+        .toContain(name);
+    }
   });
 
   // A window can refuse to close with the page: it asks while its edits are

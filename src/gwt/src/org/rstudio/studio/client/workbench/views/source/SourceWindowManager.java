@@ -97,6 +97,7 @@ import org.rstudio.studio.client.workbench.views.source.model.SourceServerOperat
 import org.rstudio.studio.client.workbench.views.source.model.SourceWindowParams;
 
 import com.google.gwt.core.client.GWT;
+import com.google.gwt.core.client.JavaScriptException;
 import com.google.gwt.core.client.JavaScriptObject;
 import com.google.gwt.core.client.JsArray;
 import com.google.gwt.core.client.JsArrayString;
@@ -850,10 +851,28 @@ public class SourceWindowManager implements PopoutDocEvent.Handler,
    @Override
    public void onAllSatellitesClosing(AllSatellitesClosingEvent event)
    {
-      // skips windows the user has just closed; their documents are still to be
+      // skip windows the user has just closed; their documents are still to be
       // released, or taken over if they have unsaved changes
-      doForAllSourceWindows((Pair<String, WindowEx> window) ->
-            windowsToldToClose_.add(window.first));
+      for (String windowId : sourceWindows_.keySet())
+      {
+         if (mayBeOpen(windowId))
+            windowsToldToClose_.add(windowId);
+      }
+   }
+
+   private boolean mayBeOpen(String windowId)
+   {
+      try
+      {
+         return getSourceWindowObject(windowId) != null;
+      }
+      catch (JavaScriptException e)
+      {
+         // the browser doesn't let us examine a window that shows another site,
+         // e.g. a sign-in page; an error here would keep all windows from closing
+         Debug.logException(e);
+         return true;
+      }
    }
 
    @Override
