@@ -114,6 +114,28 @@ test.describe('Closing a popped-out source window (#18987)', () => {
     await expectNoSourceWindowAfterReload(page);
   });
 
+  test('a window closed just before staying on the page does not come back on reload', {
+    tag: ['@server_only'],
+  }, async ({ rstudioPage: page }) => {
+    const fileName = 'source_window_close_before_stay.R';
+    await openFile(page, await seedSandboxFile(page, sandbox.dir, fileName, '# closed\n'));
+    const satellite = await popOutActiveDoc(page, fileName);
+
+    // The main window waits 250ms to see whether the window closed or reloaded.
+    // Too short to go through the browser's prompt, so send only its event.
+    await page.evaluate(() => {
+      const main = window as unknown as { notifyRStudioSatelliteClosed(name: string): void };
+      const notify = main.notifyRStudioSatelliteClosed;
+      main.notifyRStudioSatelliteClosed = (name) => {
+        notify(name);
+        setTimeout(() => window.dispatchEvent(new Event('beforeunload')), 50);
+      };
+    });
+
+    await closeAndExpectDocumentReleased(page, satellite);
+    await expectNoSourceWindowAfterReload(page);
+  });
+
   // A window can refuse to close with the page: it asks while its edits are
   // being backed up. It no longer asks once it was told to close, so the main
   // window must go on ignoring its closure, or it would discard its edits. For a

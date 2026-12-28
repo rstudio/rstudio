@@ -850,7 +850,10 @@ public class SourceWindowManager implements PopoutDocEvent.Handler,
    @Override
    public void onAllSatellitesClosing(AllSatellitesClosingEvent event)
    {
-      windowsToldToClose_.addAll(sourceWindows_.keySet());
+      // skips windows the user has just closed; their documents are still to be
+      // released, or taken over if they have unsaved changes
+      doForAllSourceWindows((Pair<String, WindowEx> window) ->
+            windowsToldToClose_.add(window.first));
    }
 
    @Override
