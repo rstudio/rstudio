@@ -1909,7 +1909,14 @@ public class TextEditingTargetWidget
    {
       if (warningBar_ != null)
       {
+         // focus on one of the bar's controls would be lost with the bar
+         boolean hadFocus = DomUtils.contains(
+               warningBar_.getElement(), DomUtils.getActiveElement());
+
          panel_.remove(warningBar_);
+
+         if (hadFocus)
+            target_.focus();
       }
    }
 

@@ -16,11 +16,9 @@ package org.rstudio.core.client.widget;
 
 import com.google.gwt.aria.client.Roles;
 import com.google.gwt.core.client.GWT;
-import com.google.gwt.dom.client.Style.Cursor;
-import com.google.gwt.dom.client.Style.TextDecoration;
+import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.dom.client.Style.WhiteSpace;
-import com.google.gwt.event.dom.client.ClickEvent;
 import com.google.gwt.event.dom.client.ClickHandler;
 import com.google.gwt.uibinder.client.UiBinder;
 import com.google.gwt.uibinder.client.UiField;
@@ -73,6 +71,12 @@ public class InfoBar extends Composite
      
       labelRight_ = new HorizontalPanel();
       initWidget(binder.createAndBindUi(this));
+
+      // The dock needs its center added last, which puts the dismiss button before
+      // the actions in the tab order. Reorder the elements to match the layout;
+      // they are absolutely positioned, so this doesn't move them on screen.
+      Element dismissLayer = container_.getWidgetContainerElement(dismiss_);
+      dismissLayer.getParentElement().appendChild(dismissLayer);
 
       A11y.setARIAHidden(label_);
       if (!RStudioGinjector.INSTANCE.getAriaLiveService().isDisabled(AriaLiveService.INFO_BAR))
@@ -189,14 +193,14 @@ public class InfoBar extends Composite
    
    private Label label(String text, Command onClick)
    {
-      Label label = new Label(text);
-      label.getElement().getStyle().setTextDecoration(TextDecoration.UNDERLINE);
-      label.getElement().getStyle().setPaddingLeft(5, Unit.PX);
-      label.getElement().getStyle().setCursor(Cursor.POINTER);
+      HyperlinkLabel label = new HyperlinkLabel(text, onClick);
+      label.setAlwaysUnderline(true);
+
+      // match the message's color, which suits both light and dark themes
+      label.getElement().getStyle().setColor("inherit");
+      label.getElement().getStyle().setMarginLeft(5, Unit.PX);
       label.getElement().getStyle().setWhiteSpace(WhiteSpace.NOWRAP);
-      label.addClickHandler((ClickEvent event) -> { onClick.execute(); });
       return label;
-      
    }
 
    @UiField

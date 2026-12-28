@@ -6,6 +6,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
+import { AceEditor } from '@pages/ace_editor.page';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { writeAndOpenFile, closeAndDeleteSandboxFiles } from '@utils/files';
 import { executeCommand, isCommandChecked, saveDocument } from '@utils/commands';
@@ -43,7 +44,8 @@ test.describe('Missing-package banner', () => {
   });
 
   test.afterEach(async ({ rstudioPage: page }) => {
-    await closeAndDeleteSandboxFiles(page, sandbox.dir, ['missing_packages.R']);
+    await closeAndDeleteSandboxFiles(
+      page, sandbox.dir, ['missing_packages.R', 'missing_packages_keyboard.R']);
   });
 
   test('dismisses per-file and re-appears when toggleDetectMissingPackages is flipped back on',
@@ -82,5 +84,38 @@ test.describe('Missing-package banner', () => {
       await executeCommand(page, 'toggleDetectMissingPackages');
       await expect(banner).toBeVisible({ timeout: 30000 });
       expect(await isCommandChecked(page, 'toggleDetectMissingPackages')).toBe(true);
+    });
+
+  // https://github.com/rstudio/rstudio/issues/20149
+  test('actions work from the keyboard',
+    async ({ rstudioPage: page }) => {
+      await writeAndOpenFile(
+        page,
+        sandbox.dir,
+        'missing_packages_keyboard.R',
+        `library(${TEST_PKG})\n`,
+      );
+      await saveDocument(page);
+
+      const banner = bannerLocator(page, TEST_PKG);
+      await expect(banner).toBeVisible({ timeout: 60000 });
+
+      const install = page.getByRole('link', { name: 'Install', exact: true });
+      const dismiss = page.getByRole('link', { name: "Don't show for this file" });
+      await install.focus();
+      await page.keyboard.press('Tab');
+      await expect(dismiss).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('button', { name: 'Dismiss infobar' })).toBeFocused();
+
+      await page.keyboard.press('Shift+Tab');
+      await expect(dismiss).toBeFocused();
+      await page.keyboard.press('Enter');
+
+      // Activating the link removes it, so focus moves to the document.
+      await expect(banner).toBeHidden({ timeout: 5000 });
+      const editor = new AceEditor(page, '');
+      await expect.poll(() => editor.isFocused()).toBe(true);
+      expect(await editor.getValue()).toBe(`library(${TEST_PKG})\n`);
     });
 });
