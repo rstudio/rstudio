@@ -32,7 +32,9 @@ import com.google.gwt.user.client.ui.Widget;
 import java.util.List;
 
 import org.rstudio.core.client.CoreClientConstants;
+import org.rstudio.core.client.StringUtil;
 import org.rstudio.core.client.a11y.A11y;
+import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.files.FileSystemItem;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
@@ -113,6 +115,33 @@ public class InfoBar extends Composite
       String announcement = constants_.infoBarAnnouncement(modeLabel_, text);
       Timers.singleShot(AriaLiveService.UI_ANNOUNCEMENT_DELAY, () -> live_.setText(announcement));
       labelRight_.clear();
+   }
+
+   /**
+    * Runs an update that replaces or reattaches this bar's controls. If one of
+    * them has focus, focus moves to the action with the same label afterwards, or
+    * to the dismiss button if there is none.
+    */
+   public void updateKeepingFocus(Command update)
+   {
+      Element focused = DomUtils.getActiveElement();
+      boolean hadFocus = DomUtils.contains(getElement(), focused);
+      String focusedLabel = hadFocus ? focused.getInnerText() : null;
+
+      update.execute();
+
+      if (!hadFocus)
+         return;
+
+      for (Widget action : labelRight_)
+      {
+         if (StringUtil.equals(action.getElement().getInnerText(), focusedLabel))
+         {
+            action.getElement().focus();
+            return;
+         }
+      }
+      dismiss_.setFocus(true);
    }
 
    public int getHeight()

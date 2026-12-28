@@ -1821,8 +1821,12 @@ public class TextEditingTargetWidget
       {
          warningBar_ = new InfoBar(InfoBar.WARNING, event -> hideWarningBar());
       }
-      command.execute();
-      panel_.insertNorth(warningBar_, warningBar_.getHeight(), null);
+      // the bar may already be showing, e.g. when saving finds the same problem
+      warningBar_.updateKeepingFocus(() ->
+      {
+         command.execute();
+         panel_.insertNorth(warningBar_, warningBar_.getHeight(), null);
+      });
    }
 
    @Override
