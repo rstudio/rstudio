@@ -6,9 +6,10 @@
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
+import { AceEditor } from '@pages/ace_editor.page';
 import { useSuiteSandbox } from '@utils/sandbox';
 import { writeAndOpenFile, closeAndDeleteSandboxFiles } from '@utils/files';
-import { executeCommand, isCommandChecked, saveDocument } from '@utils/commands';
+import { clearPref, executeCommand, isCommandChecked, saveDocument, setPref } from '@utils/commands';
 
 // InfoBar duplicates its message into a role="status" live-region for screen
 // readers (see InfoBar.java setText -- live_ is populated after a short
@@ -43,7 +44,11 @@ test.describe('Missing-package banner', () => {
   });
 
   test.afterEach(async ({ rstudioPage: page }) => {
-    await closeAndDeleteSandboxFiles(page, sandbox.dir, ['missing_packages.R']);
+    await closeAndDeleteSandboxFiles(page, sandbox.dir, [
+      'missing_packages.R',
+      'missing_packages_keyboard.R',
+      'missing_packages_blur.R',
+    ]);
   });
 
   test('dismisses per-file and re-appears when toggleDetectMissingPackages is flipped back on',
@@ -82,5 +87,77 @@ test.describe('Missing-package banner', () => {
       await executeCommand(page, 'toggleDetectMissingPackages');
       await expect(banner).toBeVisible({ timeout: 30000 });
       expect(await isCommandChecked(page, 'toggleDetectMissingPackages')).toBe(true);
+    });
+
+  // https://github.com/rstudio/rstudio/issues/20149
+  // https://github.com/rstudio/rstudio/issues/20150
+  test('is announced as a warning, and its actions work from the keyboard',
+    async ({ rstudioPage: page }) => {
+      await writeAndOpenFile(
+        page,
+        sandbox.dir,
+        'missing_packages_keyboard.R',
+        `library(${TEST_PKG})\n`,
+      );
+      await saveDocument(page);
+
+      const banner = bannerLocator(page, TEST_PKG);
+      await expect(banner).toBeVisible({ timeout: 60000 });
+      await expect(
+        page.getByRole('status')
+          .filter({ hasText: `Package ${TEST_PKG} required but is not installed.` }),
+      ).toHaveText(/^Warning: /);
+
+      const install = page.getByRole('link', { name: 'Install', exact: true });
+      const dismiss = page.getByRole('link', { name: "Don't show for this file" });
+      await install.focus();
+      await page.keyboard.press('Tab');
+      await expect(dismiss).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('button', { name: 'Dismiss infobar' })).toBeFocused();
+
+      await page.keyboard.press('Shift+Tab');
+      await expect(dismiss).toBeFocused();
+      await page.keyboard.press('Enter');
+
+      // Activating the link removes it, so focus moves to the document.
+      await expect(banner).toBeHidden({ timeout: 5000 });
+      const editor = new AceEditor(page, '');
+      await expect.poll(() => editor.isFocused()).toBe(true);
+      expect(await editor.getValue()).toBe(`library(${TEST_PKG})\n`);
+    });
+
+  // With this preference on, moving from the editor to the bar saves the file,
+  // which looks for missing packages again and rebuilds the bar.
+  test('keeps focus on an action when saving on blur rebuilds the bar',
+    async ({ rstudioPage: page }) => {
+      await writeAndOpenFile(
+        page,
+        sandbox.dir,
+        'missing_packages_blur.R',
+        `library(${TEST_PKG})\n`,
+      );
+      await saveDocument(page);
+
+      // not the first link, so that focusing just any link doesn't pass
+      const dismiss = page.getByRole('link', { name: "Don't show for this file" });
+      await expect(dismiss).toBeVisible({ timeout: 60000 });
+
+      await setPref(page, 'auto_save_on_blur', true);
+      try {
+        const editor = new AceEditor(page, '');
+        await editor.gotoLine(2);
+        await editor.focus();
+        await page.keyboard.type('# edited');
+
+        // The mark goes away with the link it is on, showing the bar was rebuilt.
+        await dismiss.evaluate((el) => el.setAttribute('data-e2e-original', ''));
+        await dismiss.focus();
+        await expect(page.locator('[data-e2e-original]')).toHaveCount(0, { timeout: 30000 });
+
+        await expect(dismiss).toBeFocused();
+      } finally {
+        await clearPref(page, 'auto_save_on_blur');
+      }
     });
 });

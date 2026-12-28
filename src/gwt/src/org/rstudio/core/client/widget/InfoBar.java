@@ -16,11 +16,9 @@ package org.rstudio.core.client.widget;
 
 import com.google.gwt.aria.client.Roles;
 import com.google.gwt.core.client.GWT;
-import com.google.gwt.dom.client.Style.Cursor;
-import com.google.gwt.dom.client.Style.TextDecoration;
+import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.dom.client.Style.WhiteSpace;
-import com.google.gwt.event.dom.client.ClickEvent;
 import com.google.gwt.event.dom.client.ClickHandler;
 import com.google.gwt.uibinder.client.UiBinder;
 import com.google.gwt.uibinder.client.UiField;
@@ -34,7 +32,9 @@ import com.google.gwt.user.client.ui.Widget;
 import java.util.List;
 
 import org.rstudio.core.client.CoreClientConstants;
+import org.rstudio.core.client.StringUtil;
 import org.rstudio.core.client.a11y.A11y;
+import org.rstudio.core.client.dom.DomUtils;
 import org.rstudio.core.client.files.FileSystemItem;
 import org.rstudio.core.client.resources.ImageResource2x;
 import org.rstudio.core.client.theme.res.ThemeResources;
@@ -61,18 +61,27 @@ public class InfoBar extends Composite
       {
       case WARNING:
          icon_ = new DecorativeImage(new ImageResource2x(ThemeResources.INSTANCE.warningSmall2x()));
+         modeLabel_ = constants_.dialogWarningText();
          break;
       case ERROR:
          icon_ = new DecorativeImage(new ImageResource2x(ThemeResources.INSTANCE.errorSmall2x()));
+         modeLabel_ = constants_.dialogErrorText();
          break;
       case INFO:
       default:
          icon_ = new DecorativeImage(new ImageResource2x(ThemeResources.INSTANCE.infoSmall2x()));
+         modeLabel_ = constants_.dialogInfoText();
          break;
       }
      
       labelRight_ = new HorizontalPanel();
       initWidget(binder.createAndBindUi(this));
+
+      // The dock needs its center added last, which puts the dismiss button before
+      // the actions in the tab order. Reorder the elements to match the layout;
+      // they are absolutely positioned, so this doesn't move them on screen.
+      Element dismissLayer = container_.getWidgetContainerElement(dismiss_);
+      dismissLayer.getParentElement().appendChild(dismissLayer);
 
       A11y.setARIAHidden(label_);
       if (!RStudioGinjector.INSTANCE.getAriaLiveService().isDisabled(AriaLiveService.INFO_BAR))
@@ -99,8 +108,40 @@ public class InfoBar extends Composite
    public void setText(String text)
    {
       label_.setText(text);
-      Timers.singleShot(AriaLiveService.UI_ANNOUNCEMENT_DELAY, () -> live_.setText(text));
+
+      // Screen readers read this instead of the label. It names the mode, so that
+      // they convey what the icon does; the icon itself has no alt text, which
+      // would repeat it.
+      String announcement = constants_.infoBarAnnouncement(modeLabel_, text);
+      Timers.singleShot(AriaLiveService.UI_ANNOUNCEMENT_DELAY, () -> live_.setText(announcement));
       labelRight_.clear();
+   }
+
+   /**
+    * Runs an update that replaces or reattaches this bar's controls. If one of
+    * them has focus, focus moves to the action with the same label afterwards, or
+    * to the dismiss button if there is none.
+    */
+   public void updateKeepingFocus(Command update)
+   {
+      Element focused = DomUtils.getActiveElement();
+      boolean hadFocus = DomUtils.contains(getElement(), focused);
+      String focusedLabel = hadFocus ? focused.getInnerText() : null;
+
+      update.execute();
+
+      if (!hadFocus)
+         return;
+
+      for (Widget action : labelRight_)
+      {
+         if (StringUtil.equals(action.getElement().getInnerText(), focusedLabel))
+         {
+            action.getElement().focus();
+            return;
+         }
+      }
+      dismiss_.setFocus(true);
    }
 
    public int getHeight()
@@ -189,15 +230,17 @@ public class InfoBar extends Composite
    
    private Label label(String text, Command onClick)
    {
-      Label label = new Label(text);
-      label.getElement().getStyle().setTextDecoration(TextDecoration.UNDERLINE);
-      label.getElement().getStyle().setPaddingLeft(5, Unit.PX);
-      label.getElement().getStyle().setCursor(Cursor.POINTER);
+      HyperlinkLabel label = new HyperlinkLabel(text, onClick);
+      label.setAlwaysUnderline(true);
+
+      // match the message's color, which suits both light and dark themes
+      label.getElement().getStyle().setColor("inherit");
+      label.getElement().getStyle().setMarginLeft(5, Unit.PX);
       label.getElement().getStyle().setWhiteSpace(WhiteSpace.NOWRAP);
-      label.addClickHandler((ClickEvent event) -> { onClick.execute(); });
       return label;
-      
    }
+
+   private final String modeLabel_;
 
    @UiField
    protected DockLayoutPanel container_;

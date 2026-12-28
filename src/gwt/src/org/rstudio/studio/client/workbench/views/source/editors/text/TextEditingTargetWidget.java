@@ -1821,8 +1821,12 @@ public class TextEditingTargetWidget
       {
          warningBar_ = new InfoBar(InfoBar.WARNING, event -> hideWarningBar());
       }
-      command.execute();
-      panel_.insertNorth(warningBar_, warningBar_.getHeight(), null);
+      // the bar may already be showing, e.g. when saving finds the same problem
+      warningBar_.updateKeepingFocus(() ->
+      {
+         command.execute();
+         panel_.insertNorth(warningBar_, warningBar_.getHeight(), null);
+      });
    }
 
    @Override
@@ -1909,7 +1913,14 @@ public class TextEditingTargetWidget
    {
       if (warningBar_ != null)
       {
+         // focus on one of the bar's controls would be lost with the bar
+         boolean hadFocus = DomUtils.contains(
+               warningBar_.getElement(), DomUtils.getActiveElement());
+
          panel_.remove(warningBar_);
+
+         if (hadFocus)
+            target_.focus();
       }
    }
 

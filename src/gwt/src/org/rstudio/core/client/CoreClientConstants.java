@@ -82,6 +82,7 @@ public interface CoreClientConstants extends com.google.gwt.i18n.client.Messages
     String installTinyTexText();
     String showReadOnlyWarningText();
     String showReadOnlyWarningGeneratedText();
+    String infoBarAnnouncement(String mode, String message);
     String buttonAddCaption();
     String buttonRemoveCaption();
     String localReposText();

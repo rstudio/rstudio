@@ -54,6 +54,8 @@
 - ([#20126](https://github.com/rstudio/rstudio/pull/20126)): Fixed an issue where a notebook chunk, or a line of one, run just as the previous one finished could stay marked as queued and never run.
 - ([#20155](https://github.com/rstudio/rstudio/issues/20155)): Fixed an issue on RStudio Server where, after trying to leave the page and choosing to stay when the browser asked, documents popped out into their own windows came back on the next page load even though those windows had been closed
 - ([#20139](https://github.com/rstudio/rstudio/issues/20139)): [Accessibility] Pane tabs and editor tabs can now be closed from the keyboard, with Delete (or Backspace on macOS) or from a context menu opened with the Menu key or Shift+F10. Arrow keys on these tabs now only move focus, in the order the tabs are displayed, and Enter or Space opens the focused tab; previously each tab they reached was opened at once, which could move focus out of the tabs or start a terminal. The "x" on tabs and find bars is also easier to see.
+- ([#20149](https://github.com/rstudio/rstudio/issues/20149)): [Accessibility] The links in the warning bar above the source editor, such as Install and "Don't show for this file" when a package is missing, can now be reached and used from the keyboard. When using one closes the bar, focus moves to the editor
+- ([#20150](https://github.com/rstudio/rstudio/issues/20150)): [Accessibility] Screen readers now announce whether the message in an information or warning bar, such as the one above the source editor, is information or a warning; previously only its icon showed this
 
 ### Dependencies
 - Copilot Language Server 1.577.0
