@@ -479,7 +479,7 @@ public class VisualMode implements VisualModeEditorSync,
                               view_.getMarkdownToolbar().resetDisplay(true);
                               
                               // this will trigger the refresh b/c the format changed
-                              syncFromEditorIfActivated();
+                              syncFromEditorIfActivated(true);
                            });
                         }
                         
@@ -524,6 +524,11 @@ public class VisualMode implements VisualModeEditorSync,
    @Override
    public void syncFromEditorIfActivated()
    {
+      syncFromEditorIfActivated(false);
+   }
+
+   private void syncFromEditorIfActivated(boolean focus)
+   {
       if (isActivated()) 
       {
          // new editor content about to be sent to prosemirror, validate that we can edit it
@@ -546,7 +551,7 @@ public class VisualMode implements VisualModeEditorSync,
             progress_.endProgressOperation();
             
             // re-activate panmirror widget
-            editorContainer.activateWidget(panmirror_, false);
+            editorContainer.activateWidget(panmirror_, focus);
             
          }, false);
       }
