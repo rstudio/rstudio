@@ -813,7 +813,9 @@ public class SourceWindowManager implements PopoutDocEvent.Handler,
          @Override
          public void execute()
          {
-            closeSourceWindowDocs(closingWindowId);
+            // the window may have been told to close while we were watching it
+            if (!windowsToldToClose_.contains(closingWindowId))
+               closeSourceWindowDocs(closingWindowId);
          }
       }, new Command()
       {
