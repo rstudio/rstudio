@@ -3,6 +3,7 @@ import { ensureConsoleIdle } from '@pages/console_pane.page';
 
 const IDE_URL = 'http://rstudio.test/';
 const ABORT_DELAY_MS = 1500;
+const CONSOLE_DELAY_MS = 1500;
 
 interface StubOptions {
   busy: boolean;
@@ -23,7 +24,8 @@ const TERMINATE_BUTTONS = `
 // The IDE raises another "Terminate R" dialog for each interrupt request made
 // while R stays busy, and makes every dialog but the topmost inert. Aborting R
 // takes a while, during which the page still reports a ready, busy session;
-// the page then reloads with a new one. Returns the number of page loads.
+// the page then reloads with a new one, which can report ready before it has
+// built its console. Returns the number of page loads.
 async function showStackedDialogs(page: Page, options: StubOptions): Promise<() => number> {
   const { busy, covered = 'Terminate R', interruptible = false } = options;
   let loads = 0;
@@ -35,7 +37,7 @@ async function showStackedDialogs(page: Page, options: StubOptions): Promise<() 
     return route.fulfill({
       contentType: 'text/html',
       body: `
-        <div id="rstudio_console_input" class="${first && busy ? 'rstudio-console-busy' : ''}">&gt;</div>
+        ${first ? `<div id="rstudio_console_input" class="${busy ? 'rstudio-console-busy' : ''}">&gt;</div>` : ''}
         ${first ? dialogHtml(covered, coveredButtons, 'inert') : ''}
         ${first ? dialogHtml('Terminate R', TERMINATE_BUTTONS) : ''}
         <script>
@@ -46,6 +48,13 @@ async function showStackedDialogs(page: Page, options: StubOptions): Promise<() 
           interruptR.isEnabled = () => true;
           interruptR.isVisible = () => true;
           window.rstudio = { ready: true, commands: { interruptR } };
+          if (${!first}) {
+            setTimeout(() => {
+              const input = document.createElement('div');
+              input.id = 'rstudio_console_input';
+              document.body.append(input);
+            }, ${CONSOLE_DELAY_MS});
+          }
 
           function terminate() {
             setTimeout(() => location.reload(), ${ABORT_DELAY_MS});
@@ -68,6 +77,7 @@ async function showStackedDialogs(page: Page, options: StubOptions): Promise<() 
 test('a stuck console is freed by terminating R, once the new session is up', async ({ page }) => {
   const pageLoads = await showStackedDialogs(page, { busy: true });
   expect(await ensureConsoleIdle(page)).toBe(true);
+  expect(await page.locator('#rstudio_console_input').count()).toBe(1);
   expect(pageLoads()).toBe(2);
 });
 

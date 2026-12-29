@@ -137,9 +137,10 @@ async function declineTerminateDialogs(page: Page): Promise<void> {
 /**
  * Confirm the "Terminate R" dialog and wait for the relaunched session to be
  * ready and idle. The outgoing page goes on reporting a ready, busy session
- * until the abort reloads it, so only a new document counts. Polls with
- * per-sample evaluate calls rather than waitForFunction because the reload
- * destroys the execution context mid-wait; that reads as "not ready yet".
+ * until the abort reloads it, so only a new document counts, and that one can
+ * report ready before its console exists. Polls with per-sample evaluate
+ * calls rather than waitForFunction because the reload destroys the execution
+ * context mid-wait; that reads as "not ready yet".
  */
 async function terminateSession(page: Page, timeout: number = 60000): Promise<boolean> {
   const outgoing = await page.evaluate(() => performance.timeOrigin).catch(() => null);
@@ -148,10 +149,14 @@ async function terminateSession(page: Page, timeout: number = 60000): Promise<bo
 
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    const ready = await page
-      .evaluate((id) => performance.timeOrigin !== id && window.rstudio?.ready === true, outgoing)
+    const idle = await page
+      .evaluate((id) => {
+        const el = document.getElementById('rstudio_console_input');
+        return performance.timeOrigin !== id && window.rstudio?.ready === true &&
+          !!el && !el.classList.contains('rstudio-console-busy');
+      }, outgoing)
       .catch(() => false);
-    if (ready && !(await isConsoleBusy(page)))
+    if (idle)
       return true;
 
     await sleep(500);
