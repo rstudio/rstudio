@@ -1972,6 +1972,21 @@ test.describe('Sidebar tabs after a Pane Layout change (#20158)', () => {
     await expect(sidebarTabs.nth(1)).toHaveAttribute('aria-selected', 'true');
   });
 
+  test('Rearranging the panes while one is zoomed ends the zoom', async ({ rstudioPage: page }) => {
+    await showSidebar(page);
+    await executeCommand(page, 'layoutZoomConsole');
+    await expect.poll(() => isCommandChecked(page, 'layoutZoomConsole')).toBe(true);
+    await expect.poll(() => getOffsetWidth(page, SIDEBAR_PANE)).toBeLessThan(50);
+
+    await openPaneLayoutOptions(page);
+    await page.locator('#rstudio_pane_layout_right_top_select').selectOption('Console');
+    await applyPaneLayout(page);
+
+    await expect.poll(() => isCommandChecked(page, 'layoutZoomConsole')).toBe(false);
+    await expect.poll(() => getOffsetWidth(page, CONSOLE_PANE)).toBeGreaterThan(100);
+    await expect.poll(() => getOffsetWidth(page, SIDEBAR_PANE)).toBeGreaterThan(100);
+  });
+
   test('Restoring Posit Assistant to a visible sidebar restores its button', async ({ rstudioPage: page }) => {
     // Viewer keeps the sidebar visible while Posit Assistant is out of it.
     await openPaneLayoutOptions(page);
