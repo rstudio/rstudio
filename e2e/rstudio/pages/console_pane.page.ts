@@ -118,25 +118,41 @@ async function isConsoleBusy(page: Page): Promise<boolean> {
  * through interrupt requests (its 10s "unresponsive" timer, or a third
  * request while one is already pending). Confirming aborts the session and
  * relaunches it. Several can be stacked; the IDE makes all but the topmost
- * inert, and only that one can be clicked.
+ * inert, and only that one can be clicked. Matched by its exact name, as
+ * "Terminate Running Jobs" is a different dialog.
  */
-const TERMINATE_R_DIALOG = '[role="alertdialog"]:not([inert]):has-text("Terminate R")';
+const TERMINATE_R_DIALOG = '[role="alertdialog"][aria-label="Terminate R"]:not([inert])';
+
+/** Decline every "Terminate R" dialog; declining the topmost exposes the next. */
+async function declineTerminateDialogs(page: Page): Promise<void> {
+  const terminateDialog = page.locator(TERMINATE_R_DIALOG);
+  while (await terminateDialog.isVisible().catch(() => false)) {
+    const declined = await terminateDialog.locator('button:has-text("No")').first().click()
+      .then(() => true, () => false);
+    if (!declined)
+      return;
+  }
+}
 
 /**
- * Wait for the automation bridge to report ready again after a session
- * abort/relaunch. Polls with per-sample evaluate calls rather than
- * waitForFunction because the abort's page reload destroys the execution
- * context mid-wait; a destroyed context reads as "not ready yet".
+ * Confirm the "Terminate R" dialog and wait for the relaunched session to be
+ * ready and idle. The outgoing page goes on reporting a ready, busy session
+ * until the abort reloads it, so only a new document counts. Polls with
+ * per-sample evaluate calls rather than waitForFunction because the reload
+ * destroys the execution context mid-wait; that reads as "not ready yet".
  */
-async function waitForSessionReady(page: Page, timeout: number = 60000): Promise<boolean> {
-  const deadline = Date.now() + timeout;
+async function terminateSession(page: Page, timeout: number = 60000): Promise<boolean> {
+  const outgoing = await page.evaluate(() => performance.timeOrigin).catch(() => null);
+  await page.locator(TERMINATE_R_DIALOG).locator('button:has-text("Yes")').first().click()
+    .catch(() => {});
 
+  const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const ready = await page
-      .evaluate(() => window.rstudio?.ready === true)
+      .evaluate((id) => performance.timeOrigin !== id && window.rstudio?.ready === true, outgoing)
       .catch(() => false);
-    if (ready)
-      return !(await isConsoleBusy(page));
+    if (ready && !(await isConsoleBusy(page)))
+      return true;
 
     await sleep(500);
   }
@@ -177,13 +193,7 @@ export async function ensureConsoleIdle(page: Page): Promise<boolean> {
   const terminateDialog = page.locator(TERMINATE_R_DIALOG);
 
   if (!(await isConsoleBusy(page))) {
-    // declining the topmost dialog exposes the next one
-    while (await terminateDialog.isVisible().catch(() => false)) {
-      const declined = await terminateDialog.locator('button:has-text("No")').first().click()
-        .then(() => true, () => false);
-      if (!declined)
-        break;
-    }
+    await declineTerminateDialogs(page);
     return true;
   }
 
@@ -196,16 +206,17 @@ export async function ensureConsoleIdle(page: Page): Promise<boolean> {
 
     const deadline = Date.now() + 10000;
     while (Date.now() < deadline) {
-      if (!(await isConsoleBusy(page)))
+      if (!(await isConsoleBusy(page))) {
+        await declineTerminateDialogs(page);
         return true;
+      }
 
       if (await terminateDialog.isVisible().catch(() => false)) {
         console.warn(
           '[console] ensureConsoleIdle: R is not responding to interrupts; ' +
           'confirming "Terminate R" (the session will restart)',
         );
-        await terminateDialog.locator('button:has-text("Yes")').first().click().catch(() => {});
-        return waitForSessionReady(page);
+        return terminateSession(page);
       }
 
       await sleep(500);

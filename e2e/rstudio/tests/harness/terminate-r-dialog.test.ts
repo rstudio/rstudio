@@ -1,53 +1,94 @@
 import { test, expect, type Page } from '@playwright/test';
 import { ensureConsoleIdle } from '@pages/console_pane.page';
 
-// The IDE raises another "Terminate R" dialog for each interrupt request made
-// while R stays busy, and makes every dialog but the topmost inert.
-async function showStackedDialogs(page: Page, { busy }: { busy: boolean }): Promise<void> {
-  const dialog = (id: string, inert: string) => `
-    <div role="alertdialog" id="${id}" ${inert}>Terminate R
-      <button onclick="terminate()">Yes</button>
-      <button onclick="decline(this)">No</button>
-    </div>`;
+const IDE_URL = 'http://rstudio.test/';
+const ABORT_DELAY_MS = 1500;
 
-  await page.setContent(`
-    <div id="rstudio_console_input" class="${busy ? 'rstudio-console-busy' : ''}">&gt;</div>
-    ${dialog('covered', 'inert')}
-    ${dialog('topmost', '')}
-    <script>
-      const interruptR = () => {};
-      interruptR.isEnabled = () => true;
-      interruptR.isVisible = () => true;
-      window.rstudio = { ready: true, commands: { interruptR } };
-      window.terminated = false;
-
-      function terminate() {
-        window.terminated = true;
-        document.querySelectorAll('[role="alertdialog"]').forEach(el => el.remove());
-        document.getElementById('rstudio_console_input').classList.remove('rstudio-console-busy');
-      }
-
-      function decline(button) {
-        button.closest('[role="alertdialog"]').remove();
-        const dialogs = document.querySelectorAll('[role="alertdialog"]');
-        dialogs[dialogs.length - 1]?.removeAttribute('inert');
-      }
-    </script>
-  `);
+interface StubOptions {
+  busy: boolean;
+  // caption of the dialog under the topmost "Terminate R" one
+  covered?: string;
+  // whether R honors an interrupt, which leaves open dialogs showing
+  interruptible?: boolean;
 }
 
-const wasTerminated = (page: Page) =>
-  page.evaluate(() => (window as unknown as { terminated: boolean }).terminated);
+function dialogHtml(caption: string, buttons: string, attributes = ''): string {
+  return `<div role="alertdialog" aria-label="${caption}" ${attributes}>${caption} ${buttons}</div>`;
+}
 
-test('a busy console is freed through the topmost of several Terminate R dialogs', async ({ page }) => {
-  await showStackedDialogs(page, { busy: true });
+const TERMINATE_BUTTONS = `
+  <button onclick="terminate()">Yes</button>
+  <button onclick="closeDialog(this)">No</button>`;
+
+// The IDE raises another "Terminate R" dialog for each interrupt request made
+// while R stays busy, and makes every dialog but the topmost inert. Aborting R
+// takes a while, during which the page still reports a ready, busy session;
+// the page then reloads with a new one. Returns the number of page loads.
+async function showStackedDialogs(page: Page, options: StubOptions): Promise<() => number> {
+  const { busy, covered = 'Terminate R', interruptible = false } = options;
+  let loads = 0;
+
+  await page.route(IDE_URL, (route) => {
+    loads++;
+    const first = loads === 1;
+    const coveredButtons = covered === 'Terminate R' ? TERMINATE_BUTTONS : '<button>Cancel</button>';
+    return route.fulfill({
+      contentType: 'text/html',
+      body: `
+        <div id="rstudio_console_input" class="${first && busy ? 'rstudio-console-busy' : ''}">&gt;</div>
+        ${first ? dialogHtml(covered, coveredButtons, 'inert') : ''}
+        ${first ? dialogHtml('Terminate R', TERMINATE_BUTTONS) : ''}
+        <script>
+          const interruptR = () => {
+            if (${interruptible})
+              document.getElementById('rstudio_console_input').classList.remove('rstudio-console-busy');
+          };
+          interruptR.isEnabled = () => true;
+          interruptR.isVisible = () => true;
+          window.rstudio = { ready: true, commands: { interruptR } };
+
+          function terminate() {
+            setTimeout(() => location.reload(), ${ABORT_DELAY_MS});
+          }
+
+          function closeDialog(button) {
+            button.closest('[role="alertdialog"]').remove();
+            const dialogs = document.querySelectorAll('[role="alertdialog"]');
+            dialogs[dialogs.length - 1]?.removeAttribute('inert');
+          }
+        </script>
+      `,
+    });
+  });
+  await page.goto(IDE_URL);
+
+  return () => loads;
+}
+
+test('a stuck console is freed by terminating R, once the new session is up', async ({ page }) => {
+  const pageLoads = await showStackedDialogs(page, { busy: true });
   expect(await ensureConsoleIdle(page)).toBe(true);
-  expect(await wasTerminated(page)).toBe(true);
+  expect(pageLoads()).toBe(2);
 });
 
 test('an idle console declines every stale Terminate R dialog', async ({ page }) => {
-  await showStackedDialogs(page, { busy: false });
+  const pageLoads = await showStackedDialogs(page, { busy: false });
   expect(await ensureConsoleIdle(page)).toBe(true);
   await expect(page.getByRole('alertdialog', { includeHidden: true })).toHaveCount(0);
-  expect(await wasTerminated(page)).toBe(false);
+  expect(pageLoads()).toBe(1);
+});
+
+test('stale Terminate R dialogs are declined when the interrupt lands', async ({ page }) => {
+  const pageLoads = await showStackedDialogs(page, { busy: true, interruptible: true });
+  expect(await ensureConsoleIdle(page)).toBe(true);
+  await expect(page.getByRole('alertdialog', { includeHidden: true })).toHaveCount(0);
+  expect(pageLoads()).toBe(1);
+});
+
+test('a Terminate Running Jobs dialog is left alone', async ({ page }) => {
+  await showStackedDialogs(page, { busy: false, covered: 'Terminate Running Jobs' });
+  // well under the time a click on a missing button would take to give up
+  test.setTimeout(10000);
+  expect(await ensureConsoleIdle(page)).toBe(true);
+  await expect(page.getByRole('alertdialog')).toHaveAccessibleName('Terminate Running Jobs');
 });
