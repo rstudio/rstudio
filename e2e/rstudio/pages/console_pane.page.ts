@@ -124,15 +124,41 @@ async function isConsoleBusy(page: Page): Promise<boolean> {
  */
 const TERMINATE_R_DIALOG = '[role="alertdialog"][aria-label="Terminate R"]:not([inert])';
 
-/** Decline every "Terminate R" dialog; declining the topmost exposes the next. */
-async function declineTerminateDialogs(page: Page): Promise<void> {
+/**
+ * Decline every "Terminate R" dialog; declining the topmost exposes the next.
+ * Returns false when one can't be declined, as it still blocks the console.
+ */
+async function declineTerminateDialogs(page: Page): Promise<boolean> {
   const terminateDialog = page.locator(TERMINATE_R_DIALOG);
   while (await terminateDialog.isVisible().catch(() => false)) {
-    const declined = await terminateDialog.locator('button:has-text("No")').first().click()
-      .then(() => true, () => false);
-    if (!declined)
-      return;
+    try {
+      await terminateDialog.locator('button:has-text("No")').first().click();
+    } catch (err) {
+      console.warn(`[console] ensureConsoleIdle: could not decline Terminate R: ${(err as Error).message}`);
+      return false;
+    }
   }
+  return true;
+}
+
+/**
+ * True when the page has a ready session with an idle console. Unlike with
+ * isConsoleBusy, a missing console or a failed check doesn't count as idle.
+ * The check is bounded because an evaluate has no timeout of its own, and
+ * waits forever on a navigation that never commits.
+ *
+ * @param outgoing The performance.timeOrigin of a document to not accept.
+ */
+async function isSessionIdle(page: Page, outgoing: number | null, timeout = 5000): Promise<boolean> {
+  return withDeadline(
+    page.evaluate((id) => {
+      const el = document.getElementById('rstudio_console_input');
+      return performance.timeOrigin !== id && window.rstudio?.ready === true &&
+        !!el && !el.classList.contains('rstudio-console-busy');
+    }, outgoing),
+    timeout,
+    'idle session check',
+  ).catch(() => false);
 }
 
 /** OK button of the modal in which a Server session reports that the last one crashed. */
@@ -173,26 +199,13 @@ async function terminateSession(page: Page, timeout: number = 60000): Promise<bo
   } catch (err) {
     // no new session is coming, but R may have answered the interrupt meanwhile
     console.warn(`[console] ensureConsoleIdle: could not confirm Terminate R: ${(err as Error).message}`);
-    if (await isConsoleBusy(page))
-      return false;
-    await declineTerminateDialogs(page);
-    return true;
+    return (await isSessionIdle(page, null)) && declineTerminateDialogs(page);
   }
 
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    // bounded because an evaluate has no timeout of its own, and waits forever
-    // on a navigation that never commits
-    const idle = await withDeadline(
-      page.evaluate((id) => {
-        const el = document.getElementById('rstudio_console_input');
-        return performance.timeOrigin !== id && window.rstudio?.ready === true &&
-          !!el && !el.classList.contains('rstudio-console-busy');
-      }, outgoing),
-      Math.min(Math.max(deadline - Date.now(), 1), 5000),
-      'relaunched session check',
-    ).catch(() => false);
-    if (idle)
+    const remaining = Math.max(deadline - Date.now(), 1);
+    if (await isSessionIdle(page, outgoing, Math.min(remaining, 5000)))
       return dismissSessionAbendNotice(page);
 
     await sleep(500);
@@ -225,18 +238,17 @@ async function terminateSession(page: Page, timeout: number = 60000): Promise<bo
  * one Terminate R confirmation per interrupt request while R stays busy, so
  * spamming interruptR stacks dialogs instead of helping.
  *
- * Never throws; returns whether the console ended up idle. Cleanup-path
- * callers can ignore the result (the warnings above tell the story in the
- * log); callers that need a working console (e.g. createSandbox) should
- * escalate a false return to a failure.
+ * Never throws; returns whether the console ended up idle, with no
+ * "Terminate R" dialog left blocking it. Cleanup-path callers can ignore the
+ * result (the warnings above tell the story in the log); callers that need a
+ * working console (e.g. createSandbox) should escalate a false return to a
+ * failure.
  */
 export async function ensureConsoleIdle(page: Page): Promise<boolean> {
   const terminateDialog = page.locator(TERMINATE_R_DIALOG);
 
-  if (!(await isConsoleBusy(page))) {
-    await declineTerminateDialogs(page);
-    return true;
-  }
+  if (!(await isConsoleBusy(page)))
+    return declineTerminateDialogs(page);
 
   console.warn('[console] ensureConsoleIdle: console is busy with no test waiting on it; interrupting R');
 
@@ -247,10 +259,8 @@ export async function ensureConsoleIdle(page: Page): Promise<boolean> {
 
     const deadline = Date.now() + 10000;
     while (Date.now() < deadline) {
-      if (!(await isConsoleBusy(page))) {
-        await declineTerminateDialogs(page);
-        return true;
-      }
+      if (!(await isConsoleBusy(page)))
+        return declineTerminateDialogs(page);
 
       if (await terminateDialog.isVisible().catch(() => false)) {
         console.warn(
