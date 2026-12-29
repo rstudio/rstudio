@@ -1951,6 +1951,27 @@ test.describe('Sidebar tabs after a Pane Layout change (#20158)', () => {
     await expect(sidebarViewerTab).toHaveAttribute('aria-selected', 'true', { timeout: 10000 });
   });
 
+  test('Moving a tab out of the sidebar keeps the selected one', async ({ rstudioPage: page }) => {
+    await openPaneLayoutOptions(page);
+    await toggleTab(page, PL_SIDEBAR, 'Files');
+    await toggleTab(page, PL_SIDEBAR, 'Viewer');
+    await setSidebarVisibleInDialog(page, true);
+    await applyPaneLayout(page);
+
+    // The moved tab has to come before the selected one, with another between.
+    const sidebarTabs = page.locator(`${SIDEBAR_PANE} [role="tab"]`);
+    await expect(sidebarTabs).toHaveText(['Files', 'Viewer', 'Posit Assistant'], { timeout: 10000 });
+    await sidebarTabs.nth(2).click();
+    await expect(sidebarTabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+
+    await openPaneLayoutOptions(page);
+    await toggleTab(page, PL_RIGHT_BOTTOM, 'Files');
+    await applyPaneLayout(page);
+
+    await expect(sidebarTabs).toHaveText(['Viewer', 'Posit Assistant'], { timeout: 10000 });
+    await expect(sidebarTabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  });
+
   test('Restoring Posit Assistant to a visible sidebar restores its button', async ({ rstudioPage: page }) => {
     // Viewer keeps the sidebar visible while Posit Assistant is out of it.
     await openPaneLayoutOptions(page);

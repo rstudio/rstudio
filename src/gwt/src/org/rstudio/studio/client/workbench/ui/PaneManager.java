@@ -494,6 +494,11 @@ public class PaneManager
                resizeHorizontally(panel_.getDefaultSplitterWidth(), panel_.getLeftWidgetSizes());
          }
 
+         // This remembers the sidebar's selected tab, so do it before a tab
+         // moves to another panel, which shifts the selected index.
+         if (sidebarChanged)
+            disposeSidebarPanel(getSidebarWindow());
+
          populateTabPanel(tabs1_, tabSet1TabPanel_, tabSet1MinPanel_);
          populateTabPanel(tabs2_, tabSet2TabPanel_, tabSet2MinPanel_);
          hiddenTabs_ = tabNamesToTabs(newConfig.getHiddenTabSet());
@@ -1363,15 +1368,12 @@ public class PaneManager
 
    /**
     * Record which tabs a hidden sidebar holds, so that activating one shows the
-    * sidebar (#20158). Its panel stays empty until then: showSidebar() creates
-    * a new one.
+    * sidebar (#20158). showSidebar() then replaces the panel recorded here.
     */
    private void updateHiddenSidebar(PaneConfig config)
    {
-      LogicalWindow window = getSidebarWindow();
-      disposeSidebarPanel(window);
       recordTabs(tabNamesToTabs(config.getSidebar()),
-                 (WorkbenchTabPanel) window.getNormal().getFillWidget());
+                 (WorkbenchTabPanel) getSidebarWindow().getNormal().getFillWidget());
    }
 
    private void clearSidebarCache()
