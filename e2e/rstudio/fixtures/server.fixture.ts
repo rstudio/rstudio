@@ -6,7 +6,7 @@ import { createServer } from 'net';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { CONSOLE_INPUT, executeInConsole } from '../pages/console_pane.page';
+import { CONSOLE_INPUT, executeInConsole, sessionAbendNoticeOk } from '../pages/console_pane.page';
 import { sleep } from '../utils/constants';
 import { setPref, documentCloseAllNoSave } from '../utils/commands';
 import { withDeadline } from '../utils/deadline';
@@ -433,12 +433,8 @@ export async function signInToServer(page: Page): Promise<void> {
  * recovered the session and still failed the retry this way).
  */
 async function dismissSessionAbendNotice(page: Page): Promise<void> {
-  const ok = page
-    .locator('.gwt-DialogBox')
-    .filter({ hasText: 'previous R session was abnormally terminated' })
-    .getByRole('button', { name: 'OK' });
   try {
-    await ok.click({ timeout: 15_000 });
+    await sessionAbendNoticeOk(page).click({ timeout: 15_000 });
     console.log('Dismissed the abnormal termination notice');
   } catch {
     // the replacement session did not report the crash

@@ -9,17 +9,28 @@ interface StubOptions {
   busy: boolean;
   // caption of the dialog under the topmost "Terminate R" one
   covered?: string;
-  // whether R honors an interrupt, which leaves open dialogs showing
-  interruptible?: boolean;
+  // how long R takes to honor an interrupt, which leaves open dialogs
+  // showing; by default it never does
+  interruptedAfterMs?: number;
+  // whether the topmost dialog's Yes button can be clicked
+  canTerminate?: boolean;
+  // whether the new session reports the abort in a modal, as on Server
+  reportsAbend?: boolean;
 }
 
 function dialogHtml(caption: string, buttons: string, attributes = ''): string {
   return `<div role="alertdialog" aria-label="${caption}" ${attributes}>${caption} ${buttons}</div>`;
 }
 
-const TERMINATE_BUTTONS = `
-  <button onclick="terminate()">Yes</button>
+const terminateButtons = (enabled: boolean) => `
+  <button onclick="terminate()" ${enabled ? '' : 'disabled'}>Yes</button>
   <button onclick="closeDialog(this)">No</button>`;
+
+const ABEND_NOTICE = `
+  <div class="gwt-DialogBox" role="alertdialog" aria-label="R Session Error">
+    The previous R session was abnormally terminated due to an unexpected crash.
+    <button onclick="closeDialog(this)">OK</button>
+  </div>`;
 
 // The IDE raises another "Terminate R" dialog for each interrupt request made
 // while R stays busy, and makes every dialog but the topmost inert. Aborting R
@@ -27,23 +38,29 @@ const TERMINATE_BUTTONS = `
 // the page then reloads with a new one, which can report ready before it has
 // built its console. Returns the number of page loads.
 async function showStackedDialogs(page: Page, options: StubOptions): Promise<() => number> {
-  const { busy, covered = 'Terminate R', interruptible = false } = options;
+  const {
+    busy, covered = 'Terminate R', interruptedAfterMs, canTerminate = true, reportsAbend = false,
+  } = options;
   let loads = 0;
 
   await page.route(IDE_URL, (route) => {
     loads++;
     const first = loads === 1;
-    const coveredButtons = covered === 'Terminate R' ? TERMINATE_BUTTONS : '<button>Cancel</button>';
+    const coveredButtons = covered === 'Terminate R' ? terminateButtons(true) : '<button>Cancel</button>';
     return route.fulfill({
       contentType: 'text/html',
       body: `
         ${first ? `<div id="rstudio_console_input" class="${busy ? 'rstudio-console-busy' : ''}">&gt;</div>` : ''}
         ${first ? dialogHtml(covered, coveredButtons, 'inert') : ''}
-        ${first ? dialogHtml('Terminate R', TERMINATE_BUTTONS) : ''}
+        ${first ? dialogHtml('Terminate R', terminateButtons(canTerminate)) : ''}
+        ${!first && reportsAbend ? ABEND_NOTICE : ''}
         <script>
           const interruptR = () => {
-            if (${interruptible})
+            if (${interruptedAfterMs === undefined})
+              return;
+            setTimeout(() => {
               document.getElementById('rstudio_console_input').classList.remove('rstudio-console-busy');
+            }, ${interruptedAfterMs});
           };
           interruptR.isEnabled = () => true;
           interruptR.isVisible = () => true;
@@ -89,7 +106,25 @@ test('an idle console declines every stale Terminate R dialog', async ({ page })
 });
 
 test('stale Terminate R dialogs are declined when the interrupt lands', async ({ page }) => {
-  const pageLoads = await showStackedDialogs(page, { busy: true, interruptible: true });
+  const pageLoads = await showStackedDialogs(page, { busy: true, interruptedAfterMs: 0 });
+  expect(await ensureConsoleIdle(page)).toBe(true);
+  await expect(page.getByRole('alertdialog', { includeHidden: true })).toHaveCount(0);
+  expect(pageLoads()).toBe(1);
+});
+
+test('the notice a new session shows about the abort is dismissed', async ({ page }) => {
+  await showStackedDialogs(page, { busy: true, reportsAbend: true });
+  expect(await ensureConsoleIdle(page)).toBe(true);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+});
+
+test('a dialog that cannot be confirmed does not hide that R went idle', async ({ page }) => {
+  const pageLoads = await showStackedDialogs(page, {
+    busy: true, canTerminate: false, interruptedAfterMs: 700,
+  });
+  // well under the wait for a new session, which isn't coming
+  test.setTimeout(15000);
+  page.setDefaultTimeout(2000);
   expect(await ensureConsoleIdle(page)).toBe(true);
   await expect(page.getByRole('alertdialog', { includeHidden: true })).toHaveCount(0);
   expect(pageLoads()).toBe(1);

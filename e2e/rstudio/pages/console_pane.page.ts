@@ -4,6 +4,7 @@ import { PageObject } from './page_object_base_classes';
 import { CRAN_REPOS, sleep, TIMEOUTS, typingTimeout } from '../utils/constants';
 import { documentCloseAllNoSave, executeCommand, getVersion } from '../utils/commands';
 import { AceEditorElement } from '../utils/ace';
+import { withDeadline } from '../utils/deadline';
 import { R_CONSOLE_LINE_MAX_BYTES } from '../utils/r';
 
 // ---------------------------------------------------------------------------
@@ -134,6 +135,29 @@ async function declineTerminateDialogs(page: Page): Promise<void> {
   }
 }
 
+/** OK button of the modal in which a Server session reports that the last one crashed. */
+export function sessionAbendNoticeOk(page: Page): Locator {
+  return page
+    .locator('.gwt-DialogBox')
+    .filter({ hasText: 'previous R session was abnormally terminated' })
+    .getByRole('button', { name: 'OK' });
+}
+
+/**
+ * Dismiss the crash notice, if showing. A session queues it before the event
+ * that makes the bridge ready, so once ready there is nothing to wait for.
+ */
+async function dismissSessionAbendNotice(page: Page): Promise<boolean> {
+  const ok = sessionAbendNoticeOk(page);
+  if (!(await ok.isVisible().catch(() => false)))
+    return true;
+
+  return ok.click().then(() => true, (err: Error) => {
+    console.warn(`[console] ensureConsoleIdle: could not dismiss the crash notice: ${err.message}`);
+    return false;
+  });
+}
+
 /**
  * Confirm the "Terminate R" dialog and wait for the relaunched session to be
  * ready and idle. The outgoing page goes on reporting a ready, busy session
@@ -144,20 +168,32 @@ async function declineTerminateDialogs(page: Page): Promise<void> {
  */
 async function terminateSession(page: Page, timeout: number = 60000): Promise<boolean> {
   const outgoing = await page.evaluate(() => performance.timeOrigin).catch(() => null);
-  await page.locator(TERMINATE_R_DIALOG).locator('button:has-text("Yes")').first().click()
-    .catch(() => {});
+  try {
+    await page.locator(TERMINATE_R_DIALOG).locator('button:has-text("Yes")').first().click();
+  } catch (err) {
+    // no new session is coming, but R may have answered the interrupt meanwhile
+    console.warn(`[console] ensureConsoleIdle: could not confirm Terminate R: ${(err as Error).message}`);
+    if (await isConsoleBusy(page))
+      return false;
+    await declineTerminateDialogs(page);
+    return true;
+  }
 
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    const idle = await page
-      .evaluate((id) => {
+    // bounded because an evaluate has no timeout of its own, and waits forever
+    // on a navigation that never commits
+    const idle = await withDeadline(
+      page.evaluate((id) => {
         const el = document.getElementById('rstudio_console_input');
         return performance.timeOrigin !== id && window.rstudio?.ready === true &&
           !!el && !el.classList.contains('rstudio-console-busy');
-      }, outgoing)
-      .catch(() => false);
+      }, outgoing),
+      Math.min(Math.max(deadline - Date.now(), 1), 5000),
+      'relaunched session check',
+    ).catch(() => false);
     if (idle)
-      return true;
+      return dismissSessionAbendNotice(page);
 
     await sleep(500);
   }
