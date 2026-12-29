@@ -117,9 +117,10 @@ async function isConsoleBusy(page: Page): Promise<boolean> {
  * The blocking confirmation ApplicationInterrupt raises when R stays busy
  * through interrupt requests (its 10s "unresponsive" timer, or a third
  * request while one is already pending). Confirming aborts the session and
- * relaunches it.
+ * relaunches it. Several can be stacked; the IDE makes all but the topmost
+ * inert, and only that one can be clicked.
  */
-const TERMINATE_R_DIALOG = '[role="alertdialog"]:has-text("Terminate R")';
+const TERMINATE_R_DIALOG = '[role="alertdialog"]:not([inert]):has-text("Terminate R")';
 
 /**
  * Wait for the automation bridge to report ready again after a session
@@ -151,7 +152,7 @@ async function waitForSessionReady(page: Page, timeout: number = 60000): Promise
  * suite behind it in the shard). Escalates deliberately slowly:
  *
  *   1. Fast path: console already idle -- decline any stale "Terminate R"
- *      dialog (terminating a healthy session would just cost a restart) and
+ *      dialogs (terminating a healthy session would just cost a restart) and
  *      return.
  *   2. Dispatch interruptR and watch for up to 10s. A clean interrupt lands
  *      well inside that window; meanwhile ApplicationInterrupt schedules a
@@ -176,8 +177,12 @@ export async function ensureConsoleIdle(page: Page): Promise<boolean> {
   const terminateDialog = page.locator(TERMINATE_R_DIALOG);
 
   if (!(await isConsoleBusy(page))) {
-    if (await terminateDialog.isVisible().catch(() => false)) {
-      await terminateDialog.locator('button:has-text("No")').first().click().catch(() => {});
+    // declining the topmost dialog exposes the next one
+    while (await terminateDialog.isVisible().catch(() => false)) {
+      const declined = await terminateDialog.locator('button:has-text("No")').first().click()
+        .then(() => true, () => false);
+      if (!declined)
+        break;
     }
     return true;
   }
