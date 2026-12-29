@@ -1318,9 +1318,10 @@ public class PaneManager
          JsArrayString sidebarTabs = config.getSidebar();
 
          // Always recreate sidebar to ensure tabs match current preference values
-         // This handles cases where preferences change via API without triggering client refresh
-         clearSidebarCache();
+         // This handles cases where preferences change via API without triggering client refresh.
+         // An unknown tab name throws, so read them while the old window is still in place.
          ArrayList<Tab> tabs = tabNamesToTabs(sidebarTabs);
+         clearSidebarCache();
          Triad<LogicalWindow, WorkbenchTabPanel, MinimizedModuleTabLayoutPanel> sidebar = createTabSet(
                UserPrefsAccessor.Panes.QUADRANTS_SIDEBAR,
                tabs);
