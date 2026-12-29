@@ -1,6 +1,6 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
-import { executeInConsoleChecked, waitForConsoleIdle } from '@pages/console_pane.page';
+import { ensureConsoleIdle, executeInConsoleChecked } from '@pages/console_pane.page';
 import { NO_BTN } from '@pages/modals.page';
 import { heredoc } from '@utils/heredoc';
 
@@ -50,12 +50,13 @@ test.describe('ensurePackage', () => {
   });
 
   test.afterAll(async ({ rstudioPage: page }) => {
-    // R waits for an answer to the prompt, so hiding it isn't enough.
+    // R waits for an answer to the prompt, so hiding it isn't enough. Then
+    // stop an install the test gave up on, or R can't run the cleanup.
     const prompt = page.locator('.gwt-DialogBox, [role="alertdialog"]')
       .filter({ hasText: 'Updating Loaded Packages' });
     if (await prompt.isVisible())
       await prompt.locator(NO_BTN).click();
-    await waitForConsoleIdle(page);
+    await ensureConsoleIdle(page);
 
     await executeInConsoleChecked(page, heredoc`
       if (!is.null(getOption("pw.savedCheck"))) local({
