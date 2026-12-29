@@ -936,23 +936,14 @@ public class PaneLayoutPreferencesPane extends PreferencesPane
             // fired in the deferred command below, after the browser
             // has rendered the new layout — this avoids the
             // getOffsetWidth()==0 problem that collapses columns.
-            boolean sidebarWasVisible = prevConfig.getSidebarVisible();
             userPrefs_.panes().setGlobalValue(newConfig, false);
             Scheduler.get().scheduleDeferred(() ->
-            {
                ValueChangeEvent.fire(
-                  userPrefs_.panes(), userPrefs_.panes().getValue());
-               // Only refresh if the sidebar was already showing;
-               // when first made visible, showSidebar(true) in the
-               // ValueChangeHandler handles initialization.
-               if (sidebarWasVisible)
-                  paneManager_.refreshSidebar();
-            });
+                  userPrefs_.panes(), userPrefs_.panes().getValue()));
          }
          else
          {
             userPrefs_.panes().setGlobalValue(newConfig);
-            paneManager_.refreshSidebar();
          }
 
          dirty_ = false;

@@ -1933,6 +1933,24 @@ test.describe('Sidebar tabs after a Pane Layout change (#20158)', () => {
       .toHaveAttribute('aria-selected', 'true', { timeout: 10000 });
   });
 
+  // A layout changed in another RStudio window arrives as a preference change,
+  // as one written from R does, without this window's Pane Layout dialog.
+  test('A visible sidebar follows a layout changed outside the dialog', async ({ rstudioPage: page }) => {
+    const sidebarViewerTab = page.locator(`${SIDEBAR_PANE} ${VIEWER_TAB}`);
+    await showSidebar(page);
+
+    await new ConsolePaneActions(page).executeInConsole(
+      'local({ p <- .rs.readUiPref("panes"); ' +
+      'p$tabSet2 <- as.list(setdiff(unlist(p$tabSet2), "Viewer")); ' +
+      'p$sidebar <- list("Chat", "Viewer"); ' +
+      '.rs.writeUiPref("panes", p) })');
+    await expect(sidebarViewerTab).toBeVisible({ timeout: 10000 });
+
+    await hideSidebarIfVisible(page);
+    await executeCommand(page, 'activateViewer');
+    await expect(sidebarViewerTab).toHaveAttribute('aria-selected', 'true', { timeout: 10000 });
+  });
+
   test('Restoring Posit Assistant to a visible sidebar restores its button', async ({ rstudioPage: page }) => {
     // Viewer keeps the sidebar visible while Posit Assistant is out of it.
     await openPaneLayoutOptions(page);

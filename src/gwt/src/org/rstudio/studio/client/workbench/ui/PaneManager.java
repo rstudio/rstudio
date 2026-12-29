@@ -458,6 +458,8 @@ public class PaneManager
             return;
          }
 
+         boolean sidebarChanged = previousPaneConfig_ == null ||
+            !previousPaneConfig_.isSidebarEqualTo(newConfig);
          previousPaneConfig_ = newConfig;
 
          ArrayList<LogicalWindow> newPanes = createPanes(newConfig);
@@ -497,8 +499,12 @@ public class PaneManager
          hiddenTabs_ = tabNamesToTabs(newConfig.getHiddenTabSet());
          populateTabPanel(hiddenTabs_, hiddenTabSetTabPanel_, hiddenTabSetMinPanel_);
 
-         // manage sidebar
-         showSidebar(newConfig.getSidebarVisible());
+         // manage sidebar; recreating one that hasn't changed would reload
+         // what its tabs show
+         if (newConfig.getSidebarVisible() && sidebar_ != null && sidebarChanged)
+            refreshSidebar();
+         else
+            showSidebar(newConfig.getSidebarVisible());
          if (!newConfig.getSidebarVisible())
             updateHiddenSidebar(newConfig);
 
@@ -1275,12 +1281,6 @@ public class PaneManager
       
       // Persist the preference change
       userPrefs_.writeUserPrefs();
-      
-      // Update the UI by hiding and re-showing the sidebar in the new location
-      refreshSidebar();
-      
-      // Update command visibility based on new location
-      manageLayoutCommands();
    }
 
    public void showSidebar(boolean showSidebar)
@@ -1416,9 +1416,9 @@ public class PaneManager
       panel.clear();
    }
 
-   public void refreshSidebar()
+   private void refreshSidebar()
    {
-      // If sidebar is visible, refresh it (e.g. if the sidebar location has changed)
+      // If sidebar is visible, recreate it with its current tabs and location
       if (sidebar_ != null)
       {
          // Preserve the current sidebar width before destroying -- unless it
@@ -1432,9 +1432,6 @@ public class PaneManager
 
          showSidebar(false);
          showSidebar(true);
-
-         // The new sidebar can hold Chat when the old one didn't.
-         manageChatCommands();
 
          // Restore the preserved width after recreation
          if (sidebarWidth > 0)
@@ -1454,7 +1451,6 @@ public class PaneManager
 
    public void setSidebarLocation(String location)
    {
-      // Update preference and refresh the sidebar if visible
       PaneConfig paneConfig = getCurrentConfig();
 
       // Only update if location has changed
@@ -1473,9 +1469,6 @@ public class PaneManager
             location));
          
          userPrefs_.writeUserPrefs();
-         
-         // If sidebar is visible, refresh it in the new location
-         refreshSidebar();
       }
    }
    

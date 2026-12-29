@@ -371,6 +371,15 @@ public class PaneConfig extends UserPrefsAccessor.Panes
       return JsArrayUtil.copy(array);
    }
 
+   /**
+    * Whether the sidebar has the same tabs and location, shown or not.
+    */
+   public final boolean isSidebarEqualTo(PaneConfig other)
+   {
+      return JsArrayUtil.jsArrayStringEqual(getSidebar(), other.getSidebar()) &&
+             StringUtil.equals(getSidebarLocation(), other.getSidebarLocation());
+   }
+
    public final boolean isOnlySidebarVisibilityChange(PaneConfig other)
    {
       if (other == null)
