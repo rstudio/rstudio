@@ -3,7 +3,7 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
 import { sleep, TIMEOUTS } from '@utils/constants';
-import { executeCommand, isCommandChecked, resetLayoutZoom } from '@utils/commands';
+import { executeCommand, isCommandChecked, resetLayoutZoom, setPref } from '@utils/commands';
 import { expectHoldsFor } from '@utils/expect-holds';
 import { PLOTS_TAB } from '@pages/plots_pane.page';
 import { VIEWER_MAXIMIZE_R, VIEWER_TAB } from '@pages/viewer_pane.page';
@@ -36,6 +36,9 @@ const PL_SIDEBAR = '#rstudio_pane_layout_sidebar';
 const PL_SIDEBAR_VISIBLE = '#rstudio_pane_layout_sidebar_visible';
 const PREFERENCES_CONFIRM = '#rstudio_preferences_confirm';
 const DIALOG_BOX = '.gwt-DialogBox';
+
+const ASSISTANT_BUTTON = '#rstudio_assistant_toggle_button';
+const CHAT_FRAME = "iframe[title='Posit Assistant']";
 
 // Splitter resizes that don't move the splitter at all should fail loudly —
 // otherwise the preservation tests degenerate to no-op cycles.
@@ -346,6 +349,18 @@ async function restoreDefaultPaneLayout(page: Page): Promise<void> {
   }
   await page.locator(PREFERENCES_CONFIRM).click();
   await expect(page.locator(DIALOG_BOX)).toHaveCount(0, { timeout: 10000 });
+}
+
+async function applyPaneLayout(page: Page): Promise<void> {
+  await page.locator(PREFERENCES_CONFIRM).click();
+  await expect(page.locator(DIALOG_BOX)).toHaveCount(0, { timeout: 10000 });
+}
+
+async function setSidebarVisibleInDialog(page: Page, visible: boolean): Promise<void> {
+  const checkbox = page.locator(PL_SIDEBAR_VISIBLE);
+  if ((await checkbox.isChecked()) !== visible)
+    await checkbox.click();
+  expect(await checkbox.isChecked()).toBe(visible);
 }
 
 // ---------------------------------------------------------------------------
@@ -1813,4 +1828,125 @@ test.describe('Pane and column management', () => {
       await expect(page.locator(DIALOG_BOX)).toHaveCount(0, { timeout: 5000 });
     });
   }
+});
+
+// A hidden sidebar has no pane on screen to show that PaneManager lost track of
+// its tabs; activating one of them is what shows it.
+test.describe('Sidebar tabs after a Pane Layout change (#20158)', () => {
+  test.beforeAll(async ({ rstudioPage: page }) => {
+    await restoreDefaultPaneLayout(page);
+  });
+
+  // A reload rebuilds the tab records, so each case starts from good ones.
+  test.beforeEach(async ({ rstudioPage: page }) => {
+    await page.reload();
+    await page.waitForFunction(() => window.rstudio?.ready === true, null, {
+      timeout: TIMEOUTS.sessionRestart,
+    });
+    // The test fixture turns the assistant off before each test.
+    await setPref(page, 'chat_provider', 'posit');
+    await expect(page.locator(ASSISTANT_BUTTON)).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(SIDEBAR_PANE)).toHaveCount(0);
+  });
+
+  test.afterEach(async ({ rstudioPage: page }) => {
+    await restoreDefaultPaneLayout(page);
+  });
+
+  test.afterAll(async ({ rstudioPage: page }) => {
+    await setPref(page, 'chat_provider', 'none');
+  });
+
+  const layoutChanges: { name: string; apply: (page: Page) => Promise<void> }[] = [
+    {
+      name: 'hiding the sidebar',
+      apply: async (page) => {
+        await page.locator(ASSISTANT_BUTTON).click();
+        await expect(page.locator(SIDEBAR_PANE)).toBeVisible({ timeout: 10000 });
+        await openPaneLayoutOptions(page);
+        await setSidebarVisibleInDialog(page, false);
+        await applyPaneLayout(page);
+      },
+    },
+    {
+      name: 'restoring an unchanged layout',
+      apply: async (page) => {
+        await openPaneLayoutOptions(page);
+        await resetPaneLayoutInDialog(page);
+        await applyPaneLayout(page);
+      },
+    },
+    {
+      name: 'moving it to TabSet1 and back',
+      apply: async (page) => {
+        await openPaneLayoutOptions(page);
+        await toggleTab(page, PL_RIGHT_TOP, 'Posit Assistant');
+        await applyPaneLayout(page);
+        await openPaneLayoutOptions(page);
+        await resetPaneLayoutInDialog(page);
+        await applyPaneLayout(page);
+      },
+    },
+    {
+      name: 'removing it and restoring it',
+      apply: async (page) => {
+        await openPaneLayoutOptions(page);
+        await toggleTab(page, PL_SIDEBAR, 'Posit Assistant');
+        await applyPaneLayout(page);
+        await expect(page.locator(ASSISTANT_BUTTON)).toBeHidden();
+        await openPaneLayoutOptions(page);
+        await resetPaneLayoutInDialog(page);
+        await applyPaneLayout(page);
+      },
+    },
+  ];
+
+  const triggers: { name: string; activate: (page: Page) => Promise<void> }[] = [
+    { name: 'toolbar button', activate: (page) => page.locator(ASSISTANT_BUTTON).click() },
+    { name: 'activateChat command', activate: (page) => executeCommand(page, 'activateChat') },
+  ];
+
+  for (const change of layoutChanges) {
+    for (const trigger of triggers) {
+      test(`The ${trigger.name} opens Posit Assistant after ${change.name}`, async ({ rstudioPage: page }) => {
+        await change.apply(page);
+        await expect(page.locator(SIDEBAR_PANE)).toHaveCount(0);
+
+        await trigger.activate(page);
+
+        await expect(page.locator(`${SIDEBAR_PANE} ${CHAT_FRAME}`)).toBeVisible({ timeout: 15000 });
+        await expect(page.locator(TABSET1_PANE).getByRole('tab', { name: 'Posit Assistant' }))
+          .toHaveCount(0);
+      });
+    }
+  }
+
+  test('A tab moved into the hidden sidebar opens there', async ({ rstudioPage: page }) => {
+    await openPaneLayoutOptions(page);
+    await toggleTab(page, PL_SIDEBAR, 'Viewer');
+    await setSidebarVisibleInDialog(page, false);
+    await applyPaneLayout(page);
+
+    await executeCommand(page, 'activateViewer');
+
+    await expect(page.locator(`${SIDEBAR_PANE} ${VIEWER_TAB}`))
+      .toHaveAttribute('aria-selected', 'true', { timeout: 10000 });
+  });
+
+  test('Restoring Posit Assistant to a visible sidebar restores its button', async ({ rstudioPage: page }) => {
+    // Viewer keeps the sidebar visible while Posit Assistant is out of it.
+    await openPaneLayoutOptions(page);
+    await toggleTab(page, PL_SIDEBAR, 'Viewer');
+    await toggleTab(page, PL_SIDEBAR, 'Posit Assistant');
+    await setSidebarVisibleInDialog(page, true);
+    await applyPaneLayout(page);
+    await expect(page.locator(SIDEBAR_PANE)).toBeVisible({ timeout: 10000 });
+    await expect(page.locator(ASSISTANT_BUTTON)).toBeHidden();
+
+    await openPaneLayoutOptions(page);
+    await toggleTab(page, PL_SIDEBAR, 'Posit Assistant');
+    await applyPaneLayout(page);
+
+    await expect(page.locator(ASSISTANT_BUTTON)).toBeVisible();
+  });
 });

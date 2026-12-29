@@ -499,6 +499,8 @@ public class PaneManager
 
          // manage sidebar
          showSidebar(newConfig.getSidebarVisible());
+         if (!newConfig.getSidebarVisible())
+            updateHiddenSidebar(newConfig);
 
          // manage source column commands
          boolean visible = userPrefs.allowSourceColumns().getValue() &&
@@ -1359,7 +1361,20 @@ public class PaneManager
       }
    }
 
-   public void clearSidebarCache()
+   /**
+    * Record which tabs a hidden sidebar holds, so that activating one shows the
+    * sidebar (#20158). Its panel stays empty until then: showSidebar() creates
+    * a new one.
+    */
+   private void updateHiddenSidebar(PaneConfig config)
+   {
+      LogicalWindow window = getSidebarWindow();
+      disposeSidebarPanel(window);
+      recordTabs(tabNamesToTabs(config.getSidebar()),
+                 (WorkbenchTabPanel) window.getNormal().getFillWidget());
+   }
+
+   private void clearSidebarCache()
    {
       // Remove the cached sidebar window so it gets recreated with new tabs.
       LogicalWindow oldWindow =
@@ -1417,6 +1432,9 @@ public class PaneManager
 
          showSidebar(false);
          showSidebar(true);
+
+         // The new sidebar can hold Chat when the old one didn't.
+         manageChatCommands();
 
          // Restore the preserved width after recreation
          if (sidebarWidth > 0)
@@ -3510,7 +3528,27 @@ public class PaneManager
                                  WorkbenchTabPanel tabPanel,
                                  MinimizedModuleTabLayoutPanel minimized)
    {
+      recordTabs(tabs, tabPanel);
+
       ArrayList<WorkbenchTab> tabList = new ArrayList<>();
+      for (Tab tab : tabs)
+         tabList.add(getTab(tab));
+      tabPanel.setTabs(tabList);
+
+      ArrayList<String> labels = new ArrayList<>();
+      for (Tab tab : tabs)
+      {
+         if (!getTab(tab).isSuppressed())
+            labels.add(getTabLabel(tab));
+      }
+      minimized.setTabs(labels.toArray(new String[labels.size()]), tabPanel.getSelectedIndex());
+   }
+
+   /**
+    * Record the panel that each tab belongs to, and its index there.
+    */
+   private void recordTabs(ArrayList<Tab> tabs, WorkbenchTabPanel tabPanel)
+   {
       int tabIdx = 0;
       for (Tab tab : tabs)
       {
@@ -3523,18 +3561,7 @@ public class PaneManager
          // the panel
          if (!wbTab.isSuppressed())
             tabToIndex_.put(tab, tabIdx++);
-
-         tabList.add(wbTab);
       }
-      tabPanel.setTabs(tabList);
-
-      ArrayList<String> labels = new ArrayList<>();
-      for (Tab tab : tabs)
-      {
-         if (!getTab(tab).isSuppressed())
-            labels.add(getTabLabel(tab));
-      }
-      minimized.setTabs(labels.toArray(new String[labels.size()]), tabPanel.getSelectedIndex());
    }
 
    private String getTabLabel(Tab tab)
