@@ -1987,6 +1987,27 @@ test.describe('Sidebar tabs after a Pane Layout change (#20158)', () => {
     await expect.poll(() => getOffsetWidth(page, SIDEBAR_PANE)).toBeGreaterThan(100);
   });
 
+  test('Moving a zoomed tab to another pane ends the zoom', async ({ rstudioPage: page }) => {
+    // Move the tab once before zooming it: the first layout saved over the
+    // default also changes the saved list of panes, not just the tab's place.
+    await openPaneLayoutOptions(page);
+    await toggleTab(page, PL_RIGHT_TOP, 'Files');
+    await applyPaneLayout(page);
+
+    await executeCommand(page, 'layoutZoomFiles');
+    await expect.poll(() => isCommandChecked(page, 'layoutZoomFiles')).toBe(true);
+    await expect.poll(() => getOffsetWidth(page, CONSOLE_PANE)).toBeLessThan(50);
+
+    await openPaneLayoutOptions(page);
+    await toggleTab(page, PL_RIGHT_BOTTOM, 'Files');
+    await applyPaneLayout(page);
+
+    await expect.poll(() => isCommandChecked(page, 'layoutZoomFiles')).toBe(false);
+    await expect.poll(() => getOffsetWidth(page, CONSOLE_PANE)).toBeGreaterThan(100);
+    await expect(page.locator(TABSET2_PANE).getByRole('tab', { name: 'Files' })).toBeVisible();
+    await expect.poll(() => getOffsetHeight(page, TABSET2_PANE)).toBeGreaterThan(100);
+  });
+
   test('Restoring Posit Assistant to a visible sidebar restores its button', async ({ rstudioPage: page }) => {
     // Viewer keeps the sidebar visible while Posit Assistant is out of it.
     await openPaneLayoutOptions(page);

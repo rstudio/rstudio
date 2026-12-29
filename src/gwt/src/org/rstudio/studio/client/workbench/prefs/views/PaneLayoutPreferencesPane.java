@@ -865,6 +865,9 @@ public class PaneLayoutPreferencesPane extends PreferencesPane
 
       if (dirty_)
       {
+         // A zoom would stay where it is while the zoomed pane or tab moves.
+         paneManager_.endZoomBeforeRelayout();
+
          JsArrayString panes = JsArrayString.createArray().cast();
          panes.push(leftTop_.getValue(leftTop_.getSelectedIndex()));
          panes.push(leftBottom_.getValue(leftBottom_.getSelectedIndex()));

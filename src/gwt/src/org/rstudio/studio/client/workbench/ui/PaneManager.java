@@ -460,14 +460,7 @@ public class PaneManager
 
          boolean sidebarChanged = previousPaneConfig_ == null ||
             !previousPaneConfig_.isSidebarEqualTo(newConfig);
-         boolean quadrantsChanged = previousPaneConfig_ == null ||
-            !JsArrayUtil.jsArrayStringEqual(
-               previousPaneConfig_.getQuadrants(), newConfig.getQuadrants());
          previousPaneConfig_ = newConfig;
-
-         // A zoom would stay on the column while the zoomed pane leaves it.
-         if (quadrantsChanged)
-            endZoomBeforeRelayout();
 
          ArrayList<LogicalWindow> newPanes = createPanes(newConfig);
          panes_ = newPanes;
@@ -850,7 +843,7 @@ public class PaneManager
       return maximizedWindow_ != null || maximizedTab_ != null || widgetSizePriorToZoom_ >= 0;
    }
 
-   private void endZoomBeforeRelayout()
+   public void endZoomBeforeRelayout()
    {
       endZoomBeforeRelayout(null);
    }
