@@ -1,7 +1,7 @@
 import { test, expect } from '@fixtures/rstudio.fixture';
 import { ConsolePaneActions } from '@actions/console_pane.actions';
-import { executeInConsoleChecked } from '@pages/console_pane.page';
-import { dismissAllModals } from '@utils/commands';
+import { executeInConsoleChecked, waitForConsoleIdle } from '@pages/console_pane.page';
+import { NO_BTN } from '@pages/modals.page';
 import { heredoc } from '@utils/heredoc';
 
 // Neither name is on CRAN, so installing the package cannot repair it.
@@ -19,6 +19,12 @@ test.describe('ensurePackage', () => {
 
   test.beforeAll(async ({ rstudioPage: page }) => {
     consoleActions = new ConsolePaneActions(page);
+    // Older builds count a package that loads as available.
+    test.skip(
+      (await consoleActions.evalRLogical('exists(".rs.findUnsatisfiedRuntimeDependencies")')) !== true,
+      'this build does not check for unsatisfied dependencies',
+    );
+
     // R refuses to install a package whose dependency is missing, so declare
     // the dependency afterward.
     await executeInConsoleChecked(page, heredoc`
@@ -44,14 +50,20 @@ test.describe('ensurePackage', () => {
   });
 
   test.afterAll(async ({ rstudioPage: page }) => {
-    await dismissAllModals(page);
+    // R waits for an answer to the prompt, so hiding it isn't enough.
+    const prompt = page.locator('.gwt-DialogBox, [role="alertdialog"]')
+      .filter({ hasText: 'Updating Loaded Packages' });
+    if (await prompt.isVisible())
+      await prompt.locator(NO_BTN).click();
+    await waitForConsoleIdle(page);
+
     await executeInConsoleChecked(page, heredoc`
-      local({
+      if (!is.null(getOption("pw.savedCheck"))) local({
         .rs.replaceBindingImpl(as.environment("tools:rstudio"), ".rs.installPackagesRequiresRestart",
           getOption("pw.savedCheck"))
-        unloadNamespace("${PKG}")
         .libPaths(getOption("pw.savedLibPaths"))
         options(pw.savedLibPaths = NULL, pw.savedCheck = NULL)
+        if (isNamespaceLoaded("${PKG}")) unloadNamespace("${PKG}")
       })
     `);
   });
