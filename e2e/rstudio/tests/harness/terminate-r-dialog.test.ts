@@ -56,11 +56,13 @@ async function showStackedDialogs(page: Page, options: StubOptions): Promise<() 
         ${!first && reportsAbend ? ABEND_NOTICE : ''}
         <script>
           const interruptR = () => {
-            if (${interruptedAfterMs === undefined})
-              return;
-            setTimeout(() => {
+            const goIdle = () =>
               document.getElementById('rstudio_console_input').classList.remove('rstudio-console-busy');
-            }, ${interruptedAfterMs});
+            // without a delay, R must be idle before the helper next looks
+            if (${interruptedAfterMs === 0})
+              goIdle();
+            else if (${interruptedAfterMs !== undefined})
+              setTimeout(goIdle, ${interruptedAfterMs});
           };
           interruptR.isEnabled = () => true;
           interruptR.isVisible = () => true;
