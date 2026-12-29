@@ -26,17 +26,35 @@
       text-decoration: none;
    }
 
-   h3 {
+   h1 {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+   }
+
+   h2 {
       white-space: nowrap;
       font-weight: normal;
       color: rgb(40%, 40%, 40%);
       margin-top: 12px;
+      margin-bottom: 1em;
       font-size: 1.3em;
-
    }
 
-   h3 img {
+   h2 img {
       vertical-align: text-bottom;
+   }
+
+   /* Safari doesn't expose a list without bullets as a list unless it also
+      has role="list". */
+   ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
    }
 
    @media screen and (min-width: 30em) {
@@ -60,60 +78,66 @@
 <body>
 
 <main>
+<h1>R and RStudio Help</h1>
+
 <div class="twocol">
    <div class="padded">
-      <h3>
+      <h2>
          <img src="r-2x.png" width="25" height="25" alt>
          R Resources
-      </h3>
-      <a href="https://education.rstudio.com/learn/">Learning R Online</a>
-      <a href="https://cran.rstudio.com/web/views/">CRAN Task Views</a>
-      <a href="https://stackoverflow.com/questions/tagged/r">R on StackOverflow</a>
-      <a href="https://support.posit.co/hc/en-us/articles/200552336-Getting-Help-with-R">Getting Help with R</a>
+      </h2>
+      <ul role="list">
+         <li><a href="https://education.rstudio.com/learn/">Learning R Online</a></li>
+         <li><a href="https://cran.rstudio.com/web/views/">CRAN Task Views</a></li>
+         <li><a href="https://stackoverflow.com/questions/tagged/r">R on StackOverflow</a></li>
+         <li><a href="https://support.posit.co/hc/en-us/articles/200552336-Getting-Help-with-R">Getting Help with R</a></li>
+      </ul>
    </div>
    <div class="padded">
-      <h3>
+      <h2>
          <img src="rstudio-2x.png" width="25" height="25" alt>
          RStudio
-      </h3>
-      <a href="https://support.posit.co/hc/en-us">Posit Support</a>
-      <a href="https://forum.posit.co/c/rstudio-ide/9">Posit Community Forum for the RStudio IDE</a>
-      <a href="https://posit.co/resources/cheatsheets/">Posit Cheat Sheets</a>
-      <a href="https://posit.co/products/open-source/rpackages/">RStudio Packages</a>
-      <a href="https://posit.co/products/">Posit Products</a>
+      </h2>
+      <ul role="list">
+         <li><a href="https://support.posit.co/hc/en-us">Posit Support</a></li>
+         <li><a href="https://forum.posit.co/c/rstudio-ide/9">Posit Community Forum for the RStudio IDE</a></li>
+         <li><a href="https://posit.co/resources/cheatsheets/">Posit Cheat Sheets</a></li>
+         <li><a href="https://posit.co/products/open-source/rpackages/">RStudio Packages</a></li>
+         <li><a href="https://posit.co/products/">Posit Products</a></li>
+      </ul>
    </div>
 </div>
 
-<h3>Manuals</h3>
-<div class="twocol padded">
-   <a href="../manual/R-intro.html">An Introduction to R</a>
-   <a href="../manual/R-lang.html">The R Language Definition</a>
-   <a href="../manual/R-exts.html">Writing R Extensions</a>
-   <a href="../manual/R-admin.html">R Installation and Administration</a>
-   <a href="../manual/R-data.html">R Data Import/Export</a>
-   <a href="../manual/R-ints.html">R Internals</a>
-</div>
+<h2>Manuals</h2>
+<ul class="twocol padded" role="list">
+   <li><a href="../manual/R-intro.html">An Introduction to R</a></li>
+   <li><a href="../manual/R-lang.html">The R Language Definition</a></li>
+   <li><a href="../manual/R-exts.html">Writing R Extensions</a></li>
+   <li><a href="../manual/R-admin.html">R Installation and Administration</a></li>
+   <li><a href="../manual/R-data.html">R Data Import/Export</a></li>
+   <li><a href="../manual/R-ints.html">R Internals</a></li>
+</ul>
 
-<h3>Reference</h3>
+<h2>Reference</h2>
 
-<div class="twocol padded">
-   <a href="../html/packages.html">Packages</a>
-   <a href="../html/Search.html">Search Engine &amp; Keywords</a>
-</div>
+<ul class="twocol padded" role="list">
+   <li><a href="../html/packages.html">Packages</a></li>
+   <li><a href="../html/Search.html">Search Engine &amp; Keywords</a></li>
+</ul>
 
-<h3>Miscellaneous Material</h3>
+<h2>Miscellaneous Material</h2>
 
-<div class="threecol padded">
-   <a href="../html/about.html">About R</a>
-   <a href="../AUTHORS">Authors</a>
-   <a href="../html/resources.html">Resources</a>
-   <a href="../COPYING">License</a>
-   <a href="../manual/R-FAQ.html">FAQ</a>
-   <a href="../THANKS">Thanks</a>
-   <a href="../html/NEWS.html">NEWS</a>
-   <a href="../html/UserManuals.html">User Manuals</a>
-   <a href="http://developer.R-project.org/TechDocs">Technical papers</a>
-</div>
+<ul class="threecol padded" role="list">
+   <li><a href="../html/about.html">About R</a></li>
+   <li><a href="../AUTHORS">Authors</a></li>
+   <li><a href="../html/resources.html">Resources</a></li>
+   <li><a href="../COPYING">License</a></li>
+   <li><a href="../manual/R-FAQ.html">FAQ</a></li>
+   <li><a href="../THANKS">Thanks</a></li>
+   <li><a href="../html/NEWS.html">NEWS</a></li>
+   <li><a href="../html/UserManuals.html">User Manuals</a></li>
+   <li><a href="http://developer.R-project.org/TechDocs">Technical papers</a></li>
+</ul>
 
 #!js_callbacks#
 
