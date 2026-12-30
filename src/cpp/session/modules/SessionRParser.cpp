@@ -13,8 +13,12 @@
  *
  */
 
-// #define RSTUDIO_DEBUG_LABEL "r_parser"
-// #define RSTUDIO_ENABLE_DEBUG_MACROS
+#undef RSTUDIO_DEBUG_LABEL
+#define RSTUDIO_DEBUG_LABEL "r_parser"
+
+// uncomment to write debug messages to stderr
+// #undef RSTUDIO_DEBUG_ENABLED
+// #define RSTUDIO_DEBUG_ENABLED 1
 
 // Define this if you want extra debug printing for how
 // RStudio attempts to parse and diagnose glue expressions.

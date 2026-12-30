@@ -13,8 +13,6 @@
  *
  */
 
-#define RSTUDIO_DEBUG_MACROS_DISABLED
-
 #include <atomic>
 #include <unordered_set>
 

@@ -28,8 +28,8 @@
 // headers which the session avoids on Windows (e.g. boost/iostreams/filter/gzip.hpp).
 //
 // Macros a source file defines before its includes have no effect on the
-// headers here. src/cpp/session/CMakeLists.txt compiles the files that
-// customize the macros in core/Macros.hpp without this header, for that reason.
+// headers here, so don't add headers which are customized that way. The debug
+// macros in core/Macros.hpp are fine, as they read their settings where used.
 
 #ifndef SESSION_PCH_HPP
 #define SESSION_PCH_HPP

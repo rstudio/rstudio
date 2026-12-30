@@ -491,7 +491,6 @@ Error RpcActiveSessionStorage::writeProperties(const std::map<std::string, std::
    return Success();
 #else
    std::string strProps;
-   #undef DEBUG
    if (log::isLogLevel(log::LogLevel::DEBUG))
    {
       for (auto itr = properties.begin(); itr != properties.end(); ++itr)

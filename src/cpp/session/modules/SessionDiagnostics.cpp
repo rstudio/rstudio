@@ -13,8 +13,12 @@
  *
  */
 
+#undef RSTUDIO_DEBUG_LABEL
 #define RSTUDIO_DEBUG_LABEL "diagnostics"
-// #define RSTUDIO_ENABLE_DEBUG_MACROS
+
+// uncomment to write debug messages to stderr
+// #undef RSTUDIO_DEBUG_ENABLED
+// #define RSTUDIO_DEBUG_ENABLED 1
 
 #include <core/Macros.hpp>
 

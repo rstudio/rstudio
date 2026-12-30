@@ -13,8 +13,12 @@
  *
  */
 
-// #define RSTUDIO_DEBUG_LABEL "pkginfo"
-// #define RSTUDIO_ENABLE_DEBUG_MACROS
+#undef RSTUDIO_DEBUG_LABEL
+#define RSTUDIO_DEBUG_LABEL "pkginfo"
+
+// uncomment to write debug messages to stderr
+// #undef RSTUDIO_DEBUG_ENABLED
+// #define RSTUDIO_DEBUG_ENABLED 1
 
 #include "SessionAsyncPackageInformation.hpp"
 
