@@ -3,6 +3,7 @@ import { expect } from '@playwright/test';
 import * as fs from 'fs';
 import {
   clearConsole,
+  CONSOLE_SCROLLBACK,
   ConsolePane,
   executeInConsole,
   focusConsole,
@@ -14,6 +15,9 @@ import {
 import { CRAN_REPOS, sleep, TIMEOUTS, typingTimeout } from '../utils/constants';
 import { documentCloseAllNoSave, executeCommand, getPref, getVersion, resetSourcePaneState } from '../utils/commands';
 import { heredoc } from '../utils/heredoc';
+
+// How much of a failed install's output to log.
+const INSTALL_OUTPUT_LINES = 60;
 
 let cachedInstallRepos: string | null = null;
 
@@ -247,13 +251,19 @@ export class ConsolePaneActions {
     // Retry from source in the same submission when the binary install leaves
     // the package missing: type = "binary" never falls back on its own, and
     // neither CRAN nor PPM publishes a full binary set for older R.
+    //
+    // On Windows, RStudio asks whether to restart R before installing over a
+    // loaded package, and holds the console until it's answered. This option
+    // declines without asking.
     const installExpr = heredoc`
-      local({
+      (function() {
+        op <- options(rstudio.tests.running = TRUE)
+        on.exit(options(op))
         type <- if (identical(.Platform$pkgType, "source")) "source" else "binary"
         install.packages("${pkg}", repos = "${repos}", type = type)
         if (!requireNamespace("${pkg}", quietly = TRUE) && !identical(type, "source"))
           install.packages("${pkg}", repos = "${repos}", type = "source")
-      })
+      })()
     `;
     // install.packages can run for a while, so submit it fire-and-forget and
     // then wait for R to go idle (with a generous timeout) rather than polling
@@ -269,11 +279,30 @@ export class ConsolePaneActions {
 
     // Idle only tells us R is free again, not whether the install succeeded --
     // verify by reading the package's availability back out of the console.
+    // That clears the console, so take what the install printed first.
+    const installOutput = await this.page.locator(CONSOLE_SCROLLBACK).innerText();
     const installed = (await this.evalRLogical(availableExpr)) === true;
     if (!installed) {
-      console.warn(`WARNING: Failed to install package ${pkg}.`);
+      const reason = await this.whyUnavailable(pkg);
+      const tail = installOutput.trimEnd().split('\n').slice(-INSTALL_OUTPUT_LINES).join('\n');
+      console.warn(`WARNING: Failed to install package ${pkg}. ${reason}\nInstall output:\n${tail}`);
     }
     return installed;
+  }
+
+  /** Why ensurePackage() counts an R package as unavailable, for its log. */
+  private async whyUnavailable(pkg: string): Promise<string> {
+    const reason = await this.evalRString(heredoc`
+      local({
+        found <- function(name) tryCatch(as.character(packageVersion(name)), error = function(e) "none")
+        load <- tryCatch({ loadNamespace("${pkg}"); "It loads." }, error = conditionMessage)
+        deps <- if (exists(".rs.findUnsatisfiedRuntimeDependencies"))
+          .rs.findUnsatisfiedRuntimeDependencies("${pkg}")
+        paste(c(load, vapply(deps, function(dep) sprintf("Unsatisfied: %s (needs %s, found %s).",
+          dep$name, if (nzchar(dep$version)) dep$version else "any", found(dep$name)), "")), collapse = " ")
+      })
+    `);
+    return reason ?? `Could not read why: ${await this.lastOutputText()}`;
   }
 
   /**
