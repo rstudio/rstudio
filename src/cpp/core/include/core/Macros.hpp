@@ -75,6 +75,11 @@
 /* Logging Macros */
 
 // re-define this in implementation files for labelled debugging
+//
+// NOTE: re-run cmake after first adding a define of RSTUDIO_DEBUG_LABEL,
+// RSTUDIO_ENABLE_DEBUG_MACROS or RSTUDIO_DEBUG_MACROS_DISABLED to a session
+// source file. in builds with a precompiled header (RSTUDIO_USE_PCH), it has no
+// effect until cmake sees it and compiles that file without the header
 #ifndef RSTUDIO_DEBUG_LABEL
 # define RSTUDIO_DEBUG_LABEL "rstudio"
 #endif

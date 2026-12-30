@@ -258,6 +258,21 @@ if(RSTUDIO_USE_CCACHE AND
    endif()
 endif()
 
+# For development builds with MSVC, compile the session with a precompiled
+# header (src/cpp/session/SessionPch.hpp). Nearly all of the time spent compiling
+# the session otherwise goes to parsing the same headers again for each file, so
+# this speeds up clean builds too. Set RSTUDIO_USE_PCH to override the default.
+#
+# Off when a compiler cache is in use, as neither ccache nor sccache can cache
+# MSVC compiles that use a precompiled header. Off for non-development builds
+# (CI/official packaging) as well, which then still catch source files that only
+# compile because the precompiled header includes something they don't.
+if(MSVC AND RSTUDIO_DEVELOPMENT AND NOT DEFINED RSTUDIO_USE_PCH AND
+   NOT CMAKE_CXX_COMPILER_LAUNCHER AND
+   NOT SCCACHE_ENABLED AND NOT "$ENV{SCCACHE_ENABLED}")
+   set(RSTUDIO_USE_PCH ON)
+endif()
+
 # set desktop and server build flags
 if(NOT DEFINED RSTUDIO_SERVER)
    if(NOT WIN32 AND (RSTUDIO_TARGET STREQUAL "Development" OR RSTUDIO_TARGET STREQUAL "Server"))

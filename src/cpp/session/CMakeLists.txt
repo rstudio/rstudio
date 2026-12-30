@@ -658,6 +658,26 @@ if(WIN32)
 
    target_link_libraries(rsession-shared ${SESSION_LIBRARIES} "${LIBR_LIBRARIES}")
 
+   # compile with a precompiled header in development builds (see cmake/globals.cmake)
+   if(RSTUDIO_USE_PCH)
+      target_precompile_headers(rsession-shared PRIVATE
+         "${CMAKE_CURRENT_SOURCE_DIR}/SessionPch.hpp")
+
+      # files that customize the macros in core/Macros.hpp do so before including
+      # it, which is too late when the precompiled header already has; match
+      # commented-out defines too, so that they work when they're uncommented
+      foreach(SESSION_SOURCE_FILE ${SESSION_SOURCE_FILES})
+         get_filename_component(SESSION_SOURCE_PATH "${SESSION_SOURCE_FILE}" ABSOLUTE)
+         file(STRINGS "${SESSION_SOURCE_PATH}" SESSION_DEBUG_MACROS LIMIT_COUNT 1
+            REGEX "# *define +RSTUDIO_(DEBUG_LABEL|ENABLE_DEBUG_MACROS|DEBUG_MACROS_DISABLED)")
+         if(SESSION_DEBUG_MACROS)
+            message(STATUS "Not using the precompiled header for ${SESSION_SOURCE_FILE}")
+            set_source_files_properties("${SESSION_SOURCE_FILE}" PROPERTIES
+               SKIP_PRECOMPILE_HEADERS ON)
+         endif()
+      endforeach()
+   endif()
+
    # thin launcher stub; identical code, manifest embedded via the .rc differs
    add_stripped_executable(
       rsession
