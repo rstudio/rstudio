@@ -280,14 +280,11 @@ test_that("script jobs preserve shared objects on import and export", {
 })
 
 test_that("a job can export objects with a wrapper known only to the job", {
-   skip_if(!length(find.package("rws", quiet = TRUE)))
-   skip_if(packageVersion("rws") < "0.2.0")
-
    script <- tempfile(fileext = ".R")
    on.exit(unlink(script), add = TRUE)
    writeLines(c(
       "options(warn = 2)",
-      "rws::rws_register_wrapper('job_local', unclass, identity)",
+      "options(rws = list(wrappers = list(job_local = list(wrap = unclass, unwrap = identity))))",
       "wrapped <- structure(5, class = 'job_local')",
       "plain <- 42"
    ), script)

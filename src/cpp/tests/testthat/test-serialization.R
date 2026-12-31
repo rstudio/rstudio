@@ -318,6 +318,7 @@ saveNewerWorkspace <- function(env, file)
 {
    .rs.saveEnvironment(env, file)
    bytes <- readBin(file, what = "raw", n = file.size(file))
+   expect_identical(bytes[[10L]], as.raw(2L))
    bytes[[10L]] <- as.raw(0xff)
    writeBin(bytes, file)
 }
@@ -384,8 +385,13 @@ test_that("without the rws package, a workspace our module can't read is an erro
    on.exit(unlink(file), add = TRUE)
    saveNewerWorkspace(sharingEnvironment(), file)
 
-   # rws's own, which says what is wrong with the file
-   expected <- tryCatch(.rs.loadEnvironment(file, new.env()), error = conditionMessage)
+   target <- new.env(parent = emptyenv())
+   error <- tryCatch(.rs.loadEnvironment(file, target), error = identity)
+   expect_s3_class(error, "rws_unsupported_error")
+   expect_length(ls(target, all.names = TRUE), 0L)
+
+   # The original error reaches the caller of both helpers.
+   expected <- conditionMessage(error)
    expect_error(.rs.loadGlobalEnvironment(file), expected, fixed = TRUE)
    name <- "rstudio:unreadable"
    expect_error(.rs.attachDataFile(file, name), expected, fixed = TRUE)
@@ -567,9 +573,7 @@ test_that("a workspace of objects of many kinds comes back as R's serialization 
    expect_identical(environment(formula(loaded$fit)), loaded)
 })
 
-test_that("a wrapper registered outside a package falls back only when needed", {
-   skip_if_not_installed("rws", minimum_version = "0.2.0")
-
+test_that("a session wrapper falls back to R's own format only when needed", {
    file <- tempfile()
    on.exit(unlink(file), add = TRUE)
    calls <- 0L
@@ -578,8 +582,9 @@ test_that("a wrapper registered outside a package falls back only when needed", 
       calls <<- calls + 1L
       unclass(x)
    }
-   rws::rws_register_wrapper("rstudio_local", wrap, identity)
-   on.exit(rws::rws_unregister_wrapper("rstudio_local"), add = TRUE)
+   wrapper <- list(wrap = wrap, unwrap = identity)
+   saved <- options(rws = list(wrappers = list(rstudio_local = wrapper)))
+   on.exit(options(saved), add = TRUE)
 
    env <- new.env(parent = baseenv())
    env$plain <- 42
@@ -588,7 +593,7 @@ test_that("a wrapper registered outside a package falls back only when needed", 
 
    env$nested <- list(structure(1:3, class = "rstudio_local"))
    logged <- withRwsLog(.rs.saveEnvironment(env, file))
-   expect_match(logged, "rstudio_local.*outside a package")
+   expect_match(logged, "rstudio_local.*'rws' option")
    expect_false(.rs.rws.isRwsFile(file))
    loaded <- new.env(parent = baseenv())
    .rs.loadEnvironment(file, loaded)
@@ -596,7 +601,7 @@ test_that("a wrapper registered outside a package falls back only when needed", 
    expect_identical(loaded$nested, env$nested)
 
    logged <- withRwsLog(.rs.saveObject(env$nested, file))
-   expect_match(logged, "rstudio_local.*outside a package")
+   expect_match(logged, "rstudio_local.*'rws' option")
    expect_false(.rs.rws.isRwsFile(file))
    expect_identical(.rs.readObject(file), env$nested)
    expect_identical(calls, 0L)

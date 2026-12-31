@@ -45,11 +45,15 @@ const char* asString(SEXP valueSEXP, const char* name)
    return Rf_translateChar(STRING_ELT(valueSEXP, 0));
 }
 
-rws_options saveOptions(SEXP compressSEXP)
+rws_write_options saveOptions(SEXP compressSEXP)
 {
    const char* mode = asString(compressSEXP, "compress");
 
-   rws_options options = {};
+   rws_write_options options = RWS_WRITE_OPTIONS_INIT;
+   // A resumed session or a job can load a package to find its unwrap
+   // method. A wrapper set with options(rws = ...) would be lost.
+   options.flags = RWS_PACKAGE_WRAPPERS_ONLY;
+
    if (std::strcmp(mode, "none") == 0)
       options.compress = RWS_COMPRESS_NONE;
    else if (std::strcmp(mode, "fast") == 0)
@@ -71,7 +75,7 @@ struct WriteCall
 {
    SEXP object;
    const char* path;
-   rws_options options;
+   rws_write_options options;
    bool workspace;
    int committed;
 };
@@ -79,13 +83,10 @@ struct WriteCall
 SEXP writeFile(void* data)
 {
    WriteCall* call = static_cast<WriteCall*>(data);
-   // A resumed session or a job can load a package to find its unwrap
-   // method. A registration made at the console would be lost.
-   const unsigned flags = RWS_PACKAGE_WRAPPERS_ONLY;
    if (call->workspace)
-      rws_save_ex(call->object, call->path, &call->options, flags, &call->committed);
+      rws_save(call->object, call->path, &call->options);
    else
-      rws_write_ex(call->object, call->path, &call->options, flags, &call->committed);
+      rws_write(call->object, call->path, &call->options);
 
    return R_NilValue;
 }
@@ -104,6 +105,7 @@ SEXP tryWrite(SEXP object, SEXP file, SEXP compress, bool workspace)
 {
    WriteCall call = {object, asString(file, "file"), saveOptions(compress), workspace, 0};
    call.options.force = workspace; // evaluate workspace promises as save() does
+   call.options.committed = &call.committed;
    return R_tryCatchError(writeFile, &call, writeError, &call);
 }
 
@@ -124,7 +126,7 @@ RWS_MODULE_EXPORT SEXP rs_save_rws(SEXP envSEXP, SEXP fileSEXP, SEXP compressSEX
 
 RWS_MODULE_EXPORT SEXP rs_load_rws(SEXP fileSEXP, SEXP envSEXP)
 {
-   return rws_load(asString(fileSEXP, "file"), envSEXP);
+   return rws_load(asString(fileSEXP, "file"), envSEXP, nullptr);
 }
 
 RWS_MODULE_EXPORT SEXP rs_write_rws(SEXP objectSEXP, SEXP fileSEXP, SEXP compressSEXP)
@@ -134,5 +136,5 @@ RWS_MODULE_EXPORT SEXP rs_write_rws(SEXP objectSEXP, SEXP fileSEXP, SEXP compres
 
 RWS_MODULE_EXPORT SEXP rs_read_rws(SEXP fileSEXP)
 {
-   return rws_read(asString(fileSEXP, "file"));
+   return rws_read(asString(fileSEXP, "file"), nullptr);
 }
