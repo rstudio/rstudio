@@ -37,6 +37,8 @@ import org.rstudio.studio.client.server.VoidServerRequestCallback;
 import org.rstudio.studio.client.workbench.WorkbenchContext;
 import org.rstudio.studio.client.workbench.commands.Commands;
 import org.rstudio.studio.client.workbench.views.console.events.ConsoleBusyEvent;
+import org.rstudio.studio.client.workbench.views.console.events.ConsolePromptEvent;
+import org.rstudio.studio.client.workbench.views.source.editors.text.rmd.NotebookQueueState;
 
 import com.google.gwt.core.client.GWT;
 import com.google.gwt.user.client.Timer;
@@ -70,20 +72,31 @@ public class ApplicationInterrupt implements ConsoleBusyEvent.Handler
       server_ = server;
       pWorkbenchContext_ = pWorkbenchContext;
       errorManager_ = errorManager;
-      isBusy_ = false;
       pendingInterruptHandler_ = null;
 
       eventBus_.addHandler(ConsoleBusyEvent.TYPE, this);
-      
+
+      // R stays busy at its prompt while a notebook feeds the console, as it does
+      // if a chunk is run before R has acted on the interrupt of the last one. The
+      // interrupt is done with all the same.
+      eventBus_.addHandler(ConsolePromptEvent.TYPE, event ->
+      {
+         if (NotebookQueueState.anyQueuesExecuting())
+            completeInterrupt();
+      });
+
       // bind to commands
       binder.bind(commands, this);
    }
    
    public void interruptR(final InterruptHandler handler)
    {
-      if (interruptRequestCounter_ == 0)
+      interruptRequestCounter_++;
+      if (pendingInterruptHandler_ == null)
+         pendingInterruptHandler_ = handler;
+
+      if (interruptRequestCounter_ == 1)
       {
-         interruptRequestCounter_ = 1;
          interruptUnresponsiveTimer_ = new Timer() {
             @Override
             public void run()
@@ -92,49 +105,42 @@ public class ApplicationInterrupt implements ConsoleBusyEvent.Handler
             }
          };
          interruptUnresponsiveTimer_.schedule(10000);
-         
-         eventBus_.fireEvent(new InterruptStatusEvent(
-               InterruptStatusEvent.INTERRUPT_INITIATED));
-         
-         server_.interrupt(new ServerRequestCallback<Boolean>()
-         {
-            @Override
-            public void onResponseReceived(Boolean response)
-            {
-               // Now with async rpc, the server responds right away to the interrupt so it's not
-               // a reliable way to tell that the console is not busy anymore. We listen for the
-               // the busy events and call the handler when we see it's not busy now.
-               if (!isBusy_)
-               {
-                  eventBus_.fireEvent(new InterruptStatusEvent(
-                        InterruptStatusEvent.INTERRUPT_COMPLETED));
-                  finishInterrupt(handler);
-               }
-               else
-               {
-                  pendingInterrupt_ = true;
-                  pendingInterruptHandler_ = handler;
-               }
-            }
-
-            @Override
-            public void onError(ServerError error)
-            {
-               Debug.logError(error);
-               finishInterrupt(handler);
-            }
-         });
       }
-      else
+      else if (interruptRequestCounter_ >= 3)
       {
-         interruptRequestCounter_++;
-         
-         if (interruptRequestCounter_ >= 3)
-         {
-            interruptUnresponsiveTimer_.cancel(); 
-            showInterruptUnresponsiveDialog();
-         }
+         interruptUnresponsiveTimer_.cancel(); 
+         showInterruptUnresponsiveDialog();
       }
+
+      // (counted first, as R can be found to be at its prompt while handling this)
+      unansweredRequests_++;
+      eventBus_.fireEvent(new InterruptStatusEvent(
+            InterruptStatusEvent.INTERRUPT_INITIATED));
+
+      // Send this even if R has yet to act on an earlier interrupt, as that one may
+      // never stop it: R code can catch an interrupt and carry on.
+      server_.interrupt(new ServerRequestCallback<Boolean>()
+      {
+         @Override
+         public void onResponseReceived(Boolean response)
+         {
+            unansweredRequests_--;
+            onRequestAnswered();
+         }
+
+         @Override
+         public void onError(ServerError error)
+         {
+            unansweredRequests_--;
+            Debug.logError(error);
+
+            // nothing was sent, so there's nothing to wait for
+            if (interruptRequestCounter_ == 1)
+               finishInterrupt();
+            else
+               onRequestAnswered();
+         }
+      });
    }
 
    public void interruptR(final InterruptHandler handler,
@@ -210,14 +216,28 @@ public class ApplicationInterrupt implements ConsoleBusyEvent.Handler
    @Override
    public void onConsoleBusy(ConsoleBusyEvent event)
    {
-      isBusy_ = event.isBusy();
+      if (!event.isBusy())
+         completeInterrupt();
+   }
 
-      if (!isBusy_ && pendingInterrupt_)
-      {
-         eventBus_.fireEvent(new InterruptStatusEvent(
-               InterruptStatusEvent.INTERRUPT_COMPLETED));
-         finishInterrupt(pendingInterruptHandler_);
-      }
+   // The session answers an interrupt request right away, so an answer doesn't mean
+   // that R has stopped. If it's still running code, its next prompt will tell.
+   private void onRequestAnswered()
+   {
+      if (!pWorkbenchContext_.get().isRunningCode())
+         completeInterrupt();
+   }
+
+   private void completeInterrupt()
+   {
+      // A request that is still on its way to the session could interrupt what is
+      // run next, by the handler for one, so wait for the answers to them all.
+      if (interruptRequestCounter_ == 0 || unansweredRequests_ > 0)
+         return;
+
+      eventBus_.fireEvent(new InterruptStatusEvent(
+            InterruptStatusEvent.INTERRUPT_COMPLETED));
+      finishInterrupt();
    }
    
    private void showInterruptUnresponsiveDialog()
@@ -283,11 +303,11 @@ public class ApplicationInterrupt implements ConsoleBusyEvent.Handler
             false);   
    }
    
-   private void finishInterrupt(InterruptHandler handler)
+   private void finishInterrupt()
    {
+      InterruptHandler handler = pendingInterruptHandler_;
       interruptRequestCounter_ = 0;
       interruptUnresponsiveTimer_.cancel(); 
-      pendingInterrupt_ = false;
       pendingInterruptHandler_ = null;
       if (handler != null)
       {
@@ -295,11 +315,12 @@ public class ApplicationInterrupt implements ConsoleBusyEvent.Handler
       }
    }
    
+   // requests made since R last acted on an interrupt, and how many of them the
+   // session has yet to answer
    private int interruptRequestCounter_ = 0;
+   private int unansweredRequests_ = 0;
    private Timer interruptUnresponsiveTimer_ = null;
-   private boolean isBusy_;
    private InterruptHandler pendingInterruptHandler_ = null;
-   private boolean pendingInterrupt_ = false;
    
    private final GlobalDisplay globalDisplay_;
    private final EventBus eventBus_;

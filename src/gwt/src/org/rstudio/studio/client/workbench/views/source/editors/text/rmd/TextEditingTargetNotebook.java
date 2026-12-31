@@ -52,6 +52,7 @@ import org.rstudio.studio.client.server.ServerError;
 import org.rstudio.studio.client.server.ServerRequestCallback;
 import org.rstudio.studio.client.server.VoidResponse;
 import org.rstudio.studio.client.server.VoidServerRequestCallback;
+import org.rstudio.studio.client.workbench.WorkbenchContext;
 import org.rstudio.studio.client.workbench.commands.Commands;
 import org.rstudio.studio.client.workbench.model.Session;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
@@ -290,7 +291,8 @@ public class TextEditingTargetNotebook
          Commands commands,
          ConsoleLanguageTracker languageTracker,
          Provider<SourceWindowManager> pSourceWindowManager,
-         DependencyManager dependencyManager)
+         DependencyManager dependencyManager,
+         WorkbenchContext workbenchContext)
    {
       events_ = events;
       server_ = server;
@@ -301,7 +303,7 @@ public class TextEditingTargetNotebook
       languageTracker_ = languageTracker;
       pSourceWindowManager_ = pSourceWindowManager;
       queue_ = new NotebookQueueState(docDisplay_, editingTarget_,
-            docUpdateSentinel_, server, events, this);
+            docUpdateSentinel_, server, events, workbenchContext, this);
 
       releaseOnDismiss_.add(
             events_.addHandler(RmdChunkOutputEvent.TYPE, this));
