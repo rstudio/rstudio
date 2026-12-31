@@ -100,6 +100,7 @@ test_that("the lockfile is found where renv looks for it", {
    project <- tempfile("renv-project-")
    dir.create(project)
    on.exit(unlink(project, recursive = TRUE), add = TRUE)
+   project <- normalizePath(project, winslash = "/")
    
    vars <- c("RENV_PATHS_LOCKFILE", "RENV_PROFILE", "RENV_PATHS_RENV")
    old <- Sys.getenv(vars, unset = NA, names = TRUE)
@@ -199,6 +200,10 @@ test_that("the lockfile is found where renv itself would look", {
    Sys.setenv(RENV_PATHS_RENV = file.path(project, "elsewhere", "renv"))
    agree()
    
+   # older versions of renv resolve this against the working directory
+   skip_if(packageVersion("renv") < "1.2.1",
+           "renv < 1.2.1 doesn't resolve RENV_PATHS_LOCKFILE against the project")
+
    Sys.setenv(RENV_PATHS_LOCKFILE = "lockfiles/")
    agree()
    
