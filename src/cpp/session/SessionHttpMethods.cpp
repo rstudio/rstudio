@@ -675,6 +675,31 @@ void polledEventHandler()
    }
 }
 
+// whether R code is running beneath the polled event handler
+bool polledFromRunningCode()
+{
+   if (!s_idleEvents.active)
+      return console_input::executing();
+
+   // the idle loop also calls the handler with no callback running. At the
+   // top-level prompt, only a callback has functions on the stack
+   int frames = 0;
+   if (r::session::atTopLevelPrompt())
+   {
+      Error error = r::exec::RFunction("base:::sys.nframe").call(&frames);
+      if (error)
+         LOG_ERROR(error);
+   }
+   return frames > 0;
+}
+
+// the handler as R calls it: a request answered while R code runs doesn't use
+// up an interrupt meant for that code (#20156)
+void runPolledEventHandler()
+{
+   r::exec::executePolledWork(polledEventHandler, polledFromRunningCode);
+}
+
 bool registeredWaitForMethod(const std::string& method,
                              const ClientEvent& event,
                              core::json::JsonRpcRequest* pRequest)
@@ -1027,7 +1052,7 @@ bool waitForMethod(const std::string& method,
          // handleConnection which wouldn't know what to do with them
          if (!rstudio::r::session::event_loop::polledEventHandlerInitialized())
             rstudio::r::session::event_loop::initializePolledEventHandler(
-               polledEventHandler);
+               runPolledEventHandler);
 
          ptrConnection.reset();
       }
@@ -1097,7 +1122,7 @@ bool waitForMethod(const std::string& method,
 
             if (!rstudio::r::session::event_loop::polledEventHandlerInitialized())
                rstudio::r::session::event_loop::initializePolledEventHandler(
-                  polledEventHandler);
+                  runPolledEventHandler);
 
             break; // got the method, we are out of here!
          }
@@ -1469,7 +1494,7 @@ void handleConnection(boost::shared_ptr<HttpConnection> ptrConnection,
             // only accept interrupts while R is running code: processing
             // input, or an input handler dispatched from the idle loop
             if (console_input::isRunningCode())
-               rstudio::r::exec::setInterruptsPending(true);
+               rstudio::r::exec::requestInterrupt();
          }
          
          // ping -- don't respond if we're shutting down; assume the ping

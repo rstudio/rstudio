@@ -367,7 +367,7 @@ bool checkForInterrupt(boost::shared_ptr<HttpConnection> ptrConnection)
       }
       if (busy)
       {
-         r::exec::setInterruptsPending(true);
+         r::exec::requestInterrupt();
          core::system::interrupt();
       }
 

@@ -59,6 +59,10 @@ namespace {
 // was the R session interrupted?
 std::atomic<bool> s_wasInterrupted(false);
 
+// how many times the user requested an interrupt; a change over a stretch of
+// code says that one was requested inside it
+std::atomic<unsigned> s_interruptRequests(0);
+
 // are we currently executing R code? note that only one thread can ever
 // be executing code at a time, but we allow for an integer count so that
 // execution scope helpers can be nested
@@ -776,14 +780,44 @@ void setInterruptsPending(bool pending)
 #endif
 }
 
+void requestInterrupt()
+{
+   s_interruptRequests++;
+   setInterruptsPending(true);
+}
+
+namespace {
+
+// on Windows a request starts out in UserBreak, and R moves one it meets
+// while interrupts are suspended to R_interrupts_pending
+bool interruptWaiting()
+{
+#ifdef _WIN32
+   if (UserBreak != 0)
+      return true;
+#endif
+   return R_interrupts_pending != 0;
+}
+
+} // anonymous namespace
+
+void executePolledWork(void (*work)(), bool (*isCodeRunning)())
+{
+   bool requested = interruptWaiting();
+   unsigned requests = s_interruptRequests;
+
+   // an interrupt that nothing in the work catches unwinds past here, to the
+   // running code
+   work();
+
+   requested = requested || s_interruptRequests != requests;
+   if (requested && !interruptWaiting() && isCodeRunning())
+      setInterruptsPending(true);
+}
+
 bool takeInterrupt()
 {
-   // on Windows a request starts out in UserBreak, and R moves one it meets
-   // while interrupts are suspended to R_interrupts_pending
-   bool requested = R_interrupts_pending != 0;
-#ifdef _WIN32
-   requested = requested || UserBreak != 0;
-#endif
+   bool requested = interruptWaiting();
 
    // only a request that was seen is cleared: clearing the flags regardless
    // would drop one made since they were read

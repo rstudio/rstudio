@@ -374,7 +374,7 @@ bool s_printCharsetWarning = false;
 
 void handleINT(int)
 {
-   rstudio::r::exec::setInterruptsPending(true);
+   rstudio::r::exec::requestInterrupt();
 }
 
 void detectChanges(module_context::ChangeSource source)
