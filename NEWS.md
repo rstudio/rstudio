@@ -57,6 +57,7 @@
 - ([#20149](https://github.com/rstudio/rstudio/issues/20149)): [Accessibility] The links in the warning bar above the source editor, such as Install and "Don't show for this file" when a package is missing, can now be reached and used from the keyboard. When using one closes the bar, focus moves to the editor
 - ([#20150](https://github.com/rstudio/rstudio/issues/20150)): [Accessibility] Screen readers now announce whether the message in an information or warning bar, such as the one above the source editor, is information or a warning; previously only its icon showed this
 - ([#20160](https://github.com/rstudio/rstudio/issues/20160)): [Accessibility] The groups of links on the Help pane's home page are now marked up as lists, so screen readers announce them as lists and say how many links each has
+- ([#20179](https://github.com/rstudio/rstudio/issues/20179)): On Windows with R 4.1 and earlier, environment variables set with `Sys.setenv()` are now restored after R is restarted from RStudio. Previously, programs started from the new session saw them, but `Sys.getenv()` did not
 
 ### Dependencies
 - Copilot Language Server 1.577.0

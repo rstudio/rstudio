@@ -82,6 +82,8 @@ test_that("custom installation roots remain discoverable and select the exact R"
 # A stand-in for launchctl: 'state' holds whether rig's agent is loaded and
 # the RSTUDIO_WHICH_R launchd exports, 'calls' records every invocation, and
 # the verbs in 'failing' fail (as a missing launchctl would, with NULL).
+# Tests using it on Windows also take their snapshots with 'registry = NULL':
+# by default those read (and a restore can write) the user's own registry.
 fakeLaunchd <- function(loaded = FALSE, whichR = "")
 {
    state <- new.env(parent = emptyenv())
@@ -878,7 +880,7 @@ test_that("RSTUDIO_WHICH_R is unset again when launchd had no value for it", {
    launchd <- fakeLaunchd()
    dirs <- list(r_root = root, binary_dir = bin)
    paths <- .rs.rig.userDefaultPaths(dirs, home = home, platform = "macos")
-   snapshot <- .rs.rig.userDefaultSnapshot(paths, launchd$launchctl)
+   snapshot <- .rs.rig.userDefaultSnapshot(paths, launchd$launchctl, registry = NULL)
    expect_identical(snapshot$whichR, "")
 
    dir.create(dirname(paths[["launchAgent"]]), recursive = TRUE)
@@ -897,7 +899,7 @@ test_that("RSTUDIO_WHICH_R is unset again when launchd had no value for it", {
    expect_identical(names(paths), c("current", "R", "Rscript"))
    expect_identical(basename(paths[["current"]]), "current")
    launchd$state$calls <- list()
-   snapshot <- .rs.rig.userDefaultSnapshot(paths, launchd$launchctl)
+   snapshot <- .rs.rig.userDefaultSnapshot(paths, launchd$launchctl, registry = NULL)
    expect_identical(.rs.rig.userDefaultRestore(snapshot, launchd$launchctl)$failed, character())
    expect_length(launchd$state$calls, 0L)
 
@@ -1288,7 +1290,7 @@ test_that("a new agent that would not unload keeps its file for the next try", {
    paths <- .rs.rig.userDefaultPaths(list(r_root = root, binary_dir = bin), home = home, platform = "macos")
    agent <- paths[["launchAgent"]]
    launchd <- fakeLaunchd()
-   snapshot <- .rs.rig.userDefaultSnapshot(paths, launchd$launchctl)
+   snapshot <- .rs.rig.userDefaultSnapshot(paths, launchd$launchctl, registry = NULL)
 
    # rig adds and loads the agent, which then will not unload: unloading
    # needs the file, so it stays
@@ -1330,7 +1332,7 @@ test_that("an agent that would not unload is left for the next try", {
    dir.create(dirname(agent), recursive = TRUE)
    writeBin(charToRaw("<plist>old</plist>\n"), agent)
    launchd <- fakeLaunchd(loaded = TRUE, whichR = "/old/R")
-   snapshot <- .rs.rig.userDefaultSnapshot(paths, launchd$launchctl)
+   snapshot <- .rs.rig.userDefaultSnapshot(paths, launchd$launchctl, registry = NULL)
 
    # rig rewrites and reloads the agent, which then will not unload: its
    # file is left as rig wrote it
@@ -1369,7 +1371,7 @@ test_that("an agent that failed to load again is loaded by the next try", {
    dir.create(dirname(paths[["launchAgent"]]), recursive = TRUE)
    writeBin(charToRaw("<plist>old</plist>\n"), paths[["launchAgent"]])
    launchd <- fakeLaunchd(loaded = TRUE, whichR = "/old/R")
-   snapshot <- .rs.rig.userDefaultSnapshot(paths, launchd$launchctl)
+   snapshot <- .rs.rig.userDefaultSnapshot(paths, launchd$launchctl, registry = NULL)
 
    # rig rewrites the agent; putting it back works, loading it does not
    writeBin(charToRaw("<plist>new</plist>\n"), paths[["launchAgent"]])

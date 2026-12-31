@@ -40,6 +40,7 @@
 #include <r/RExec.hpp>
 #include <r/ROptions.hpp>
 #include <r/RErrorCategory.hpp>
+#include <r/RUtil.hpp>
 #include <r/session/RSession.hpp>
 #include <r/session/RConsoleActions.hpp>
 #include <r/session/RConsoleHistory.hpp>
@@ -234,6 +235,11 @@ Error saveEnvironmentVars(const FilePath& envFile, const std::string& ephemeralE
 
 void setEnvVar(const std::string& name, const std::string& value)
 {
+   // skip the current directory Windows keeps for each drive: it's stored in
+   // the environment as '=C:', which we read as a variable without a name
+   if (name.empty())
+      return;
+
    // don't restore R location variables if we already have them
    if (isRLocationVariable(name) && !core::system::getenv(name).empty())
       return;
@@ -301,7 +307,9 @@ void setEnvVar(const std::string& name, const std::string& value)
    if (name == "R_SESSION_TMPDIR" && !core::system::getenv(name).empty())
       return;
 
-   core::system::setenv(name, value);
+   // R is running by now, and on Windows may have its own copy of the
+   // environment, which core::system::setenv doesn't update (see RUtil.hpp)
+   r::util::setenv(name, value);
 }
 
 Error restoreEnvironmentVars(const FilePath& envFile)
