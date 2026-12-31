@@ -98,11 +98,8 @@ It was kept in:
 
 {}
 
-To recover the workspace, install a compatible build of the rws package
-(https://github.com/kevinushey/rws). For format 1 workspaces from earlier
-RStudio builds, use kevinushey/rws@82f61465.
-
-Then run the following command in a fresh R session.
+To load it, install the latest version of the rws package
+(https://github.com/kevinushey/rws) and run:
 
     rws::rws_load('{}', globalenv())
 )EOF";

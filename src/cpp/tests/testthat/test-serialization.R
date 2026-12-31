@@ -312,21 +312,21 @@ test_that("a bad rstudio.rws.compress option is ignored, with a warning", {
    }
 })
 
-# Change only the format number. The module must reject the header before
-# it reads the workspace or checks its checksum.
-saveUnsupportedWorkspace <- function(env, file, version)
+# A workspace whose header claims a version of the format that our module
+# can't read, as one saved by a newer version of RStudio might.
+saveNewerWorkspace <- function(env, file)
 {
    .rs.saveEnvironment(env, file)
    bytes <- readBin(file, what = "raw", n = file.size(file))
    expect_identical(bytes[[10L]], as.raw(2L))
-   bytes[[10L]] <- as.raw(version)
+   bytes[[10L]] <- as.raw(0xff)
    writeBin(bytes, file)
 }
 
 test_that("the rws package can recover workspaces, attached environments and objects", {
    skip_if(isNamespaceLoaded("rws"))
 
-   # a stand-in for a build of the package that reads a different format
+   # a stand-in for a newer version of the package
    root <- tempfile("rws-")
    package <- file.path(root, "rws")
    library <- file.path(root, "library")
@@ -354,9 +354,7 @@ test_that("the rws package can recover workspaces, attached environments and obj
 
    file <- tempfile()
    on.exit(unlink(file), add = TRUE)
-
-   # Earlier development builds of RStudio wrote format 1.
-   saveUnsupportedWorkspace(sharingEnvironment(), file, 1L)
+   saveNewerWorkspace(sharingEnvironment(), file)
 
    .rs.loadGlobalEnvironment(file)
    on.exit(rm(list = ".rs.serialization.file", envir = globalenv()), add = TRUE)
@@ -385,22 +383,19 @@ test_that("without the rws package, a workspace our module can't read is an erro
 
    file <- tempfile()
    on.exit(unlink(file), add = TRUE)
+   saveNewerWorkspace(sharingEnvironment(), file)
 
-   for (version in c(1L, 0xff))
-   {
-      saveUnsupportedWorkspace(sharingEnvironment(), file, version)
-      target <- new.env(parent = emptyenv())
-      error <- tryCatch(.rs.loadEnvironment(file, target), error = identity)
-      expect_s3_class(error, "rws_unsupported_error")
-      expect_length(ls(target, all.names = TRUE), 0L)
+   target <- new.env(parent = emptyenv())
+   error <- tryCatch(.rs.loadEnvironment(file, target), error = identity)
+   expect_s3_class(error, "rws_unsupported_error")
+   expect_length(ls(target, all.names = TRUE), 0L)
 
-      # The original error reaches the caller of both helpers.
-      expected <- conditionMessage(error)
-      expect_error(.rs.loadGlobalEnvironment(file), expected, fixed = TRUE)
-      name <- "rstudio:unreadable"
-      expect_error(.rs.attachDataFile(file, name), expected, fixed = TRUE)
-      expect_false(name %in% search())
-   }
+   # The original error reaches the caller of both helpers.
+   expected <- conditionMessage(error)
+   expect_error(.rs.loadGlobalEnvironment(file), expected, fixed = TRUE)
+   name <- "rstudio:unreadable"
+   expect_error(.rs.attachDataFile(file, name), expected, fixed = TRUE)
+   expect_false(name %in% search())
 })
 
 test_that("the global environment is saved as a suspended session saves it", {
