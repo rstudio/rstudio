@@ -28,6 +28,8 @@ import org.rstudio.studio.client.workbench.events.BusyEvent;
 import org.rstudio.studio.client.workbench.model.Session;
 import org.rstudio.studio.client.workbench.model.SessionInfo;
 import org.rstudio.studio.client.workbench.prefs.model.UserPrefs;
+import org.rstudio.studio.client.workbench.views.console.events.ConsolePromptEvent;
+import org.rstudio.studio.client.workbench.views.console.events.ConsoleReadCompletedEvent;
 import org.rstudio.studio.client.workbench.views.console.events.WorkingDirChangedEvent;
 import org.rstudio.studio.client.workbench.views.vcs.git.model.GitState;
 
@@ -64,10 +66,15 @@ public class WorkbenchContext
       eventBus.addHandler(BusyEvent.TYPE, busyEvent ->
       {
          isServerBusy_ = busyEvent.isBusy();
+         if (isServerBusy_)
+            isRunningCode_ = true;
 
          if (Desktop.hasDesktopFrame())
             Desktop.getFrame().setBusy(isServerBusy_);
       });
+
+      eventBus.addHandler(ConsoleReadCompletedEvent.TYPE, event -> isRunningCode_ = true);
+      eventBus.addHandler(ConsolePromptEvent.TYPE, event -> isRunningCode_ = false);
 
       eventBus.addHandler(RestartStatusEvent.TYPE,
                           new RestartStatusEvent.Handler()
@@ -209,6 +216,17 @@ public class WorkbenchContext
       return isServerBusy_;
    }
 
+   /**
+    * Whether R is running code, rather than waiting for input at a prompt. Unlike
+    * isServerBusy(), this is false while code reads from the console itself (as
+    * with readline()). Always false in satellite windows, which don't get the
+    * console's events.
+    */
+   public boolean isRunningCode()
+   {
+      return isRunningCode_;
+   }
+
    public boolean isRestartInProgress()
    {
       return isRestartInProgress_;
@@ -265,6 +283,7 @@ public class WorkbenchContext
    }
 
    private boolean isServerBusy_ = false;
+   private boolean isRunningCode_ = false;
    private boolean isRestartInProgress_ = false;
    private boolean isBuildInProgress_ = false;
    private List<String> droppedUrls_ = null;

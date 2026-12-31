@@ -36,6 +36,7 @@ import org.rstudio.studio.client.server.ServerError;
 import org.rstudio.studio.client.server.ServerRequestCallback;
 import org.rstudio.studio.client.server.VoidResponse;
 import org.rstudio.studio.client.server.VoidServerRequestCallback;
+import org.rstudio.studio.client.workbench.WorkbenchContext;
 import org.rstudio.studio.client.workbench.views.console.ConsoleResources;
 import org.rstudio.studio.client.workbench.views.console.events.ConsoleBusyEvent;
 import org.rstudio.studio.client.workbench.views.console.events.ConsoleHistoryAddedEvent;
@@ -66,12 +67,14 @@ public class NotebookQueueState implements NotebookRangeExecutedEvent.Handler,
 {
    public NotebookQueueState(DocDisplay display, TextEditingTarget editingTarget,
          DocUpdateSentinel sentinel, RMarkdownServerOperations server, 
-         EventBus events, TextEditingTargetNotebook notebook)
+         EventBus events, WorkbenchContext workbenchContext,
+         TextEditingTargetNotebook notebook)
    {
       docDisplay_ = display;
       sentinel_ = sentinel;
       server_ = server;
       events_ = events;
+      workbenchContext_ = workbenchContext;
       notebook_ = notebook;
       editingTarget_ = editingTarget;
       scopeHelper_ = new TextEditingTargetScopeHelper(display);
@@ -88,6 +91,9 @@ public class NotebookQueueState implements NotebookRangeExecutedEvent.Handler,
       for (HandlerRegistration reg : registrations_)
          reg.removeHandler();
       registrations_.clear();
+
+      // we won't hear of the queue finishing
+      setExecuting(false);
    }
    
    public boolean isExecuting()
@@ -751,7 +757,12 @@ public class NotebookQueueState implements NotebookRangeExecutedEvent.Handler,
    
    private void beginQueueExecution()
    {
-      executingQueues_++;
+      // the queue can have finished, or been cleared, before the session answered
+      // the request to execute it
+      if (queue_.complete())
+         return;
+
+      setExecuting(true);
       if (queue_.getMaxUnits() > 1)
       {
          editingTarget_.getStatusBar().showNotebookProgress(
@@ -762,10 +773,23 @@ public class NotebookQueueState implements NotebookRangeExecutedEvent.Handler,
    
    private void endQueueExecution(boolean hideImmediately)
    {
-      executingQueues_--;
       editingTarget_.getStatusBar().hideNotebookProgress(hideImmediately);
-      
-      if (executingQueues_ == 0)
+      setExecuting(false);
+   }
+
+   // Count this queue among those being executed, or stop doing so. While there are
+   // any, a console prompt doesn't end R's busy state (see ConsoleInterruptButton).
+   private void setExecuting(boolean executing)
+   {
+      if (executing == executing_)
+         return;
+
+      executing_ = executing;
+      executingQueues_ += executing ? 1 : -1;
+
+      // R can be at its prompt already. If it's still running code, as when it has
+      // yet to act on an interrupt, its next prompt ends the busy state.
+      if (executingQueues_ == 0 && !workbenchContext_.isRunningCode())
          events_.fireEvent(new ConsoleBusyEvent(false));
    }
    
@@ -779,6 +803,7 @@ public class NotebookQueueState implements NotebookRangeExecutedEvent.Handler,
    private final RMarkdownServerOperations server_;
    private final TextEditingTargetNotebook notebook_;
    private final EventBus events_;
+   private final WorkbenchContext workbenchContext_;
    private final TextEditingTargetScopeHelper scopeHelper_;
    private final TextEditingTarget editingTarget_;
    private final TextEditingTargetRMarkdownHelper rmdHelper_;
@@ -786,6 +811,7 @@ public class NotebookQueueState implements NotebookRangeExecutedEvent.Handler,
    
    private int pixelWidth_;
    private int charWidth_;
+   private boolean executing_ = false;
    private static int executingQueues_ = 0;
    public NotebookQueueUnit executingUnit_;
    private static final ViewsSourceConstants constants_ = GWT.create(ViewsSourceConstants.class);
