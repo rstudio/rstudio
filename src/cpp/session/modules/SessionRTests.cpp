@@ -1697,6 +1697,68 @@ TEST(SessionRTest, InvokeRpcHandlerAnswersARequestAnRErrorInterrupted) {
    EXPECT_EQ(2, value);
 }
 
+// an interrupt is meant for the R code that polled work runs in the middle of;
+// the work's own R code using it up doesn't take it from that code (#20156)
+TEST(SessionRTest, PolledWorkLeavesInterruptsForRunningCode) {
+   static bool s_codeRunning = true;
+   static int s_askedIfRunning = 0;
+
+   // whether an interrupt is pending once the work is done
+   auto pendingAfter = [](void (*work)())
+   {
+      s_askedIfRunning = 0;
+      r::exec::executePolledWork(work, []() { s_askedIfRunning++; return s_codeRunning; });
+      bool pending = r::exec::interruptsPending();
+      r::exec::setInterruptsPending(false);
+      return pending;
+   };
+
+   auto takeInterrupt = []() { r::exec::takeInterrupt(); };
+   auto requestAndTakeInterrupt = []() { r::exec::requestInterrupt(); r::exec::takeInterrupt(); };
+
+   // the work uses up an interrupt requested before it, or during it
+   r::exec::setInterruptsPending(false);
+   r::exec::requestInterrupt();
+   EXPECT_TRUE(pendingAfter(takeInterrupt));
+   EXPECT_TRUE(pendingAfter(requestAndTakeInterrupt));
+
+   // with no code running, it would stop the user's next command
+   s_codeRunning = false;
+   r::exec::requestInterrupt();
+   EXPECT_FALSE(pendingAfter(takeInterrupt));
+   EXPECT_FALSE(pendingAfter(requestAndTakeInterrupt));
+   s_codeRunning = true;
+
+   // one the work leaves alone stays pending
+   r::exec::requestInterrupt();
+   EXPECT_TRUE(pendingAfter([]() {}));
+   EXPECT_TRUE(pendingAfter([]() { r::exec::requestInterrupt(); }));
+   EXPECT_EQ(0, s_askedIfRunning);
+
+   // and there's none if the user requested none, even if the work raised one
+   // for itself (canceling a console read of its own, say)
+   EXPECT_FALSE(pendingAfter([]() {}));
+   EXPECT_FALSE(pendingAfter([]() { r::exec::setInterruptsPending(true); r::exec::takeInterrupt(); }));
+   EXPECT_EQ(0, s_askedIfRunning);
+
+#ifndef _WIN32
+   // the same with R raising the interrupt in code whose evaluation catches it
+   // (see InvokeRpcHandlerAnswersARequestAnRErrorInterrupted on Rf_onintr())
+   Rboolean interruptsWereSuspended = R_interrupts_suspended;
+   R_interrupts_suspended = static_cast<Rboolean>(false);
+   static bool s_caught = false;
+   r::exec::requestInterrupt();
+   bool pending = pendingAfter([]()
+   {
+      Error error = r::exec::executeSafely([]() { Rf_onintr(); });
+      s_caught = error && !r::exec::interruptsPending();
+   });
+   R_interrupts_suspended = interruptsWereSuspended;
+   EXPECT_TRUE(s_caught);
+   EXPECT_TRUE(pending);
+#endif
+}
+
 TEST(SessionRTest, RpcResponseErrorsAreRaisedAsRErrors) {
    // .rs.invokeRpc() raises the error an RPC responds with as an R error. the
    // response's fields aren't all strings, and reading one as a string when it

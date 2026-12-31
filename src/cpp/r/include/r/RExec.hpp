@@ -356,6 +356,19 @@ std::string getErrorMessage();
 bool interruptsPending();
 void setInterruptsPending(bool pending);
 
+// ask R to interrupt the code it's running, for the user. Safe to call from
+// another thread, or from a signal handler
+void requestInterrupt();
+
+// Run work that R's event polling does on the side while R code may be running,
+// such as answering a request. An interrupt the user requests is meant for the
+// running code, but R code the work runs can use it up: the evaluation around
+// that code catches an interrupt as it does an error. It's then set pending
+// again, for the running code to see when it next checks. isCodeRunning says
+// whether there is any (it's called only then), as an interrupt left over would
+// stop the user's next command instead.
+void executePolledWork(void (*work)(), bool (*isCodeRunning)());
+
 // whether an interrupt has been requested of R; the request is taken, so R
 // won't raise it. For code that runs with interrupts suspended, and acts on
 // one where it is safe to
