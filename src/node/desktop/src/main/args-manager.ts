@@ -187,18 +187,14 @@ export class ArgsManager {
     );
   }
 
-  getProjectFileArg(): string | undefined {
-    const projectFile = this.unswitchedArgs.find((arg) => {
-      return FilePath.existsSync(arg) && path.extname(arg).toLowerCase() === '.rproj';
-    });
-    return projectFile;
-  }
-
-  getFileArgs(): string[] {
-    const files = this.unswitchedArgs.filter((arg) => {
-      return FilePath.existsSync(arg) && path.extname(arg).toLowerCase() !== '.rproj';
-    });
-    return files;
+  // Only ordinary files can be handed to an existing session. A directory or
+  // project needs its own session, along with any files named on the same command line.
+  hasOnlyFileArgs(): boolean {
+    const paths = this.unswitchedArgs.filter((arg) => FilePath.existsSync(arg));
+    return (
+      paths.length > 0 &&
+      paths.every((arg) => path.extname(arg).toLowerCase() !== '.rproj' && !new FilePath(arg).isDirectory())
+    );
   }
 
   handleAfterSessionLaunchCommands() {
@@ -238,7 +234,8 @@ export class ArgsManager {
 
           let workingDir;
           let projectFile = '';
-          if (new FilePath(absolutePath).isDirectory()) {
+          const isDirectory = new FilePath(absolutePath).isDirectory();
+          if (isDirectory) {
             workingDir = absolutePath;
             // find project file in working dir, if any
             projectFile = resolveProjectFile(workingDir);
@@ -253,8 +250,9 @@ export class ArgsManager {
             return false;
           }
           setenv(kRStudioInitialWorkingDir, workingDir);
+          logger().logDebug(`RS_INITIAL_WD: ${workingDir}`);
+          return !isDirectory;
         }
-        logger().logDebug(`RS_INITIAL_WD: ${getenv(kRStudioInitialWorkingDir)}`);
         return true;
       });
     }

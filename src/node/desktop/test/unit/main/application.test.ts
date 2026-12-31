@@ -17,6 +17,7 @@ import { describe } from 'mocha';
 import { assert } from 'chai';
 import sinon from 'sinon';
 
+import { EventEmitter } from 'events';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -35,7 +36,9 @@ import { randomString } from '../../../src/main/utils';
 import { FilePath } from '../../../src/core/file-path';
 import { kRunDiagnosticsOption } from '../../../src/main/args-manager';
 import { DesktopBrowserWindow } from '../../../src/main/desktop-browser-window';
+import { GwtCallback } from '../../../src/main/gwt-callback';
 import { MainWindow } from '../../../src/main/main-window';
+import * as RelaunchProject from '../../../src/main/relaunch-project';
 import { PendingWindow } from '../../../src/main/pending-window';
 import { initI18n } from '../../../src/main/i18n-manager';
 import { clearOptionsSingleton, ElectronDesktopOptions } from '../../../src/main/preferences/electron-desktop-options';
@@ -192,6 +195,106 @@ describe('Application', () => {
     });
   });
 
+  describe('open-file', () => {
+    const env = { RS_INITIAL_PROJECT: '', RS_INITIAL_WD: '' };
+    let dir: string;
+
+    beforeEach(() => {
+      saveAndClear(env);
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rstudio-open-folder-'));
+      sinon.stub(RelaunchProject, 'takeRelaunchProject').returns(null);
+    });
+
+    afterEach(() => {
+      sinon.restore();
+      clearApplicationSingleton();
+      restore(env);
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    async function open(file: string, ready: boolean) {
+      const events = new EventEmitter();
+      sinon.stub(electronApp, 'on').callsFake((event, listener) => {
+        events.on(event, listener);
+        return electronApp;
+      });
+      sinon.stub(electronApp, 'isReady').returns(ready);
+      const application = new Application();
+      setApplication(application);
+      const launcher = createSinonStubInstance(ApplicationLaunch);
+      application.appLaunch = launcher;
+      const callback = createSinonStubInstance(GwtCallback);
+      callback.initialized = true;
+      application.gwtCallback = callback;
+      application['registerAppEvents']();
+
+      const preventDefault = sinon.stub();
+      events.emit('open-file', { preventDefault }, file);
+      assert.isTrue(preventDefault.calledOnce);
+      if (!ready) {
+        application.argsManager.handleAppReadyCommands(application);
+        application.argsManager.handleAfterSessionLaunchCommands();
+      }
+      await electronApp.whenReady();
+      return { editor: callback.openFileInMainWindow, launch: launcher.launchRStudio };
+    }
+
+    it('starts in the folder without opening an editor tab', async () => {
+      fs.mkdirSync(path.join(dir, 'data.Rproj'));
+      const { editor, launch } = await open(dir, false);
+      assert.equal(process.env.RS_INITIAL_WD, dir);
+      assert.isUndefined(process.env.RS_INITIAL_PROJECT);
+      sinon.assert.notCalled(editor);
+      sinon.assert.notCalled(launch);
+    });
+
+    it('still starts in the folder when it cannot be listed for projects', async () => {
+      sinon.stub(fs, 'opendirSync').withArgs(dir).throws(new Error('Permission denied'));
+      const { editor, launch } = await open(dir, false);
+      assert.equal(process.env.RS_INITIAL_WD, dir);
+      assert.isUndefined(process.env.RS_INITIAL_PROJECT);
+      sinon.assert.notCalled(editor);
+      sinon.assert.notCalled(launch);
+    });
+
+    it('opens the project in a folder at startup', async () => {
+      const project = path.join(dir, 'analysis.Rproj');
+      fs.writeFileSync(project, '');
+      const { editor, launch } = await open(dir, false);
+      assert.equal(process.env.RS_INITIAL_PROJECT, project);
+      sinon.assert.notCalled(launch);
+      sinon.assert.notCalled(editor);
+    });
+
+    for (const name of ['data', 'data.Rproj']) {
+      it(`opens the folder "${name}" in a new session when already running`, async () => {
+        const folder = path.join(dir, name);
+        fs.mkdirSync(folder);
+        const { editor, launch } = await open(folder, true);
+        sinon.assert.calledOnceWithExactly(launch, { workingDirectory: Utils.resolveAliasedPath(folder) });
+        sinon.assert.notCalled(editor);
+        assert.isUndefined(process.env.RS_INITIAL_WD);
+      });
+    }
+
+    it('still opens a project file in a new session', async () => {
+      const project = path.join(dir, 'analysis.Rproj');
+      fs.writeFileSync(project, '');
+      const { editor, launch } = await open(project, true);
+      sinon.assert.calledOnceWithExactly(launch, { projectFilePath: project });
+      sinon.assert.notCalled(editor);
+    });
+
+    it('still opens ordinary files in the editor', async () => {
+      const file = path.join(dir, 'analysis.R');
+      fs.writeFileSync(file, '');
+      const { editor, launch } = await open(file, false);
+      assert.equal(process.env.RS_INITIAL_WD, dir);
+      sinon.assert.calledOnceWithExactly(editor, Utils.resolveAliasedPath(file));
+      sinon.assert.notCalled(launch);
+    });
+  });
+
   describe('Instance lock', () => {
     const env: Record<string, string> = { RS_INITIAL_PROJECT: '' };
     let userData: string;
@@ -205,6 +308,7 @@ describe('Application', () => {
       const getPath = sinon.stub(electronApp, 'getPath').callThrough();
       getPath.withArgs('userData').returns(userData);
       requestLock = sinon.stub(electronApp, 'requestSingleInstanceLock').returns(false);
+      sinon.stub(electronApp, 'hasSingleInstanceLock').returns(false);
       setPath = sinon.stub(electronApp, 'setPath');
       // keep the second-instance listener off the test runner's app
       sinon.stub(electronApp, 'on').returnsThis();
@@ -240,6 +344,14 @@ describe('Application', () => {
       application['initializeInstanceLock']();
       assert.isTrue(setPath.notCalled);
       assert.isFalse(fs.existsSync(sessionDataRoot()));
+    });
+
+    it('keeps a folder launch in its own instance', () => {
+      application.argsManager.setUnswitchedArgs([userData]);
+
+      application['initializeInstanceLock']();
+      assert.isTrue(setPath.calledOnce);
+      assert.isTrue(application['shouldInstanceOpen']());
     });
 
     it('takes the lock at startup if that did not happen earlier, keeping the shared session data', () => {

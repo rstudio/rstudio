@@ -17,6 +17,7 @@ package org.rstudio.studio.client;
 import org.rstudio.core.client.AnsiCodeTests;
 import org.rstudio.core.client.ConsoleOutputWriterTests;
 import org.rstudio.core.client.DebouncedCommandTests;
+import org.rstudio.core.client.DragDropReceiverTests;
 import org.rstudio.core.client.ElementIdsTests;
 import org.rstudio.core.client.SafeHtmlUtilTests;
 import org.rstudio.core.client.StringUtilTests;
@@ -129,6 +130,7 @@ public class RStudioUnitTestSuite extends GWTTestSuite
       suite.addTestSuite(ConsoleOutputWriterTests.class); // SLOW
       suite.addTestSuite(StringUtilTests.class);
       suite.addTestSuite(DebouncedCommandTests.class);
+      suite.addTestSuite(DragDropReceiverTests.class);
       suite.addTestSuite(EmbeddedKeyRoutingTests.class);
       suite.addTestSuite(KeyMapDispatchTests.class);
       suite.addTestSuite(BaseMenuBarTests.class);
