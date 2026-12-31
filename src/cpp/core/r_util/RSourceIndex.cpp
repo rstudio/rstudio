@@ -13,9 +13,6 @@
  *
  */
 
-#define RSTUDIO_DEBUG_LABEL "source_index"
-// #define RSTUDIO_ENABLE_DEBUG_MACROS
-
 #include <iostream>
 
 #include <core/StringUtils.hpp>

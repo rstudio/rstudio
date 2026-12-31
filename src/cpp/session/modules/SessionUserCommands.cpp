@@ -13,10 +13,6 @@
  *
  */
 
-// #define RSTUDIO_ENABLE_DEBUG_MACROS
-#define RSTUDIO_DEBUG_LABEL "commands"
-#include <core/Macros.hpp>
-
 #include "SessionUserCommands.hpp"
 
 #include <boost/bind/bind.hpp>

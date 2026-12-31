@@ -21,9 +21,6 @@
 #ifndef SESSION_MODULES_RPARSER_HPP
 #define SESSION_MODULES_RPARSER_HPP
 
-// #define RSTUDIO_DEBUG_LABEL "parser"
-// #define RSTUDIO_ENABLE_DEBUG_MACROS
-
 #include <vector>
 #include <map>
 #include <set>

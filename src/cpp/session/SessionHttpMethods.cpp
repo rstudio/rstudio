@@ -13,9 +13,6 @@
  *
  */
 
-// We need LogLevel::DEBUG so don't #define DEBUG for this file
-#define RSTUDIO_DEBUG_MACROS_DISABLED
-
 #include "SessionHttpMethods.hpp"
 #include "SessionConsoleInput.hpp"
 #include "SessionMainProcess.hpp"

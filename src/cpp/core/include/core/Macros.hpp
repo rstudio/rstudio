@@ -16,8 +16,10 @@
 #ifndef CORE_MACROS_HPP
 #define CORE_MACROS_HPP
 
-#include <iostream>
+#include <cstring>
 #include <iomanip>
+#include <iostream>
+#include <string>
 
 #ifdef _WIN32
 # define RS_IMPORT extern __declspec(dllimport)
@@ -72,75 +74,81 @@
 # define UNLIKELY(x) (x)
 #endif
 
-/* Logging Macros */
+/* Debug Logging Macros */
 
-// re-define this in implementation files for labelled debugging
+// Write debug messages to stderr, from source files that turn them on. A source
+// file can set its own label, and turn on its messages, before its includes:
+//
+//    #undef RSTUDIO_DEBUG_LABEL
+//    #define RSTUDIO_DEBUG_LABEL "example"
+//
+//    #undef RSTUDIO_DEBUG_ENABLED
+//    #define RSTUDIO_DEBUG_ENABLED 1
+//
+// The macros below read these where they're used, not where this header is
+// included, so this also works when a precompiled header has already included
+// it (see RSTUDIO_USE_PCH). The #undefs are needed for that case.
 #ifndef RSTUDIO_DEBUG_LABEL
 # define RSTUDIO_DEBUG_LABEL "rstudio"
 #endif
 
-/* Debug logging macros */
-#ifndef RSTUDIO_ENABLE_DEBUG_MACROS
-
-# define RSTUDIO_DEBUG(x) do {} while (0)
-# define RSTUDIO_DEBUG_LINE(x) do {} while (0)
-# define RSTUDIO_DEBUG_BLOCK(x) if (false)
-# define RSTUDIO_LOG_OBJECT(x)
-
-#else
-
-#include <core/Debug.hpp>
+#ifndef RSTUDIO_DEBUG_ENABLED
+# define RSTUDIO_DEBUG_ENABLED 0
+#endif
 
 #define RSTUDIO_DEBUG(x)                                                       \
    do                                                                          \
    {                                                                           \
+      if (RSTUDIO_DEBUG_ENABLED)                                               \
          std::cerr << "(" << RSTUDIO_DEBUG_LABEL << ":" << std::setw(4)        \
                    << std::setfill('0') << __LINE__ << "): " << x              \
                    << std::endl;                                               \
    } while (0)
 
-# define RSTUDIO_DEBUG_LINE(x)                                                 \
+#define RSTUDIO_DEBUG_LINE(x)                                                  \
    do                                                                          \
    {                                                                           \
-      std::string file = std::string(__FILE__);                                \
-      std::string shortFile = file.substr(file.rfind("/") + 1);                \
-      std::cerr << "(" << RSTUDIO_DEBUG_LABEL << ")"                           \
-                << "[" << shortFile << ":" << __LINE__ << "]: " << std::endl   \
-                << x << std::endl;                                             \
+      if (RSTUDIO_DEBUG_ENABLED)                                               \
+      {                                                                        \
+         std::string file = std::string(__FILE__);                             \
+         std::string shortFile = file.substr(file.rfind("/") + 1);             \
+         std::cerr << "(" << RSTUDIO_DEBUG_LABEL << ")"                        \
+                   << "[" << shortFile << ":" << __LINE__ << "]: "             \
+                   << std::endl << x << std::endl;                             \
+      }                                                                        \
    } while (0)
 
-# define RSTUDIO_DEBUG_BLOCK(x)                                                \
-   if (strlen(x))                                                              \
+// runs the block that follows it only when debug messages are on
+#define RSTUDIO_DEBUG_BLOCK(x)                                                 \
+   if (RSTUDIO_DEBUG_ENABLED && std::strlen(x))                                \
       std::cerr << "(" << RSTUDIO_DEBUG_LABEL << ":" << std::setw(4)           \
                 << std::setfill('0') << __LINE__ << "): " << x << std::endl;   \
-   if (true)
+   if (RSTUDIO_DEBUG_ENABLED)
 
-# define RSTUDIO_LOG_OBJECT(x)                                                 \
+// requires core/Debug.hpp
+#define RSTUDIO_LOG_OBJECT(x)                                                  \
    do                                                                          \
    {                                                                           \
-      ::rstudio::core::debug::print(x);                                        \
+      if (RSTUDIO_DEBUG_ENABLED)                                               \
+         ::rstudio::core::debug::print(x);                                     \
    } while (0)
 
-#endif /* Debug logging macros */
+// these take arguments so that they leave other uses of the same names alone,
+// e.g. LogLevel::DEBUG
+#ifndef DEBUG
+# define DEBUG(x) RSTUDIO_DEBUG(x)
+#endif
 
-#ifndef RSTUDIO_DEBUG_MACROS_DISABLED
+#ifndef DEBUG_LINE
+# define DEBUG_LINE(x) RSTUDIO_DEBUG_LINE(x)
+#endif
 
-# ifndef DEBUG
-#  define DEBUG RSTUDIO_DEBUG
-# endif
+#ifndef DEBUG_BLOCK
+# define DEBUG_BLOCK(x) RSTUDIO_DEBUG_BLOCK(x)
+#endif
 
-# ifndef DEBUG_LINE
-#  define DEBUG_LINE RSTUDIO_DEBUG_LINE
-# endif
-
-# ifndef DEBUG_BLOCK
-#  define DEBUG_BLOCK RSTUDIO_DEBUG_BLOCK
-# endif
-
-# ifndef LOG_OBJECT
-#  define LOG_OBJECT(x) RSTUDIO_LOG_OBJECT(x)
-# endif
-
+#ifndef LOG_OBJECT
+# define LOG_OBJECT(x) RSTUDIO_LOG_OBJECT(x)
 #endif
 
 #endif

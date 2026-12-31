@@ -13,8 +13,6 @@
  *
  */
 
-#define RSTUDIO_ENABLE_DEBUG_MACROS
-
 #include <core/r_util/RTokenizer.hpp>
 
 #include <clocale>

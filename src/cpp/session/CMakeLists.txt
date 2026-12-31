@@ -658,6 +658,12 @@ if(WIN32)
 
    target_link_libraries(rsession-shared ${SESSION_LIBRARIES} "${LIBR_LIBRARIES}")
 
+   # compile with a precompiled header in development builds (see cmake/globals.cmake)
+   if(RSTUDIO_USE_PCH)
+      target_precompile_headers(rsession-shared PRIVATE
+         "${CMAKE_CURRENT_SOURCE_DIR}/SessionPch.hpp")
+   endif()
+
    # thin launcher stub; identical code, manifest embedded via the .rc differs
    add_stripped_executable(
       rsession

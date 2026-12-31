@@ -13,8 +13,12 @@
  *
  */
 
+#undef RSTUDIO_DEBUG_LABEL
 #define RSTUDIO_DEBUG_LABEL "codesearch"
-// #define RSTUDIO_ENABLE_DEBUG_MACROS
+
+// uncomment to write debug messages to stderr
+// #undef RSTUDIO_DEBUG_ENABLED
+// #define RSTUDIO_DEBUG_ENABLED 1
 
 #include "SessionCodeSearch.hpp"
 
@@ -270,7 +274,7 @@ struct Entry
 
 void print_tree(tree<Entry> const& tr)
 {
-#ifdef RSTUDIO_ENABLE_DEBUG_MACROS
+#if RSTUDIO_DEBUG_ENABLED
    std::cerr << "Tree of size " << tr.size() << ".\n";
    tree<Entry>::iterator it = tr.begin();
    for (; it != tr.end(); ++it)
