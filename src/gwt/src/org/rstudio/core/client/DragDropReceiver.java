@@ -27,6 +27,7 @@ import com.google.gwt.user.client.ui.Widget;
 
 import elemental2.core.JsArray;
 import elemental2.dom.DataTransfer;
+import elemental2.dom.DataTransferItem;
 import elemental2.dom.File;
 import elemental2.dom.FileList;
 import jsinterop.base.Js;
@@ -64,6 +65,17 @@ public abstract class DragDropReceiver
       {
          File file = Js.cast(fileList.getAt(i));
          String path = Desktop.getFrame().getPathForFile(file);
+         if (StringUtil.isNullOrEmpty(path))
+            continue;
+
+         // Chromium includes folders in the file list. Check the drop entry
+         // before treating an unknown extension as a text file.
+         if (isDirectory(data.items.getAt(i)))
+         {
+            Desktop.getFrame().openSessionInNewWindow(path);
+            continue;
+         }
+
          FileSystemItem item = FileSystemItem.createFile(path);
          FileType fileType = registry.getTypeForFile(item);
          if (fileType != null && fileType instanceof TextFileType)
@@ -73,6 +85,12 @@ public abstract class DragDropReceiver
       return true;
    }
    
+   private static native boolean isDirectory(DataTransferItem item)
+   /*-{
+      var entry = item && item.webkitGetAsEntry && item.webkitGetAsEntry();
+      return !!(entry && entry.isDirectory);
+   }-*/;
+
    private static final native void addDragDropHandlers(DragDropReceiver self,
                                                         Element el)
    /*-{

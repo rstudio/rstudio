@@ -242,15 +242,12 @@ export class Application implements AppState {
   }
 
   /**
-   * Whether this launch only hands its files to the primary instance and exits: projects always
-   * open in a new instance, and files prefer to reuse the primary instance.
+   * Whether this launch only hands its files to the primary instance and exits.
    */
   private forwardsToPrimary(hasInstanceLock: boolean): boolean {
-    const hasProjectToOpen = this.argsManager.getProjectFileArg() ?? getenv('RS_INITIAL_PROJECT');
-    const hasFileToOpen = this.argsManager.getFileArgs().length > 0;
-
-    logger().logDebug(`instance lock: ${hasInstanceLock}, project: ${hasProjectToOpen}, file: ${hasFileToOpen}`);
-    return !hasInstanceLock && !(hasProjectToOpen.length > 0) && hasFileToOpen;
+    const forward = !hasInstanceLock && !getenv(kRStudioInitialProject) && this.argsManager.hasOnlyFileArgs();
+    logger().logDebug(`instance lock: ${hasInstanceLock}, forwarding files to primary: ${forward}`);
+    return forward;
   }
 
   private shouldInstanceOpen() {
@@ -302,13 +299,14 @@ export class Application implements AppState {
     app.on('second-instance', (_event, argv) => {
       logger().logDebug(`second-instance event: ARGS ${argv}`);
 
-      // for files, open in the existing instance
+      // Keep this instance's own startup paths intact if another launch arrives early.
       //
       // The slice(1) removes the RStudio executable argument; the attempt to detect
       // and remove it inside setUnswitchedArgs() won't work if second instance of RStudio is in a
       // different location than the first. https://github.com/rstudio/rstudio/issues/15554
-      this.argsManager.setUnswitchedArgs(argv.slice(1));
-      if (this.argsManager.getProjectFileArg() === undefined) this.argsManager.handleAfterSessionLaunchCommands();
+      const args = new ArgsManager();
+      args.setUnswitchedArgs(argv.slice(1));
+      if (args.hasOnlyFileArgs()) args.handleAfterSessionLaunchCommands();
     });
   }
 
@@ -395,6 +393,18 @@ export class Application implements AppState {
     app.on('open-file', (event: Event, filepath: string) => {
       const resolvedPath = resolveAliasedPath(filepath);
       event.preventDefault();
+
+      // macOS sends folders dropped on the Dock icon or opened with "open -a"
+      // through the same event as files. At startup, use the command-line folder
+      // handling so we also pick up a project in the folder, if present.
+      if (new FilePath(resolvedPath).isDirectory()) {
+        if (app.isReady()) {
+          this.appLaunch?.launchRStudio({ workingDirectory: resolvedPath });
+        } else {
+          this.argsManager.unswitchedArgs.push(resolvedPath);
+        }
+        return;
+      }
 
       const ext = path.extname(filepath).toLowerCase();
 
